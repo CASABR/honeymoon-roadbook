@@ -68,6 +68,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_ui_micro_intervention.cjs
 
+      - name: Test - Coda LIVE offline, riconnessione e invii concorrenti
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_offline_queue.cjs
+
       - name: Test - Architettura Gratuita
         working-directory: ViaggiodiNozze
         run: node scripts/test_free_architecture.cjs
