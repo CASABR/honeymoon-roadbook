@@ -1,10 +1,10 @@
 {
-  "requestedAt": "2026-11-28T22:05:37Z",
+  "requestedAt": "2026-11-28T22:13:18Z",
   "action": "deploy",
   "confirm": "CONFERMA",
-  "requestId": "release-1.7.56-tablet-flight-20261128",
+  "requestId": "release-1.7.57-offline-20261128",
   "requestedBy": "CASABR",
-  "ref": "af43c2683518e0abf388acd17873b4f408b63b09",
+  "ref": "c57744c20b6c1a7473d8570cf5c3ade715e69c59",
   "$schema": "./hounigo-deploy-request.schema.json",
-  "note": "Verified PR #28 tablet, touch controls and flight connections."
+  "note": "Verified PR #29 offline queue durability."
 }
