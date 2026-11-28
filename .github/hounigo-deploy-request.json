@@ -1,10 +1,10 @@
 {
-  "requestedAt": "2026-11-28T13:41:48Z",
+  "requestedAt": "2026-11-28T22:05:37Z",
   "action": "deploy",
   "confirm": "CONFERMA",
-  "requestId": "release-1.7.55-live-programme-timeline-20261128",
+  "requestId": "release-1.7.56-tablet-flight-20261128",
   "requestedBy": "CASABR",
-  "ref": "5370b4f3d0971c14c707bad6468f6ba6b7fbd939",
+  "ref": "af43c2683518e0abf388acd17873b4f408b63b09",
   "$schema": "./hounigo-deploy-request.schema.json",
-  "note": "PR #27 functional changes passed full CI; production pipeline rechecks lint, release metadata and build."
+  "note": "Verified PR #28 tablet, touch controls and flight connections."
 }
