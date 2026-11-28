@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le release preparate ma non ancora pubblicate restano fuori dalla cronologia visibile nell’app.
 
+## 1.7.56 — 2026-11-28
+
+- Visualizzazione tablet dedicata, automatica e selezionabile, in entrambe le orientazioni.
+- Icona di duplicazione nascosta nelle interfacce touch.
+- Indicazione dello scalo previsto e del volo successivo dai dati delle prenotazioni esistenti.
+
 ## 1.7.55 — 2026-11-28
 
 - Selettori LIVE Programma e GPS + Programma disponibili, con indicazione esplicita se manca la posizione prevista.
@@ -44,9 +50,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.47 — 2026-11-28
 
 - Posizione programmata indicativa disponibile anche agli ospiti nel LIVE, senza accesso al programma privato.
-
-## 1.7.46 — 2026-11-28
-
-- Risposte LIVE compatte sotto il messaggio o commento originale.
-- Mappa LIVE con selettori visibili agli ospiti e tappe ordinate per orario locale.
-- Notifiche senza auto-avvisi e protezione contro i doppi invii.
