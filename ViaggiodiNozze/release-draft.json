@@ -1,0 +1,7 @@
+{
+  "version": "1.7.57",
+  "preparedAt": "2026-11-28",
+  "changes": [
+    "Coda offline LIVE: messaggi precedenti preservati se la memoria è piena; testo mantenuto nel campo in caso di mancato salvataggio."
+  ]
+}

@@ -761,14 +761,19 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       if (canWriteOffline && currentUid) {
         const user = auth.currentUser;
         const derivedTitle = (user?.displayName && user.displayName.trim()) || liveSenderTitle || (deviceRole === 'guida' ? 'Sposi' : 'Co-pilota');
-        enqueueLiveOfflineItem({
-          kind: 'diary_message',
-          tripId: activeTripId,
-          uid: currentUid,
-          authorName: derivedTitle.slice(0, 60),
-          text: cleanMsg.slice(0, 500),
-          locationName: currentLocation?.city || currentLocation?.title || undefined,
-        });
+        try {
+          enqueueLiveOfflineItem({
+            kind: 'diary_message',
+            tripId: activeTripId,
+            uid: currentUid,
+            authorName: derivedTitle.slice(0, 60),
+            text: cleanMsg.slice(0, 500),
+            locationName: currentLocation?.city || currentLocation?.title || undefined,
+          });
+        } catch (error) {
+          setLiveMsgError(error instanceof Error ? error.message : 'Messaggio non salvato offline.');
+          return;
+        }
         setLiveTextMessage('');
         setLastLiveMsgSentAt(Date.now());
         setLiveMsgSuccess('🕒 In attesa di invio: verrà pubblicato al ritorno online.');
