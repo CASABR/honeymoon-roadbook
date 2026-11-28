@@ -111,3 +111,5 @@ require('node:child_process').execFileSync(process.execPath, [path.join(__dirnam
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_view_mode.cjs')], { stdio: 'inherit' });
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_flight_continuation.cjs')], { stdio: 'inherit' });
+
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_offline_queue_durability.cjs')], { stdio: 'inherit' });
