@@ -24,27 +24,39 @@ function notifyQueueChanged(): void {
   }
 }
 
-function readAllQueue(): LiveOfflineQueueItem[] {
-  if (typeof window === 'undefined') return [];
+function readAllQueue(strict = false): LiveOfflineQueueItem[] {
+  if (typeof window === 'undefined') {
+    if (strict) throw new Error('Memoria locale non disponibile.');
+    return [];
+  }
   try {
     const raw = localStorage.getItem(LIVE_OFFLINE_QUEUE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    if (!Array.isArray(parsed)) throw new Error('Coda non leggibile.');
+    const valid = parsed.filter(
       (item): item is LiveOfflineQueueItem =>
         Boolean(item && typeof item.id === 'string' && typeof item.tripId === 'string' && typeof item.uid === 'string' && typeof item.text === 'string')
     );
+    if (strict && valid.length !== parsed.length) throw new Error('Coda non leggibile.');
+    return valid;
   } catch {
+    if (strict) throw new Error('Impossibile leggere la coda offline. Il testo non è stato salvato.');
     return [];
   }
 }
 
-function writeAllQueue(items: LiveOfflineQueueItem[]): void {
-  if (typeof window === 'undefined') return;
+function writeAllQueue(items: LiveOfflineQueueItem[], strict = false): void {
+  if (typeof window === 'undefined') {
+    if (strict) throw new Error('Memoria locale non disponibile.');
+    return;
+  }
   try {
-    localStorage.setItem(LIVE_OFFLINE_QUEUE_KEY, JSON.stringify(items.slice(-100)));
-  } catch {}
+    localStorage.setItem(LIVE_OFFLINE_QUEUE_KEY, JSON.stringify(items));
+  } catch {
+    if (strict) throw new Error('Salvataggio offline non riuscito. Il testo resta nel campo di scrittura.');
+    return;
+  }
   notifyQueueChanged();
 }
 
@@ -70,10 +82,11 @@ export function enqueueLiveOfflineItem(
     id: input.id || createOfflineMutationId('off'),
     createdAt: input.createdAt ?? Date.now(),
   };
-  const all = readAllQueue();
+  const all = readAllQueue(true);
   if (!all.some(existing => existing.id === item.id)) {
+    if (all.length >= 100) throw new Error('Coda offline piena. Nessun messaggio precedente è stato eliminato. Riprova quando sei online.');
     all.push(item);
-    writeAllQueue(all);
+    writeAllQueue(all, true);
   }
   return item;
 }
