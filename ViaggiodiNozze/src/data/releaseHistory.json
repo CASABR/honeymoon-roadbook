@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.56",
+      "publishedAt": "2026-11-28",
+      "sourceCommit": "af43c2683518e0abf388acd17873b4f408b63b09",
+      "changes": [
+        "Visualizzazione tablet dedicata, automatica e selezionabile, in entrambe le orientazioni.",
+        "Icona di duplicazione nascosta nelle interfacce touch.",
+        "Indicazione dello scalo previsto e del volo successivo dai dati delle prenotazioni esistenti."
+      ],
+      "publishedAtIso": "2026-11-28T22:07:00Z"
+    },
+    {
       "version": "1.7.55",
       "publishedAt": "2026-11-28",
       "sourceCommit": "5370b4f3d0971c14c707bad6468f6ba6b7fbd939",
@@ -88,17 +99,6 @@
         "Posizione programmata indicativa disponibile anche agli ospiti nel LIVE, senza accesso al programma privato."
       ],
       "publishedAtIso": "2026-11-28T09:47:36Z"
-    },
-    {
-      "version": "1.7.46",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "b7c40ae469a3a788ff5f4259333065be7253302f",
-      "changes": [
-        "Risposte LIVE compatte sotto il messaggio o commento originale.",
-        "Mappa LIVE con selettori visibili agli ospiti e tappe ordinate per orario locale.",
-        "Notifiche senza auto-avvisi e protezione contro i doppi invii."
-      ],
-      "publishedAtIso": "2026-11-28T09:27:45Z"
     }
   ]
 }
