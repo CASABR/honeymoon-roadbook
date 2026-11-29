@@ -35,10 +35,10 @@ export default function DayPlanImportPanel({text,onText}:{text:string;onText:(te
     }catch(e){setMessage(e instanceof Error?e.message:'Salvataggio non completato.');}
     finally{locked.current=false;setBusy(false);}
   };
-  const categoryLabel=(category:string)=>category==='ristorante'?'Ristorante':category==='metro'?'Metro':'Tappa';
+  const categoryLabel=(category:string)=>({ristorante:'Ristorante',metro:'Metro',tappa:'Tappa',trasporto:'Trasporto',alloggio:'Alloggio',attivita:'Attività',shopping:'Shopping'} as Record<string,string>)[category]||category;
   return <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-slate-800" data-testid="day-plan-import">
-    <p className="text-xs font-extrabold">Importa programma da ChatGPT (senza AI)</p>
-    <p className="text-[11px] text-slate-600">Copia il programma HOUNIGO-DAY/1 o /2. Le conversioni delle vecchie tappe richiedono selezione esplicita. Le prenotazioni non vengono cancellate.</p>
+    <p className="text-xs font-extrabold">Importa programma o modifiche da ChatGPT</p>
+    <p className="text-[11px] text-slate-600">Copia il programma HOUNIGO-DAY/1 o /2, oppure le modifiche /3 per aggiornare card esistenti di tutte le categorie. Prenotazioni, pagamenti e documenti non vengono cancellati.</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} className="rounded-lg bg-white border border-slate-300 px-3 py-2 text-xs font-bold" onClick={async()=>{try{const raw=await navigator.clipboard.readText();onText(raw);await review(raw);}catch{setMessage('Incolla manualmente nel campo sopra e premi Anteprima.');}}}>Incolla e anteprima</button>
       <button type="button" disabled={busy||!text.trim()} onClick={()=>void review(text)} className="rounded-lg bg-slate-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">Anteprima</button>
@@ -49,8 +49,9 @@ export default function DayPlanImportPanel({text,onText}:{text:string;onText:(te
       {preview.raw!==text&&<p className="text-xs text-amber-800">Il testo è cambiato: ricalcola l’anteprima.</p>}
       {preview.result.choices.map((c,i)=><label key={i} className="flex gap-2 items-start rounded-lg bg-white border border-slate-200 p-2 text-xs">
         <input type="checkbox" checked={selected.includes(i)} disabled={busy||c.action==='skip'||preview.raw!==text} onChange={e=>setSelected(prev=>e.target.checked?[...prev,i]:prev.filter(v=>v!==i))}/>
-        <span className="min-w-0 flex-1"><strong>{c.beforeTime?c.beforeTime+' → ':''}{c.row.time} · {c.row.title}</strong>
-          <span className="block text-slate-500">{categoryLabel(dayPlanCategory(c.row))} · {c.reason||(c.action==='convert'?'Sostituisci tappa precedente':c.action==='update'?'Aggiorna orario':'Nuova card')}</span>
+        <span className="min-w-0 flex-1"><strong>{!preview.plan.patchMode&&c.beforeTime?c.beforeTime+' → ':''}{!preview.plan.patchMode?c.row.time+' · ':''}{c.row.title}</strong>
+          <span className="block text-slate-500">{categoryLabel(dayPlanCategory(c.row))} · {c.reason||(c.action==='convert'?'Sostituisci tappa precedente':c.action==='update'?(preview.plan.patchMode?'Aggiorna card':'Aggiorna orario'):'Nuova card')}</span>
+          {c.changes?.map((change,j)=><span key={j} className="block break-words">{change}</span>)}
           {c.row.from&&<span className="block">{c.row.from} → {c.row.to} · arrivo {c.row.endTime}</span>}
           {c.warning&&<span className="block font-semibold text-amber-800">{c.warning}</span>}
         </span>
