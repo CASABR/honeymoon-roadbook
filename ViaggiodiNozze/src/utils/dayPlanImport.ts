@@ -27,7 +27,7 @@ export function parseDayPlan(raw: string): DayPlan {
       for (const [key,value] of entries) {
         if (!allowed.includes(key) || typeof value!=='string' || !value.trim() || value.length>(key==='appendNotes'?500:180)) throw new Error('Campo non consentito o non valido: '+key);
         if ((key==='date'||key==='endDate'||key==='arrivalDate'||key==='dropoffDate'||key==='checkIn'||key==='checkOut') && !validPatchDate(value)) throw new Error('Data non valida: '+key);
-        if ((key==='time'||key.endsWith('Time')||key==='orarioRitrovo'||key==='orarioInizio') && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) throw new Error('Orario non valido: '+key);
+        if ((key==='time'||key.endsWith('Time')||key==='orarioRitrovo'||key==='orarioInizio') && !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) throw new Error('Orario non valido: '+key);
         if (key==='timeStatus' && !['confermato','indicativo','non_specificato'].includes(value)) throw new Error('Stato orario non valido.');
       }
       const patch=Object.fromEntries(entries) as Record<string,string>;
