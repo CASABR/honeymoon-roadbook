@@ -242,7 +242,7 @@ export async function idbApplyDayStopBatch<T extends { id: string; updatedAt: nu
 }
 
 /** Narrow, trip-pinned import transaction. Only the planner may propose changes. */
-export const DAY_IMPORT_STORES = [STORES.TAPPE, STORES.RISTORANTI, STORES.TRASPORTI, STORES.ALLOGGI, STORES.ATTIVITA, STORES.DOCUMENTI, STORES.SETTINGS] as const;
+export const DAY_IMPORT_STORES = [STORES.TAPPE, STORES.RISTORANTI, STORES.TRASPORTI, STORES.ALLOGGI, STORES.ATTIVITA, STORES.SHOPPING, STORES.DOCUMENTI, STORES.SETTINGS] as const;
 export type DayImportStore = typeof DAY_IMPORT_STORES[number];
 export type DayImportRecord = { id: string; [key:string]: any };
 export type DayImportSnapshot = Record<DayImportStore, DayImportRecord[]>;
@@ -284,7 +284,8 @@ export async function idbApplyTypedDayPlan(tripId: string, mayContinue: () => bo
           if (getActiveTripId() !== tripId || !mayContinue()) throw new Error('Sessione cambiata.');
           operations = build(snapshot);
           for (const op of operations) {
-            if (![STORES.TAPPE,STORES.RISTORANTI,STORES.TRASPORTI,STORES.SETTINGS].includes(op.store as any)) throw new Error('Categoria protetta.');
+            if (![STORES.TAPPE,STORES.RISTORANTI,STORES.TRASPORTI,STORES.ALLOGGI,STORES.ATTIVITA,STORES.SHOPPING,STORES.SETTINGS].includes(op.store as any)) throw new Error('Categoria protetta.');
+            if ([STORES.ALLOGGI,STORES.ATTIVITA,STORES.SHOPPING].includes(op.store as any) && (op.action !== 'save' || !snapshot[op.store].some(r=>r.id===op.record.id))) throw new Error('Sono consentiti soltanto aggiornamenti di card esistenti.');
             if (op.action === 'delete') {
               if (op.store !== STORES.TAPPE) throw new Error('Non è possibile cancellare prenotazioni.');
               tx.objectStore(op.store).delete(op.record.id);
