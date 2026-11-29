@@ -1,19 +1,40 @@
 import type { Tappa } from '../types';
 
-export type DayPlanCategory = 'tappa' | 'ristorante' | 'metro';
-export interface DayPlanRow { time: string; title: string; notes?: string; category?: DayPlanCategory; from?: string; to?: string; endTime?: string; meal?: 'Colazione' | 'Pranzo' | 'Cena' | 'Aperitivo' | 'Altro' }
-export interface DayPlan { date: string; rows: DayPlanRow[] }
+export type DayPlanCategory = 'tappa' | 'ristorante' | 'metro' | 'trasporto' | 'alloggio' | 'attivita' | 'shopping';
+export interface DayPlanRow { patch?: Record<string,string>; time: string; title: string; notes?: string; category?: DayPlanCategory; from?: string; to?: string; endTime?: string; meal?: 'Colazione' | 'Pranzo' | 'Cena' | 'Aperitivo' | 'Altro' }
+export interface DayPlan { date: string; rows: DayPlanRow[]; patchMode?: boolean }
 export const DAY_PLAN_PREFIX = 'HOUNIGO-DAY/1';
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 export function parseDayPlan(raw: string): DayPlan {
   if (raw.length > 16000) throw new Error('Proposta troppo lunga.');
   const lines = raw.trim().split(/\r?\n/).filter(line => line.trim());
-  const header = lines.shift()?.match(/^HOUNIGO-DAY\/(1|2)\s+(\d{4}-\d{2}-\d{2})$/);
-  if (!header) throw new Error('Formato richiesto: HOUNIGO-DAY/1 oppure /2, seguito dalla data.');
+  const header = lines.shift()?.match(/^HOUNIGO-DAY\/(1|2|3)\s+(\d{4}-\d{2}-\d{2})$/);
+  if (!header) throw new Error('Formato richiesto: HOUNIGO-DAY/1, /2 oppure /3, seguito dalla data.');
   const version = header[1];
   const date = header[2];
   const parsed = new Date(date + 'T00:00:00Z');
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) throw new Error('Data non valida.');
+  if (version === '3') {
+    const payload: unknown = JSON.parse(lines.join('\n'));
+    if (!Array.isArray(payload) || !payload.length || payload.length > 30) throw new Error('Inserisci da 1 a 30 modifiche.');
+    const rows: DayPlanRow[] = payload.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(k => !['category','target','changes'].includes(k))) throw new Error('Modifica non valida.');
+      const {category,target,changes}=item;
+      if (typeof category !== 'string' || !Object.prototype.hasOwnProperty.call(PATCH_FIELDS,category) || typeof target !== 'string' || !norm(target) || target.length>180 || !changes || typeof changes!=='object' || Array.isArray(changes)) throw new Error('Categoria, card o modifiche non valide.');
+      const allowed=PATCH_FIELDS[category as keyof typeof PATCH_FIELDS];
+      const entries=Object.entries(changes);
+      if (!entries.length || entries.length>12) throw new Error('Specificare da 1 a 12 campi.');
+      for (const [key,value] of entries) {
+        if (!allowed.includes(key) || typeof value!=='string' || !value.trim() || value.length>(key==='appendNotes'?500:180)) throw new Error('Campo non consentito o non valido: '+key);
+        if ((key==='date'||key==='endDate'||key==='arrivalDate'||key==='dropoffDate'||key==='checkIn'||key==='checkOut') && !validPatchDate(value)) throw new Error('Data non valida: '+key);
+        if ((key==='time'||key.endsWith('Time')||key==='orarioRitrovo'||key==='orarioInizio') && !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(value)) throw new Error('Orario non valido: '+key);
+        if (key==='timeStatus' && !['confermato','indicativo','non_specificato'].includes(value)) throw new Error('Stato orario non valido.');
+      }
+      const patch=Object.fromEntries(entries) as Record<string,string>;
+      return {category:category as DayPlanCategory,title:target.trim(),time:patch.time||patch.departureTime||patch.arrivalTime||patch.checkInTime||patch.checkOutTime||'',patch};
+    });
+    return {date,rows,patchMode:true};
+  }
   if (!lines.length || lines.length > 30) throw new Error('Inserisci da 1 a 30 tappe.');
   const seen = new Set<string>();
   const rows = lines.map(line => {
@@ -67,4 +88,19 @@ export function canConvertPlainStop(stop: Tappa): boolean {
   return Object.entries(stop).every(([key,value]) => allowed.has(key) || value === undefined || value === null || value === '' || value === false || (Array.isArray(value) && !value.length))
     && (!stop.sottocategoria || stop.sottocategoria === 'Tappa')
     && !(stop as Tappa & {_enriched?:boolean})._enriched;
+}
+
+const commonPatchFields = ['title','date','time','timeStatus','appendNotes'];
+const PATCH_FIELDS: Record<string,string[]> = {
+  tappa: commonPatchFields,
+  ristorante: commonPatchFields,
+  shopping: commonPatchFields,
+  attivita: [...commonPatchFields,'endDate','orarioRitrovo','orarioInizio'],
+  alloggio: ['title','checkIn','checkOut','checkInTime','checkOutTime','arrivalTime','timeStatus','appendNotes'],
+  trasporto: ['date','departureTime','arrivalDate','arrivalTime','dropoffDate','dropoffTime','timeStatus','appendNotes']
+};
+function validPatchDate(value:string):boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d=new Date(value+'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0,10)===value;
 }
