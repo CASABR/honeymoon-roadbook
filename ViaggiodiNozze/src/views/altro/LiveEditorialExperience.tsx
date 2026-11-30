@@ -1101,7 +1101,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </section>
           </div>
           <div className="min-w-0 lg:col-span-5 space-y-2.5">
-            <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} />
+            <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
                 <div className={`border-l-3 pl-3 py-0.5 rounded-r-xl transition ${isFreshGps ? 'border-[#FF6B5F] bg-[#FFF0ED]/20 dark:bg-slate-900/40' : isStaleGps ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-300 dark:border-slate-700'}`}>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
