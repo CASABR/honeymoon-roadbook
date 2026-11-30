@@ -351,7 +351,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
   };
 
-  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const photoSwipeStart = useRef<{ x: number; y: number } | null>(null);
   const [isGuideControlsOpen, setIsGuideControlsOpen] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
@@ -456,14 +456,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     return diaryUpdates.slice(start, start + PAGE_SIZE);
   }, [diaryUpdates, diaryPage]);
 
+  const isLightboxOpen = activeLightboxIndex !== null;
   useEffect(() => {
-    if (activeLightboxIndex === null && pendingUploadItems.length === 0) return;
+    if (!isLightboxOpen && pendingUploadItems.length === 0) return;
     const prevOverflow = typeof document !== 'undefined' ? document.body.style.overflow : '';
     if (typeof document !== 'undefined') {
       document.body.style.overflow = 'hidden';
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (activeLightboxIndex === null) return;
+      if (!isLightboxOpen || (event.target instanceof HTMLElement && event.target.closest('input, textarea, [contenteditable=true]'))) return;
       if (event.key === 'Escape') setActiveLightboxIndex(null);
       if (event.key === 'ArrowLeft') setActiveLightboxIndex(index => index !== null && index > 0 ? index - 1 : index);
       if (event.key === 'ArrowRight') setActiveLightboxIndex(index => index !== null && index < displayPhotos.length - 1 ? index + 1 : index);
@@ -475,7 +476,22 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         document.body.style.overflow = prevOverflow;
       }
     };
-  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length]);
+  }, [isLightboxOpen, displayPhotos.length, pendingUploadItems.length]);
+
+  const previousPhotoUrl = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex - 1]?.url : undefined;
+  const nextPhotoUrl = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex + 1]?.url : undefined;
+  // Keep just the adjacent images warm, never fetch the full gallery at once.
+  useEffect(() => {
+    const urls = [...new Set([previousPhotoUrl, nextPhotoUrl].filter((url): url is string => Boolean(url)))];
+    const images = urls.map(url => {
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = url;
+      void image.decode?.().catch(() => {});
+      return image;
+    });
+    return () => { images.length = 0; };
+  }, [previousPhotoUrl, nextPhotoUrl]);
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
   const activeLightboxPhotoId = activeLightboxPhoto?.id || null;
@@ -1789,20 +1805,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {activeLightboxIndex !== null && displayPhotos[activeLightboxIndex] && typeof document !== 'undefined' && createPortal(
         <div
-          className="app-lightbox-overlay fixed inset-0 z-[9999] flex flex-col justify-between bg-black/95 backdrop-blur-md text-white select-none"
+          className="app-lightbox-overlay fixed inset-0 z-[9999] flex flex-col justify-between bg-black text-white select-none"
           role="dialog"
           aria-modal="true"
           aria-label="Foto a schermo intero"
           data-swipe-navigation="ignore"
           onClick={() => setActiveLightboxIndex(null)}
-          onTouchStart={event => setTouchStartX(event.touches[0].clientX)}
-          onTouchEnd={event => {
-            if (touchStartX === null) return;
-            const distance = event.changedTouches[0].clientX - touchStartX;
-            if (distance > 45 && activeLightboxIndex > 0) setActiveLightboxIndex(activeLightboxIndex - 1);
-            if (distance < -45 && activeLightboxIndex < displayPhotos.length - 1) setActiveLightboxIndex(activeLightboxIndex + 1);
-            setTouchStartX(null);
-          }}
         >
           <div className="relative z-10 flex shrink-0 items-center justify-between" onClick={event => event.stopPropagation()}>
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold tabular-nums">{activeLightboxIndex + 1} / {displayPhotos.length}</span>
@@ -1828,7 +1836,26 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </div>
           </div>
 
-          <div className="relative my-2 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden">
+          <div
+            className="relative my-2 flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden touch-pan-y"
+            onTouchStart={event => {
+              const touch = event.touches[0];
+              photoSwipeStart.current = event.touches.length === 1 && touch
+                ? { x: touch.clientX, y: touch.clientY } : null;
+            }}
+            onTouchCancel={() => { photoSwipeStart.current = null; }}
+            onTouchEnd={event => {
+              const start = photoSwipeStart.current;
+              photoSwipeStart.current = null;
+              const touch = event.changedTouches[0];
+              if (!start || !touch || event.touches.length !== 0) return;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) < 30 || Math.abs(dx) <= Math.abs(dy) * 1.3) return;
+              setActiveLightboxIndex(index => index === null ? index
+                : Math.max(0, Math.min(displayPhotos.length - 1, index + (dx < 0 ? 1 : -1))));
+            }}
+          >
             <button
               type="button"
               disabled={activeLightboxIndex === 0}
@@ -1845,8 +1872,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <img
               src={displayPhotos[activeLightboxIndex].url}
               alt={displayPhotos[activeLightboxIndex].caption || 'Foto del viaggio'}
+              decoding="async"
+              loading="eager"
+              draggable={false}
               onClick={event => event.stopPropagation()}
-              className="block h-auto w-auto max-h-[calc(100dvh-19rem)] max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-8rem)] mx-auto my-auto object-contain rounded-xl shadow-2xl"
+              className="block h-auto w-auto max-h-[calc(100dvh-19rem)] max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-8rem)] mx-auto my-auto object-contain rounded-xl"
             />
 
             <button
