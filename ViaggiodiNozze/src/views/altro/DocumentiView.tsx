@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TravelDocument } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
@@ -8,7 +8,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import SwipeToDelete from '../../components/common/SwipeToDelete';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { formatDateIT } from '../../utils/tripDates';
-import { openAttachmentInNewTab } from '../../utils/fileAttachment';
+import { openAttachmentInNewTab, processFileForAttachment, IMAGE_OR_PDF_FILE_ACCEPT } from '../../utils/fileAttachment';
 import {
   openDriveUrlSafely,
   getGooglePickerConfigStatus,
@@ -105,6 +105,17 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const [documents, setDocuments] = useState<TravelDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedFilter, setSelectedFilter] = useState<DocCategory | 'tutti'>('tutti');
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const importBusyRef = useRef(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importFeedback, setImportFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const importIdentity = useRef({ canEdit, activeTripId, currentUid });
+  importIdentity.current = { canEdit, activeTripId, currentUid };
+  const importMounted = useRef(false);
+  useEffect(() => {
+    importMounted.current = true;
+    return () => { importMounted.current = false; };
+  }, []);
   
   // Cartella Preferita Google Drive
   const [favoriteFolder, setFavoriteFolder] = useState<GoogleDriveFavoriteFolder | null>(() =>
@@ -171,6 +182,54 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
     window.addEventListener('roadbook_data_mutated', handleDataMutated);
     return () => window.removeEventListener('roadbook_data_mutated', handleDataMutated);
   }, [loadDocs]);
+
+  const handleImportFiles = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!canEdit || !files.length || importBusyRef.current) return;
+    importBusyRef.current = true;
+    setIsImporting(true);
+    setImportFeedback(null);
+    const category: DocCategory = selectedFilter === 'tutti' ? 'altro' : selectedFilter;
+    const sameSession = () => importMounted.current && importIdentity.current.canEdit
+      && importIdentity.current.activeTripId === activeTripId
+      && importIdentity.current.currentUid === currentUid
+      && (getTripConfig()?.id || '0000') === activeTripId;
+    let saved = 0;
+    const errors: string[] = [];
+    try {
+      for (const file of files) {
+        if (!sameSession()) break;
+        try {
+          const attachment = await processFileForAttachment(file);
+          if (!sameSession()) break;
+          const doc: TravelDocument = {
+            id: 'doc_import_' + attachment.id,
+            category,
+            title: file.name.replace(/\.[^.]+$/, '').trim() || file.name,
+            status: 'In attesa',
+            attachments: [attachment],
+            updatedAt: new Date().toISOString()
+          };
+          await storageService.saveDocument(doc);
+          saved += 1;
+        } catch (err) {
+          errors.push(file.name + ': ' + (err instanceof Error ? err.message : 'Importazione non riuscita.'));
+        }
+      }
+      if (sameSession()) {
+        const skipped = files.length - saved - errors.length;
+        setImportFeedback({
+          text: saved + ' di ' + files.length + ' documenti importati. ' + errors.join(' ') + (skipped ? ' Importazione interrotta.' : ''),
+          error: errors.length > 0 || skipped > 0
+        });
+        await loadDocs();
+      }
+    } finally {
+      importBusyRef.current = false;
+      if (importMounted.current) setIsImporting(false);
+    }
+  };
 
   const handleSelectPresetClick = (preset: CategoryPreset) => {
     setSelectedPreset(preset);
@@ -364,6 +423,19 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
               <span className="text-sm font-black">+</span>
               <span className="truncate">Nuovo Documento</span>
             </button>
+            <input ref={importInputRef} type="file" accept={IMAGE_OR_PDF_FILE_ACCEPT + ',.pdf'} multiple hidden onChange={handleImportFiles} />
+            <button
+              type="button"
+              disabled={isImporting}
+              onClick={() => importInputRef.current?.click()}
+              className="sm:col-span-2 w-full rounded-2xl border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-2.5 text-xs font-bold text-indigo-800 dark:text-indigo-200 disabled:opacity-50"
+            >
+              {isImporting ? 'Importazione in corso…' : 'Importa documenti dal dispositivo'}
+            </button>
+            <p className="sm:col-span-2 text-[11px] text-slate-500 dark:text-slate-400">
+              Seleziona uno o più PDF o immagini. Categoria: {selectedFilter === 'tutti' ? 'Altro / Ricevute' : CATEGORY_PRESETS.find(p => p.id === selectedFilter)?.label}.
+            </p>
+            {importFeedback && <p role="status" className={`sm:col-span-2 text-xs ${importFeedback.error ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{importFeedback.text}</p>}
           </div>
         )}
       </header>
