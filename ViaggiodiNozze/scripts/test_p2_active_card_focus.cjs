@@ -59,6 +59,21 @@ function runUnitTests() {
   let passed = 0;
   const check = (name, fn) => { fn(); passed += 1; console.log(`[PASS ${passed}] ${name}`); };
 
+  check('LIVE: scheduled flight is highlighted only within 60 minutes, across midnight and time zones', () => {
+    const { findImminentFlight } = loadTsGraph('src/utils/liveFlightHighlight.ts');
+    const departure = Date.parse('2026-12-01T01:00:00+08:00');
+    const flight = { id: 'flight', type: 'volo', departureUtcMs: departure };
+    const train = { id: 'train', type: 'treno', departureUtcMs: departure - 120000 };
+    const later = { id: 'later', type: 'volo', departureUtcMs: departure + 600000 };
+    assert.equal(findImminentFlight([flight], departure - 3600001), null);
+    assert.equal(findImminentFlight([train, later, flight], departure - 3600000)?.id, 'flight');
+    assert.equal(findImminentFlight([flight], departure - 1)?.id, 'flight');
+    assert.equal(findImminentFlight([flight], departure), null);
+    assert.equal(findImminentFlight([train], departure - 600000), null);
+    assert.equal(findImminentFlight([{ ...flight, departureUtcMs: NaN }], departure - 600000), null);
+    assert.equal(findImminentFlight([flight], NaN), null);
+  });
+
   check('1. Prima dell inizio viaggio: nessun salto ne evidenziazione', () => {
     const res = focus.resolveTripActiveCard(
       [{ id: 'a1', type: 'attivita', time: '09:00', timeStatus: 'confermato', title: 'Test', location: 'MXP', categoryOrType: 'visita' }],
