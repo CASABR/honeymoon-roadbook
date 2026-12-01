@@ -42,7 +42,7 @@ async function run() {
     ({ deriveLiveIntelligence } = await vite.ssrLoadModule('/src/utils/liveIntelligenceHelper.ts'));
     ({ groupLiveThreads } = await vite.ssrLoadModule('/src/utils/liveThreads.ts'));
 
-    const { recoverGuestModuleFailure } = await vite.ssrLoadModule('/src/utils/lazyWithRetry.ts');
+    const { recoverGuestModuleFailure } = await vite.ssrLoadModule('/src/utils/guestModuleRecovery.ts');
     const originalGlobals = Object.fromEntries(['window','navigator','sessionStorage'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis,k)]));
     try {
       const storage = new Map();

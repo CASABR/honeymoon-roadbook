@@ -1,6 +1,6 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
-import { recoverGuestModuleFailure } from '../utils/lazyWithRetry';
+import { recoverGuestModuleFailure } from '../utils/guestModuleRecovery';
 
 interface Props {
   children: ReactNode;
