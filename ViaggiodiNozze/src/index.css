@@ -2189,3 +2189,7 @@ html.dark .flight-front-spec-icon { color:#7dd3fc; }
 /* Duplication is a desktop organization tool, never a touch-travel action. */
 .app-native-mobile .hounigo-ds-duplicate-icon, .app-forced-mobile .hounigo-ds-duplicate-icon, .app-tablet-view .hounigo-ds-duplicate-icon { display: none !important; }
 [data-testid="flight-onward-connection"] { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+
+/* LIVE guest-only safe area: avoid map tiles showing through the status bar. */
+.live-guest-safe-mask { position: fixed; inset: 0 0 auto; height: var(--app-safe-top); background: var(--bg-app); z-index: 45; pointer-events: none; }
+.live-guest-content { animation: none; }

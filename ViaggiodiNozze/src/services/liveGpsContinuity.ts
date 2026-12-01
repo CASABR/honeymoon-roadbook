@@ -985,7 +985,23 @@ function acquireCoordinator(
     window.addEventListener(LIVE_GPS_CONTINUITY_SYNC_EVENT, handleForegroundOrOnline);
   }
 
+  const foregroundWatchdog = typeof window !== 'undefined' ? window.setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    const state = continuityState;
+    const lease = state.remoteGpsLease;
+    const flags = readSharingFlags(tripId);
+    if (state.tripId !== tripId || state.currentUid !== currentUid || !flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped) return;
+    if (lease?.status !== 'active' || lease.holderUid !== currentUid || lease.holderDeviceId !== liveGpsService.getDeviceId()) return;
+    if (Date.now() - Math.max(state.lastPublishedAt, lastResumeAttemptAt) < 120_000) return;
+    // On iOS a revoked or prompt-state permission must never be retried in a timer.
+    void queryRawBrowserGeolocationPermission().then(permission => {
+      if (permission !== 'granted' || activeCoordinator?.key !== key || document.visibilityState !== 'visible') return;
+      void resumeLiveGpsIfEligible();
+    });
+  }, 60_000) : null;
+
   const cleanup = () => {
+    if (foregroundWatchdog !== null) window.clearInterval(foregroundWatchdog);
     unsubscribeLease();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', handleForegroundOrOnline);
