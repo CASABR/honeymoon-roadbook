@@ -361,6 +361,36 @@ async function run() {
     };
 
     const origin = 'https://casabr.github.io';
+
+    // Exercise the new endpoint directly with a synthetic verified editor identity.
+    const { handleLivePhotoRequest } = await import(pathToFileURL(path.join(root,'cloudflare/houniai-worker/src/livePhotos.js')).href);
+    const planNow = Date.now();
+    const owner = 'synthetic-owner';
+    const jwtFor = uid => 'x.'+Buffer.from(JSON.stringify({sub:uid,aud:'test-proj',iss:'https://securetoken.google.com/test-proj',firebase:{sign_in_provider:'password'}})).toString('base64url')+'.x';
+    const testSecurity = {
+      verifyFirebaseIdentity: async token => JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).sub,
+      assertEditor: async () => true,
+      getServiceAccountToken: async () => 'synthetic-token',
+      getFirestoreDocument: async path => path.startsWith('trips/') ? {fields:{ownerUid:{stringValue:owner}}} : {fields:{status:{stringValue:'in_corso'}}},
+    };
+    const planUrl='https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/0000/next-plan';
+    const planPayload={date:new Date(planNow).toISOString().slice(0,10),expiresAt:planNow+3600000,items:[
+      {title:'Tappa già iniziata',kind:'Tappa',time:'07:00',startAt:planNow-1000,approximate:true},
+      {title:'Prossima visita',kind:'Attività',time:'09:00',startAt:planNow+60000,approximate:false},
+      {title:'Seconda visita',kind:'Attività',time:'10:00',startAt:planNow+120000,approximate:false}
+    ]};
+    const postPlan=(payload,uid=owner,url=planUrl)=>handleLivePhotoRequest(new Request(url,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+jwtFor(uid),'Content-Type':'application/json','CF-Connecting-IP':'10.0.0.1'},body:JSON.stringify(payload)}),env,testSecurity);
+    assert.equal((await postPlan(planPayload,'synthetic-copilot')).status,403);
+    assert.equal((await postPlan({...planPayload,privateNote:'secret'})).status,400);
+    assert.equal((await postPlan(planPayload,owner,planUrl.replace('/0000/','/synth_trip/'))).status,403);
+    assert.equal((await postPlan(planPayload)).status,200);
+    const readPlan=await handleLivePhotoRequest(new Request(planUrl,{headers:{Origin:origin,'CF-Connecting-IP':'10.0.0.2'}}),env,testSecurity);
+    const publicPlan=await readPlan.json();
+    assert.equal(publicPlan.next.title,'Prossima visita');
+    assert.equal(publicPlan.items,undefined);
+    assert.doesNotMatch(JSON.stringify(publicPlan),/Seconda visita|Tappa già iniziata/);
+    console.log('✓ [PASS] Next-plan endpoint owner-only, master-trip-only, whitelisted, returns only next appointment');
+
     for (const ep of ['reactions', 'guest-messages', 'comments']) {
       const optRes = await handleRequest(new Request(`https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/${ep}`, {
         method: 'OPTIONS',
