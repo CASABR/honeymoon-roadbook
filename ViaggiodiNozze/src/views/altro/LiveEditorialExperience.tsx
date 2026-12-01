@@ -1027,9 +1027,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
               {!props.isExternal && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
                 <div data-testid="live-gps-recovery" className="mb-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
-                  <p className="text-xs font-bold text-[#172033] dark:text-white">Il permesso di posizione non attiva da solo la condivisione LIVE.</p>
+                  <p className="text-xs font-bold text-[#172033] dark:text-white">{isLeasePaused ? 'Condivisione in pausa.' : isLeaseStopped ? 'Condivisione interrotta.' : isLeaseActive || isStaleGps ? 'Segnale non recente. Il GPS prova a riprendere automaticamente con l’app aperta.' : 'Attiva la condivisione una sola volta per aggiornare automaticamente il LIVE.'}</p>
                   <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40">
-                    {props.isDetectingGps ? 'Acquisizione GPS…' : isLeasePaused ? 'Riprendi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS' : 'Condividi GPS'}
+                    {props.isDetectingGps ? 'Acquisizione GPS…' : isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                   </button>
                   {!isOnline && <p role="status" className="mt-1 text-xs text-slate-500">Connessione assente: riprova quando sei online.</p>}
                   {props.gpsError && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700 dark:text-rose-300">{props.gpsError}</p>}
@@ -1741,7 +1741,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </p>
                   <p className={`flex items-center gap-2 text-sm font-extrabold ${gpsVisualState.tone}`}>
                     <span className={`h-2 w-2 rounded-full ${gpsVisualState.dot}`} />
-                    {isLeaseActive ? `Ora ${currentGuideName} condivide la posizione` : gpsVisualState.label}
+                    {isFreshGps ? `Ora ${currentGuideName} condivide la posizione` : gpsVisualState.label}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
                     Organizzatore: <strong>{props.ownerName || 'Organizzatore'}</strong> · Guida: <strong>{currentGuideName}</strong>
@@ -1756,7 +1756,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <div className="flex flex-wrap gap-2">
                   {(props.isOwner || props.isDesignatedGuide) && (
                     <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || !isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">
-                      {permissionDenied || isLeaseExpired || isLeaseActive ? 'Aggiorna GPS' : 'Condividi GPS'}
+                      {isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : permissionDenied || isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                     </button>
                   )}
                   {isLeaseActive && (props.isGpsHolder || props.isDesignatedGuide) && (
@@ -1782,7 +1782,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               {props.gpsFeedback && <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300" role="status">✓ {props.gpsFeedback}</p>}
               {props.gpsError && <p className="mt-2 text-xs font-semibold text-rose-700 dark:text-rose-300" role="alert">{props.gpsError}</p>}
               <p className="mt-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                ℹ️ Su iPhone/PWA il GPS si aggiorna ad app aperta.
+                Aggiornamento automatico ad app aperta. Il pulsante forza un nuovo rilevamento; iOS può sospendere il GPS a schermo bloccato.
               </p>
               <button type="button" onClick={() => setIsGuideControlsOpen(open => !open)} className="mt-2 min-h-9 text-xs font-bold text-slate-600 underline underline-offset-4 dark:text-slate-300 cursor-pointer" aria-expanded={isGuideControlsOpen}>Delega guida GPS {isGuideControlsOpen ? '−' : '+'}</button>
 
