@@ -1,7 +1,7 @@
 {
   "action": "deploy",
-  "ref": "05d79044b422abd1a8a4022cd7a272646d7ddb9e",
+  "ref": "3af9ea163f9b9fb963de04a97b86642cef4396ae",
   "confirm": "CONFERMA",
-  "requestId": "live-guest-compact-20261201-05d79044",
+  "requestId": "live-owner-guest-separation-20261201-3af9ea16",
   "requestedBy": "CASABR"
 }
