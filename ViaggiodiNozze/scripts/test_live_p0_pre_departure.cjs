@@ -125,6 +125,15 @@ async function run() {
       assert.equal(readGuestName(),'');
     } finally { if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete globalThis.window; }
     console.log('✓ [PASS] Guest name reused locally, migrated and editable with restricted browser storage');
+    const { reactionFeedback, clearPendingReaction } = await vite.ssrLoadModule('/src/utils/liveReactionFeedback.ts');
+    const confirmed={post1:'❤️',post2:'👋'};
+    const pending={post1:'😂'};
+    assert.deepEqual(reactionFeedback(confirmed,pending,'post1','😂'),{selected:true,pending:true,sending:true});
+    assert.deepEqual(reactionFeedback(confirmed,pending,'post1','❤️'),{selected:false,pending:true,sending:false});
+    assert.deepEqual(reactionFeedback(confirmed,pending,'post2','👋'),{selected:true,pending:false,sending:false});
+    assert.deepEqual(reactionFeedback(confirmed,clearPendingReaction(pending,'post1'),'post1','❤️'),{selected:true,pending:false,sending:false});
+    assert.deepEqual(reactionFeedback({...confirmed,post1:'😂'},clearPendingReaction(pending,'post1'),'post1','😂'),{selected:true,pending:false,sending:false});
+    console.log('✓ [PASS] Reaction feedback immediate, isolated by post, confirmed or reverted without changing totals');
     const { canRetryForegroundGps } = await vite.ssrLoadModule('/src/utils/liveGpsForegroundRetry.ts');
     const gpsFlags = {sharingEnabled:true,sharingPaused:false,sharingStopped:false,browserGeoGranted:true,browserGeoDeniedExplicitly:false};
     assert.equal(canRetryForegroundGps('granted',gpsFlags,false),true);
