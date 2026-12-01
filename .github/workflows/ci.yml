@@ -102,3 +102,61 @@ jobs:
       - name: Test - Card attiva e cambio giornata locale (unitari)
         working-directory: ViaggiodiNozze
         run: node scripts/test_p2_active_card_focus.cjs --unit-only
+
+
+      - name: QA - LIVE offline queue and durability
+        if: ${{ !cancelled() }}
+        working-directory: ViaggiodiNozze
+        run: |
+          node scripts/test_live_offline_queue.cjs
+          node scripts/test_offline_queue_durability.cjs
+
+      - name: QA - Photo reliability and deep links
+        if: ${{ !cancelled() }}
+        working-directory: ViaggiodiNozze
+        run: |
+          node scripts/test_live_photo_reliability.cjs
+          node scripts/test_live_replies_and_push.cjs
+
+      - name: QA - Guest browser four tabs (isolated)
+        if: ${{ !cancelled() }}
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_4tabs_e2e_synthetic.cjs
+
+      - name: QA - Owner and Copilot sync using local emulator
+        if: ${{ !cancelled() }}
+        working-directory: ViaggiodiNozze
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/hounigo-qa"
+          curl --fail --silent --show-error --location --max-time 90 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.22.0.jar -o "$RUNNER_TEMP/hounigo-qa/firestore.jar"
+          HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/hounigo-qa/firestore.jar" node scripts/test_sync_automatica_due_client_live.cjs
+
+      - name: QA - Published guest service read only
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const origin='https://casabr.github.io';
+          const base=origin+'/honeymoon-roadbook/';
+          const worker='https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/0000/';
+          const options={cache:'no-store',signal:AbortSignal.timeout(20000),headers:{Origin:origin}};
+          const page=await fetch(base,options);
+          assert.equal(page.status,200);
+          const html=await page.text();
+          const entry=html.match(/<script[^>]+src="([^"]+\.js)"[^>]*>/);
+          assert.ok(entry,'Published JavaScript entry');
+          const asset=await fetch(new URL(entry[1],base),options);
+          assert.equal(asset.status,200);
+          console.log('PASS published page and entry module accessible');
+          const guest=await fetch(worker+'guest-messages',options);
+          assert.equal(guest.status,200);
+          assert.ok(Array.isArray((await guest.json()).messages));
+          console.log('PASS public guestbook accessible');
+          const plan=await fetch(worker+'next-plan',options);
+          assert.equal(plan.status,200);
+          const data=await plan.json();
+          assert.equal(typeof data.available,'boolean');
+          assert.equal(data.items,undefined);
+          console.log('PASS public next-plan endpoint; plan available='+data.available+'; next present='+Boolean(data.next));
+          NODE
