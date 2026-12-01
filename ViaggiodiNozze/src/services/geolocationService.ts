@@ -252,7 +252,15 @@ export async function updateRealLocation(options?: PositionOptions): Promise<Geo
   const lng = pos.coords.longitude;
   const accuracy = pos.coords.accuracy;
 
-  const geo = await reverseGeocode(lat, lng);
+  // A slow/unreachable reverse-geocoder must not prevent a valid GPS fix from being shared.
+  let geoTimeout: ReturnType<typeof setTimeout> | undefined;
+  const fallbackGeo = { city: '', country: '', countryCode: '', displayName: `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+  const geo = await Promise.race([
+    reverseGeocode(lat, lng),
+    new Promise<typeof fallbackGeo>(resolve => {
+      geoTimeout = setTimeout(() => resolve(fallbackGeo), 2500);
+    })
+  ]).finally(() => { if (geoTimeout !== undefined) clearTimeout(geoTimeout); });
   const timeZone = getTimezoneFromCoordinates(lat, lng, geo.countryCode);
 
   const state: GeolocationState = {
