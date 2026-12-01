@@ -1,5 +1,6 @@
 import { isTaskTappa, getTaskLink } from '../../utils/taskTappa';
 import { useState } from 'react';
+import ShareItineraryCard from '../common/ShareItineraryCard';
 import type { TimelineItem, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import { Handshake, Copy, Check, ExternalLink } from 'lucide-react';
@@ -765,6 +766,8 @@ export default function TimelineItemDetailModal({
 
         {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} />}
 
+        {canEdit && !isExternalLiveView && <ShareItineraryCard title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
+
         {/* ─── 7. AZIONI DISPONIBILI ─── */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800 gap-2 flex-wrap">
           <div className="flex items-center gap-2">
@@ -801,43 +804,6 @@ export default function TimelineItemDetailModal({
           </div>
 
           <div className="flex items-center gap-2">
-            {canEdit && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const { liveService } = await import('../../services/liveService');
-                    const { getTripConfig } = await import('../../utils/tripConfig');
-                    const tripId = getTripConfig()?.id;
-                    if (!tripId) {
-                      alert('Viaggio non configurato.');
-                      return;
-                    }
-
-                    const title = isAttivita ? `Iniziata attività: ${item.title}` :
-                                  isTrasporto ? `In viaggio verso ${item.title}` :
-                                  isTappa ? `Arrivati a ${item.title}` :
-                                  isShopping ? `Shopping time: ${item.title}` :
-                                  isAlloggio ? `Check-in: ${item.title}` :
-                                  `A tavola: ${item.title}`;
-
-                    await liveService.publishToLive(tripId, {
-                      title,
-                      text: 'Aggiornamento dal diario di viaggio',
-                      locationName: mapTarget
-                    });
-                    alert('Pubblicato con successo in Live! 📡');
-                  } catch (err) {
-                    alert('Errore durante la pubblicazione: ' + (err as Error).message);
-                  }
-                }}
-                className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-rose-500 to-amber-500 hover:opacity-90 shadow-md shadow-rose-500/20 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
-                title="Condividi in Live"
-              >
-                <span>📡 Condividi in Live</span>
-              </button>
-            )}
-
             {canEdit && onDuplicate && (
               <button
                 type="button"

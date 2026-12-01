@@ -1172,6 +1172,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
+          liveShare={initialData ? { title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Attività'}
         submittingLabel="Salvataggio in corso..."
