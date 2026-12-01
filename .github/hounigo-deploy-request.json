@@ -1,10 +1,7 @@
 {
-  "$schema": "./hounigo-deploy-request.schema.json",
-  "requestId": "release-1.7.58-live-flight-20261201",
-  "requestedAt": "2026-12-01T00:35:53+08:00",
-  "requestedBy": "CASABR",
   "action": "deploy",
-  "ref": "56cef0dc27f1865b81520190bce6a2bcbe052540",
+  "ref": "342cf177bb416841d79518b331d2e707ce176c13",
   "confirm": "CONFERMA",
-  "note": "PR #32 CI successful; version-only metadata changes verified; publish isolated flight highlight."
+  "requestId": "live-gps-recovery-20261201-342cf177",
+  "requestedBy": "CASABR"
 }
