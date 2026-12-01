@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import { readGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
   toPublicUpcomingTransportTokens,
@@ -426,7 +427,7 @@ export const liveService = {
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updateId, type, visitorId }),
+      body: JSON.stringify({ updateId, type, visitorId, authorName: readGuestName() }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -436,6 +437,17 @@ export const liveService = {
       reactionCounts: body?.reactionCounts && typeof body.reactionCounts === 'object' ? body.reactionCounts : undefined,
       selected: type,
     };
+  },
+
+  async getReactionNames(tripId: string, updateId: string, type: string): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous) throw new Error('Accesso riservato agli organizzatori.');
+    const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
+    const token = await user.getIdToken();
+    const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type}),cache:'no-store'});
+    const body = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(body?.error || 'Impossibile leggere le reazioni.');
+    return {names:Array.isArray(body.names)?body.names.filter((r: any)=>typeof r?.name==='string'&&typeof r?.source==='string'):[],truncated:body.truncated===true};
   },
 
   /**

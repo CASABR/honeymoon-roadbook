@@ -329,6 +329,7 @@ async function run() {
       const [docPath, query] = u.slice(prefix.length).split('?');
       const method = (init.method || 'GET').toUpperCase();
       if (method === 'GET') {
+        if (docPath.endsWith('/reactions')) return new Response(JSON.stringify({documents:[...fsStore.entries()].filter(([k])=>k.startsWith(docPath+'/')).map(([name,value])=>({name,...value}))}),{status:200});
         const doc = fsStore.get(docPath);
         return doc ? new Response(JSON.stringify({ name: docPath, ...doc }), { status: 200 }) : new Response('{}', { status: 404 });
       }
@@ -449,11 +450,25 @@ async function run() {
     const r2 = await handleRequest(new Request('https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reactions', {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '5.6.7.8' },
-      body: JSON.stringify({ updateId: 'upd_1', type: '❤️', visitorId: 'vis_session_2' }),
+      body: JSON.stringify({ updateId: 'upd_1', type: '❤️', visitorId: 'vis_session_2', authorName: 'Paolo' }),
     }), env);
     assert.equal(r2.status, 200);
     const r2Body = await r2.json();
     assert.equal(r2Body.reactionCounts['❤️'], 2);
+    assert.equal(fsStore.get('live_feeds/synth_trip/updates/upd_1/reactions/vis_session_2').fields.authorName.stringValue,'Paolo');
+    const detailsUrl='https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reaction-details';
+    const makeDetails=(uid)=>new Request(detailsUrl,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(uid?{Authorization:'Bearer '+jwtFor(uid)}:{})},body:JSON.stringify({updateId:'upd_1',type:'❤️'})});
+    const detailsSecurity={...testSecurity,assertEditor:async uid=>uid==='synthetic-owner',getFirestoreDocument:async p=>fsStore.get(p)||null};
+    assert.equal((await handleLivePhotoRequest(makeDetails(null),env,detailsSecurity)).status,401);
+    assert.equal((await handleLivePhotoRequest(makeDetails('synthetic-viewer'),env,detailsSecurity)).status,403);
+    const details=await handleLivePhotoRequest(makeDetails('synthetic-owner'),env,detailsSecurity);
+    assert.equal(details.status,200);
+    const detailsBody=await details.json();
+    assert.ok(detailsBody.names.some(r=>r.name==='Paolo'&&r.source==='declared'));
+    assert.ok(detailsBody.names.some(r=>r.source==='anonymous'));
+    assert.doesNotMatch(JSON.stringify(detailsBody),/vis_session/);
+    console.log('✓ [PASS] Reaction names protected by editor authorization; anonymous and named reactions separated');
+
     assert.equal(fsStore.get('live_feeds/synth_trip/updates/upd_1').fields.reactionCounts.mapValue.fields['❤️'].integerValue, '2');
 
     // POST guest message + verify persisted doc

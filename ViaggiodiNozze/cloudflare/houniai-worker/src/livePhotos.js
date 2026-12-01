@@ -286,7 +286,7 @@ export async function handleLivePhotoRequest(request, env, security) {
     const isCommentGet = request.method === 'GET' && id === 'comments' && !action;
     const isGuestMessageModerationPath = id === 'guest-messages' && action === 'moderate';
     const isGuestMessageGet = request.method === 'GET' && id === 'guest-messages' && !action;
-    const isPublicEndpoint = ((id === 'comments' || id === 'reactions' || id === 'guest-messages' || id === 'last-location' || id === 'planned-location' || id === 'next-plan') && !action) || isGuestMessageModerationPath || isCommentModerationPath;
+    const isPublicEndpoint = ((id === 'comments' || id === 'reactions' || id === 'guest-messages' || id === 'last-location' || id === 'planned-location' || id === 'next-plan' || id === 'reaction-details') && !action) || isGuestMessageModerationPath || isCommentModerationPath;
     const isLastLocationGet = request.method === 'GET' && id === 'last-location' && !action;
     const resolveMutationId = async (prefix, actorUid, clientMutationId, scope) => {
       if (clientMutationId == null) return prefix + crypto.randomUUID().replace(/-/g, '');
@@ -505,8 +505,10 @@ export async function handleLivePhotoRequest(request, env, security) {
         throw error(404, 'Aggiornamento pubblico non trovato.');
       }
       let prevType = null;
+      const cleanName = typeof body?.authorName === 'string' ? body.authorName.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,40) : '';
       const existingReaction = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}/reactions/${encodeURIComponent(visitorId)}`, saToken, env);
-      if (existingReaction?.fields) prevType = readFirestoreFields(existingReaction.fields).type || null;
+      const existingReactionData = readFirestoreFields(existingReaction?.fields || {});
+      if (existingReaction?.fields) prevType = existingReactionData.type || null;
       const currentCounts = updateData.reactionCounts && typeof updateData.reactionCounts === 'object' ? updateData.reactionCounts : {};
       const nextCounts = {};
       for (const emoji of ALLOWED_REACTIONS) {
@@ -514,6 +516,11 @@ export async function handleLivePhotoRequest(request, env, security) {
         nextCounts[emoji] = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
       }
       if (prevType === type) {
+        if (cleanName && cleanName !== existingReactionData.authorName) {
+          const nameUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}/reactions/${encodeURIComponent(visitorId)}?updateMask.fieldPaths=authorName`;
+          const nameRes = await fetch(nameUrl, {method:'PATCH',headers:{Authorization:`Bearer ${saToken}`,'Content-Type':'application/json'},body:JSON.stringify({fields:{authorName:{stringValue:cleanName}}})});
+          if (!nameRes.ok) await throwFirestoreWriteError(nameRes,'reaction-name',env);
+        }
         return reply(200, { reactionCounts: nextCounts, selected: type, unchanged: true });
       }
       if (prevType && ALLOWED_REACTIONS.includes(prevType) && nextCounts[prevType] > 0) {
@@ -529,7 +536,8 @@ export async function handleLivePhotoRequest(request, env, security) {
           fields: {
             type: { stringValue: type },
             visitorId: { stringValue: visitorId },
-            timestamp: { integerValue: String(now) }
+            timestamp: { integerValue: String(now) },
+            ...(cleanName ? {authorName:{stringValue:cleanName}} : {})
           }
         })
       });
@@ -620,6 +628,50 @@ export async function handleLivePhotoRequest(request, env, security) {
     } catch { throw error(401, 'Sessione Firebase non valida o anonima.'); }
     await gate(database, `mutation:${Math.floor(now / 60000)}:${await hashIdentity(uid)}`, 10, now + 120000);
     if (!await security.assertEditor(uid, tripId, token, env)) throw error(403, 'Solo Owner e Copilota possono pubblicare o rimuovere foto.');
+    if (id === 'reaction-details' && !action && request.method === 'POST') {
+      // The generic mutation path above has already verified a non-anonymous editor.
+      const raw = await request.text();
+      if (raw.length > 512) throw error(400,'Richiesta non valida.');
+      let data;try {data=JSON.parse(raw);} catch {throw error(400,'Richiesta non valida.');}
+      const updateId=validateTripId(data?.updateId);
+      const emoji=data?.type;
+      if(!updateId||!['❤️','😍','😂','👋'].includes(emoji)) throw error(400,'Reazione non valida.');
+      const saToken=await security.getServiceAccountToken(env);
+      const feed=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`,saToken,env);
+      const post=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}`,saToken,env);
+      if(!feed?.fields||readFirestoreFields(feed.fields).deleted===true||readFirestoreFields(feed.fields).status==='disabled'||!post?.fields||readFirestoreFields(post.fields).deleted===true||readFirestoreFields(post.fields).publicSchemaVersion!==2) throw error(404,'Post non disponibile.');
+      const url=`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}/reactions`;
+      const rows=[];let pageToken='';
+      for(let page=0;page<4;page++){
+        const query=new URLSearchParams({pageSize:'100'});
+        if(pageToken)query.set('pageToken',pageToken);
+        const res=await fetch(url+'?'+query,{headers:{Authorization:'Bearer '+saToken}});
+        if(!res.ok)throw error(503,'Elenco reazioni non disponibile.');
+        const body=await res.json();
+        for(const doc of body.documents||[]) {
+          const row=readFirestoreFields(doc.fields||{});
+          if(row.type===emoji)rows.push(row);
+        }
+        pageToken=typeof body.nextPageToken==='string'?body.nextPageToken:'';
+        if(!pageToken)break;
+      }
+      const clean = value => typeof value==='string'?value.replace(/<[^>]*>/g,'').trim().slice(0,40):'';
+      const missing = [...new Set(rows.filter(r=>!clean(r.authorName)&&typeof r.visitorId==='string'&&/^[A-Za-z0-9_-]{4,128}$/.test(r.visitorId)).map(r=>r.visitorId))];
+      const known=new Map();
+      if(missing.length){
+        // Historical names are matched only against messages from this same trip and
+        // browser ID, never by IP, and only when a single name was used.
+        await ensureGuestSchema(database);
+        for(let i=0;i<missing.length;i+=40){
+          const ids=missing.slice(i,i+40);
+          const placeholders=ids.map((_,j)=>'?'+(j+2)).join(',');
+          const matches=await database.prepare('SELECT visitor_id AS visitorId,MIN(author_name) AS authorName FROM live_guest_messages WHERE trip_id=?1 AND deleted=0 AND hidden=0 AND visitor_id IN ('+placeholders+') GROUP BY visitor_id HAVING COUNT(DISTINCT LOWER(TRIM(author_name)))=1').bind(tripId,...ids).all();
+          for(const row of matches.results||[])known.set(row.visitorId,clean(row.authorName));
+        }
+      }
+      const names=rows.map(r=>({name:clean(r.authorName)||known.get(r.visitorId)||'',source:clean(r.authorName)?'declared':known.get(r.visitorId)?'same_browser':'anonymous'}));
+      return reply(200,{names,truncated:Boolean(pageToken)});
+    }
     if (id === 'next-plan' && !action && request.method === 'POST') {
       if (tripId !== '0000') throw error(403,'Programma pubblico non abilitato.');
       const trip = await security.getFirestoreDocument(`trips/${encodeURIComponent(tripId)}`,token,env);

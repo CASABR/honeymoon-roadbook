@@ -181,7 +181,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   const handleReaction = async (updateId: string, emoji: string) => {
     if (!activeTripId || pendingReactionsRef.current.has(updateId)) return;
-    if (localReactions[updateId] === emoji) return;
+    // A repeat tap can attach a newly entered guest name without increasing the count.
     setReactionError(null);
     pendingReactionsRef.current.add(updateId);
     try {
