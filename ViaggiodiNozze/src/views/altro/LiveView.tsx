@@ -2210,6 +2210,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       messageError={liveMsgError}
       messageSuccess={liveMsgSuccess}
       updates={liveUpdates}
+      hidePreTripAutomaticUpdatesBefore={isStandaloneExternal && isMasterTripCode(activeTripId) ? Date.parse(`${MASTER_TRIP_START_DATE}T00:00:00+01:00`) : undefined}
       reactions={localReactions}
       onReaction={handleReaction}
       reactionError={reactionError}
