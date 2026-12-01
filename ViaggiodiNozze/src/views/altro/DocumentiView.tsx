@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TravelDocument } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
@@ -8,7 +8,8 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import SwipeToDelete from '../../components/common/SwipeToDelete';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { formatDateIT } from '../../utils/tripDates';
-import { openAttachmentInNewTab } from '../../utils/fileAttachment';
+import { openAttachmentInNewTab, processFileForAttachment, IMAGE_OR_PDF_FILE_ACCEPT } from '../../utils/fileAttachment';
+import { getActiveTripId } from '../../storage/indexedDB';
 import {
   openDriveUrlSafely,
   getGooglePickerConfigStatus,
@@ -104,6 +105,10 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const pickerStatus = getGooglePickerConfigStatus();
   const [documents, setDocuments] = useState<TravelDocument[]>([]);
   const [loading, setLoading] = useState(true);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+  const importBusyRef = useRef(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<DocCategory | 'tutti'>('tutti');
   
   // Cartella Preferita Google Drive
@@ -191,6 +196,48 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const handleOpenDriveModal = () => {
     setEditingDriveDoc(null);
     setIsDriveModalOpen(true);
+  };
+
+  const handleImportDocuments = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!canEdit || importBusyRef.current || !files.length) return;
+    const scope = getActiveTripId();
+    if (!scope || scope !== activeTripId) {
+      setImportResult('Viaggio non ancora disponibile. Riprova.');
+      return;
+    }
+    importBusyRef.current = true;
+    setImportBusy(true);
+    setImportResult('');
+    let imported = 0;
+    const failed: string[] = [];
+    try {
+      for (const file of files) {
+        try {
+          if (getActiveTripId() !== scope) throw new Error('Viaggio cambiato');
+          const attachment = await processFileForAttachment(file);
+          if (getActiveTripId() !== scope) throw new Error('Viaggio cambiato');
+          const id = 'doc_import_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2));
+          await storageService.saveDocument({
+            id,
+            category: 'altro',
+            title: file.name,
+            status: 'Da verificare',
+            attachments: [attachment],
+            updatedAt: new Date().toISOString(),
+          });
+          imported++;
+        } catch {
+          failed.push(file.name);
+        }
+      }
+      setImportResult(`${imported}/${files.length} documenti salvati.${failed.length ? ' Non importati: ' + failed.join(', ') : ''}`);
+      if (getActiveTripId() === scope) await loadDocs();
+    } finally {
+      importBusyRef.current = false;
+      setImportBusy(false);
+    }
   };
 
   const handleCreateDocument = async (e: React.FormEvent) => {
@@ -340,6 +387,11 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
         {canEdit && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full min-w-0">
+            <input ref={importInputRef} type="file" accept={IMAGE_OR_PDF_FILE_ACCEPT} multiple className="hidden" onChange={handleImportDocuments} />
+            <button type="button" disabled={importBusy} onClick={() => importInputRef.current?.click()} className="sm:col-span-2 min-h-11 rounded-2xl bg-[#172033] text-white text-xs font-bold disabled:opacity-50">
+              {importBusy ? 'Importazione in corso…' : 'Importa uno o più documenti'}
+            </button>
+            {importResult && <p role="status" className="sm:col-span-2 break-words text-xs text-slate-600 dark:text-slate-300">{importResult}</p>}
             <button
               type="button"
               onClick={handleOpenDriveModal}
