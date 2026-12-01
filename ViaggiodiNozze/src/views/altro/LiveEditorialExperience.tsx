@@ -14,6 +14,8 @@ import {
   type LiveTravelTimeZoneResolution,
 } from '../../utils/liveTimeClock';
 import LiveNextTransportCard from './LiveNextTransportCard';
+import ExpandableLiveText from '../../components/common/ExpandableLiveText';
+import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, sharedCardDate, upcomingSharedCards } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
@@ -175,6 +177,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const effectiveNowMs = typeof props.nowMs === 'number' ? props.nowMs : internalNowMs;
 
   const tripConfig = getTripConfig();
+  const publicTripId = props.isExternal && typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('tripId') || new URLSearchParams(window.location.search).get('trip')) : null;
+  const publicDayPlan = usePublicDayPlan(publicTripId, props.isExternal);
   const tripTitle = props.isExternal
     ? 'Il nostro viaggio'
     : tripConfig?.title || props.location?.city || 'Il nostro viaggio';
@@ -740,7 +744,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       </div>
       {isSharedItineraryCard(update) ? (
         sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>
-      ) : update.text && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{update.text}</p>}
+      ) : update.text && <ExpandableLiveText key={update.id} text={update.text} limit={180} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
       {update.photoUrl && (
         <button
           type="button"
@@ -1167,12 +1171,26 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </section>
           </div>
           <div className="min-w-0 lg:col-span-5 space-y-2.5">
+            {props.isExternal && publicTripId === '0000' && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossimo appuntamento di oggi">
+                <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Oggi · Prossimo appuntamento</h2>
+                {publicDayPlan && publicDayPlan.expiresAt > effectiveNowMs ? (
+                  publicDayPlan.next && (publicDayPlan.next.startAt === null || publicDayPlan.next.startAt >= effectiveNowMs) ? (
+                    <div className="mt-2">
+                      <p className="text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">{publicDayPlan.next.kind} · {publicDayPlan.next.time ? (publicDayPlan.next.approximate ? 'Verso le ' : 'Ore ') + publicDayPlan.next.time + ' locali' : 'Orario da definire'}</p>
+                      <p className="mt-1 break-words text-sm font-bold">{publicDayPlan.next.title}</p>
+                      <p className="mt-1 text-xs text-slate-500">Previsto dall’itinerario, non ancora confermato dal GPS.</p>
+                    </div>
+                  ) : <p className="mt-2 text-xs text-slate-500">Nessun altro appuntamento con orario disponibile nel programma ricevuto.</p>
+                ) : <p className="mt-2 text-xs text-slate-500">In attesa dell’aggiornamento del programma di oggi.</p>}
+              </section>
+            )}
             <div className="space-y-2" aria-label="Prossimi trasporti">
               <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
               <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
               {!props.nextImportantTransport && !props.upcomingTransports?.length && <p className="text-xs text-slate-500">Nessun prossimo trasporto condiviso.</p>}
             </div>
-            {props.isExternal && (
+            {props.isExternal && upcomingPublicCards.length > 0 && (
               <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossime attività condivise">
                 <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossime attività condivise</h2>
                 <p className="mt-1 text-xs text-slate-500">Solo le tappe che gli organizzatori scelgono di rendere pubbliche.</p>
@@ -1203,11 +1221,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     </p>
                   )}
                 </div>
-                <div className="border-l-3 border-[#172033] pl-3 py-0.5 rounded-r-xl bg-slate-50/50 dark:bg-slate-900/40 dark:border-slate-600">
+                {(!props.isExternal || plannedLocation?.coords) && <div className="border-l-3 border-[#172033] pl-3 py-0.5 rounded-r-xl bg-slate-50/50 dark:bg-slate-900/40 dark:border-slate-600">
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Posizione da itinerario</p>
                   <p className="mt-0.5 text-sm font-extrabold text-[#172033] dark:text-white">{plannedLocation?.title || 'Nessuna tappa ora'}</p>
                   <p className="mt-0.5 text-xs text-slate-500">{plannedLocation?.coords ? 'Indicazione del programma, non posizione GPS' : 'Nessuna posizione prevista disponibile'}</p>
-                </div>
+                </div>}
             </div>
           </div>
         </div>
@@ -1631,9 +1649,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                          {msg.message}
-                        </p>
+                        <ExpandableLiveText text={msg.message} limit={120} className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200" />
                         {props.onSendGuestMessage && !msg.hidden && (
                           <button
                             type="button"
@@ -2073,7 +2089,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           {depth === 0 && comment.replyToId && <p className="text-[10px] text-white/60">Risposta a un commento non disponibile</p>}
                           <div>
                             <span className="font-bold text-white">{comment.authorName}: </span>
-                            <span className="break-words text-white/90">{comment.text}</span>
+                            <ExpandableLiveText text={comment.text} limit={100} className="text-white/90" />
                           </div>
                           <button
                             type="button"

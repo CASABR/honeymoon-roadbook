@@ -29,6 +29,7 @@ import { storageService } from './storage/storageService';
 import { useAuthIdentity } from './utils/useAuthIdentity';
 import { useLiveGpsContinuity } from './services/liveGpsContinuity';
 import { useLiveNextTransportPublisher } from './hooks/useLiveNextTransportPublisher';
+import { useLiveDayPlanPublisher } from './hooks/useLiveDayPlan';
 import { auth } from './firebase';
 import UiScrollDebugOverlay, { bumpUiDebugCounter, isUiDebugEnabled, UI_DEBUG_CHANGED_EVENT } from './components/dev/UiScrollDebugOverlay';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -163,6 +164,7 @@ export default function App() {
     currentUid,
     cloudRole,
   });
+  useLiveDayPlanPublisher(Boolean(isAuthenticated && !isExternalLive && !isAdminRoute), tripConfig?.id || null, currentUid, cloudRole);
   const [uiDebugActive, setUiDebugActive] = useState<boolean>(() => isUiDebugEnabled());
 
   if (uiDebugActive) bumpUiDebugCounter('appRenders');
