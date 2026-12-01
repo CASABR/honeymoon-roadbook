@@ -742,7 +742,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const renderReactionButtons = (update:LiveUpdate, inPhoto=false) => (
     <div className={inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && !guestAuthorInput.trim() && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const selected=props.reactions[update.id]===emoji;
