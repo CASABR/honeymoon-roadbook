@@ -1,8 +1,8 @@
 {
-  "requestId": "release-1.7.47-worker-planned-location-20261128",
+  "requestId": "live-notification-target-worker-20261201-9c565650",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #18: isolated public planned location with expiry; no Firebase rules changes."
+  "purpose": "Verified PR #36: exact LIVE notification targets; no database migrations or permission changes."
 }
