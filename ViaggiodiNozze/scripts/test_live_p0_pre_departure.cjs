@@ -125,6 +125,17 @@ async function run() {
       assert.equal(readGuestName(),'');
     } finally { if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete globalThis.window; }
     console.log('✓ [PASS] Guest name reused locally, migrated and editable with restricted browser storage');
+    const { canRetryForegroundGps } = await vite.ssrLoadModule('/src/utils/liveGpsForegroundRetry.ts');
+    const gpsFlags = {sharingEnabled:true,sharingPaused:false,sharingStopped:false,browserGeoGranted:true,browserGeoDeniedExplicitly:false};
+    assert.equal(canRetryForegroundGps('granted',gpsFlags,false),true);
+    assert.equal(canRetryForegroundGps('unsupported',gpsFlags,false),true);
+    assert.equal(canRetryForegroundGps('unsupported',gpsFlags,true),false);
+    assert.equal(canRetryForegroundGps('prompt',gpsFlags,false),false);
+    assert.equal(canRetryForegroundGps('denied',gpsFlags,false),false);
+    assert.equal(canRetryForegroundGps('unsupported',{...gpsFlags,browserGeoGranted:false},false),false);
+    assert.equal(canRetryForegroundGps('unsupported',{...gpsFlags,browserGeoDeniedExplicitly:true},false),false);
+    for(const flags of [{...gpsFlags,sharingStopped:true},{...gpsFlags,sharingPaused:true},{...gpsFlags,sharingEnabled:false}]) assert.equal(canRetryForegroundGps('granted',flags,false),false);
+    console.log('✓ [PASS] Foreground GPS retry respects WebKit permission uncertainty, consent, stop and pause');
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

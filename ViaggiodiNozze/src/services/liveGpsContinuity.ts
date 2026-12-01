@@ -11,6 +11,7 @@ import {
 } from './geolocationService';
 import { persistDeviceSession } from '../utils/deviceSession';
 import type { CloudRole } from '../utils/useAuthIdentity';
+import { canRetryForegroundGps } from '../utils/liveGpsForegroundRetry';
 
 const SHARING_ENABLED_PREFIX = 'hounigo_live_sharing_enabled_';
 const SHARING_PAUSED_PREFIX = 'hounigo_live_sharing_paused_';
@@ -86,6 +87,8 @@ export interface UseLiveGpsContinuityOptions {
 let activeWatchId: number | null = null;
 let activeWatchTripId: string | null = null;
 let lastPublishAt = 0;
+let lastWatchAttemptAt = 0;
+let watchPublishInFlight = false;
 let lastResumeAttemptAt = 0;
 let inFlightResumePromise: Promise<boolean> | null = null;
 const locationContextByTrip = new Map<string, { city?: string; country?: string }>();
@@ -559,7 +562,10 @@ async function publishBrowserPosition(
 ): Promise<void> {
   if (!tripId) return;
   const now = Date.now();
-  if (now - lastPublishAt < MIN_WATCH_PUBLISH_INTERVAL_MS) return;
+  if (watchPublishInFlight || now - Math.max(lastPublishAt, lastWatchAttemptAt) < MIN_WATCH_PUBLISH_INTERVAL_MS) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const flags = readSharingFlags(tripId);
+  if (!flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped || flags.browserGeoDeniedExplicitly) { clearSingleGpsWatcher(tripId); return; }
 
   const snap = continuityState;
   const deviceId = liveGpsService.getDeviceId();
@@ -577,21 +583,27 @@ async function publishBrowserPosition(
     return;
   }
 
-  lastPublishAt = now;
+  lastWatchAttemptAt = now;
+  watchPublishInFlight = true;
   markBrowserGeoPermissionCache(tripId, true);
   const ctx = locationContextByTrip.get(tripId);
 
   try {
-    await liveGpsService.publishLocation(tripId, {
+    const published = await liveGpsService.publishLocation(tripId, {
       lat: position.coords.latitude,
       lng: position.coords.longitude,
       accuracy: position.coords.accuracy,
       city: ctx?.city || '',
       country: ctx?.country || '',
     });
-    emitStateUpdate({ gpsError: null, lastPublishedAt: now });
+    if (published && continuityState.tripId === tripId) {
+      lastPublishAt = now;
+      emitStateUpdate({ gpsError: null, lastPublishedAt: now });
+    }
   } catch (err) {
     console.warn('[LiveGpsContinuity] Errore pubblicazione periodica GPS:', err);
+  } finally {
+    watchPublishInFlight = false;
   }
 }
 
@@ -805,18 +817,20 @@ export async function resumeLiveGpsIfEligible(params?: {
         });
         emitStateUpdate({ liveGpsState: detected, gpsError: null });
         startSingleGpsWatcher(tripId);
-        await liveGpsService.publishLocation(tripId, {
+        const published = await liveGpsService.publishLocation(tripId, {
           lat: detected.coords.lat,
           lng: detected.coords.lng,
           accuracy: detected.accuracy,
           city: detected.city,
           country: detected.country,
         });
-        syncPublishedGpsTimestamp(Date.now());
+        if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
         return true;
       }
 
       await ensureOwnerLeaseActive(preStartDecision.needsLeaseRenewal);
+      // A suspended WebKit watcher may retain its ID without delivering fixes.
+      if (hasWatcher && Date.now() - lastPublishAt >= 120_000) clearSingleGpsWatcher(tripId);
       startSingleGpsWatcher(tripId);
 
       const elapsedSincePublish = Date.now() - lastPublishAt;
@@ -845,14 +859,14 @@ export async function resumeLiveGpsIfEligible(params?: {
           country: detected.country,
         });
         emitStateUpdate({ liveGpsState: detected, gpsError: null });
-        await liveGpsService.publishLocation(tripId, {
+        const published = await liveGpsService.publishLocation(tripId, {
           lat: detected.coords.lat,
           lng: detected.coords.lng,
           accuracy: detected.accuracy,
           city: detected.city,
           country: detected.country,
         });
-        syncPublishedGpsTimestamp(Date.now());
+        if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
       }
 
       return true;
@@ -969,9 +983,12 @@ function acquireCoordinator(
     }
   );
 
+  let unsupportedRecoveryAttempted = false;
   const handleForegroundOrOnline = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
       void resumeLiveGpsIfEligible();
+    } else {
+      unsupportedRecoveryAttempted = false;
     }
   };
 
@@ -993,9 +1010,12 @@ function acquireCoordinator(
     if (state.tripId !== tripId || state.currentUid !== currentUid || !flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped) return;
     if (lease?.status !== 'active' || lease.holderUid !== currentUid || lease.holderDeviceId !== liveGpsService.getDeviceId()) return;
     if (Date.now() - Math.max(state.lastPublishedAt, lastResumeAttemptAt) < 120_000) return;
-    // On iOS a revoked or prompt-state permission must never be retried in a timer.
+    // Never repeatedly prompt. Safari can report an unsupported Permissions API
+    // despite previously granting access: permit one bounded recovery per foreground session.
     void queryRawBrowserGeolocationPermission().then(permission => {
-      if (permission !== 'granted' || activeCoordinator?.key !== key || document.visibilityState !== 'visible') return;
+      if (activeCoordinator?.key !== key || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      if (!canRetryForegroundGps(permission, readSharingFlags(tripId), unsupportedRecoveryAttempted)) return;
+      if (permission === 'unsupported') unsupportedRecoveryAttempted = true;
       void resumeLiveGpsIfEligible();
     });
   }, 60_000) : null;
