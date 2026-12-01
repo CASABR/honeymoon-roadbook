@@ -1,8 +1,8 @@
 {
-  "requestId": "live-next-plan-worker-9e31bee4",
+  "requestId": "live-reaction-names-worker-00e0795c",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #40: next-day-plan projection for trip 0000, collapsed long texts, remembered guest names."
+  "purpose": "Verified PR #42: reaction names private to trip editors and photo reaction controls."
 }
