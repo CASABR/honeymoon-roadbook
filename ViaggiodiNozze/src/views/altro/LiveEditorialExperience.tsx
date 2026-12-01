@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, X } from 'lucide-react';
-import type { LiveUpdate, LiveGuestMessage, LiveReplyTarget } from '../../services/liveService';
+import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
 import type { LiveIntelligenceState } from '../../utils/liveIntelligenceHelper';
@@ -464,6 +464,22 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const diaryUpdates = useMemo(() => sortedUpdates.filter(u => !u.photoUrl?.trim() && !isSharedItineraryCard(u)), [sortedUpdates]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota);
+  const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string}|null>(null);
+  const reactionDetailRequest = useRef(0);
+  const closeReactionDetail = () => {reactionDetailRequest.current++;setReactionDetail(null);};
+  useEffect(()=>{ if(!canSeeInteractionReport)closeReactionDetail(); },[canSeeInteractionReport,tripConfig?.id]);
+  const openReactionDetail = async (update: LiveUpdate,emoji:string) => {
+    if(!canSeeInteractionReport||!tripConfig?.id)return;
+    const seq=++reactionDetailRequest.current;
+    const pending={emoji,title:update.title,loading:true,names:[],truncated:false};
+    setReactionDetail(pending);
+    try {
+      const result=await liveService.getReactionNames(tripConfig.id,update.id,emoji);
+      if(seq===reactionDetailRequest.current)setReactionDetail({...pending,...result,loading:false});
+    } catch (error) {
+      if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.'});
+    }
+  };
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / PAGE_SIZE));
   const paginatedUpdates = useMemo(() => {
     const start = (diaryPage - 1) * PAGE_SIZE;
@@ -724,6 +740,21 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
+  const renderReactionButtons = (update:LiveUpdate, inPhoto=false) => (
+    <div className={inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
+      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {REACTIONS.map(emoji=>{
+        const count=update.reactionCounts?.[emoji]||0;
+        const selected=props.reactions[update.id]===emoji;
+        return <button key={emoji} type="button" disabled={!isOnline} onClick={()=>{
+          if(canSeeInteractionReport){void openReactionDetail(update,emoji);return;}
+          if(guestAuthorInput.trim())commitGuestName();
+          props.onReaction(update.id,emoji);
+        }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}</button>;
+      })}
+    </div>
+  );
+
   const renderUpdateCard = (update: LiveUpdate) => (
     <article key={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -759,25 +790,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <img src={update.photoUrl} alt={update.title} className="max-h-[420px] min-h-32 w-full object-contain" loading="lazy" />
         </button>
       )}
-      <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800" aria-label="Reazioni">
-        {REACTIONS.map(emoji => {
-          const selected = props.reactions[update.id] === emoji;
-          const count = update.reactionCounts?.[emoji] || 0;
-          return (
-            <button
-              key={emoji}
-              type="button"
-              disabled={!isOnline}
-              onClick={() => { if (guestAuthorInput.trim()) commitGuestName(); props.onReaction(update.id, emoji); }}
-              className={`min-h-11 min-w-11 rounded-full border px-3 text-sm transition motion-reduce:transition-none disabled:opacity-40 ${selected ? 'border-[#FF6B5F] bg-[#FFF0ED] text-[#172033]' : 'border-slate-200 bg-transparent text-slate-600 dark:border-slate-700 dark:text-slate-300'}`}
-              aria-pressed={selected}
-              aria-label={`Reazione ${emoji}${count ? `, ${count}` : ''}`}
-            >
-              {emoji}{count > 0 ? ` ${count}` : ''}
-            </button>
-          );
-        })}
-      </div>
+      {renderReactionButtons(update)}
       {props.reactionError && (
         <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">
           {props.reactionError}
@@ -1940,6 +1953,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </section>
       )}
 
+      {canSeeInteractionReport && reactionDetail && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={closeReactionDetail}>
+          <section role="dialog" aria-modal="true" aria-label="Chi ha reagito" className="max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-[#172033] dark:bg-slate-900 dark:text-white" onClick={e=>e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black">{reactionDetail.emoji} Chi ha reagito</h2><p className="text-xs text-slate-500 break-words">{reactionDetail.title}</p></div><button type="button" className="min-h-10 min-w-10" aria-label="Chiudi elenco reazioni" onClick={closeReactionDetail}><X className="h-5 w-5"/></button></div>
+            {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<p role="alert" className="mt-3 text-sm text-rose-600">{reactionDetail.error}</p>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessuna reazione registrata.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Ospite anonimo'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
+            {reactionDetail.truncated&&<p className="mt-2 text-xs text-slate-500">Elenco parziale.</p>}
+            <p className="mt-3 text-[10px] text-slate-500">Nomi dichiarati dagli ospiti, non verificati. Visibili solo agli organizzatori.</p>
+          </section>
+        </div>,document.body
+      )}
       {pendingUploadItems.length > 0 && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="Aggiungi fotografie">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.75rem] bg-white p-5 text-[#172033] dark:bg-[#172033] dark:text-white">
@@ -2052,6 +2075,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               )}
             </div>
 
+            {activeLightboxIsPublic && (()=> {
+              const update=sortedUpdates.find(u=>u.id===(activeLightboxPhoto?.liveUpdateId||activeLightboxPhotoId)||u.photoUrl===activeLightboxPhoto?.url);
+              return update?renderReactionButtons(update,true):null;
+            })()}
             {activeLightboxIsPublic && props.onAddPhotoComment && (
               <div data-testid="live-photo-comments-panel" className="mt-2.5 rounded-2xl bg-white/10 p-2.5 backdrop-blur-md">
                 <div className="max-h-28 space-y-1.5 overflow-y-auto pr-1 text-left">
