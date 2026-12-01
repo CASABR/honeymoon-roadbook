@@ -70,6 +70,16 @@ async function run() {
         if (descriptor) Object.defineProperty(globalThis,key,descriptor); else delete globalThis[key];
       }
     }
+    const { findPossibleTimelineDuplicates } = await vite.ssrLoadModule('/src/utils/timelineDuplicateReview.ts');
+    const sample = { type: 'attivita', title: 'Passeggiata', location: 'Auckland', time: '09:00', effectiveDate: '2026-12-02' };
+    const dupes = findPossibleTimelineDuplicates([
+      {...sample,id:'a'}, {...sample,id:'b',title:' passeggiata '},
+      {...sample,id:'a'}, {...sample,id:'c',time:'10:00'},
+      {...sample,id:'d',type:'trasporto'}, {...sample,id:'e',timeIsDefault:true},
+      {...sample,id:'f',effectiveDate:'2026-12-03'}, {...sample,id:'g',time:''},
+    ]);
+    assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
+    console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
