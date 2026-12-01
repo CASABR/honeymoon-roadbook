@@ -847,7 +847,8 @@ export default function App() {
   if (isExternalLive) {
     const activeTripId = tripConfig?.id || externalTripId || '';
     return (
-      <div className="app-safe-shell min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col items-center selection:bg-rose-500 selection:text-white font-sans antialiased before:pointer-events-none before:fixed before:inset-x-0 before:top-0 before:z-40 before:h-[var(--app-safe-top)] before:bg-[#F8F7F3] dark:before:bg-[#172033]">
+      <div className="app-safe-shell min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col items-center selection:bg-rose-500 selection:text-white font-sans antialiased live-guest-shell">
+        <div aria-hidden="true" className="live-guest-safe-mask" />
         <header className="app-mobile-header relative w-full pb-2">
           <div className="w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex items-center justify-between lg:px-4">
             <div className="flex items-center gap-2">
