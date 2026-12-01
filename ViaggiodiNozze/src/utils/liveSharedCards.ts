@@ -5,10 +5,9 @@ export function sharedCardText(date?: string): string {
   return SHARE_MARKER + (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? '\nData prevista: ' + date : '');
 }
 export function isSharedItineraryCard(update: Pick<LiveUpdate,'title'|'text'|'photoUrl'>): boolean {
-  if (update.photoUrl?.trim()) return false;
   const text = update.text?.trim() || '';
-  return text === SHARE_MARKER || text.startsWith(SHARE_MARKER + '\nData prevista: ') ||
-    (text === 'Aggiornamento dal diario di viaggio' && /^(Iniziata attività:|In viaggio verso |Arrivati a |Shopping time:|Check-in:|A tavola:)/i.test(update.title));
+  return text === SHARE_MARKER || /^Card condivisa dall'itinerario\nData prevista: \d{4}-\d{2}-\d{2}$/.test(text) ||
+    (!update.photoUrl?.trim() && text === 'Aggiornamento dal diario di viaggio' && /^(Iniziata attività:|In viaggio verso |Arrivati a |Shopping time:|Check-in:|A tavola:)/i.test(update.title));
 }
 export function sharedCardDate(update: Pick<LiveUpdate,'text'>): string | null {
   return (update.text || '').match(/^Card condivisa dall'itinerario\nData prevista: (\d{4}-\d{2}-\d{2})$/)?.[1] || null;

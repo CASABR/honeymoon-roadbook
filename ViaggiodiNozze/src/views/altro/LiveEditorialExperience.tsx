@@ -680,7 +680,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const latestSignals = useMemo<Record<LiveSectionTab, string>>(() => ({
     mappa: lastDetectedDate ? String(lastDetectedDate.getTime()) : '',
     foto: latestPhoto ? `${latestPhoto.id}:${latestPhoto.timestamp}` : '',
-    diario: sortedUpdates.find(u => !u.photoUrl?.trim()) ? `${sortedUpdates.find(u => !u.photoUrl?.trim())?.id}:${sortedUpdates.find(u => !u.photoUrl?.trim())?.timestamp || 0}` : '',
+    diario: sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u)) ? `${sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))?.id}:${sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))?.timestamp || 0}` : '',
     messaggi: visibleGuestMessages[0] ? `${visibleGuestMessages[0].id}:${visibleGuestMessages[0].createdAt || 0}` : ''
   }), [lastDetectedDate, latestPhoto, sortedUpdates, visibleGuestMessages]);
 

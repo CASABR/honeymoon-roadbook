@@ -86,7 +86,8 @@ async function run() {
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
     assert.equal(isSharedItineraryCard(oldShare),true);
     assert.equal(isSharedItineraryCard(diaryPost),false);
-    assert.equal(isSharedItineraryCard({...futureShare,photoUrl:'https://example.test/a.jpg'}),false);
+    assert.equal(isSharedItineraryCard({...futureShare,photoUrl:'https://example.test/a.jpg'}),true);
+    assert.equal(isSharedItineraryCard({...diaryPost,photoUrl:'https://example.test/a.jpg'}),false);
     assert.deepEqual(upcomingSharedCards([oldShare,futureShare,diaryPost],'2026-12-02').map(x=>x.id),['future']);
     assert.deepEqual(upcomingSharedCards([futureShare],'2026-12-04'),[]);
     assert.deepEqual(upcomingSharedCards([futureShare]),[]);

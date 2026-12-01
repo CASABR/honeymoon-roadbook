@@ -1,6 +1,6 @@
 import { isTaskTappa, getTaskLink } from '../../utils/taskTappa';
 import { useState } from 'react';
-import { sharedCardText } from '../../utils/liveSharedCards';
+import ShareItineraryCard from '../common/ShareItineraryCard';
 import type { TimelineItem, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import { Handshake, Copy, Check, ExternalLink } from 'lucide-react';
@@ -30,7 +30,6 @@ export default function TimelineItemDetailModal({
 }: TimelineItemDetailModalProps) {
   const { canEdit, canSeePrivateInfo: deviceCanSeePrivate } = useDeviceRole();
   const [taskSaving, setTaskSaving] = useState(false);
-  const [sharingCard, setSharingCard] = useState(false);
   const [taskError, setTaskError] = useState('');
   const [pnrCopied, setPnrCopied] = useState(false);
   const [pinCopied, setPinCopied] = useState(false);
@@ -767,6 +766,8 @@ export default function TimelineItemDetailModal({
 
         {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} />}
 
+        {canEdit && !isExternalLiveView && <ShareItineraryCard title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
+
         {/* ─── 7. AZIONI DISPONIBILI ─── */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800 gap-2 flex-wrap">
           <div className="flex items-center gap-2">
@@ -803,36 +804,6 @@ export default function TimelineItemDetailModal({
           </div>
 
           <div className="flex items-center gap-2">
-            {canEdit && !isExternalLiveView && (
-              <button
-                type="button"
-                disabled={sharingCard}
-                onClick={async () => {
-                  const publicTitle = item.title.trim().slice(0, 120);
-                  const plannedDate = item.effectiveDate || data?.date || data?.data;
-                  const publicText = sharedCardText(plannedDate);
-                  if (!publicTitle || !window.confirm('Condividere questa card nel LIVE?\n\n' + publicTitle + '\n' + publicText + '\n\nVengono condivisi solo titolo e data, non documenti, costi, note o riferimenti di prenotazione.')) return;
-                  setSharingCard(true);
-                  try {
-                    const { liveService } = await import('../../services/liveService');
-                    const { getTripConfig } = await import('../../utils/tripConfig');
-                    const tripId = getTripConfig()?.id;
-                    if (!tripId) throw new Error('Viaggio non configurato.');
-                    await liveService.publishToLive(tripId, { title: publicTitle, text: publicText });
-                    alert('Card pubblicata nel LIVE, in Diario → Card condivise.');
-                  } catch (err) {
-                    alert('Errore durante la pubblicazione: ' + (err as Error).message);
-                  } finally {
-                    setSharingCard(false);
-                  }
-                }}
-                className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold text-white bg-[#C83E31] disabled:opacity-50 cursor-pointer"
-                title="Condividi card in LIVE"
-              >
-                {sharingCard ? 'Pubblicazione…' : 'Condividi card in LIVE'}
-              </button>
-            )}
-
             {canEdit && onDuplicate && (
               <button
                 type="button"

@@ -202,12 +202,12 @@ export async function verifyPrivilegedLivePublisher(
 }
 
 // A stable image mutation never overwrites an existing public post or its reactions.
-export async function getStableLivePhoto(tripId: string, mutationId: string): Promise<{ photoUrl: string; deleted: boolean } | null> {
+export async function getStableLivePhoto(tripId: string, mutationId: string): Promise<{ photoUrl: string; deleted: boolean; title?: string; text?: string } | null> {
   if (!/^photo_[a-f0-9]{64}$/.test(mutationId)) throw new Error('Identificativo foto non valido.');
   const snap = await getDocFromServer(doc(db, 'live_feeds', tripId, 'updates', mutationId));
   if (!snap.exists()) return null;
   const data = snap.data();
-  return { photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : '', deleted: data.deleted === true };
+  return { photoUrl: typeof data.photoUrl === 'string' ? data.photoUrl : '', deleted: data.deleted === true, title: typeof data.title === 'string' ? data.title : undefined, text: typeof data.text === 'string' ? data.text : undefined };
 }
 
 export async function ensureStablePhotoVisible(tripId: string, url: string, postId: string): Promise<void> {

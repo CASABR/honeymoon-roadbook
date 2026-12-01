@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import ConfirmDialog from '../common/ConfirmDialog';
+import ShareItineraryCard from '../common/ShareItineraryCard';
 
 interface FormActionButtonsProps {
   isEditing: boolean;
@@ -9,6 +10,7 @@ interface FormActionButtonsProps {
   cancelLabel?: string;
   deleteLabel?: string;
   itemName?: string;
+  liveShare?: { title: string; date?: string };
   onCancel?: () => void;
   onDelete?: () => void;
 }
@@ -25,6 +27,7 @@ export default function FormActionButtons({
   cancelLabel = 'Annulla',
   deleteLabel = 'Elimina',
   itemName,
+  liveShare,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
@@ -34,6 +37,7 @@ export default function FormActionButtons({
 
   return (
     <>
+      {isEditing && liveShare && <ShareItineraryCard title={liveShare.title} date={liveShare.date} disabled={isSubmitting} />}
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"
