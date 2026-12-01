@@ -2193,4 +2193,3 @@ html.dark .flight-front-spec-icon { color:#7dd3fc; }
 /* LIVE guest-only safe area: avoid map tiles showing through the status bar. */
 .live-guest-safe-mask { position: fixed; inset: 0 0 auto; height: var(--app-safe-top); background: var(--bg-app); z-index: 45; pointer-events: none; }
 .live-guest-content { animation: none; }
-.live-guest-tabs::before { content: ''; position: absolute; bottom: 100%; left: -1rem; right: -1rem; height: calc(var(--app-safe-top) + 0.25rem); background: var(--bg-app); pointer-events: none; }
