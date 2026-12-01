@@ -2193,3 +2193,20 @@ html.dark .flight-front-spec-icon { color:#7dd3fc; }
 /* LIVE guest-only safe area: avoid map tiles showing through the status bar. */
 .live-guest-safe-mask { position: fixed; inset: 0 0 auto; height: var(--app-safe-top); background: var(--bg-app); z-index: 45; pointer-events: none; }
 .live-guest-content { animation: none; }
+
+/* Private itinerary cards: opaque, paired semantic surfaces and text in both themes. */
+.app-workspace .hounigo-ds-card .hounigo-ds-note {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #d5dee9;
+  border-left: 3px solid #94a3b8;
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.6rem;
+}
+.app-workspace .hounigo-ds-card .hounigo-ds-spec-cell { background: #f1f5f9; border-color: #d5dee9; }
+.app-workspace .hounigo-ds-card .hounigo-ds-spec-label { color: #475569; }
+.app-workspace .hounigo-ds-card .hounigo-ds-spec-value { color: #172033; }
+html.dark .app-workspace .hounigo-ds-card .hounigo-ds-note { background: #263449; color: #e2e8f0; border-color: #475569; border-left-color: #94a3b8; }
+html.dark .app-workspace .hounigo-ds-card .hounigo-ds-spec-cell { background: #263449; border-color: #475569; }
+html.dark .app-workspace .hounigo-ds-card .hounigo-ds-spec-label { color: #cbd5e1; }
+html.dark .app-workspace .hounigo-ds-card .hounigo-ds-spec-value { color: #f8fafc; }

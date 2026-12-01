@@ -9,6 +9,7 @@ import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita
 import { storageService } from '../storage/storageService';
 import TimelineItemDetailModal from '../components/modals/TimelineItemDetailModal';
 import { prepareDuplicateItem } from '../utils/cardDuplication';
+import { findPossibleTimelineDuplicates } from '../utils/timelineDuplicateReview';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import AttivitaForm from '../components/forms/AttivitaForm';
@@ -223,6 +224,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   };
 
   const [timeline, setTimeline] = useState<import('../types').TimelineItem[]>([]);
+  const possibleDuplicateGroups = useMemo(() => findPossibleTimelineDuplicates(timeline), [timeline]);
   const [tomorrowTimeline, setTomorrowTimeline] = useState<import('../types').TimelineItem[]>([]);
   const [dynamicCountries, setDynamicCountries] = useState<string>(tripConfig?.title || 'Il mio Viaggio');
   const [heroBgImage, setHeroBgImage] = useState<string | null>(() => {
@@ -2186,6 +2188,20 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
           return (
             <div className="space-y-3">
+              {canEdit && possibleDuplicateGroups.length > 0 && (
+                <details className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100" data-testid="timeline-duplicate-review">
+                  <summary className="cursor-pointer font-bold">{possibleDuplicateGroups.length} {possibleDuplicateGroups.length === 1 ? 'possibile duplicato' : 'gruppi di possibili duplicati'}</summary>
+                  <p className="mt-1">Stesso titolo, luogo e orario. Controlla le card prima di modificare: nessun dato è stato eliminato.</p>
+                  {possibleDuplicateGroups.map(group => (
+                    <div className="mt-2 border-t border-amber-300/70 pt-2" key={group[0].id}>
+                      <p className="font-bold">{group[0].time} · {group[0].title}</p>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        {group.map((item, index) => <button key={item.id} type="button" className="min-h-10 rounded-lg border border-amber-400 px-3 font-semibold" onClick={() => setDetailItem(item)}>Apri card {index + 1}</button>)}
+                      </div>
+                    </div>
+                  ))}
+                </details>
+              )}
               {/* ─── LIVELLO C: INFORMAZIONI DI CONTESTO (Noleggi attivi senza spezzare la timeline) ─── */}
               {activeRentalItems.length > 0 && (
                 <div className="space-y-2">
