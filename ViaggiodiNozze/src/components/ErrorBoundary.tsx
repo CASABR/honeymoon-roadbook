@@ -1,5 +1,6 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
+import { recoverGuestModuleFailure } from '../utils/guestModuleRecovery';
 
 interface Props {
   children: ReactNode;
@@ -25,6 +26,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("FATAL ERROR STACK:", error);
     console.error("COMPONENT STACK:", errorInfo.componentStack);
+    recoverGuestModuleFailure(error);
     this.setState({ errorInfo });
   }
 

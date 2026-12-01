@@ -1,5 +1,7 @@
 import React, { lazy } from 'react';
 
+import { recoverGuestModuleFailure } from './guestModuleRecovery';
+
 /**
  * Wrapper attorno a React.lazy con meccanismo di retry automatico.
  * Risolve i fallimenti temporanei di dynamic import (es. network jitter,
@@ -20,6 +22,7 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
         return await componentImport();
       } catch (retryError) {
         console.error(`[Hounigo] Impossibile caricare il componente ${componentName} dopo il retry:`, retryError);
+        recoverGuestModuleFailure(retryError);
         throw retryError;
       }
     }
