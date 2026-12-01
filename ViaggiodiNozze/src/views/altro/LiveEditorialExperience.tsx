@@ -102,6 +102,7 @@ export interface LiveEditorialExperienceProps {
   messageError: string | null;
   messageSuccess: string | null;
   updates: LiveUpdate[];
+  hidePreTripAutomaticUpdatesBefore?: number;
   reactions: Record<string, string>;
   onReaction: (updateId: string, emoji: string) => void;
   reactionError?: string | null;
@@ -447,8 +448,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, [showRealMarker, currentRealMarkerDx, currentRealMarkerDy]);
 
   const diaryUpdates = useMemo(
-    () => sortedUpdates.filter(u => !u.photoUrl || !u.photoUrl.trim()),
-    [sortedUpdates]
+    () => sortedUpdates.filter(u => {
+      if (u.photoUrl?.trim()) return false;
+      // Keep manual memories and pre-departure photos; only suppress old automatic activity notices in the public view.
+      return !(props.isExternal && props.hidePreTripAutomaticUpdatesBefore &&
+        u.timestamp < props.hidePreTripAutomaticUpdatesBefore &&
+        /^Iniziata attività:/i.test(u.title) &&
+        u.text?.trim() === 'Aggiornamento dal diario di viaggio');
+    }),
+    [sortedUpdates, props.isExternal, props.hidePreTripAutomaticUpdatesBefore]
   );
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / PAGE_SIZE));
   const paginatedUpdates = useMemo(() => {
@@ -726,7 +734,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   );
 
   return (
-    <div className="hounigo-live-entry mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col overflow-x-hidden px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6">
+    <div className={`hounigo-live-entry mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
       {/* A. INTESTAZIONE ESSENZIALE + ORARI ITALIA / LOCALE */}
       <header
         data-testid="live-section-header"
@@ -786,11 +794,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               </>
             ) : (
               <>
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="truncate text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5">
+                  <span className="min-w-0 basis-full break-words text-[10px] font-bold leading-tight text-slate-600 dark:text-slate-300" title={dualClock.travelLabel}>
                     {dualClock.travelLabel}
                   </span>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(dualClock.travelSource === 'gps' || dualClock.travelSource === 'planned' || dualClock.travelSource === 'header') && (
                       <span
                         data-testid="live-clock-travel-source"
@@ -883,7 +891,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* Navigazione principale a 4 tab: Mappa | Foto | Diario | Messaggi */}
       <nav
-        className="mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white/90 p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 lg:max-w-2xl"
+        className={`mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900 lg:max-w-2xl ${props.isExternal ? 'sticky top-[calc(var(--app-safe-top)+0.25rem)] z-30' : ''}`}
         role="tablist"
         aria-label="Sezioni LIVE"
       >
@@ -1335,23 +1343,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       {/* E. TAB MESSAGGI E INTERAZIONI */}
       {activeTab === 'messaggi' && (
         <section id="live-interactions" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className="mt-3 flex-1 space-y-4">
-          <p className="text-xs font-bold text-[#FF6B5F]">Interazioni</p>
-          <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Vicini, anche da lontano</h2>
-          <div className="mt-3 grid grid-cols-3 gap-2 xl:gap-4 border-y border-slate-200 py-2.5 dark:border-slate-800">
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{reactionTotal}</p><p className="text-xs text-slate-500">Reazioni</p></div>
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{diaryUpdates.length}</p><p className="text-xs text-slate-500">Ricordi</p></div>
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{(props.guestMessages || []).filter(m => !m.hidden).length}</p><p className="text-xs text-slate-500">Messaggi</p></div>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
+            <span className="text-xs text-slate-500">{visibleGuestMessages.length} messaggi</span>
           </div>
 
           {/* Guestbook / Messaggi dagli Ospiti */}
-          <div className="mt-4 space-y-3">
-            <div>
-              <h3 className="text-base font-extrabold text-[#172033] dark:text-white">Pensieri dal pubblico</h3>
-              <p className="mt-0.5 text-xs text-slate-500">Auguri approvati nel diario del viaggio.</p>
-            </div>
+          <div className="space-y-2.5">
 
             {props.onSendGuestMessage ? (
-              <form onSubmit={handleGuestMessageSubmit} className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+              <form onSubmit={handleGuestMessageSubmit} className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
                 {replyingToGuestMsg && (
                   <div
                     data-testid="live-guest-reply-preview"
@@ -1371,48 +1372,43 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     </button>
                   </div>
                 )}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">Nome</label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      required
-                      value={guestAuthorInput}
-                      onChange={(e) => setGuestAuthorInput(e.target.value)}
-                      placeholder="Es. Nunzio, Lucia..."
-                      className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
-                    />
-                  </div>
-                  <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">Messaggio</label>
-                      <span className="text-[10px] text-slate-400">{guestMessageInput.length}/280</span>
-                    </div>
-                    <input
-                      ref={guestMsgInputRef}
-                      type="text"
-                      maxLength={280}
-                      required
-                      value={guestMessageInput}
-                      onChange={(e) => setGuestMessageInput(e.target.value)}
-                      placeholder={replyingToGuestMsg ? `Rispondi a ${replyingToGuestMsg.authorName}…` : 'Scrivi un pensiero per il diario…'}
-                      className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
-                    />
-                  </div>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="live-guest-name" className="shrink-0 text-xs font-bold text-slate-600 dark:text-slate-300">Nome</label>
+                  <input
+                    id="live-guest-name"
+                    type="text"
+                    maxLength={40}
+                    required
+                    value={guestAuthorInput}
+                    onChange={(e) => setGuestAuthorInput(e.target.value)}
+                    placeholder="Il tuo nome"
+                    className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#F8F7F3] px-2.5 text-base sm:text-sm text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
+                  />
                 </div>
-                {guestMsgError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{guestMsgError}</p>}
-                {guestMsgSuccess && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" role="status">{guestMsgSuccess}</p>}
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[10px] text-slate-400">Visibile nel diario</span>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="live-guest-message" className="sr-only">Messaggio</label>
+                  <input
+                    id="live-guest-message"
+                    ref={guestMsgInputRef}
+                    type="text"
+                    maxLength={280}
+                    required
+                    value={guestMessageInput}
+                    onChange={(e) => setGuestMessageInput(e.target.value)}
+                    placeholder={replyingToGuestMsg ? `Rispondi a ${replyingToGuestMsg.authorName}…` : 'Scrivi un messaggio…'}
+                    className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#F8F7F3] px-2.5 text-base sm:text-sm text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
+                  />
                   <button
                     type="submit"
                     disabled={isSendingGuestMsg || (!isOnline && !props.canWriteOffline) || !guestAuthorInput.trim() || !guestMessageInput.trim()}
-                    className="min-h-10 rounded-full bg-[#FF6B5F] px-4 text-xs font-bold text-white transition hover:bg-[#e85c50] disabled:opacity-40"
+                    className="min-h-11 shrink-0 rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white transition hover:bg-[#e85c50] disabled:opacity-40"
                   >
                     {isSendingGuestMsg ? 'Invio…' : 'Invia'}
                   </button>
                 </div>
+                {guestMessageInput.length > 0 && <p className="text-right text-[10px] text-slate-500">{guestMessageInput.length}/280</p>}
+                {guestMsgError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{guestMsgError}</p>}
+                {guestMsgSuccess && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" role="status">{guestMsgSuccess}</p>}
               </form>
             ) : (
               <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
