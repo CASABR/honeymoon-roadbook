@@ -41,6 +41,27 @@ async function run() {
   try {
     ({ deriveLiveIntelligence } = await vite.ssrLoadModule('/src/utils/liveIntelligenceHelper.ts'));
     ({ groupLiveThreads } = await vite.ssrLoadModule('/src/utils/liveThreads.ts'));
+    const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
+    const savedFetch = globalThis.fetch;
+    const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    try {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+        geolocation: { getCurrentPosition: (success) => success({ coords: { latitude: -36.85, longitude: 174.76, accuracy: 12 } }) }
+      } });
+      globalThis.fetch = () => new Promise(() => {});
+      const startedAt = Date.now();
+      const fix = await updateRealLocation();
+      assert.deepEqual(fix.coords, { lat: -36.85, lng: 174.76 });
+      assert.equal(fix.timeZone, 'Pacific/Auckland');
+      assert.ok(Date.now() - startedAt < 5000, 'GPS must not wait indefinitely for geocoding');
+      globalThis.fetch = async () => new Response(JSON.stringify({ address: { city: 'Auckland', country: 'New Zealand', country_code: 'nz' } }));
+      assert.equal((await updateRealLocation()).city, 'Auckland');
+      console.log('GPS acquisition survives stalled reverse geocoding and retains normal city lookup');
+    } finally {
+      globalThis.fetch = savedFetch;
+      if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+      else delete globalThis.navigator;
+    }
   } finally {
     await vite.close();
   }
