@@ -251,11 +251,16 @@ function load(file, dependencies, globals = {}) {
         return pendingQueue.some(q => (q.data?.id || q.id) === id && queueModule.normalizeQueueEntityType(q.entityType) === norm);
       };
       queueModule.saveConflictBackup = async (c) => {
-        conflictArchive.push({ ...c, id: `conf_${Date.now()}_${Math.random()}` });
+        const id = c.id || `conf_${Date.now()}_${Math.random()}`;
+        conflictArchive.push({...c,id,savedAt:c.savedAt??Date.now(),status:c.status||'pending_review'});
+        return id;
       };
       queueModule.getConflictBackups = async () => [...conflictArchive];
+      queueModule.getConflictBackupById = async id => conflictArchive.find(c=>c.id===id)||null;
+      queueModule.updateConflictStatus = async (id,status,note) => {const c=conflictArchive.find(c=>c.id===id);if(c)Object.assign(c,{status,resolvedAt:Date.now(),resolutionNote:note});};
 
       const indexedDbModule = {
+        getActiveTripId: () => '0000', MASTER_TRIP_ID:'0000',
         STORES: {
           SETTINGS: 'settings', NOTE: 'note', ATTIVITA: 'attivita', TAPPE: 'tappe',
           ALLOGGI: 'alloggi', TRASPORTI: 'trasporti', DOCUMENTI: 'documenti',
@@ -377,7 +382,12 @@ function load(file, dependencies, globals = {}) {
         dispatchEvent: (event) => fakeWindow.dispatchEvent(event)
       };
 
+      const dayPlanImport = load('src/utils/dayPlanImport.ts', {});
       const storageServiceModule = load('src/storage/storageService.ts', {
+        '../utils/taskTappa': load('src/utils/taskTappa.ts', {}),
+        '../utils/dayPlanImport': dayPlanImport,
+        '../utils/typedDayPlan': load('src/utils/typedDayPlan.ts', {'./dayPlanImport':dayPlanImport}),
+        '../firebase': { auth: { currentUser: { uid, isAnonymous:false } } },
         '../types': {},
         './indexedDB': indexedDbModule,
         '../utils/tripDates': { formatDateIT: () => '', normalizeTimestamp: v => Number(v) || 0 },
@@ -400,7 +410,7 @@ function load(file, dependencies, globals = {}) {
         '../utils/tripDates': { normalizeTimestamp: v => Number(v) || 0 },
         '../utils/useAuthIdentity': identityModule,
         '../utils/tripConfig': tripConfigModule,
-        '../services/pushNotificationService': { recordPushMutation: async () => {} },
+        '../services/pushNotificationService': { recordPushMutation: async () => {}, recordPushSyncDiagnostic: () => {}, syncPushRemindersFromStorage: async () => {} },
         '../utils/securityDataSplitter': splitter,
         './localMutationQueue': queueModule
       }, {
