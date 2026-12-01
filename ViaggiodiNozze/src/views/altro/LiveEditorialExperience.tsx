@@ -511,6 +511,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
       setPendingCommentTarget(detail.photoId ? (detail.commentId || 'latest') : null);
       setHighlightedTarget(null);
+      setPendingDeepLinkPhotoId(null);
+      setActiveLightboxIndex(null);
       if (detail.liveTab === 'messaggi' || detail.liveTab === 'foto' || detail.liveTab === 'diario' || detail.liveTab === 'mappa') {
         setActiveTab(detail.liveTab);
       }
