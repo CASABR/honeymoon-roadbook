@@ -105,6 +105,26 @@ async function run() {
     assert.equal(splitLongLiveText('a'.repeat(250),120).preview.length,120);
     assert.equal(splitLongLiveText('a\nb\nc\nd\ne',120).truncated,true);
     console.log('✓ [PASS] Next local day plan and expandable text; no private card metadata');
+    const { readGuestName, rememberGuestName } = await vite.ssrLoadModule('/src/utils/liveGuestIdentity.ts');
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis,'window');
+    try {
+      const storage = new Map([['hounigo_guest_author_name','Nome già salvato']]);
+      const session = new Map();
+      const makeStore = map => ({getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)});
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:makeStore(storage),sessionStorage:makeStore(session)}});
+      assert.equal(readGuestName(),'Nome già salvato');
+      assert.equal(rememberGuestName(' <b>Anna</b> '),'Anna');
+      assert.equal(readGuestName(),'Anna');
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{get localStorage(){throw new Error('blocked');},sessionStorage:makeStore(session)}});
+      assert.equal(readGuestName(),'Anna');
+      assert.equal(rememberGuestName('Marco'),'Marco');
+      assert.equal(readGuestName(),'Marco');
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{get localStorage(){throw new Error('blocked');},get sessionStorage(){throw new Error('blocked');}}});
+      assert.equal(readGuestName(),'Marco');
+      assert.equal(rememberGuestName(''),'');
+      assert.equal(readGuestName(),'');
+    } finally { if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete globalThis.window; }
+    console.log('✓ [PASS] Guest name reused locally, migrated and editable with restricted browser storage');
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

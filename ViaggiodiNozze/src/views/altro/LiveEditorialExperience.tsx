@@ -14,6 +14,7 @@ import {
   type LiveTravelTimeZoneResolution,
 } from '../../utils/liveTimeClock';
 import LiveNextTransportCard from './LiveNextTransportCard';
+import { readGuestName, rememberGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, sharedCardDate, upcomingSharedCards } from '../../utils/liveSharedCards';
@@ -371,10 +372,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [pendingCaptionInput, setPendingCaptionInput] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [photoRevealVersion, setPhotoRevealVersion] = useState(0);
-  const [guestAuthorInput, setGuestAuthorInput] = useState(() => {
-    if (typeof window === 'undefined') return '';
-    return localStorage.getItem('hounigo_guest_author_name') || '';
-  });
+  const [guestAuthorInput, setGuestAuthorInput] = useState(readGuestName);
+  useEffect(() => {
+    const syncName = (event: StorageEvent) => {
+      if (event.key === GUEST_NAME_STORAGE_KEY) setGuestAuthorInput(readGuestName());
+    };
+    window.addEventListener('storage', syncName);
+    return () => window.removeEventListener('storage', syncName);
+  }, []);
+  const commitGuestName = () => {
+    setGuestAuthorInput(rememberGuestName(guestAuthorInput));
+  };
   const [guestMessageInput, setGuestMessageInput] = useState('');
   const [isSendingGuestMsg, setIsSendingGuestMsg] = useState(false);
   const guestSubmitBusy = useRef(false);
@@ -413,14 +421,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setGuestMsgSuccess(null);
     setIsSendingGuestMsg(true);
     try {
-      const cleanAuthor = guestAuthorInput.trim();
+      const cleanAuthor = rememberGuestName(guestAuthorInput);
       const cleanMsg = guestMessageInput.trim();
       await props.onSendGuestMessage(cleanAuthor, cleanMsg, replyingToGuestMsg);
-      if (typeof window !== 'undefined' && cleanAuthor) {
-        try {
-          localStorage.setItem('hounigo_guest_author_name', cleanAuthor);
-        } catch { }
-      }
+      setGuestAuthorInput(cleanAuthor);
       setGuestMessageInput('');
       setReplyingToGuestMsg(null);
       setGuestMsgSuccess(
@@ -584,7 +588,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const handlePhotoCommentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!activeLightboxPhotoId || !activeLightboxIsPublic || !props.onAddPhotoComment || photoCommentSubmitBusy.current) return;
-    const cleanAuthor = guestAuthorInput.trim();
+    const cleanAuthor = rememberGuestName(guestAuthorInput);
     const cleanText = photoCommentInput.trim();
     if (!cleanAuthor || !cleanText) {
       setPhotoCommentError('Inserisci il tuo nome e un commento.');
@@ -595,9 +599,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setIsSendingPhotoComment(true);
     try {
       await props.onAddPhotoComment(activeLightboxPhotoId, cleanAuthor, cleanText, replyingToPhotoComment);
-      if (typeof window !== 'undefined') {
-        try { localStorage.setItem('hounigo_guest_author_name', cleanAuthor); } catch { }
-      }
+      setGuestAuthorInput(cleanAuthor);
       setPhotoCommentInput('');
       setReplyingToPhotoComment(null);
     } catch (err: any) {
@@ -766,7 +768,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               key={emoji}
               type="button"
               disabled={!isOnline}
-              onClick={() => props.onReaction(update.id, emoji)}
+              onClick={() => { if (guestAuthorInput.trim()) commitGuestName(); props.onReaction(update.id, emoji); }}
               className={`min-h-11 min-w-11 rounded-full border px-3 text-sm transition motion-reduce:transition-none disabled:opacity-40 ${selected ? 'border-[#FF6B5F] bg-[#FFF0ED] text-[#172033]' : 'border-slate-200 bg-transparent text-slate-600 dark:border-slate-700 dark:text-slate-300'}`}
               aria-pressed={selected}
               aria-label={`Reazione ${emoji}${count ? `, ${count}` : ''}`}
@@ -1486,10 +1488,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     required
                     value={guestAuthorInput}
                     onChange={(e) => setGuestAuthorInput(e.target.value)}
+                    onBlur={commitGuestName}
+                    autoComplete="nickname"
                     placeholder="Il tuo nome"
                     className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#F8F7F3] px-2.5 text-base sm:text-sm text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
                   />
                 </div>
+                <p className="text-[10px] text-slate-500">Il nome viene ricordato su questo browser. Puoi cambiarlo quando vuoi.</p>
                 <div className="flex items-center gap-2">
                   <label htmlFor="live-guest-message" className="sr-only">Messaggio</label>
                   <input
@@ -1545,6 +1550,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       required
                       value={guestAuthorInput}
                       onChange={(e) => setGuestAuthorInput(e.target.value)}
+                    onBlur={commitGuestName}
+                    autoComplete="nickname"
                       placeholder="Es. Nunzio, Lucia..."
                       className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
                     />
@@ -2151,6 +2158,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     required
                     value={guestAuthorInput}
                     onChange={e => setGuestAuthorInput(e.target.value)}
+                    onBlur={commitGuestName}
+                    autoComplete="nickname"
                     placeholder="Tuo nome"
                     aria-label="Il tuo nome"
                     className="min-h-9 w-28 shrink-0 rounded-xl bg-white/15 px-2.5 text-xs text-white placeholder:text-white/55 focus:outline-none focus:ring-1 focus:ring-white/40"
