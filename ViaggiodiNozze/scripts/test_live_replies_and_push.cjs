@@ -217,7 +217,10 @@ async function run() {
     assert.ok(msgJob, 'Push job per messaggi ospiti accodato');
     const msgMeta = JSON.parse(msgJob.meta_json);
     assert.equal(msgMeta.count, 2, 'Due messaggi ravvicinati raggruppati in un solo job');
-    assert.equal(msgMeta.url, '/honeymoon-roadbook/?pushView=live&liveTab=messaggi');
+    assert.equal(msgMeta.url, `/honeymoon-roadbook/?pushView=live&liveTab=messaggi&messageId=${mReplyData.id}`);
+    const commentJob = db.prepare("SELECT * FROM push_jobs WHERE entity_key = 'live:live_comment:upd_1'").get();
+    assert.ok(commentJob, 'Push job per commenti foto accodato');
+    assert.equal(JSON.parse(commentJob.meta_json).url, `/honeymoon-roadbook/?pushView=live&liveTab=foto&photoId=upd_1&commentId=${cReplyData.id}`);
 
     const dup = await enqueueLivePushEvent(env, {
       tripId: 'trip_a',
