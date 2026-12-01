@@ -386,6 +386,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   type LiveSectionTab = 'mappa' | 'foto' | 'diario' | 'messaggi';
   const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
+  const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
+  const [pendingCommentTarget, setPendingCommentTarget] = useState<string | null>(null);
+  const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const seenStorageKey = 'hounigo_live_seen_tabs_v1';
   const [seenSignals, setSeenSignals] = useState<Partial<Record<LiveSectionTab, string>>>(() => {
     if (typeof window === 'undefined') return {};
@@ -503,8 +506,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const applyDeepLink = (detail?: { liveTab?: string; photoId?: string } | null) => {
+    const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string } | null) => {
       if (!detail) return;
+      setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
+      setPendingCommentTarget(detail.photoId ? (detail.commentId || 'latest') : null);
+      setHighlightedTarget(null);
       if (detail.liveTab === 'messaggi' || detail.liveTab === 'foto' || detail.liveTab === 'diario' || detail.liveTab === 'mappa') {
         setActiveTab(detail.liveTab);
       }
@@ -532,13 +538,37 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   useEffect(() => {
     if (!pendingDeepLinkPhotoId || displayPhotos.length === 0) return;
-    const idx = displayPhotos.findIndex(p => p.id === pendingDeepLinkPhotoId);
+    const idx = displayPhotos.findIndex(p => p.id === pendingDeepLinkPhotoId || p.liveUpdateId === pendingDeepLinkPhotoId);
     if (idx >= 0) {
       setActiveTab('foto');
       setActiveLightboxIndex(idx);
       setPendingDeepLinkPhotoId(null);
     }
   }, [pendingDeepLinkPhotoId, displayPhotos]);
+
+  useEffect(() => {
+    if (!pendingMessageTarget || activeTab !== 'messaggi') return;
+    const messages = (props.guestMessages || []).filter(m => !m.hidden && !m.deleted);
+    const target = pendingMessageTarget === 'latest' ? [...messages].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingMessageTarget;
+    if (!target || !messages.some(m => m.id === target)) return;
+    const el = document.getElementById(`live-msg-${target}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    setHighlightedTarget(`msg-${target}`);
+    setPendingMessageTarget(null);
+  }, [pendingMessageTarget, activeTab, props.guestMessages]);
+
+  useEffect(() => {
+    if (!pendingCommentTarget || pendingDeepLinkPhotoId || !activeLightboxPhotoId) return;
+    const comments = props.photoComments?.[activeLightboxPhotoId] || [];
+    const target = pendingCommentTarget === 'latest' ? [...comments].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingCommentTarget;
+    if (!target || !comments.some(c => c.id === target)) return;
+    const el = document.getElementById(`live-comment-${target}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    setHighlightedTarget(`comment-${target}`);
+    setPendingCommentTarget(null);
+  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, props.photoComments]);
 
   const handlePhotoCommentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -667,6 +697,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, [activeTab, latestSignals, seenSignals]);
 
   const handleSelectTab = (tab: LiveSectionTab) => {
+    setPendingMessageTarget(null);
+    setPendingCommentTarget(null);
+    setPendingDeepLinkPhotoId(null);
+    setHighlightedTarget(null);
     if (props.isExternal && tab !== activeTab && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
@@ -1553,7 +1587,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 {groupLiveThreads(props.guestMessages).map(thread => (
                   <div key={thread[0].item.id} className="rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
                   {thread.map(({ item: msg, depth }) => (
-                  <div key={msg.id} className={`${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
+                  <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 flex-1 basis-40">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -2007,7 +2041,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     groupLiveThreads(props.photoComments?.[displayPhotos[activeLightboxIndex].id] || [], false).map(thread => (
                       <div key={thread[0].item.id} className="rounded-xl bg-black/30 px-2.5 py-1.5 text-xs" data-testid="live-photo-comment-thread">
                       {thread.map(({ item: comment, depth }) => (
-                      <div key={comment.id} className={`flex items-start justify-between gap-2 ${depth ? 'mt-1.5 border-l-2 border-[#FF6B5F]/40 pl-2' : ''} ${depth === 2 ? 'ml-2' : ''}`}>
+                      <div key={comment.id} id={`live-comment-${comment.id}`} className={`${highlightedTarget === `comment-${comment.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F]' : ''} flex items-start justify-between gap-2 ${depth ? 'mt-1.5 border-l-2 border-[#FF6B5F]/40 pl-2' : ''} ${depth === 2 ? 'ml-2' : ''}`}>
                         <div className="min-w-0 flex-1">
                           {depth === 0 && comment.replyToId && <p className="text-[10px] text-white/60">Risposta a un commento non disponibile</p>}
                           <div>
