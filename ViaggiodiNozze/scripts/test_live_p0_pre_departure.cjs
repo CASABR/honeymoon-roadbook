@@ -41,6 +41,35 @@ async function run() {
   try {
     ({ deriveLiveIntelligence } = await vite.ssrLoadModule('/src/utils/liveIntelligenceHelper.ts'));
     ({ groupLiveThreads } = await vite.ssrLoadModule('/src/utils/liveThreads.ts'));
+
+    const { recoverGuestModuleFailure } = await vite.ssrLoadModule('/src/utils/lazyWithRetry.ts');
+    const originalGlobals = Object.fromEntries(['window','navigator','sessionStorage'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis,k)]));
+    try {
+      const storage = new Map();
+      const reloads = [];
+      const location = { href: 'https://casabr.github.io/honeymoon-roadbook/?live=true&tripId=test', replace: url => reloads.push(url) };
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: { location } });
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+      Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key,value) } });
+      const safariError = new Error('Importing a module script failed.');
+      assert.equal(recoverGuestModuleFailure(new Error('Unrelated failure')), false);
+      assert.equal(recoverGuestModuleFailure(safariError), true);
+      assert.equal(new URL(reloads[0]).searchParams.get('tripId'), 'test');
+      assert.ok(new URL(reloads[0]).searchParams.get('_liveRefresh'));
+      assert.equal(recoverGuestModuleFailure(safariError), false, 'No reload loop');
+      storage.clear();
+      location.href = 'https://casabr.github.io/honeymoon-roadbook/';
+      assert.equal(recoverGuestModuleFailure(safariError), false, 'Owner editor never auto-reloads');
+      location.href += '?live=true&tripId=test';
+      globalThis.navigator.onLine = false;
+      assert.equal(recoverGuestModuleFailure(safariError), false, 'Offline view never auto-reloads');
+      assert.equal(reloads.length, 1);
+      console.log('✓ [PASS] Safari guest module recovery preserves link and prevents loops, owner reloads and offline reloads');
+    } finally {
+      for (const [key, descriptor] of Object.entries(originalGlobals)) {
+        if (descriptor) Object.defineProperty(globalThis,key,descriptor); else delete globalThis[key];
+      }
+    }
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
