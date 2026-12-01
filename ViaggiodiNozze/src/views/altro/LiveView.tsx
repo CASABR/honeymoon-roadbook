@@ -177,27 +177,43 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   });
 
   const [reactionError, setReactionError] = useState<string | null>(null);
+  const [reactionErrors, setReactionErrors] = useState<Record<string,string>>({});
+  const [pendingReactions,setPendingReactions] = useState<Record<string,string>>({});
+  const confirmedReactionsRef = useRef(localReactions);
+  const reactionTripRef = useRef(activeTripId);
+  reactionTripRef.current = activeTripId;
   const pendingReactionsRef = useRef<Set<string>>(new Set());
 
   const handleReaction = async (updateId: string, emoji: string) => {
     if (!activeTripId || pendingReactionsRef.current.has(updateId)) return;
     // A repeat tap can attach a newly entered guest name without increasing the count.
+    const requestTrip = activeTripId;
     setReactionError(null);
+    setReactionErrors(prev=>{const next={...prev};delete next[updateId];return next;});
     pendingReactionsRef.current.add(updateId);
+    setPendingReactions(prev=>({...prev,[updateId]:emoji}));
     try {
-      const result = await liveService.addReaction(activeTripId, updateId, emoji as any);
-      const newReactions = { ...localReactions, [updateId]: emoji };
+      const result = await liveService.addReaction(requestTrip, updateId, emoji as any);
+      if (reactionTripRef.current !== requestTrip) return;
+      const newReactions = { ...confirmedReactionsRef.current, [updateId]: result.selected };
+      confirmedReactionsRef.current = newReactions;
       setLocalReactions(newReactions);
-      localStorage.setItem('hounigo_local_reactions', JSON.stringify(newReactions));
+      // A blocked/quota-limited local cache must not turn a confirmed server write into an error.
+      try { localStorage.setItem('hounigo_local_reactions', JSON.stringify(newReactions)); } catch {}
       if (result?.reactionCounts) {
         setLiveUpdates((prev) =>
           prev.map((u) => (u.id === updateId ? { ...u, reactionCounts: result.reactionCounts } : u))
         );
       }
     } catch (err: any) {
-      setReactionError(err?.message || 'Impossibile salvare la reazione. Riprova.');
+      if (reactionTripRef.current === requestTrip) {
+        const message = err?.message || 'Impossibile salvare la reazione. Riprova.';
+        setReactionError(message);
+        setReactionErrors(prev=>({...prev,[updateId]:message}));
+      }
     } finally {
       pendingReactionsRef.current.delete(updateId);
+      setPendingReactions(prev=>{const next={...prev};delete next[updateId];return next;});
     }
   };
 
@@ -2212,6 +2228,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       updates={liveUpdates}
       hidePreTripAutomaticUpdatesBefore={isStandaloneExternal && isMasterTripCode(activeTripId) ? Date.parse(`${MASTER_TRIP_START_DATE}T00:00:00+01:00`) : undefined}
       reactions={localReactions}
+      pendingReactions={pendingReactions}
+      reactionErrors={reactionErrors}
       onReaction={handleReaction}
       reactionError={reactionError}
       onShare={handleShareLiveLink}

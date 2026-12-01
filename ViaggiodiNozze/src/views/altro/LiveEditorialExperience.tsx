@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { reactionFeedback } from '../../utils/liveReactionFeedback';
 import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, X } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
@@ -108,6 +109,8 @@ export interface LiveEditorialExperienceProps {
   updates: LiveUpdate[];
   hidePreTripAutomaticUpdatesBefore?: number;
   reactions: Record<string, string>;
+  pendingReactions?: Record<string,string>;
+  reactionErrors?: Record<string,string>;
   onReaction: (updateId: string, emoji: string) => void;
   reactionError?: string | null;
   onShare: () => void;
@@ -745,13 +748,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
-        const selected=props.reactions[update.id]===emoji;
-        return <button key={emoji} type="button" disabled={!isOnline} onClick={()=>{
+        const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
+        return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&pending)} aria-busy={!canSeeInteractionReport&&sending} onClick={()=>{
           if(canSeeInteractionReport){void openReactionDetail(update,emoji);return;}
           if(guestAuthorInput.trim())commitGuestName();
           props.onReaction(update.id,emoji);
-        }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}</button>;
+        }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
       })}
+      {!canSeeInteractionReport&&props.pendingReactions?.[update.id]&&<p role="status" className="w-full text-[10px]">Invio reazione…</p>}
+      {!canSeeInteractionReport&&props.reactionErrors?.[update.id]&&<p role="alert" className="w-full text-xs font-semibold text-rose-500">{props.reactionErrors[update.id]}</p>}
     </div>
   );
 
@@ -791,11 +796,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </button>
       )}
       {renderReactionButtons(update)}
-      {props.reactionError && (
-        <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">
-          {props.reactionError}
-        </p>
-      )}
+
     </article>
   );
 
