@@ -80,6 +80,17 @@ async function run() {
     ]);
     assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
     console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
+    const { isSharedItineraryCard, sharedCardText, upcomingSharedCards } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
+    const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
+    const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
+    assert.equal(isSharedItineraryCard(oldShare),true);
+    assert.equal(isSharedItineraryCard(diaryPost),false);
+    assert.equal(isSharedItineraryCard({...futureShare,photoUrl:'https://example.test/a.jpg'}),false);
+    assert.deepEqual(upcomingSharedCards([oldShare,futureShare,diaryPost],'2026-12-02').map(x=>x.id),['future']);
+    assert.deepEqual(upcomingSharedCards([futureShare],'2026-12-04'),[]);
+    assert.deepEqual(upcomingSharedCards([futureShare]),[]);
+    console.log('✓ [PASS] LIVE explicit itinerary shares, diary posts and future public cards remain distinct');
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

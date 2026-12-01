@@ -14,6 +14,7 @@ import {
   type LiveTravelTimeZoneResolution,
 } from '../../utils/liveTimeClock';
 import LiveNextTransportCard from './LiveNextTransportCard';
+import { isSharedItineraryCard, sharedCardDate, upcomingSharedCards } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -357,6 +358,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [diaryPage, setDiaryPage] = useState(1);
+  const [showSharedArchive, setShowSharedArchive] = useState(false);
   const [isHandoverLoading, setIsHandoverLoading] = useState(false);
   const [handoverFeedback, setHandoverFeedback] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -450,17 +452,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
   }, [showRealMarker, currentRealMarkerDx, currentRealMarkerDy]);
 
-  const diaryUpdates = useMemo(
-    () => sortedUpdates.filter(u => {
-      if (u.photoUrl?.trim()) return false;
-      // Keep manual memories and pre-departure photos; only suppress old automatic activity notices in the public view.
-      return !(props.isExternal && props.hidePreTripAutomaticUpdatesBefore &&
-        u.timestamp < props.hidePreTripAutomaticUpdatesBefore &&
-        /^Iniziata attività:/i.test(u.title) &&
-        u.text?.trim() === 'Aggiornamento dal diario di viaggio');
-    }),
-    [sortedUpdates, props.isExternal, props.hidePreTripAutomaticUpdatesBefore]
-  );
+  const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
+  const diaryUpdates = useMemo(() => sortedUpdates.filter(u => !u.photoUrl?.trim() && !isSharedItineraryCard(u)), [sortedUpdates]);
+  const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
+  const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota);
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / PAGE_SIZE));
   const paginatedUpdates = useMemo(() => {
     const start = (diaryPage - 1) * PAGE_SIZE;
@@ -685,9 +680,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const latestSignals = useMemo<Record<LiveSectionTab, string>>(() => ({
     mappa: lastDetectedDate ? String(lastDetectedDate.getTime()) : '',
     foto: latestPhoto ? `${latestPhoto.id}:${latestPhoto.timestamp}` : '',
-    diario: diaryUpdates[0] ? `${diaryUpdates[0].id}:${diaryUpdates[0].timestamp || 0}` : '',
+    diario: sortedUpdates.find(u => !u.photoUrl?.trim()) ? `${sortedUpdates.find(u => !u.photoUrl?.trim())?.id}:${sortedUpdates.find(u => !u.photoUrl?.trim())?.timestamp || 0}` : '',
     messaggi: visibleGuestMessages[0] ? `${visibleGuestMessages[0].id}:${visibleGuestMessages[0].createdAt || 0}` : ''
-  }), [lastDetectedDate, latestPhoto, diaryUpdates, visibleGuestMessages]);
+  }), [lastDetectedDate, latestPhoto, sortedUpdates, visibleGuestMessages]);
 
   const markTabSeen = (tab: LiveSectionTab) => {
     const latest = latestSignals[tab];
@@ -728,6 +723,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp)}</time>
+          {isSharedItineraryCard(update) && <span className="ml-2 text-[10px] font-bold text-[#C83E31] dark:text-[#FF8C82]">Dall’itinerario</span>}
           <h3 className="mt-0.5 text-base font-extrabold leading-snug text-[#172033] dark:text-white">{update.title}</h3>
           {update.locationName && <p className="mt-1 break-words text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">⌖ {update.locationName}</p>}
         </div>
@@ -742,7 +738,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           </button>
         )}
       </div>
-      {update.text && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{update.text}</p>}
+      {isSharedItineraryCard(update) ? (
+        sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>
+      ) : update.text && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 dark:text-slate-200">{update.text}</p>}
       {update.photoUrl && (
         <button
           type="button"
@@ -1169,7 +1167,23 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </section>
           </div>
           <div className="min-w-0 lg:col-span-5 space-y-2.5">
-            <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
+            <div className="space-y-2" aria-label="Prossimi trasporti">
+              <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
+              <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
+              {!props.nextImportantTransport && !props.upcomingTransports?.length && <p className="text-xs text-slate-500">Nessun prossimo trasporto condiviso.</p>}
+            </div>
+            {props.isExternal && (
+              <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossime attività condivise">
+                <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossime attività condivise</h2>
+                <p className="mt-1 text-xs text-slate-500">Solo le tappe che gli organizzatori scelgono di rendere pubbliche.</p>
+                {upcomingPublicCards.length ? upcomingPublicCards.slice(0,3).map(u => (
+                  <div key={u.id} className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-800">
+                    <p className="text-xs font-semibold text-slate-500">{sharedCardDate(u)?.split('-').reverse().join('/')}</p>
+                    <p className="text-sm font-bold">{u.title}</p>
+                  </div>
+                )) : <p className="mt-2 text-xs text-slate-500">Nessuna prossima attività pubblicata.</p>}
+              </section>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
                 <div className={`border-l-3 pl-3 py-0.5 rounded-r-xl transition ${isFreshGps ? 'border-[#FF6B5F] bg-[#FFF0ED]/20 dark:bg-slate-900/40' : isStaleGps ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-300 dark:border-slate-700'}`}>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
@@ -1190,9 +1204,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   )}
                 </div>
                 <div className="border-l-3 border-[#172033] pl-3 py-0.5 rounded-r-xl bg-slate-50/50 dark:bg-slate-900/40 dark:border-slate-600">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Da programma</p>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Posizione da itinerario</p>
                   <p className="mt-0.5 text-sm font-extrabold text-[#172033] dark:text-white">{plannedLocation?.title || 'Nessuna tappa ora'}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{plannedLocation?.coords ? 'Da itinerario · fuso locale' : 'Nessuna coordinata'}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{plannedLocation?.coords ? 'Indicazione del programma, non posizione GPS' : 'Nessuna posizione prevista disponibile'}</p>
                 </div>
             </div>
           </div>
@@ -1307,7 +1321,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="flex items-end justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-[#FF6B5F]">Diario</p>
-                <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Ricordi dal viaggio</h2>
+                <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
+                <p className="mt-1 text-xs text-slate-500">Pensieri e racconti degli organizzatori.</p>
               </div>
               {props.canPublish && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
             </div>
@@ -1387,32 +1402,35 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               )}
             </div>
           </section>
+          <section aria-label="Card condivise dall’itinerario" data-testid="live-shared-cards">
+            <h2 className="text-xl font-black text-[#172033] dark:text-white">Card condivise</h2>
+            <p className="mt-1 text-xs text-slate-500">Tappe e attività selezionate dall'itinerario. Non è il diario personale.</p>
+            <div className="mt-3 space-y-3">
+              {sharedCardUpdates.length ? (showSharedArchive ? sharedCardUpdates : sharedCardUpdates.slice(0,3)).map(renderUpdateCard) :
+                <p className="rounded-2xl border border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-800">Nessuna card condivisa.</p>}
+              {sharedCardUpdates.length > 3 && <button type="button" onClick={() => setShowSharedArchive(v => !v)} className="min-h-10 text-xs font-bold text-[#C83E31]">{showSharedArchive ? 'Mostra meno' : 'Tutte le card condivise (' + sharedCardUpdates.length + ')'}</button>}
+            </div>
+          </section>
+          {canSeeInteractionReport && (
+            <details className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" data-testid="live-private-interaction-report">
+              <summary className="cursor-pointer text-sm font-bold">Riepilogo interazioni · Solo organizzatori</summary>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div><p className="text-lg font-black">{reactionTotal}</p><p className="text-xs text-slate-500">Reazioni</p></div>
+                <div><p className="text-lg font-black">{diaryUpdates.length + sharedCardUpdates.length}</p><p className="text-xs text-slate-500">Post pubblicati</p></div>
+                <div><p className="text-lg font-black">{visibleGuestMessages.length}</p><p className="text-xs text-slate-500">Messaggi</p></div>
+              </div>
+            </details>
+          )}
         </div>
       )}
 
       {/* E. TAB MESSAGGI E INTERAZIONI */}
       {activeTab === 'messaggi' && (
         <section id="live-interactions" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className="mt-3 flex-1 space-y-4">
-          {props.isExternal ? (
-            <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
             <span className="text-xs text-slate-500">{visibleGuestMessages.length} messaggi</span>
           </div>
-
-            </>
-          ) : (
-            <>
-          <p className="text-xs font-bold text-[#FF6B5F]">Interazioni</p>
-          <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Vicini, anche da lontano</h2>
-          <div className="mt-3 grid grid-cols-3 gap-2 xl:gap-4 border-y border-slate-200 py-2.5 dark:border-slate-800">
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{reactionTotal}</p><p className="text-xs text-slate-500">Reazioni</p></div>
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{diaryUpdates.length}</p><p className="text-xs text-slate-500">Ricordi</p></div>
-            <div className="min-w-0"><p className="text-lg xl:text-2xl font-black">{(props.guestMessages || []).filter(m => !m.hidden).length}</p><p className="text-xs text-slate-500">Messaggi</p></div>
-          </div>
-
-            </>
-          )}
 
           {/* Guestbook / Messaggi dagli Ospiti */}
           <div className={props.isExternal ? "space-y-2.5" : "mt-4 space-y-3"}>
@@ -1525,7 +1543,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       required
                       value={guestMessageInput}
                       onChange={(e) => setGuestMessageInput(e.target.value)}
-                      placeholder={replyingToGuestMsg ? `Rispondi a ${replyingToGuestMsg.authorName}…` : 'Scrivi un pensiero per il diario…'}
+                      placeholder={replyingToGuestMsg ? `Rispondi a ${replyingToGuestMsg.authorName}…` : 'Scrivi un messaggio…'}
                       className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
                     />
                   </div>
@@ -1533,7 +1551,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 {guestMsgError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{guestMsgError}</p>}
                 {guestMsgSuccess && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" role="status">{guestMsgSuccess}</p>}
                 <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[10px] text-slate-400">Visibile nel diario</span>
+                  <span className="text-[10px] text-slate-400">Visibile nei messaggi</span>
                   <button
                     type="submit"
                     disabled={isSendingGuestMsg || (!isOnline && !props.canWriteOffline) || !guestAuthorInput.trim() || !guestMessageInput.trim()}
@@ -1814,20 +1832,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <div className="px-3.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700 text-center min-w-[74px]">
-                      <p className="text-lg font-black text-[#172033] dark:text-white">{sortedUpdates.length}</p>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Ricordi</p>
-                    </div>
-                    <div className="px-3.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700 text-center min-w-[74px]">
-                      <p className="text-lg font-black text-[#172033] dark:text-white">{displayPhotos.length}</p>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Foto</p>
-                    </div>
-                    <div className="px-3.5 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/60 dark:border-slate-700 text-center min-w-[74px]">
-                      <p className="text-lg font-black text-[#172033] dark:text-white">{reactionTotal}</p>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Reazioni</p>
-                    </div>
-                  </div>
+
                 </div>
 
                 <div className="grid grid-cols-3 gap-3 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">

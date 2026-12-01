@@ -62,9 +62,9 @@ export default function LiveNextTransportCard({ item, items, nowMs = Date.now() 
             className="flex min-w-0 flex-1 items-center gap-1 text-xs font-extrabold leading-tight text-[#172033] dark:text-white sm:text-sm"
             title={current.routeLabel}
           >
-            <span className="min-w-0 truncate">{current.fromLabel}</span>
+            <span className="min-w-0 break-words">{current.fromLabel}</span>
             <span className="shrink-0 text-slate-400" aria-hidden="true">→</span>
-            <span className="min-w-0 truncate">{current.toLabel}</span>
+            <span className="min-w-0 break-words">{current.toLabel}</span>
           </p>
         </div>
 
@@ -85,7 +85,7 @@ export default function LiveNextTransportCard({ item, items, nowMs = Date.now() 
       <div className="mt-1 flex min-w-0 items-center justify-between gap-2">
         <p
           data-testid="live-next-transport-meta"
-          className="min-w-0 flex-1 truncate text-[11px] font-semibold leading-tight text-slate-500 dark:text-slate-400"
+          className="min-w-0 flex-1 break-words text-[11px] font-semibold leading-tight text-slate-500 dark:text-slate-400"
         >
           {detailLine}
         </p>
