@@ -34,7 +34,8 @@ function fields(data) {
   const value = item => Array.isArray(item) ? { arrayValue: { values: item.map(value) } }
     : typeof item === 'string' ? { stringValue: item }
       : typeof item === 'boolean' ? { booleanValue: item }
-        : typeof item === 'number' ? { doubleValue: item }
+        : typeof item === 'number' ? (Number.isSafeInteger(item) ? { integerValue: String(item) } : { doubleValue: item })
+          : item === null ? { nullValue: null }
           : { mapValue: { fields: fields(item) } };
   return Object.fromEntries(Object.entries(data).filter(([,v])=>v !== undefined).map(([k,v])=>[k,value(v)]));
 }
@@ -47,6 +48,7 @@ function parseFields(docFields) {
     else if (v.integerValue !== undefined) res[k] = parseInt(v.integerValue, 10);
     else if (v.doubleValue !== undefined) res[k] = Number(v.doubleValue);
     else if (v.booleanValue !== undefined) res[k] = v.booleanValue;
+    else if ('nullValue' in v) res[k] = null;
     else if (v.arrayValue && v.arrayValue.values) res[k] = v.arrayValue.values.map(val => val.stringValue || (val.mapValue ? parseFields(val.mapValue.fields) : val));
     else if (v.mapValue && v.mapValue.fields) res[k] = parseFields(v.mapValue.fields);
     else res[k] = v;
