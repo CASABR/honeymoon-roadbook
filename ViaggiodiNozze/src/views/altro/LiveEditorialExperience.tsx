@@ -964,6 +964,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       ))}
                     </div>
 
+              {!props.isExternal && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
+                <div data-testid="live-gps-recovery" className="mb-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
+                  <p className="text-xs font-bold text-[#172033] dark:text-white">Il permesso di posizione non attiva da solo la condivisione LIVE.</p>
+                  <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40">
+                    {props.isDetectingGps ? 'Acquisizione GPS…' : isLeasePaused ? 'Riprendi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS' : 'Condividi GPS'}
+                  </button>
+                  {!isOnline && <p role="status" className="mt-1 text-xs text-slate-500">Connessione assente: riprova quando sei online.</p>}
+                  {props.gpsError && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700 dark:text-rose-300">{props.gpsError}</p>}
+                </div>
+              )}
+
               {props.mapCenterMode === 'both' && !hasPlannedLocation && (
                 <p role="status" className="mb-2 text-xs text-slate-500 dark:text-slate-400">Programma non ancora disponibile. Mostriamo il GPS, se condiviso.</p>
               )}
