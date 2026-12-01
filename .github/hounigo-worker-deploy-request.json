@@ -1,8 +1,8 @@
 {
-  "requestId": "live-notification-target-worker-20261201-9c565650",
+  "requestId": "live-next-plan-worker-9e31bee4",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #36: exact LIVE notification targets; no database migrations or permission changes."
+  "purpose": "Verified PR #40: next-day-plan projection for trip 0000, collapsed long texts, remembered guest names."
 }
