@@ -106,7 +106,7 @@ function sanitizeDeepLinkUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return `${BASE_PATH}?pushView=oggi`;
   const trimmed = rawUrl.trim();
   if (!trimmed.startsWith(`${BASE_PATH}?pushView=`)) return `${BASE_PATH}?pushView=oggi`;
-  return trimmed.slice(0, 180);
+  return trimmed.length <= 400 ? trimmed : `${BASE_PATH}?pushView=live&liveTab=messaggi`;
 }
 
 function genericPayload(kind, context = {}) {
@@ -437,8 +437,9 @@ export async function enqueueLivePushEvent(env, {
 
   const cleanAuthor = sanitizeEventLabel(authorName, 36);
   const cleanPhotoId = typeof photoId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(photoId) ? photoId : '';
+  const cleanTargetId = typeof dedupeKey === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(dedupeKey) ? dedupeKey : '';
   let groupKey = `live_msg:${tripId}`;
-  let url = `${BASE_PATH}?pushView=live&liveTab=messaggi`;
+  let url = `${BASE_PATH}?pushView=live&liveTab=messaggi${cleanTargetId ? `&messageId=${encodeURIComponent(cleanTargetId)}` : ''}`;
   let tag = `live-msg-${tripId}`;
   if (eventType === 'live_photo') {
     groupKey = `live_photo:${tripId}`;
@@ -447,6 +448,7 @@ export async function enqueueLivePushEvent(env, {
   } else if (eventType === 'live_comment') {
     groupKey = `live_comment:${tripId}:${cleanPhotoId || 'all'}`;
     url = `${BASE_PATH}?pushView=live&liveTab=foto${cleanPhotoId ? `&photoId=${encodeURIComponent(cleanPhotoId)}` : ''}`;
+    if (cleanPhotoId && cleanTargetId) url += `&commentId=${encodeURIComponent(cleanTargetId)}`;
     tag = `live-comment-${tripId}-${cleanPhotoId || 'all'}`;
   }
 
@@ -477,7 +479,7 @@ export async function enqueueLivePushEvent(env, {
     body = cleanAuthor ? `${cleanAuthor} ha risposto a un messaggio nel LIVE.` : 'Nuova risposta nella bacheca LIVE.';
   }
 
-  const metaJson = JSON.stringify({ title, body, url, tag, count }).slice(0, 480);
+  const metaJson = JSON.stringify({ title, body, url, tag, count });
   const entityKey = `live:${eventType}:${cleanPhotoId || tripId}`.slice(0, 200);
   await env.RATE_LIMITS.prepare(`
     INSERT INTO push_jobs (job_id, trip_id, subscriber_id, actor_uid, entity_key, kind, event_at, lead_minutes, due_at, attempts, created_at, meta_json)

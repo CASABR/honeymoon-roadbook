@@ -43,9 +43,22 @@ self.addEventListener('notificationclick', event => {
   event.waitUntil((async () => {
     const windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windowClients) {
-      if (new URL(client.url).origin === new URL(targetUrl).origin && 'focus' in client) {
-        if ('navigate' in client) await client.navigate(targetUrl);
-        return client.focus();
+      const current = new URL(client.url);
+      const target = new URL(targetUrl);
+      if (current.origin === target.origin && current.pathname === target.pathname && 'focus' in client) {
+        try {
+          const navigated = 'navigate' in client ? await client.navigate(targetUrl) : null;
+          const destination = navigated || client;
+          await destination.focus();
+          destination.postMessage({ type: 'HOUNIGO_PUSH_NAVIGATE', url: targetUrl });
+          return destination;
+        } catch {
+          try {
+            await client.focus();
+            client.postMessage({ type: 'HOUNIGO_PUSH_NAVIGATE', url: targetUrl });
+            return client;
+          } catch { /* open a fresh window below */ }
+        }
       }
     }
     return clients.openWindow ? clients.openWindow(targetUrl) : undefined;

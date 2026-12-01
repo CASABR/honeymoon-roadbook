@@ -540,10 +540,15 @@ export default function App() {
     };
     window.addEventListener('open_smart_insert', handleOpenSmartInsert);
     window.addEventListener('navigate_to', handleNavigateTo);
-    const pushParams = new URLSearchParams(window.location.search);
+    const consumePushLink = (url: string) => {
+    const target = new URL(url, window.location.href);
+    if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return;
+    const pushParams = target.searchParams;
     const pushView = pushParams.get('pushView');
     const pushLiveTab = pushParams.get('liveTab');
     const pushPhotoId = pushParams.get('photoId');
+    const pushMessageId = pushParams.get('messageId');
+    const pushCommentId = pushParams.get('commentId');
     if (
       pushView === 'oggi' || pushView === 'trasporti' || pushView === 'attivita' ||
       pushView === 'alloggi' || pushView === 'tappe' || pushView === 'ristoranti' ||
@@ -554,11 +559,13 @@ export default function App() {
           sessionStorage.setItem('hounigo_live_deeplink', JSON.stringify({
             liveTab: pushLiveTab || 'mappa',
             photoId: pushPhotoId || '',
+            messageId: pushMessageId || '',
+            commentId: pushCommentId || '',
             ts: Date.now(),
           }));
         } catch {}
         window.dispatchEvent(new CustomEvent('hounigo_live_deeplink', {
-          detail: { liveTab: pushLiveTab || 'mappa', photoId: pushPhotoId || '' },
+          detail: { liveTab: pushLiveTab || 'mappa', photoId: pushPhotoId || '', messageId: pushMessageId || '', commentId: pushCommentId || '' },
         }));
         handleTabChange('altro', undefined, 'live');
       } else if (pushView === 'scadenze') {
@@ -569,10 +576,21 @@ export default function App() {
       pushParams.delete('pushView');
       pushParams.delete('liveTab');
       pushParams.delete('photoId');
+      pushParams.delete('messageId');
+      pushParams.delete('commentId');
       const cleanQuery = pushParams.toString();
-      window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`);
+      if (target.href === window.location.href) window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`);
     }
+    };
+    consumePushLink(window.location.href);
+    const handlePushMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'HOUNIGO_PUSH_NAVIGATE' && typeof event.data.url === 'string') {
+        consumePushLink(event.data.url);
+      }
+    };
+    navigator.serviceWorker?.addEventListener('message', handlePushMessage);
     return () => {
+      navigator.serviceWorker?.removeEventListener('message', handlePushMessage);
       window.removeEventListener('open_smart_insert', handleOpenSmartInsert);
       window.removeEventListener('navigate_to', handleNavigateTo);
     };
