@@ -92,6 +92,39 @@ async function run() {
     assert.deepEqual(upcomingSharedCards([futureShare],'2026-12-04'),[]);
     assert.deepEqual(upcomingSharedCards([futureShare]),[]);
     console.log('✓ [PASS] LIVE explicit itinerary shares, diary posts and future public cards remain distinct');
+    const { derivePublicDayPlan, splitLongLiveText } = await vite.ssrLoadModule('/src/utils/liveDayPlan.ts');
+    const beforeFirst = Date.parse('2026-12-01T18:20:00Z');
+    const basePlanItem = { id:'1',type:'attivita',title:'Visita al museo',time:'09:00',effectiveDate:'2026-12-02',physicalLocation:true,originalData:{noteCopilota:'PRIVATE'} };
+    const plan = derivePublicDayPlan([basePlanItem,{...basePlanItem,id:'2',time:'06:00'},{...basePlanItem,id:'3',type:'tappa',originalData:{sottocategoria:'Task'},title:'PRIVATE TASK'},{...basePlanItem,id:'4',type:'ristorante',title:'PRIVATE RESTAURANT',time:'12:00'}],beforeFirst,'Pacific/Auckland');
+    assert.equal(plan.date,'2026-12-02');
+    assert.equal(plan.items[0].title,'Visita al museo');
+    assert.equal(plan.items[0].time,'09:00');
+    assert.equal(plan.items[1].title,'Pausa per mangiare');
+    assert.doesNotMatch(JSON.stringify(plan),/PRIVATE/);
+    assert.equal(splitLongLiveText('ciao',120).truncated,false);
+    assert.equal(splitLongLiveText('a'.repeat(250),120).preview.length,120);
+    assert.equal(splitLongLiveText('a\nb\nc\nd\ne',120).truncated,true);
+    console.log('✓ [PASS] Next local day plan and expandable text; no private card metadata');
+    const { readGuestName, rememberGuestName } = await vite.ssrLoadModule('/src/utils/liveGuestIdentity.ts');
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis,'window');
+    try {
+      const storage = new Map([['hounigo_guest_author_name','Nome già salvato']]);
+      const session = new Map();
+      const makeStore = map => ({getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)});
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:makeStore(storage),sessionStorage:makeStore(session)}});
+      assert.equal(readGuestName(),'Nome già salvato');
+      assert.equal(rememberGuestName(' <b>Anna</b> '),'Anna');
+      assert.equal(readGuestName(),'Anna');
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{get localStorage(){throw new Error('blocked');},sessionStorage:makeStore(session)}});
+      assert.equal(readGuestName(),'Anna');
+      assert.equal(rememberGuestName('Marco'),'Marco');
+      assert.equal(readGuestName(),'Marco');
+      Object.defineProperty(globalThis,'window',{configurable:true,value:{get localStorage(){throw new Error('blocked');},get sessionStorage(){throw new Error('blocked');}}});
+      assert.equal(readGuestName(),'Marco');
+      assert.equal(rememberGuestName(''),'');
+      assert.equal(readGuestName(),'');
+    } finally { if(originalWindow)Object.defineProperty(globalThis,'window',originalWindow);else delete globalThis.window; }
+    console.log('✓ [PASS] Guest name reused locally, migrated and editable with restricted browser storage');
     const { updateRealLocation } = await vite.ssrLoadModule('/src/services/geolocationService.ts');
     const savedFetch = globalThis.fetch;
     const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -348,6 +381,36 @@ async function run() {
     };
 
     const origin = 'https://casabr.github.io';
+
+    // Exercise the new endpoint directly with a synthetic verified editor identity.
+    const { handleLivePhotoRequest } = await import(pathToFileURL(path.join(root,'cloudflare/houniai-worker/src/livePhotos.js')).href);
+    const planNow = Date.now();
+    const owner = 'synthetic-owner';
+    const jwtFor = uid => 'x.'+Buffer.from(JSON.stringify({sub:uid,aud:'test-proj',iss:'https://securetoken.google.com/test-proj',firebase:{sign_in_provider:'password'}})).toString('base64url')+'.x';
+    const testSecurity = {
+      verifyFirebaseIdentity: async token => JSON.parse(Buffer.from(token.split('.')[1],'base64url').toString()).sub,
+      assertEditor: async () => true,
+      getServiceAccountToken: async () => 'synthetic-token',
+      getFirestoreDocument: async path => path.startsWith('trips/') ? {fields:{ownerUid:{stringValue:owner}}} : {fields:{status:{stringValue:'in_corso'}}},
+    };
+    const planUrl='https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/0000/next-plan';
+    const planPayload={date:new Date(planNow).toISOString().slice(0,10),expiresAt:planNow+3600000,items:[
+      {title:'Tappa già iniziata',kind:'Tappa',time:'07:00',startAt:planNow-1000,approximate:true},
+      {title:'Prossima visita',kind:'Attività',time:'09:00',startAt:planNow+60000,approximate:false},
+      {title:'Seconda visita',kind:'Attività',time:'10:00',startAt:planNow+120000,approximate:false}
+    ]};
+    const postPlan=(payload,uid=owner,url=planUrl)=>handleLivePhotoRequest(new Request(url,{method:'POST',headers:{Origin:origin,Authorization:'Bearer '+jwtFor(uid),'Content-Type':'application/json','CF-Connecting-IP':'10.0.0.1'},body:JSON.stringify(payload)}),env,testSecurity);
+    assert.equal((await postPlan(planPayload,'synthetic-copilot')).status,403);
+    assert.equal((await postPlan({...planPayload,privateNote:'secret'})).status,400);
+    assert.equal((await postPlan(planPayload,owner,planUrl.replace('/0000/','/synth_trip/'))).status,403);
+    assert.equal((await postPlan(planPayload)).status,200);
+    const readPlan=await handleLivePhotoRequest(new Request(planUrl,{headers:{Origin:origin,'CF-Connecting-IP':'10.0.0.2'}}),env,testSecurity);
+    const publicPlan=await readPlan.json();
+    assert.equal(publicPlan.next.title,'Prossima visita');
+    assert.equal(publicPlan.items,undefined);
+    assert.doesNotMatch(JSON.stringify(publicPlan),/Seconda visita|Tappa già iniziata/);
+    console.log('✓ [PASS] Next-plan endpoint owner-only, master-trip-only, whitelisted, returns only next appointment');
+
     for (const ep of ['reactions', 'guest-messages', 'comments']) {
       const optRes = await handleRequest(new Request(`https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/${ep}`, {
         method: 'OPTIONS',

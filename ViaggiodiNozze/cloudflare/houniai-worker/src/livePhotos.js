@@ -286,7 +286,7 @@ export async function handleLivePhotoRequest(request, env, security) {
     const isCommentGet = request.method === 'GET' && id === 'comments' && !action;
     const isGuestMessageModerationPath = id === 'guest-messages' && action === 'moderate';
     const isGuestMessageGet = request.method === 'GET' && id === 'guest-messages' && !action;
-    const isPublicEndpoint = ((id === 'comments' || id === 'reactions' || id === 'guest-messages' || id === 'last-location' || id === 'planned-location') && !action) || isGuestMessageModerationPath || isCommentModerationPath;
+    const isPublicEndpoint = ((id === 'comments' || id === 'reactions' || id === 'guest-messages' || id === 'last-location' || id === 'planned-location' || id === 'next-plan') && !action) || isGuestMessageModerationPath || isCommentModerationPath;
     const isLastLocationGet = request.method === 'GET' && id === 'last-location' && !action;
     const resolveMutationId = async (prefix, actorUid, clientMutationId, scope) => {
       if (clientMutationId == null) return prefix + crypto.randomUUID().replace(/-/g, '');
@@ -328,6 +328,19 @@ export async function handleLivePhotoRequest(request, env, security) {
     }
     await gate(database, `ip:${Math.floor(now / 60000)}:${ip}`, 120, now + 120000);
     const key = id ? `photo:${tripId}:${id}` : null;
+    if (request.method === 'GET' && id === 'next-plan' && !action) {
+      if (tripId !== '0000') return reply(200,{available:false});
+      const saToken = await security.getServiceAccountToken(env);
+      const feed = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`,saToken,env);
+      const status = readFirestoreFields(feed?.fields || {});
+      if (!feed?.fields || status.deleted === true || status.status === 'disabled' || status.status === 'completato') return reply(200,{available:false});
+      await database.prepare('CREATE TABLE IF NOT EXISTS live_next_day_plan (trip_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, payload TEXT NOT NULL)').run();
+      const row = await database.prepare('SELECT payload,expires_at FROM live_next_day_plan WHERE trip_id=?1 AND expires_at>?2').bind(tripId,now).first();
+      if (!row) return reply(200,{available:false});
+      const plan = JSON.parse(row.payload);
+      const next = plan.items.find(item => item.startAt !== null && item.startAt >= now) || plan.items.find(item => item.startAt === null) || null;
+      return reply(200,{available:true,date:plan.date,expiresAt:row.expires_at,next});
+    }
     if (request.method === 'GET' && id === 'planned-location' && !action) {
       const saToken = await security.getServiceAccountToken(env);
       const feed = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`, saToken, env);
@@ -607,6 +620,27 @@ export async function handleLivePhotoRequest(request, env, security) {
     } catch { throw error(401, 'Sessione Firebase non valida o anonima.'); }
     await gate(database, `mutation:${Math.floor(now / 60000)}:${await hashIdentity(uid)}`, 10, now + 120000);
     if (!await security.assertEditor(uid, tripId, token, env)) throw error(403, 'Solo Owner e Copilota possono pubblicare o rimuovere foto.');
+    if (id === 'next-plan' && !action && request.method === 'POST') {
+      if (tripId !== '0000') throw error(403,'Programma pubblico non abilitato.');
+      const trip = await security.getFirestoreDocument(`trips/${encodeURIComponent(tripId)}`,token,env);
+      const data = readFirestoreFields(trip?.fields || {});
+      if (data.ownerUid !== uid && data.ownerId !== uid) throw error(403,'Solo il proprietario può condividere il programma.');
+      const saToken = await security.getServiceAccountToken(env);
+      const feed = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`,saToken,env);
+      const status = readFirestoreFields(feed?.fields || {});
+      if (!feed?.fields || status.deleted === true || status.status === 'disabled' || status.status === 'completato') throw error(404,'Feed LIVE non attivo.');
+      const raw = await request.text();
+      if (raw.length > 5000) throw error(400,'Programma non valido.');
+      let plan;try {plan=JSON.parse(raw);} catch {throw error(400,'Programma non valido.');}
+      if (!plan || Object.keys(plan).some(k=>!['date','expiresAt','items'].includes(k)) || !/^\d{4}-\d{2}-\d{2}$/.test(plan.date) || !Number.isSafeInteger(plan.expiresAt) || plan.expiresAt<=now || plan.expiresAt>now+26*3600000 || !Array.isArray(plan.items) || plan.items.length>8) throw error(400,'Programma non valido.');
+      for(const item of plan.items) {
+        if(!item || Object.keys(item).some(k=>!['title','kind','time','startAt','approximate'].includes(k)) || typeof item.title!=='string' || !item.title.trim() || item.title.length>100 || !['Attività','Tappa','Trasporto','Pasto','Shopping'].includes(item.kind) || typeof item.approximate!=='boolean' || typeof item.time!=='string' || (item.startAt===null?item.time!=='':(!/^([01]\d|2[0-3]):[0-5]\d$/.test(item.time)||!Number.isSafeInteger(item.startAt)||item.startAt<now-120000||item.startAt>=plan.expiresAt))) throw error(400,'Appuntamento non valido.');
+      }
+      plan.items.sort((a,b)=>(a.startAt??Infinity)-(b.startAt??Infinity));
+      await database.prepare('CREATE TABLE IF NOT EXISTS live_next_day_plan (trip_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, payload TEXT NOT NULL)').run();
+      await database.prepare('INSERT INTO live_next_day_plan(trip_id,expires_at,payload) VALUES (?1,?2,?3) ON CONFLICT(trip_id) DO UPDATE SET expires_at=excluded.expires_at,payload=excluded.payload').bind(tripId,plan.expiresAt,JSON.stringify(plan)).run();
+      return reply(200,{updated:true});
+    }
     if (id === 'planned-location' && !action && request.method === 'POST') {
       // Only the verified trip owner publishes this deliberately coarse projection.
       const trip = await security.getFirestoreDocument(`trips/${encodeURIComponent(tripId)}`, token, env);
