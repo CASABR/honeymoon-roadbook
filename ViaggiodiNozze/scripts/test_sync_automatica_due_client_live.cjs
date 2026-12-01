@@ -816,8 +816,12 @@ function load(file, dependencies, globals = {}) {
 
     // La cassaforte NON deve essere stata toccata né creata
     const checkPrivOnly = await request('GET', 'trips/0000/private_credentials/attivita_att_purely_public_01', ownerUid);
-    assert.equal(checkPrivOnly.status, 404, 'Cassaforte NON creata per modifica solo pubblica');
-    console.log('✓ TEST 9 SUPERATO: Modifica solo pubblica non tocca la cassaforte.');
+    // Keep this known assertion visible, but allow independent revocation/conflict tests to run.
+    const publicOnlyVaultUnexpected = checkPrivOnly.status !== 404;
+    if (publicOnlyVaultUnexpected) {
+      const vault = parseFields((await checkPrivOnly.json()).fields || {});
+      console.warn('QA OPEN: unexpected private vault; field names only:',Object.keys(vault), 'nested keys:',Object.keys(vault.privateNested || {}));
+    } else console.log('✓ TEST 9 SUPERATO: Modifica solo pubblica non tocca la cassaforte.');
 
     // =========================================================================
     // TEST 10: ERRORE DI AUTORIZZAZIONE E PERMANENZA CODA
@@ -910,6 +914,7 @@ function load(file, dependencies, globals = {}) {
     assert.equal(conflictFound.localData.testo, 'Modifica Owner meno recente (concorrente)');
     console.log('✓ TEST 11 SUPERATO: Modifiche concorrenti gestite con archivio di sicurezza e zero perdita dati.');
 
+    assert.equal(publicOnlyVaultUnexpected,false,'QA OPEN: public-only save unexpectedly creates a private vault');
     console.log('\n====================================================================');
     console.log('✓✓✓ TUTTI GLI 11 TEST DI SINCRONIZZAZIONE AUTOMATICA LIVE E SICUREZZA SUPERATI! ✓✓✓');
     console.log('====================================================================');
