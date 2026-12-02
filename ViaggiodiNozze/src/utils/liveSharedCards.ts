@@ -34,3 +34,18 @@ export function unifiedDiaryUpdates(updates: LiveUpdate[]): LiveUpdate[] {
   return updates.filter(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))
     .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0) || a.id.localeCompare(b.id));
 }
+
+
+/** A stable opaque public ID, independent of title, date, photo or device. */
+export async function sharedItineraryPostId(tripId: string, type: string, sourceId: string): Promise<string> {
+  if (!tripId || !type || !sourceId) throw new Error('Card non identificabile.');
+  const bytes = new TextEncoder().encode(JSON.stringify([tripId,type,sourceId]));
+  const digest = await crypto.subtle.digest('SHA-256',bytes);
+  return 'card_' + Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+}
+export function isStableSharedCardId(id: string): boolean { return /^card_[a-f0-9]{64}$/.test(id); }
+/** Older manually shared cards have no source ID: only exact title/date matches count. */
+export function matchesLegacySharedCard(update: Pick<LiveUpdate,'id'|'title'|'text'> & {deleted?:boolean}, title: string, date?: string): boolean {
+  return !isStableSharedCardId(update.id) && !update.deleted && update.title === title && isExplicitSharedCard(update)
+    && sharedCardDate(update) === (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
+}
