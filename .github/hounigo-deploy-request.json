@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "eef361aabd4abd3cc956f6725037338a0e4a9f02",
+  "ref": "551e535437923862f7cc08a49db0b8ed7f914c78",
   "confirm": "CONFERMA",
-  "requestId": "live-required-reaction-names-eef361aa",
+  "requestId": "live-share-fast-once-551e5354",
   "requestedBy": "CASABR",
-  "note": "PR #50 CI passed. Authorized deployment."
+  "note": "PR #51: all CI tests passed. Authorized deployment."
 }
