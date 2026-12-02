@@ -28,3 +28,9 @@ export function upcomingSharedCards(updates: LiveUpdate[], localDate?: string): 
   return updates.filter(u => isSharedItineraryCard(u) && (sharedCardDate(u) || '') >= localDate)
     .sort((a,b) => (sharedCardDate(a) || '').localeCompare(sharedCardDate(b) || ''));
 }
+
+/** The diary is ordered by publication time, not the itinerary date. Gallery-only photos stay in Foto. */
+export function unifiedDiaryUpdates(updates: LiveUpdate[]): LiveUpdate[] {
+  return updates.filter(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))
+    .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0) || a.id.localeCompare(b.id));
+}

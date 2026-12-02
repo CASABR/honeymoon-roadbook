@@ -80,7 +80,7 @@ async function run() {
     ]);
     assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
     console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
-    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
@@ -102,7 +102,8 @@ async function run() {
     assert.equal(sharedCardCaption({text:sharedCardText(undefined,'a'.repeat(1500))}).length,MAX_SHARED_CARD_CAPTION);
     assert.ok(sharedCardText('2026-12-03','a'.repeat(1500)).length <= 1000);
     assert.deepEqual(upcomingSharedCards([captioned],'2026-12-02').map(x=>x.id),['future']);
-    console.log('✓ [PASS] LIVE explicit itinerary shares, diary posts and future public cards remain distinct');
+    assert.deepEqual(unifiedDiaryUpdates([{...futureShare,timestamp:2},{...diaryPost,timestamp:3},{...captioned,id:'photoCard',timestamp:4},{...diaryPost,id:'galleryOnly',timestamp:5,photoUrl:'https://example.test/a.jpg'}]).map(x=>x.id),['photoCard','note','future']);
+    console.log('✓ [PASS] LIVE explicit itinerary shares and diary posts form one chronological stream; gallery-only photos remain separate');
     const { derivePublicDayPlan, splitLongLiveText } = await vite.ssrLoadModule('/src/utils/liveDayPlan.ts');
     const beforeFirst = Date.parse('2026-12-01T18:20:00Z');
     const basePlanItem = { id:'1',type:'attivita',title:'Visita al museo',time:'09:00',effectiveDate:'2026-12-02',physicalLocation:true,originalData:{noteCopilota:'PRIVATE'} };

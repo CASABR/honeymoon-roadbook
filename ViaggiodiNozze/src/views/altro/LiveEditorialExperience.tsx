@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -51,6 +51,7 @@ export interface LivePhotoComment {
 
 export interface LiveEditorialExperienceProps {
   isExternal: boolean;
+  activeTripId?: string | null;
   onBack?: () => void;
   location: any;
   realLocation: any;
@@ -111,7 +112,7 @@ export interface LiveEditorialExperienceProps {
   reactions: Record<string, string>;
   pendingReactions?: Record<string,string>;
   reactionErrors?: Record<string,string>;
-  onReaction: (updateId: string, emoji: string) => void;
+  onReaction: (updateId: string, emoji: string, authorName?: string) => void;
   reactionError?: string | null;
   onShare: () => void;
   copiedLink: boolean;
@@ -365,9 +366,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const photoTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [isGuideControlsOpen, setIsGuideControlsOpen] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
-  const [isArchiveOpen, setIsArchiveOpen] = useState(false);
   const [diaryPage, setDiaryPage] = useState(1);
-  const [showSharedArchive, setShowSharedArchive] = useState(false);
   const [isHandoverLoading, setIsHandoverLoading] = useState(false);
   const [handoverFeedback, setHandoverFeedback] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -478,20 +477,22 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } finally { captionEditBusy.current = false; }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => sortedUpdates.filter(u => !u.photoUrl?.trim() && !isSharedItineraryCard(u)), [sortedUpdates]);
+  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates), [sortedUpdates]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
-  const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota);
+  const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
+  const reactionTripId = props.activeTripId || tripConfig?.id;
   const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string}|null>(null);
   const reactionDetailRequest = useRef(0);
   const closeReactionDetail = () => {reactionDetailRequest.current++;setReactionDetail(null);};
-  useEffect(()=>{ if(!canSeeInteractionReport)closeReactionDetail(); },[canSeeInteractionReport,tripConfig?.id]);
+  useEffect(()=>{ closeReactionDetail(); },[canSeeInteractionReport,reactionTripId]);
   const openReactionDetail = async (update: LiveUpdate,emoji:string) => {
-    if(!canSeeInteractionReport||!tripConfig?.id)return;
+    if(!canSeeInteractionReport)return;
+    if(!reactionTripId){setReactionDetail({emoji,title:update.title,loading:false,names:[],truncated:false,error:'Viaggio non disponibile. Riapri il LIVE.'});return;}
     const seq=++reactionDetailRequest.current;
     const pending={emoji,title:update.title,loading:true,names:[],truncated:false};
     setReactionDetail(pending);
     try {
-      const result=await liveService.getReactionNames(tripConfig.id,update.id,emoji);
+      const result=await liveService.getReactionNames(reactionTripId,update.id,emoji,update.reactionCounts?.[emoji] || 0);
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,...result,loading:false});
     } catch (error) {
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.'});
@@ -499,9 +500,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / PAGE_SIZE));
   const paginatedUpdates = useMemo(() => {
-    const start = (diaryPage - 1) * PAGE_SIZE;
+    const start = (Math.min(diaryPage, totalDiaryPages) - 1) * PAGE_SIZE;
     return diaryUpdates.slice(start, start + PAGE_SIZE);
-  }, [diaryUpdates, diaryPage]);
+  }, [diaryUpdates, diaryPage, totalDiaryPages]);
+  useEffect(() => { setDiaryPage(page => Math.min(page, totalDiaryPages)); }, [totalDiaryPages]);
 
   useEffect(() => {
     if (activeLightboxIndex === null && pendingUploadItems.length === 0) return;
@@ -759,14 +761,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false) => (
     <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && !inMessage && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
         return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&pending)} aria-busy={!canSeeInteractionReport&&sending} onClick={()=>{
           if(canSeeInteractionReport){void openReactionDetail(update,emoji);return;}
-          if(guestAuthorInput.trim())commitGuestName();
-          props.onReaction(update.id,emoji);
+          const name = rememberGuestName(guestAuthorInput);
+          setGuestAuthorInput(name);
+          props.onReaction(update.id,emoji,name);
         }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
       })}
       {!canSeeInteractionReport&&props.pendingReactions?.[update.id]&&<p role="status" className="w-full text-[10px]">Invio reazione…</p>}
@@ -775,7 +778,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   );
 
   const renderUpdateCard = (update: LiveUpdate) => (
-    <article key={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
+    <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp)}</time>
@@ -1453,21 +1456,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <div className="py-5 text-center"><p className="text-sm font-bold">Nessun nuovo ricordo pubblicato.</p><p className="mt-0.5 text-xs text-slate-500">Gli aggiornamenti condivisi dagli organizzatori compariranno qui.</p></div>
               ) : (
                 <>
-                  {paginatedUpdates[0] && renderUpdateCard(paginatedUpdates[0])}
-                  {(isArchiveOpen || diaryPage > 1) && paginatedUpdates.slice(1).map(renderUpdateCard)}
-                  {paginatedUpdates.length > 1 && diaryPage === 1 && <button type="button" onClick={() => setIsArchiveOpen(open => !open)} className="min-h-10 w-full border-t border-slate-200 text-xs font-bold text-[#FF6B5F] dark:border-slate-800">{isArchiveOpen ? 'Chiudi archivio' : `Altri ricordi (${diaryUpdates.length - 1})`}</button>}
+                  {paginatedUpdates.map(renderUpdateCard)}
                   {totalDiaryPages > 1 && <div className="mt-3 flex items-center justify-between gap-3"><button type="button" disabled={diaryPage === 1} onClick={() => setDiaryPage(page => Math.max(1, page - 1))} className="min-h-10 px-2 text-xs font-bold disabled:opacity-30">← Prima</button><span className="text-xs text-slate-500">{diaryPage} / {totalDiaryPages}</span><button type="button" disabled={diaryPage === totalDiaryPages} onClick={() => setDiaryPage(page => Math.min(totalDiaryPages, page + 1))} className="min-h-10 px-2 text-xs font-bold disabled:opacity-30">Dopo →</button></div>}
                 </>
               )}
-            </div>
-          </section>
-          <section aria-label="Card condivise dall’itinerario" data-testid="live-shared-cards">
-            <h2 className="text-xl font-black text-[#172033] dark:text-white">Card condivise</h2>
-            <p className="mt-1 text-xs text-slate-500">Tappe e attività selezionate dall'itinerario. Non è il diario personale.</p>
-            <div className="mt-3 space-y-3">
-              {sharedCardUpdates.length ? (showSharedArchive ? sharedCardUpdates : sharedCardUpdates.slice(0,3)).map(renderUpdateCard) :
-                <p className="rounded-2xl border border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-800">Nessuna card condivisa.</p>}
-              {sharedCardUpdates.length > 3 && <button type="button" onClick={() => setShowSharedArchive(v => !v)} className="min-h-10 text-xs font-bold text-[#C83E31]">{showSharedArchive ? 'Mostra meno' : 'Tutte le card condivise (' + sharedCardUpdates.length + ')'}</button>}
             </div>
           </section>
           {canSeeInteractionReport && (
@@ -1475,7 +1467,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <summary className="cursor-pointer text-sm font-bold">Riepilogo interazioni · Solo organizzatori</summary>
               <div className="mt-3 grid grid-cols-3 gap-2 text-center">
                 <div><p className="text-lg font-black">{reactionTotal}</p><p className="text-xs text-slate-500">Reazioni</p></div>
-                <div><p className="text-lg font-black">{diaryUpdates.length + sharedCardUpdates.length}</p><p className="text-xs text-slate-500">Post pubblicati</p></div>
+                <div><p className="text-lg font-black">{diaryUpdates.length}</p><p className="text-xs text-slate-500">Post pubblicati</p></div>
                 <div><p className="text-lg font-black">{visibleGuestMessages.length}</p><p className="text-xs text-slate-500">Messaggi</p></div>
               </div>
             </details>
@@ -1969,7 +1961,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={closeReactionDetail}>
           <section role="dialog" aria-modal="true" aria-label="Chi ha reagito" className="max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-[#172033] dark:bg-slate-900 dark:text-white" onClick={e=>e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black">{reactionDetail.emoji} Chi ha reagito</h2><p className="text-xs text-slate-500 break-words">{reactionDetail.title}</p></div><button type="button" className="min-h-10 min-w-10" aria-label="Chiudi elenco reazioni" onClick={closeReactionDetail}><X className="h-5 w-5"/></button></div>
-            {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<p role="alert" className="mt-3 text-sm text-rose-600">{reactionDetail.error}</p>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessuna reazione registrata.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Ospite anonimo'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
+            {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<p role="alert" className="mt-3 text-sm text-rose-600">{reactionDetail.error}</p>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessun nominativo disponibile per questa reazione.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Nome non registrato'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
             {reactionDetail.truncated&&<p className="mt-2 text-xs text-slate-500">Elenco parziale.</p>}
             <p className="mt-3 text-[10px] text-slate-500">Nomi dichiarati dagli ospiti, non verificati. Visibili solo agli organizzatori.</p>
           </section>

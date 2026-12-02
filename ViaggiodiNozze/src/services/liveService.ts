@@ -1,7 +1,7 @@
-import { collection, doc, getDoc, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { isExplicitSharedCard, sharedCardDate, sharedCardText } from '../utils/liveSharedCards';
-import { readGuestName } from '../utils/liveGuestIdentity';
+import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
   toPublicUpcomingTransportTokens,
@@ -438,7 +438,8 @@ export const liveService = {
   async addReaction(
     tripId: string,
     updateId: string,
-    type: typeof LIVE_REACTIONS[number]
+    type: typeof LIVE_REACTIONS[number],
+    authorName?: string
   ): Promise<{ reactionCounts?: Record<string, number>; selected: string }> {
     if (!LIVE_REACTIONS.includes(type)) throw new Error('Reazione non valida.');
     if (!tripId || !updateId) throw new Error('Aggiornamento non valido.');
@@ -450,7 +451,7 @@ export const liveService = {
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updateId, type, visitorId, authorName: readGuestName() }),
+      body: JSON.stringify({ updateId, type, visitorId, authorName: cleanGuestName(authorName ?? readGuestName()) }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -462,15 +463,42 @@ export const liveService = {
     };
   },
 
-  async getReactionNames(tripId: string, updateId: string, type: string): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
+  async getReactionNames(tripId: string, updateId: string, type: string, expectedCount = 0): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
+    await auth.authStateReady?.();
     const user = auth.currentUser;
     if (!user || user.isAnonymous) throw new Error('Accesso riservato agli organizzatori.');
+    if (!tripId || !updateId || !LIVE_REACTIONS.includes(type as typeof LIVE_REACTIONS[number])) throw new Error('Reazione non valida.');
+    const { isMember } = await verifyPrivilegedLivePublisher(tripId,user.uid);
+    if (!isMember || auth.currentUser?.uid !== user.uid) throw new Error('Accesso riservato agli organizzatori.');
     const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
-    const token = await user.getIdToken();
-    const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type}),cache:'no-store'});
-    const body = await response.json().catch(()=>({}));
-    if (!response.ok) throw new Error(body?.error || 'Impossibile leggere le reazioni.');
-    return {names:Array.isArray(body.names)?body.names.filter((r: any)=>typeof r?.name==='string'&&typeof r?.source==='string'):[],truncated:body.truncated===true};
+    let backend: {names: Array<{name:string;source:string}>; truncated:boolean} | null = null;
+    let backendError: unknown;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type}),cache:'no-store',signal:AbortSignal.timeout(12000)});
+      const body = await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(body?.error || 'Impossibile leggere le reazioni.');
+      if (!Array.isArray(body.names)) throw new Error('Risposta del servizio incompleta.');
+      backend = {names:body.names.filter((r: any)=>typeof r?.name==='string'&&typeof r?.source==='string'),truncated:body.truncated===true};
+      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
+      if (/^d1_[a-f0-9]{32}$/.test(updateId) || (backend.names.length >= expectedCount && backend.names.every(r=>Boolean(r.name)))) return backend;
+    } catch (error) { backendError = error; }
+    if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
+    if (/^d1_[a-f0-9]{32}$/.test(updateId)) throw backendError || new Error('Elenco reazioni non disponibile.');
+    // Firestore rules also restrict this collection to privileged trip members.
+    // No visitor IDs or private names are exposed to guests.
+    try {
+      const snap = await getDocsFromServer(query(collection(db,'live_feeds',tripId,'updates',updateId,'reactions'),where('type','==',type),limit(401)));
+      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
+      const names = snap.docs.slice(0,400).map(d=>{const name=cleanGuestName(d.data().authorName);return {name,source:name?'declared':'anonymous'};});
+      // Prefer backend's verified same-browser recovery when it has more names.
+      if (backend && backend.names.filter(r=>r.name).length >= names.filter(r=>r.name).length && backend.names.length >= names.length) return backend;
+      return {names,truncated:snap.size>400 || names.length<expectedCount};
+    } catch (error) {
+      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
+      if (backend) return {...backend,truncated:backend.truncated || backend.names.length<expectedCount};
+      throw backendError || error;
+    }
   },
 
   /**

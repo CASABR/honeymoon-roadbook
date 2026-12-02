@@ -108,6 +108,11 @@ async function main() {
   assert.equal(names.status,200);
   assert.deepEqual((await names.json()).names,[{name:'Zia Maria',source:'declared'}]);
 
+  // Historical same-browser names remain available when no name was attached to the reaction.
+  db.prepare("UPDATE live_guest_message_reactions SET author_name='' WHERE trip_id=? AND message_id=? AND visitor_id=?").run('trip_test',saved.id,'guest_phone_01');
+  const recovered = await call('trip_test','reaction-details','POST',{updateId:saved.id,type:'😍'},{Authorization:'Bearer '+ownerToken});
+  assert.equal(recovered.status,200);
+  assert.deepEqual((await recovered.json()).names,[{name:'Zia Maria',source:'same_browser'}]);
   const privateUnauth = await call('trip_test','guest-messages?includeHidden=1');
   assert.equal(privateUnauth.status,401);
   const moderateUnauth = await call('trip_test','guest-messages/moderate','POST',
