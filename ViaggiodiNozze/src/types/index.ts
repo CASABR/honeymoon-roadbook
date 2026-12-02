@@ -157,7 +157,11 @@ export interface Ristorante {
   time?: string; // Alias di orario HH:mm
   timeStatus?: TimeStatus;
   budget?: string; // Budget stimato
-  costo?: string | number; // Spesa effettiva (distinta da stima budget) // es. 45 €
+  costo?: string | number; // Campo storico
+  depositPaid?: string; // Importo effettivamente versato, valuta contabile EUR quando verificata
+  acconto?: string;
+  amountPaid?: string;
+  paymentStatus?: 'saldato' | 'da_saldare';
   coordinate?: Coordinate;
   indirizzo?: string;
   telefono?: string;
