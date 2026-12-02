@@ -28,6 +28,11 @@ export default function LiveNextTransportCard({ item, items, nowMs = Date.now() 
   const activeIndex = matchedIndex >= 0 ? matchedIndex : Math.max(0, imminentIndex);
   const current = list[activeIndex];
   const isImminent = current.id === imminentId;
+  const remainingMs = current.departureUtcMs - nowMs;
+  const isNear = remainingMs > 0 && remainingMs <= 24 * 60 * 60_000;
+  const isUrgent = remainingMs > 0 && remainingMs <= 3 * 60 * 60_000;
+  const remainingMinutes = Math.ceil(remainingMs / 60_000);
+  const countdown = remainingMinutes >= 60 ? `${Math.floor(remainingMinutes / 60)} h ${remainingMinutes % 60} min` : `${remainingMinutes} min`;
   const minutesUntilDeparture = isImminent ? Math.ceil((current.departureUtcMs - nowMs) / 60_000) : 0;
   const hasMultiple = list.length > 1;
 
@@ -45,12 +50,15 @@ export default function LiveNextTransportCard({ item, items, nowMs = Date.now() 
       data-testid="live-next-transport-card"
       aria-label={isImminent ? "Volo in partenza prevista" : "Prossimi spostamenti importanti"}
       data-flight-imminent={isImminent ? "true" : undefined}
-      className={`mt-2.5 rounded-2xl border px-3 py-2 shadow-xs sm:px-4 ${isImminent ? "border-[#FF6B5F] bg-[#FFF0ED] ring-2 ring-[#FF6B5F]/30 dark:bg-[#FF6B5F]/10" : "border-slate-200/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/70"}`}
+      className={`rounded-2xl border px-3 py-2 shadow-xs sm:px-4 ${isUrgent ? "border-[#FF6B5F] bg-[#FFF0ED] ring-2 ring-[#FF6B5F]/30 dark:bg-[#FF6B5F]/10"  : isNear ? "border-[#FF6B5F]/50 bg-white dark:bg-slate-900/70" : "border-slate-200/80 bg-white/95 dark:border-slate-800 dark:bg-slate-900/70"}`}
     >
       {isImminent && (
         <p data-testid="live-flight-imminent-label" className="mb-1 text-[11px] font-bold text-[#C83E31] dark:text-[#FF8C82]">
           Partenza prevista tra {minutesUntilDeparture} min
         </p>
+      )}
+      {isNear && !isImminent && (
+        <p data-testid="live-transport-countdown" className="mb-1 text-[11px] font-bold text-[#C83E31] dark:text-[#FF8C82]">Partenza prevista tra {countdown}</p>
       )}
       <div className="flex min-w-0 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -59,7 +67,7 @@ export default function LiveNextTransportCard({ item, items, nowMs = Date.now() 
           </span>
           <p
             data-testid="live-next-transport-route"
-            className="flex min-w-0 flex-1 items-center gap-1 text-xs font-extrabold leading-tight text-[#172033] dark:text-white sm:text-sm"
+            className="flex min-w-0 flex-1 items-center gap-1 text-sm font-extrabold leading-tight text-[#172033] dark:text-white"
             title={current.routeLabel}
           >
             <span className="min-w-0 break-words">{current.fromLabel}</span>

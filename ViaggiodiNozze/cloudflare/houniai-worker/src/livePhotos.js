@@ -78,6 +78,11 @@ async function ensureGuestSchema(database) {
         reply_to_preview TEXT
       )`).run();
       await ensureReplyColumns(database, 'live_guest_messages');
+      await database.prepare(`CREATE TABLE IF NOT EXISTS live_guest_message_reactions (
+        trip_id TEXT NOT NULL, message_id TEXT NOT NULL, visitor_id TEXT NOT NULL,
+        type TEXT NOT NULL, author_name TEXT NOT NULL,
+        PRIMARY KEY(trip_id,message_id,visitor_id)
+      )`).run();
       await database.prepare(
         'CREATE INDEX IF NOT EXISTS idx_live_guest_messages_trip_created ON live_guest_messages(trip_id, created_at DESC)'
       ).run();
@@ -414,9 +419,16 @@ export async function handleLivePhotoRequest(request, env, security) {
         ? 'SELECT id,author_name AS authorName,message,created_at AS createdAt,hidden,deleted,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_guest_messages WHERE trip_id=?1 ORDER BY created_at DESC LIMIT 50'
         : 'SELECT id,author_name AS authorName,message,created_at AS createdAt,hidden,deleted,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_guest_messages WHERE trip_id=?1 AND hidden=0 AND deleted=0 ORDER BY created_at DESC LIMIT 50';
       const rows = await database.prepare(sql).bind(tripId).all();
+      const counts = await database.prepare('SELECT r.message_id AS id,r.type,COUNT(*) AS n FROM live_guest_message_reactions r JOIN live_guest_messages m ON m.id=r.message_id AND m.trip_id=r.trip_id WHERE r.trip_id=?1 AND m.hidden=0 AND m.deleted=0 GROUP BY r.message_id,r.type').bind(tripId).all();
+      const byMessage = new Map();
+      for (const row of counts.results || []) {
+        const entry = byMessage.get(row.id) || {};
+        entry[row.type] = Number(row.n);
+        byMessage.set(row.id,entry);
+      }
       return reply(200, { messages: (rows.results || []).map(item => ({
         id: item.id, authorName: item.authorName, message: item.message,
-        createdAt: Number(item.createdAt), hidden: Boolean(item.hidden), deleted: Boolean(item.deleted),
+        createdAt: Number(item.createdAt), hidden: Boolean(item.hidden), deleted: Boolean(item.deleted), reactionCounts: byMessage.get(item.id) || {},
         ...(item.replyToId ? { replyToId: item.replyToId, replyToAuthor: item.replyToAuthor || '', replyToPreview: item.replyToPreview || '' } : {})
       })) });
     }
@@ -498,6 +510,15 @@ export async function handleLivePhotoRequest(request, env, security) {
       const feedData = readFirestoreFields(feedDoc?.fields || {});
       if (!feedDoc?.fields || feedData.deleted === true || feedData.status === 'disabled') {
         throw error(404, 'Feed LIVE non attivo.');
+      }
+      if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+        await ensureGuestSchema(database);
+        const msg = await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0').bind(tripId,updateId).first();
+        if (!msg) throw error(404,'Messaggio non disponibile.');
+        const cleanName = typeof body?.authorName === 'string' ? body.authorName.replace(/<[^>]*>/g,'').trim().slice(0,40) : '';
+        await database.prepare('INSERT INTO live_guest_message_reactions(trip_id,message_id,visitor_id,type,author_name) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0) ON CONFLICT(trip_id,message_id,visitor_id) DO UPDATE SET type=excluded.type,author_name=CASE WHEN excluded.author_name<>\'\' THEN excluded.author_name ELSE author_name END').bind(tripId,updateId,visitorId,type,cleanName).run();
+        const rows = await database.prepare('SELECT type,COUNT(*) AS n FROM live_guest_message_reactions WHERE trip_id=?1 AND message_id=?2 GROUP BY type').bind(tripId,updateId).all();
+        return reply(200,{reactionCounts:Object.fromEntries((rows.results||[]).map(row=>[row.type,Number(row.n)]))});
       }
       const updateDoc = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}`, saToken, env);
       const updateData = readFirestoreFields(updateDoc?.fields || {});
@@ -638,6 +659,15 @@ export async function handleLivePhotoRequest(request, env, security) {
       if(!updateId||!['❤️','😍','😂','👋'].includes(emoji)) throw error(400,'Reazione non valida.');
       const saToken=await security.getServiceAccountToken(env);
       const feed=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`,saToken,env);
+      if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+        if(!feed?.fields||readFirestoreFields(feed.fields).deleted===true||readFirestoreFields(feed.fields).status==='disabled') throw error(404,'Feed non disponibile.');
+        await ensureGuestSchema(database);
+        const msg=await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND deleted=0 AND hidden=0').bind(tripId,updateId).first();
+        if(!msg)throw error(404,'Messaggio non disponibile.');
+        const rows=await database.prepare('SELECT author_name AS name FROM live_guest_message_reactions WHERE trip_id=?1 AND message_id=?2 AND type=?3 LIMIT 401').bind(tripId,updateId,emoji).all();
+        const list=rows.results||[];
+        return reply(200,{names:list.slice(0,400).map(r=>({name:r.name||'',source:r.name?'declared':'anonymous'})),truncated:list.length>400});
+      }
       const post=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}`,saToken,env);
       if(!feed?.fields||readFirestoreFields(feed.fields).deleted===true||readFirestoreFields(feed.fields).status==='disabled'||!post?.fields||readFirestoreFields(post.fields).deleted===true||readFirestoreFields(post.fields).publicSchemaVersion!==2) throw error(404,'Post non disponibile.');
       const url=`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}/reactions`;

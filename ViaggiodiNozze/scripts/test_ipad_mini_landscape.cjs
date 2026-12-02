@@ -128,6 +128,8 @@ async function run() {
     }, { tripId: TRIP_ID });
 
     const page = await ctx.newPage();
+    // Keep OggiView aligned with the synthetic itinerary regardless of CI execution date.
+    await page.clock.setFixedTime(new Date('2026-12-02T10:00:00Z'));
     await page.route('**/*', (route) => route.request().url().startsWith('http://127.0.0.1:5204/') ? route.continue() : route.abort());
     page.setDefaultTimeout(8000);
 
@@ -140,9 +142,12 @@ async function run() {
     await page.locator('button:visible').filter({ hasText: /Itinerario Giornaliero/i }).first().click();
     await page.waitForTimeout(300);
 
-    // Seleziona Giorno 2 manualmente (con 5 card)
-    await page.locator('button:visible').filter({ hasText: /Dopo →/i }).first().click();
-    await page.waitForTimeout(300);
+    // The clock is fixed to day 2. Navigate only if the itinerary opened on day 1.
+    const expectedFlight = page.locator('h3:visible').filter({hasText:'Air China CA950'}).first();
+    if (!await expectedFlight.isVisible()) {
+      await page.locator('button:visible').filter({ hasText: /Dopo →/i }).first().click();
+    }
+    await expectedFlight.waitFor({state:'visible'});
 
     // 1. Verifica layout iPad mini 6 landscape (1133x744)
     const landscapeLayout = await page.evaluate(() => {

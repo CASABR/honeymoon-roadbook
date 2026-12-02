@@ -743,9 +743,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
-  const renderReactionButtons = (update:LiveUpdate, inPhoto=false) => (
-    <div className={inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false) => (
+    <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
+      {!canSeeInteractionReport && !inMessage && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
@@ -823,7 +823,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <h1 className="mt-0.5 truncate text-lg font-black leading-tight tracking-tight text-[#172033] dark:text-white sm:text-xl">{tripTitle}</h1>
             </div>
           </div>
-          <button type="button" onClick={props.onShare} className="min-h-9 shrink-0 rounded-full bg-[#172033] px-3 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer">
+          <button type="button" onClick={props.onShare} className="min-h-11 shrink-0 rounded-full bg-[#172033] px-3 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer">
             {props.copiedLink ? 'Copiato ✓' : 'Condividi'}
           </button>
         </div>
@@ -1006,7 +1006,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
       {activeTab === 'mappa' && (
-        <div className="mt-3 flex-1 space-y-4 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4">
+        <div className="mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4">
           <div className="min-w-0 lg:col-span-7">
             <section id="live-position" data-testid="live-section-position" aria-labelledby="live-position-title" className="scroll-mt-20 md:scroll-mt-4">
               <div className="mb-2 flex items-end justify-between gap-2">
@@ -1014,14 +1014,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="text-xs font-bold text-[#FF6B5F]">Posizione</p>
                   <h2 id="live-position-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Dove siamo</h2>
                 </div>
-                {positionAgeLabel && lastDetectedDate && (
-                  <time
-                    data-testid="live-gps-updated-ago"
-                    className="text-right text-[11px] font-semibold text-slate-500 dark:text-slate-400"
-                  >
-                    {positionAgeLabel}
-                  </time>
-                )}
               </div>
 
                     <div className="relative mb-2 grid grid-cols-3 gap-1 rounded-full bg-[#172033]/90 p-1 text-[10px] font-bold text-white backdrop-blur" role="group" aria-label="Centra mappa">
@@ -1059,7 +1051,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">In attesa di una posizione indicativa condivisa dall'organizzatore. Il GPS non sostituisce il programma.</p>
                 </div>
               ) : props.tileGrid && !props.tileLoadFailed && (hasRealLocation || hasPlannedLocation) ? (
-                <div className="relative min-h-[300px] overflow-hidden rounded-3xl border border-slate-200 bg-slate-200 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
+                <div className="relative min-h-[260px] overflow-hidden rounded-3xl border border-slate-200 bg-slate-200 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
                   <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
                     <div
                       className="absolute left-1/2 top-1/2 grid h-[768px] w-[768px] -translate-x-1/2 -translate-y-1/2 grid-cols-3 grid-rows-3 opacity-95 dark:opacity-60"
@@ -1128,6 +1120,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                             ? displayLocation?.city || 'Posizione condivisa'
                             : plannedLocation?.title || 'GPS non condiviso'}
                       </p>
+                      {hasRealLocation && lastDetectedDate && props.mapCenterMode !== 'planned' && (
+                        <p data-testid="live-gps-card-age" className="mt-0.5 text-[10px] leading-tight text-white/85">
+                          <time data-testid="live-gps-updated-ago">{positionAgeLabel}</time> · {formatLastDetectedTimestamp(lastDetectedDate)?.replace('Aggiornata ', '')}
+                        </p>
+                      )}
                     </div>
                     {(hasRealLocation || hasPlannedLocation) && (
                       <a
@@ -1166,83 +1163,80 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       {isFreshGps
                         ? `GPS LIVE attivo${displayLocation?.city ? ` · ${displayLocation.city}` : ''}`
                         : isStaleGps
-                          ? `Ultima posizione nota${positionAgeLabel ? ` · ${positionAgeLabel}` : ''}`
+                          ? `Ultima posizione nota · ${displayLocation?.city || 'Posizione salvata'}`
                           : 'Posizione assente'}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      {isFreshGps
-                        ? 'Segnale attivo; anteprima mappa non disponibile.'
-                        : isStaleGps
-                          ? 'Nessun aggiornamento recente; anteprima mappa non disponibile.'
-                          : plannedLocation?.title
-                            ? `Nessuna coordinata GPS condivisa · In programma: ${plannedLocation.title}`
-                            : 'Nessuna coordinata disponibile.'}
+                     </p>
+                     <p data-testid="live-gps-card-age" className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                       {hasRealLocation && lastDetectedDate
+                         ? <><time data-testid="live-gps-updated-ago">{positionAgeLabel}</time> · {formatLastDetectedTimestamp(lastDetectedDate)} · Mappa non disponibile</>
+                         : plannedLocation?.title
+                           ? `Nessuna coordinata GPS condivisa · In programma: ${plannedLocation.title}`
+                           : 'Nessuna coordinata disponibile.'}
                     </p>
                   </div>
                 </div>
               )}
 
-              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5 xl:hidden">
-              </div>
+
             </section>
           </div>
-          <div className="min-w-0 lg:col-span-5 space-y-2.5">
+          <div className="min-w-0 lg:col-span-5 space-y-2">
+            <div className="flex flex-col gap-2">
+             {(props.nextImportantTransport || Boolean(props.upcomingTransports?.length)) && (
+               <div className={`space-y-1 ${[...(props.upcomingTransports || []), ...(props.nextImportantTransport ? [props.nextImportantTransport] : [])].some(t => t.departureUtcMs > effectiveNowMs && t.departureUtcMs - effectiveNowMs <= 24 * 60 * 60_000) ? '-order-1' : 'order-1'}`} aria-label="Prossimi trasporti">
+                 <h2 className="text-sm font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
+                 <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
+               </div>
+             )}
+
+          {!props.isExternal && props.liveIntelligence && (
+            <div className="grid gap-2 rounded-2xl border border-slate-200/80 bg-white/80 p-3 dark:border-slate-800 dark:bg-slate-900/60 sm:grid-cols-2">
+              <div>
+                <p className="text-[11px] font-bold text-[#FF6B5F]">Adesso</p>
+                <p className="mt-0.5 text-sm font-extrabold">{props.liveIntelligence.currentEvent?.title || (props.liveIntelligence.tripStatus === 'pre_trip' ? 'In attesa della partenza' : props.liveIntelligence.tripStatus === 'post_trip' ? 'Viaggio concluso' : 'Tempo libero')}</p>
+                {props.liveIntelligence.currentEvent?.timeRange && <p className="mt-0.5 text-xs text-slate-500">{props.liveIntelligence.currentEvent.timeRange}</p>}
+              </div>
+              <div>
+                <p className="text-[11px] font-bold text-slate-400">Prossima tappa</p>
+                <p className="mt-0.5 text-sm font-extrabold">{props.liveIntelligence.nextEvent?.title || 'Nessun altro appuntamento'}</p>
+                {props.liveIntelligence.nextEvent && <p className="mt-0.5 text-xs text-slate-500">{props.liveIntelligence.nextEvent.time}{props.liveIntelligence.nextEvent.locationName ? ` · ${props.liveIntelligence.nextEvent.locationName}` : ''}</p>}
+              </div>
+            </div>
+          )}
             {props.isExternal && publicTripId === '0000' && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossimo appuntamento di oggi">
-                <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Oggi · Prossimo appuntamento</h2>
+              <section className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossimo appuntamento di oggi">
+                <h2 className="text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Oggi · Prossimo appuntamento</h2>
                 {publicDayPlan && publicDayPlan.expiresAt > effectiveNowMs ? (
                   publicDayPlan.next && (publicDayPlan.next.startAt === null || publicDayPlan.next.startAt >= effectiveNowMs) ? (
-                    <div className="mt-2">
-                      <p className="text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">{publicDayPlan.next.kind} · {publicDayPlan.next.time ? (publicDayPlan.next.approximate ? 'Verso le ' : 'Ore ') + publicDayPlan.next.time + ' locali' : 'Orario da definire'}</p>
-                      <p className="mt-1 break-words text-sm font-bold">{publicDayPlan.next.title}</p>
-                      <p className="mt-1 text-xs text-slate-500">Previsto dall’itinerario, non ancora confermato dal GPS.</p>
+                    <div className="mt-1">
+                      <p className="break-words text-sm font-extrabold">{publicDayPlan.next.title}</p>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{publicDayPlan.next.kind} · {publicDayPlan.next.time ? (publicDayPlan.next.approximate ? 'Verso le ' : 'Ore ') + publicDayPlan.next.time + ' locali' : 'Orario da definire'} · Da programma</p>
                     </div>
-                  ) : <p className="mt-2 text-xs text-slate-500">Nessun altro appuntamento con orario disponibile nel programma ricevuto.</p>
-                ) : <p className="mt-2 text-xs text-slate-500">In attesa dell’aggiornamento del programma di oggi.</p>}
+                  ) : <p className="mt-1 text-xs text-slate-500">Nessun altro appuntamento con orario disponibile.</p>
+                ) : <p className="mt-1 text-xs text-slate-500">In attesa del programma aggiornato.</p>}
               </section>
             )}
-            <div className="space-y-2" aria-label="Prossimi trasporti">
-              <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
-              <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
-              {!props.nextImportantTransport && !props.upcomingTransports?.length && <p className="text-xs text-slate-500">Nessun prossimo trasporto condiviso.</p>}
             </div>
             {props.isExternal && upcomingPublicCards.length > 0 && (
               <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossime attività condivise">
                 <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossime attività condivise</h2>
-                <p className="mt-1 text-xs text-slate-500">Solo le tappe che gli organizzatori scelgono di rendere pubbliche.</p>
-                {upcomingPublicCards.length ? upcomingPublicCards.slice(0,3).map(u => (
-                  <div key={u.id} className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-800">
-                    <p className="text-xs font-semibold text-slate-500">{sharedCardDate(u)?.split('-').reverse().join('/')}</p>
-                    <p className="text-sm font-bold">{u.title}</p>
+                {upcomingPublicCards.slice(0,3).map(u => (
+                  <div key={u.id} className="mt-1.5 flex items-baseline gap-2 border-t border-slate-200 pt-1.5 dark:border-slate-800">
+                    <p className="shrink-0 text-xs font-semibold text-slate-500">{sharedCardDate(u)?.split('-').reverse().join('/')}</p>
+                    <p className="min-w-0 break-words text-sm font-bold">{u.title}</p>
                   </div>
-                )) : <p className="mt-2 text-xs text-slate-500">Nessuna prossima attività pubblicata.</p>}
+                ))}
               </section>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2.5">
-                <div className={`border-l-3 pl-3 py-0.5 rounded-r-xl transition ${isFreshGps ? 'border-[#FF6B5F] bg-[#FFF0ED]/20 dark:bg-slate-900/40' : isStaleGps ? 'border-amber-500 bg-amber-50/20 dark:bg-amber-950/10' : 'border-slate-300 dark:border-slate-700'}`}>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    {isFreshGps ? 'Posizione attuale (GPS Live)' : isStaleGps ? 'Ultima posizione conosciuta' : 'Posizione reale'}
-                  </p>
-                  <p className="mt-0.5 text-sm font-extrabold text-[#172033] dark:text-white">
-                    {hasRealLocation ? (displayLocation?.city || 'Posizione salvata') : 'Posizione non condivisa'}
-                  </p>
-                  <p data-testid="live-gps-card-age" className="mt-0.5 text-xs text-slate-500">
-                    {positionAgeLabel && lastDetectedDate
-                      ? `${positionAgeLabel} · ${formatLastDetectedTimestamp(lastDetectedDate)?.replace('Aggiornata ', '')}`
-                      : (props.isExternal ? 'Nessun segnale condiviso' : gpsVisualState.label)}
-                  </p>
-                  {isStaleGps && (
-                    <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                      Segnale non recente: mostrata l&apos;ultima posizione salvata.
-                    </p>
-                  )}
+            {hasPlannedLocation && props.mapCenterMode !== 'planned' && (
+              <div className="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="font-bold">{plannedLocation?.title || 'Posizione da itinerario'}</p>
+                  <p className="text-slate-500 dark:text-slate-400">Da programma, non GPS</p>
                 </div>
-                {(!props.isExternal || plannedLocation?.coords) && <div className="border-l-3 border-[#172033] pl-3 py-0.5 rounded-r-xl bg-slate-50/50 dark:bg-slate-900/40 dark:border-slate-600">
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Posizione da itinerario</p>
-                  <p className="mt-0.5 text-sm font-extrabold text-[#172033] dark:text-white">{plannedLocation?.title || 'Nessuna tappa ora'}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{plannedLocation?.coords ? 'Indicazione del programma, non posizione GPS' : 'Nessuna posizione prevista disponibile'}</p>
-                </div>}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1671,6 +1665,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
                         <ExpandableLiveText text={msg.message} limit={120} className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200" />
+                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id) && renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true)}
                         {props.onSendGuestMessage && !msg.hidden && (
                           <button
                             type="button"
@@ -1729,22 +1724,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <section
           data-testid="live-section-secondary"
           aria-label="Informazioni secondarie e controlli LIVE"
-          className="mt-5 space-y-3.5 border-t border-slate-200 pt-4 dark:border-slate-800"
+          className="mt-3 space-y-2.5 border-t border-slate-200 pt-3 dark:border-slate-800"
         >
-          {!props.isExternal && props.liveIntelligence && (
-            <div className="grid gap-3 rounded-2xl border border-slate-200/80 bg-white/80 p-3.5 dark:border-slate-800 dark:bg-slate-900/60 sm:grid-cols-2">
-              <div>
-                <p className="text-[11px] font-bold text-[#FF6B5F]">Adesso</p>
-                <p className="mt-0.5 text-sm font-extrabold">{props.liveIntelligence.currentEvent?.title || (props.liveIntelligence.tripStatus === 'pre_trip' ? 'In attesa della partenza' : props.liveIntelligence.tripStatus === 'post_trip' ? 'Viaggio concluso' : 'Tempo libero')}</p>
-                {props.liveIntelligence.currentEvent?.timeRange && <p className="mt-0.5 text-xs text-slate-500">{props.liveIntelligence.currentEvent.timeRange}</p>}
-              </div>
-              <div>
-                <p className="text-[11px] font-bold text-slate-400">Prossima tappa</p>
-                <p className="mt-0.5 text-sm font-extrabold">{props.liveIntelligence.nextEvent?.title || 'Nessun altro appuntamento'}</p>
-                {props.liveIntelligence.nextEvent && <p className="mt-0.5 text-xs text-slate-500">{props.liveIntelligence.nextEvent.time}{props.liveIntelligence.nextEvent.locationName ? ` · ${props.liveIntelligence.nextEvent.locationName}` : ''}</p>}
-              </div>
-            </div>
-          )}
+
 
           {!props.isExternal && (props.isOwner || props.isCopilota) && (
             <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-3.5 dark:border-slate-800 dark:bg-slate-900/65">
@@ -1947,9 +1929,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <p className="max-w-xl leading-5 text-slate-500">Posizione condivisa, ricordi pubblici, reazioni e auguri. Itinerario, documenti, spese e contatti restano privati.</p>
               </details>
             </div>
-            <button type="button" onClick={props.onShare} className="min-h-10 shrink-0 rounded-full bg-[#172033] px-4 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer">
-              {props.copiedLink ? 'Link copiato ✓' : 'Condividi link ospiti'}
-            </button>
+
           </div>
         </section>
       )}

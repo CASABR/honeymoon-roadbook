@@ -91,6 +91,23 @@ async function main() {
     {'CF-Connecting-IP':'33.33.33.33'});
   assert.equal(invalid.status,400);
 
+  // Reactions on D1 messages are per visitor, trip-scoped and names stay editor-only.
+  const react = (trip,type,visitorId='guest_phone_01') => call(trip,'reactions','POST',
+    {updateId:saved.id,type,visitorId,authorName:'Zia Maria'});
+  assert.equal((await react('trip_other','❤️')).status,404);
+  assert.deepEqual((await (await react('trip_test','❤️')).json()).reactionCounts,{'❤️':1});
+  assert.deepEqual((await (await react('trip_test','❤️')).json()).reactionCounts,{'❤️':1});
+  assert.deepEqual((await (await react('trip_test','😍')).json()).reactionCounts,{'😍':1});
+  assert.deepEqual((await (await react('trip_test','❤️','guest_phone_02')).json()).reactionCounts,{'❤️':1,'😍':1});
+  const reacted = (await (await call('trip_test','guest-messages')).json()).messages[0];
+  assert.deepEqual(reacted.reactionCounts,{'❤️':1,'😍':1});
+  assert.equal(reacted.visitorId,undefined);
+  assert.equal((await call('trip_test','reaction-details','POST',{updateId:saved.id,type:'😍'})).status,401);
+  const names = await call('trip_test','reaction-details','POST',{updateId:saved.id,type:'😍'},
+    {Authorization:'Bearer '+ownerToken});
+  assert.equal(names.status,200);
+  assert.deepEqual((await names.json()).names,[{name:'Zia Maria',source:'declared'}]);
+
   const privateUnauth = await call('trip_test','guest-messages?includeHidden=1');
   assert.equal(privateUnauth.status,401);
   const moderateUnauth = await call('trip_test','guest-messages/moderate','POST',
@@ -99,6 +116,7 @@ async function main() {
   const hide = await call('trip_test','guest-messages/moderate','POST',
     {messageId:saved.id,action:'hide'}, { Authorization: 'Bearer ' + ownerToken });
   assert.equal(hide.status,200);
+  assert.equal((await react('trip_test','❤️')).status,404);
   assert.deepEqual((await (await call('trip_test','guest-messages')).json()).messages, []);
   const hidden = await call('trip_test','guest-messages?includeHidden=1','GET',undefined,
     {Authorization:'Bearer ' + ownerToken});

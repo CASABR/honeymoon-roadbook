@@ -60,6 +60,7 @@ export const LIVE_REACTIONS = ['❤️', '😍', '😂', '👋'] as const;
 export interface LiveGuestMessage {
   id: string;
   visitorId: string;
+  reactionCounts?: Record<string, number>;
   authorName: string;
   message: string;
   createdAt: number;
@@ -779,6 +780,7 @@ export const liveService = {
             createdAt: Number(item.createdAt) || 0,
             hidden: Boolean(item.hidden),
             deleted: Boolean(item.deleted),
+            reactionCounts: item.reactionCounts && typeof item.reactionCounts === 'object' ? item.reactionCounts : undefined,
             ...(typeof item.replyToId === 'string' && item.replyToId
               ? {
                   replyToId: item.replyToId,
