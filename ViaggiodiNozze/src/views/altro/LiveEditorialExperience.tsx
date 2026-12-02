@@ -743,9 +743,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
-  const renderReactionButtons = (update:LiveUpdate, inPhoto=false) => (
-    <div className={inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false) => (
+    <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
+      {!canSeeInteractionReport && !inMessage && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
@@ -1665,6 +1665,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
                         <ExpandableLiveText text={msg.message} limit={120} className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200" />
+                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id) && renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true)}
                         {props.onSendGuestMessage && !msg.hidden && (
                           <button
                             type="button"
