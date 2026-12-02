@@ -507,7 +507,7 @@ export default function TappaForm({ initialData, defaultDate, defaultTime, onSav
       {/* Azioni finali */}
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData ? { title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id ? { cardType: 'tappa', cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}
         submittingLabel="Salvataggio..."

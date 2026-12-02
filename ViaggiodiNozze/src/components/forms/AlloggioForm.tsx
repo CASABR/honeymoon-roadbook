@@ -455,7 +455,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData ? { title: initialData.name, date: initialData.checkIn } : undefined}
+          liveShare={initialData?.id ? { cardType: 'alloggio', cardId: String(initialData.id), title: initialData.name, date: initialData.checkIn } : undefined}
         isSubmitting={isGeocoding}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Alloggio'}
         submittingLabel="Salvataggio..."
