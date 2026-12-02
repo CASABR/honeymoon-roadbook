@@ -15,7 +15,7 @@ import {
   type LiveTravelTimeZoneResolution,
 } from '../../utils/liveTimeClock';
 import LiveNextTransportCard from './LiveNextTransportCard';
-import { readGuestName, rememberGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
+import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
@@ -761,14 +761,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false) => (
     <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && <label className="w-full text-xs">Nome (facoltativo) <input aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {!canSeeInteractionReport && <label className="w-full text-xs">Nome per reagire <input aria-required="true" aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {!canSeeInteractionReport && !cleanGuestName(guestAuthorInput) && <p className="w-full text-[11px]" role="status">Inserisci il tuo nome per lasciare una reazione. Verrà ricordato per le prossime.</p>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
-        return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&pending)} aria-busy={!canSeeInteractionReport&&sending} onClick={()=>{
+        return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&(pending||!cleanGuestName(guestAuthorInput)))} aria-busy={!canSeeInteractionReport&&sending} onClick={()=>{
           if(canSeeInteractionReport){void openReactionDetail(update,emoji);return;}
           const name = rememberGuestName(guestAuthorInput);
           setGuestAuthorInput(name);
+          if (!name) return;
           props.onReaction(update.id,emoji,name);
         }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
       })}
