@@ -20,6 +20,7 @@ const BROWSER_GEO_GRANTED_PREFIX = 'hounigo_live_browser_geo_granted_';
 const LAST_KNOWN_LOC_PREFIX = 'hounigo_live_last_known_loc_';
 
 const MIN_WATCH_PUBLISH_INTERVAL_MS = 16_000;
+const FOREGROUND_RECOVERY_INTERVAL_MS = 45_000;
 const MIN_RESUME_LOCATION_INTERVAL_MS = 12_000;
 const OPTIMISTIC_LEASE_HOURS = 18;
 
@@ -639,7 +640,7 @@ export function startSingleGpsWatcher(tripId: string): number | null {
       }
       emitStateUpdate({ gpsError: describeLiveGpsStartError(error) });
     },
-    { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 }
+    { enableHighAccuracy: true, timeout: 12_000, maximumAge: 5_000 }
   );
 
   activeWatchId = id;
@@ -830,7 +831,7 @@ export async function resumeLiveGpsIfEligible(params?: {
 
       await ensureOwnerLeaseActive(preStartDecision.needsLeaseRenewal);
       // A suspended WebKit watcher may retain its ID without delivering fixes.
-      if (hasWatcher && Date.now() - lastPublishAt >= 120_000) clearSingleGpsWatcher(tripId);
+      if (hasWatcher && Date.now() - lastPublishAt >= FOREGROUND_RECOVERY_INTERVAL_MS) clearSingleGpsWatcher(tripId);
       startSingleGpsWatcher(tripId);
 
       const elapsedSincePublish = Date.now() - lastPublishAt;
@@ -1009,7 +1010,7 @@ function acquireCoordinator(
     const flags = readSharingFlags(tripId);
     if (state.tripId !== tripId || state.currentUid !== currentUid || !flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped) return;
     if (lease?.status !== 'active' || lease.holderUid !== currentUid || lease.holderDeviceId !== liveGpsService.getDeviceId()) return;
-    if (Date.now() - Math.max(state.lastPublishedAt, lastResumeAttemptAt) < 120_000) return;
+    if (Date.now() - Math.max(state.lastPublishedAt, lastResumeAttemptAt) < FOREGROUND_RECOVERY_INTERVAL_MS) return;
     // Never repeatedly prompt. Safari can report an unsupported Permissions API
     // despite previously granting access: permit one bounded recovery per foreground session.
     void queryRawBrowserGeolocationPermission().then(permission => {
@@ -1018,7 +1019,7 @@ function acquireCoordinator(
       if (permission === 'unsupported') unsupportedRecoveryAttempted = true;
       void resumeLiveGpsIfEligible();
     });
-  }, 60_000) : null;
+  }, 20_000) : null;
 
   const cleanup = () => {
     if (foregroundWatchdog !== null) window.clearInterval(foregroundWatchdog);
