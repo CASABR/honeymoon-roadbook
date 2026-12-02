@@ -1,8 +1,8 @@
 {
-  "requestId": "live-reaction-names-worker-8092d5bb",
+  "requestId": "live-required-reaction-names-eef361aa",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #49: private reaction names and same-browser recovery. CI passed. Deploy authorized."
+  "purpose": "Verified PR #50: require names for new LIVE reactions; preserve historical records. CI passed. Deploy authorized."
 }
