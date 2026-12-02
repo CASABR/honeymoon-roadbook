@@ -443,6 +443,8 @@ export const liveService = {
   ): Promise<{ reactionCounts?: Record<string, number>; selected: string }> {
     if (!LIVE_REACTIONS.includes(type)) throw new Error('Reazione non valida.');
     if (!tripId || !updateId) throw new Error('Aggiornamento non valido.');
+    const name = cleanGuestName(authorName ?? readGuestName());
+    if (!name) throw new Error('Inserisci il tuo nome per lasciare una reazione.');
     const visitorId = this.getVisitorId();
     const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
     if (!LIVE_PHOTO_ORIGIN) {
@@ -451,7 +453,7 @@ export const liveService = {
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reactions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updateId, type, visitorId, authorName: cleanGuestName(authorName ?? readGuestName()) }),
+      body: JSON.stringify({ updateId, type, visitorId, authorName: name }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {

@@ -94,6 +94,11 @@ async function main() {
   // Reactions on D1 messages are per visitor, trip-scoped and names stay editor-only.
   const react = (trip,type,visitorId='guest_phone_01') => call(trip,'reactions','POST',
     {updateId:saved.id,type,visitorId,authorName:'Zia Maria'});
+  for (const authorName of [undefined, '', '   ', '<b></b>']) {
+    const noName = await call('trip_test','reactions','POST',{updateId:saved.id,type:'❤️',visitorId:'guest_noname',authorName});
+    assert.equal(noName.status,400);
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM live_guest_message_reactions').get().n,0);
   assert.equal((await react('trip_other','❤️')).status,404);
   assert.deepEqual((await (await react('trip_test','❤️')).json()).reactionCounts,{'❤️':1});
   assert.deepEqual((await (await react('trip_test','❤️')).json()).reactionCounts,{'❤️':1});

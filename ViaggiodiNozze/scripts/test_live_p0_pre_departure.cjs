@@ -458,15 +458,25 @@ async function run() {
     }
     console.log('✓ [PASS] Preflight CORS OPTIONS -> 204 su reactions, guest-messages e comments');
 
+    // New anonymous reactions are rejected before writes to either backend.
+    const rejected = await handleRequest(new Request('https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reactions', {
+      method:'POST', headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'1.2.3.4'},
+      body:JSON.stringify({updateId:'upd_1',type:'❤️',visitorId:'vis_no_name',authorName:'<b> </b>'})
+    }),env);
+    assert.equal(rejected.status,400);
+    assert.equal(fsStore.has('live_feeds/synth_trip/updates/upd_1/reactions/vis_no_name'),false);
     // POST reaction (session 1 + session 2)
     const r1 = await handleRequest(new Request('https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reactions', {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '1.2.3.4' },
-      body: JSON.stringify({ updateId: 'upd_1', type: '❤️', visitorId: 'vis_session_1' }),
+      body: JSON.stringify({ updateId: 'upd_1', type: '❤️', visitorId: 'vis_session_1', authorName: 'Maria' }),
     }), env);
     assert.equal(r1.status, 200);
     const r1Body = await r1.json();
     assert.equal(r1Body.reactionCounts['❤️'], 1);
+    assert.equal(fsStore.get('live_feeds/synth_trip/updates/upd_1/reactions/vis_session_1').fields.authorName.stringValue,'Maria');
+    // Simulate a genuinely historical record, without rewriting real production data.
+    delete fsStore.get('live_feeds/synth_trip/updates/upd_1/reactions/vis_session_1').fields.authorName;
 
     const r2 = await handleRequest(new Request('https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reactions', {
       method: 'POST',
@@ -549,7 +559,7 @@ async function run() {
     simulateDenied = true;
     const deniedReq = () => new Request('https://hounigo-ai.nunzio114.workers.dev/v1/live-photos/synth_trip/reactions', {
       method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'CF-Connecting-IP': '9.8.7.6' },
-      body: JSON.stringify({ updateId: 'upd_1', type: '😂', visitorId: 'denied_test' }),
+      body: JSON.stringify({ updateId: 'upd_1', type: '😂', visitorId: 'denied_test', authorName: 'Test' }),
     });
     const identityMismatch = await handleRequest(deniedReq(), env);
     assert.equal(identityMismatch.status, 503);

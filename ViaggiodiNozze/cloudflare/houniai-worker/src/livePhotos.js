@@ -504,6 +504,8 @@ export async function handleLivePhotoRequest(request, env, security) {
       const type = String(body?.type || '');
       const visitorId = typeof body?.visitorId === 'string' && /^[A-Za-z0-9_-]{4,128}$/.test(body.visitorId) ? body.visitorId : null;
       if (!updateId || !ALLOWED_REACTIONS.includes(type) || !visitorId) throw error(400, 'Reazione o visitatore non validi.');
+      const cleanName = typeof body?.authorName === 'string' ? body.authorName.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,40) : '';
+      if (!cleanName) throw error(400, 'Inserisci il tuo nome per lasciare una reazione.');
       if (typeof security.getServiceAccountToken !== 'function') throw error(503, 'Servizio reazioni non configurato.');
       const saToken = await security.getServiceAccountToken(env);
       const feedDoc = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`, saToken, env);
@@ -515,7 +517,6 @@ export async function handleLivePhotoRequest(request, env, security) {
         await ensureGuestSchema(database);
         const msg = await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0').bind(tripId,updateId).first();
         if (!msg) throw error(404,'Messaggio non disponibile.');
-        const cleanName = typeof body?.authorName === 'string' ? body.authorName.replace(/<[^>]*>/g,'').trim().slice(0,40) : '';
         await database.prepare('INSERT INTO live_guest_message_reactions(trip_id,message_id,visitor_id,type,author_name) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0) ON CONFLICT(trip_id,message_id,visitor_id) DO UPDATE SET type=excluded.type,author_name=CASE WHEN excluded.author_name<>\'\' THEN excluded.author_name ELSE author_name END').bind(tripId,updateId,visitorId,type,cleanName).run();
         const rows = await database.prepare('SELECT type,COUNT(*) AS n FROM live_guest_message_reactions WHERE trip_id=?1 AND message_id=?2 GROUP BY type').bind(tripId,updateId).all();
         return reply(200,{reactionCounts:Object.fromEntries((rows.results||[]).map(row=>[row.type,Number(row.n)]))});
@@ -526,7 +527,6 @@ export async function handleLivePhotoRequest(request, env, security) {
         throw error(404, 'Aggiornamento pubblico non trovato.');
       }
       let prevType = null;
-      const cleanName = typeof body?.authorName === 'string' ? body.authorName.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,40) : '';
       const existingReaction = await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}/reactions/${encodeURIComponent(visitorId)}`, saToken, env);
       const existingReactionData = readFirestoreFields(existingReaction?.fields || {});
       if (existingReaction?.fields) prevType = existingReactionData.type || null;
@@ -558,7 +558,7 @@ export async function handleLivePhotoRequest(request, env, security) {
             type: { stringValue: type },
             visitorId: { stringValue: visitorId },
             timestamp: { integerValue: String(now) },
-            ...((cleanName || existingReactionData.authorName) ? {authorName:{stringValue:String(cleanName || existingReactionData.authorName).slice(0,40)}} : {})
+            authorName: { stringValue: cleanName }
           }
         })
       });
