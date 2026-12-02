@@ -1,7 +1,9 @@
 {
   "action": "deploy",
-  "ref": "d710f95dd5a5d77ee7d14813c8b072b95d8662c6",
+  "ref": "cdda55d05bc88506b0c026366c3514b1ba8cebcb",
   "confirm": "CONFERMA",
-  "requestId": "reaction-feedback-d710f95d",
-  "requestedBy": "CASABR"
+  "requestId": "expense-required-date-cdda55d0",
+  "requestedBy": "CASABR",
+  "requestedAt": "2026-12-02T08:03:21Z",
+  "note": "PR #45 verificata: data obbligatoria nuova spesa e scorciatoia Oggi locale."
 }
