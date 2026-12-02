@@ -128,6 +128,8 @@ async function run() {
     }, { tripId: TRIP_ID });
 
     const page = await ctx.newPage();
+    // Keep OggiView aligned with the synthetic itinerary regardless of CI execution date.
+    await page.clock.setFixedTime(new Date('2026-12-02T10:00:00Z'));
     await page.route('**/*', (route) => route.request().url().startsWith('http://127.0.0.1:5204/') ? route.continue() : route.abort());
     page.setDefaultTimeout(8000);
 
