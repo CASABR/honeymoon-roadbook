@@ -1,8 +1,8 @@
 {
-  "requestId": "live-message-reactions-worker-a63c63f7",
+  "requestId": "live-reaction-names-worker-8092d5bb",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #44: guest message reactions and editor-only names."
+  "purpose": "Verified PR #49: private reaction names and same-browser recovery. CI passed. Deploy authorized."
 }
