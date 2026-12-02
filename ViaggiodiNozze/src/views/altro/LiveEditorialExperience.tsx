@@ -1181,6 +1181,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </section>
           </div>
           <div className="min-w-0 lg:col-span-5 space-y-2">
+            <div className="flex flex-col gap-2">
+             {(props.nextImportantTransport || Boolean(props.upcomingTransports?.length)) && (
+               <div className={`space-y-1 ${[...(props.upcomingTransports || []), ...(props.nextImportantTransport ? [props.nextImportantTransport] : [])].some(t => t.departureUtcMs > effectiveNowMs && t.departureUtcMs - effectiveNowMs <= 24 * 60 * 60_000) ? '-order-1' : 'order-1'}`} aria-label="Prossimi trasporti">
+                 <h2 className="text-sm font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
+                 <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
+               </div>
+             )}
+
           {!props.isExternal && props.liveIntelligence && (
             <div className="grid gap-2 rounded-2xl border border-slate-200/80 bg-white/80 p-3 dark:border-slate-800 dark:bg-slate-900/60 sm:grid-cols-2">
               <div>
@@ -1208,12 +1216,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 ) : <p className="mt-1 text-xs text-slate-500">In attesa del programma aggiornato.</p>}
               </section>
             )}
-             {(props.nextImportantTransport || Boolean(props.upcomingTransports?.length)) && (
-               <div className="space-y-1" aria-label="Prossimi trasporti">
-                 <h2 className="text-sm font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
-                 <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
-               </div>
-             )}
+            </div>
             {props.isExternal && upcomingPublicCards.length > 0 && (
               <section className="rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" aria-label="Prossime attività condivise">
                 <h2 className="text-base font-extrabold text-[#172033] dark:text-white">Prossime attività condivise</h2>
