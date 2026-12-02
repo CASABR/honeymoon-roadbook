@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { isExplicitSharedCard, sharedCardDate, sharedCardText } from '../utils/liveSharedCards';
+import { isExplicitSharedCard, sharedCardDate, sharedCardText, isStableSharedCardId, matchesLegacySharedCard } from '../utils/liveSharedCards';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
@@ -228,7 +228,47 @@ export async function ensureStablePhotoVisible(tripId: string, url: string, post
   catch (error) { if (!await visible()) throw error; }
 }
 
+export interface SharedCardPublication { id: string; deleted: boolean; photoUrl: string; legacy?: boolean }
+function sharedPublication(id: string, data: Record<string,any>, legacy = false): SharedCardPublication {
+  return {id,deleted:data.deleted === true,photoUrl:typeof data.photoUrl === 'string' ? data.photoUrl : '',legacy};
+}
+
 export const liveService = {
+  /** Start this when the detail opens; a stable ID is authoritative even after renaming/deletion. */
+  async inspectSharedCard(tripId: string, postId: string, title: string, date?: string): Promise<SharedCardPublication | null> {
+    await auth.authStateReady?.();
+    const uid = auth.currentUser?.uid;
+    if (!uid || auth.currentUser?.isAnonymous || !isStableSharedCardId(postId)) throw new Error('Sessione non autorizzata.');
+    const base = collection(db,'live_feeds',tripId,'updates');
+    const [stable,legacy] = await Promise.all([
+      getDocFromServer(doc(base,postId)),
+      getDocsFromServer(query(base,where('title','==',title)))
+    ]);
+    if (auth.currentUser?.uid !== uid) throw new Error('Sessione cambiata.');
+    if (stable.exists()) return sharedPublication(stable.id,stable.data());
+    const match = legacy.docs.find(s=>matchesLegacySharedCard({id:s.id,...s.data()} as LiveUpdate,title,date));
+    return match ? sharedPublication(match.id,match.data(),true) : null;
+  },
+
+  /** Atomically create once. Rules enforce privileged writes; no sequential client membership lookup. */
+  async publishSharedCardOnce(tripId: string, postId: string, info: LiveUpdateInput, expectedUid: string, tripTitle?: string, mayContinue: () => boolean = () => true): Promise<{publication: SharedCardPublication; created: boolean}> {
+    const valid = () => auth.currentUser?.uid === expectedUid && !auth.currentUser?.isAnonymous && mayContinue();
+    if (!tripId || !expectedUid || !valid() || !isStableSharedCardId(postId)) throw new Error('Sessione non autorizzata.');
+    const safe = sanitizeLiveUpdate(info);
+    if (!safe.title || !isExplicitSharedCard(safe)) throw new Error('Card da condividere non valida.');
+    const now = Date.now();
+    const feedRef = doc(db,'live_feeds',tripId);
+    const postRef = doc(feedRef,'updates',postId);
+    return runTransaction(db,async tx=>{
+      const [existing,feed] = await Promise.all([tx.get(postRef),tx.get(feedRef)]);
+      if (!valid()) throw new Error('Sessione cambiata.');
+      // Never overwrite an existing post, caption, reactions or deletion tombstone.
+      if (existing.exists()) return {publication:sharedPublication(postId,existing.data()),created:false};
+      tx.set(postRef,{...safe,publicSchemaVersion:2,timestamp:now,reactionCounts:{'❤️':0,'😍':0,'😂':0,'👋':0}});
+      tx.set(feedRef,feed.exists()?{lastUpdateAt:now}:{lastUpdateAt:now,title:cleanString(tripTitle,MAX_TITLE)||'Il nostro viaggio',status:'in_corso',coverPhotoUrl:''},{merge:true});
+      return {publication:sharedPublication(postId,safe),created:true};
+    });
+  },
   async editSharedCardCaption(tripId: string, updateId: string, expectedText: string, caption: string): Promise<string> {
     const user = auth.currentUser;
     if (!user || user.isAnonymous || !tripId || !updateId) throw new Error('Sessione non autorizzata.');

@@ -742,7 +742,7 @@ export default function ShoppingForm({
 
         <FormActionButtons
           isEditing={Boolean(initialData)}
-          liveShare={initialData ? { title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id ? { cardType: 'shopping', cardId: String(initialData.id), title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
           isSubmitting={isSubmitting}
           submitLabel={initialData ? 'Aggiorna' : 'Salva Shopping'}
           submittingLabel="Salvataggio…"

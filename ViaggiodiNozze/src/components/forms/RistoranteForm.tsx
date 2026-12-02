@@ -433,7 +433,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData ? { title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id ? { cardType: 'ristorante', cardId: String(initialData.id), title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding}
         submitLabel={initialData ? 'Aggiorna' : 'Salva Ristorante'}
         submittingLabel="Salvataggio..."

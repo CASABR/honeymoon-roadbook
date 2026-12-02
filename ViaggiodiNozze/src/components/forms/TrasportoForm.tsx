@@ -2109,7 +2109,7 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
         {/* Azioni finali */}
         <FormActionButtons
           isEditing={Boolean(initialData)}
-          liveShare={initialData ? { title: [initialData.departureLocation, initialData.arrivalLocation].filter(Boolean).join(' → '), date: initialData.date } : undefined}
+          liveShare={initialData?.id ? { cardType: 'trasporto', cardId: String(initialData.id), title: [initialData.departureLocation, initialData.arrivalLocation].filter(Boolean).join(' → '), date: initialData.date } : undefined}
           submitLabel={initialData ? 'Aggiorna' : 'Crea Trasporto'}
           itemName={carrier.trim() || (departureLocation && arrivalLocation ? `${departureLocation} → ${arrivalLocation}` : '') || initialData?.carrier || 'questo trasporto'}
           onCancel={onCancel}

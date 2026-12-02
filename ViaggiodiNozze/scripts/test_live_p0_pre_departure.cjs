@@ -80,7 +80,7 @@ async function run() {
     ]);
     assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
     console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
-    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, sharedItineraryPostId, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
@@ -97,6 +97,15 @@ async function run() {
     assert.equal(sharedCardDate(captioned),'2026-12-03');
     assert.equal(sharedCardCaption(captioned),'Un ricordo\nsu due righe');
     assert.equal(sharedCardCaption(futureShare),'');
+    const stableCard = await sharedItineraryPostId('trip','attivita','123');
+    assert.match(stableCard,/^card_[a-f0-9]{64}$/);
+    assert.equal(await sharedItineraryPostId('trip','attivita','123'),stableCard);
+    assert.notEqual(await sharedItineraryPostId('trip','ristorante','123'),stableCard);
+    assert.notEqual(await sharedItineraryPostId('other','attivita','123'),stableCard);
+    assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-03'),true);
+    assert.equal(matchesLegacySharedCard({...futureShare,id:stableCard},'Escursione','2026-12-03'),false);
+    assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-04'),false);
+    assert.equal(matchesLegacySharedCard({...futureShare,deleted:true},'Escursione','2026-12-03'),false);
     assert.equal(isExplicitSharedCard(oldShare),false);
     assert.equal(sharedCardText(sharedCardDate(captioned),''),futureShare.text);
     assert.equal(sharedCardCaption({text:sharedCardText(undefined,'a'.repeat(1500))}).length,MAX_SHARED_CARD_CAPTION);
