@@ -1,16 +1,27 @@
 import type { LiveUpdate } from '../services/liveService';
 
 const SHARE_MARKER = "Card condivisa dall'itinerario";
-export function sharedCardText(date?: string): string {
-  return SHARE_MARKER + (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? '\nData prevista: ' + date : '');
+const SHARE_PATTERN = /^Card condivisa dall'itinerario(?:\nData prevista: (\d{4}-\d{2}-\d{2}))?(?:\n\nDidascalia: ([\s\S]+))?$/;
+export const MAX_SHARED_CARD_CAPTION = 900;
+
+export function sharedCardText(date?: string, caption?: string): string {
+  const cleanCaption = (caption || '').trim().slice(0, MAX_SHARED_CARD_CAPTION);
+  return SHARE_MARKER + (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? '\nData prevista: ' + date : '')
+    + (cleanCaption ? '\n\nDidascalia: ' + cleanCaption : '');
+}
+export function isExplicitSharedCard(update: Pick<LiveUpdate,'text'>): boolean {
+  return SHARE_PATTERN.test(update.text?.trim() || '');
+}
+export function sharedCardCaption(update: Pick<LiveUpdate,'text'>): string {
+  return (update.text?.trim() || '').match(SHARE_PATTERN)?.[2] || '';
 }
 export function isSharedItineraryCard(update: Pick<LiveUpdate,'title'|'text'|'photoUrl'>): boolean {
   const text = update.text?.trim() || '';
-  return text === SHARE_MARKER || /^Card condivisa dall'itinerario\nData prevista: \d{4}-\d{2}-\d{2}$/.test(text) ||
+  return isExplicitSharedCard(update) ||
     (!update.photoUrl?.trim() && text === 'Aggiornamento dal diario di viaggio' && /^(Iniziata attività:|In viaggio verso |Arrivati a |Shopping time:|Check-in:|A tavola:)/i.test(update.title));
 }
 export function sharedCardDate(update: Pick<LiveUpdate,'text'>): string | null {
-  return (update.text || '').match(/^Card condivisa dall'itinerario\nData prevista: (\d{4}-\d{2}-\d{2})$/)?.[1] || null;
+  return (update.text?.trim() || '').match(SHARE_PATTERN)?.[1] || null;
 }
 export function upcomingSharedCards(updates: LiveUpdate[], localDate?: string): LiveUpdate[] {
   if (!localDate) return [];

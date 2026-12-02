@@ -2245,6 +2245,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       galleryPhotos={allLiveGalleryPhotos}
       onUploadPhoto={hasPrivateGalleryAccess ? handleUploadPhoto : undefined}
       onDeletePhoto={hasPrivateGalleryAccess ? handleDeletePhoto : undefined}
+      onEditSharedCardCaption={hasPrivateGalleryAccess ? async (update, caption) => {
+        if (!activeTripId || !hasPrivateGalleryAccess) throw new Error('Sessione non autorizzata.');
+        await liveService.editSharedCardCaption(activeTripId, update.id, update.text || '', caption);
+      } : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
       guestMessages={guestMessages}
       onSendGuestMessage={async (authorName, message, replyTo) => {

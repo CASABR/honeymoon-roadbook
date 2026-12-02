@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { auth } from '../../firebase';
 import { getTripConfig } from '../../utils/tripConfig';
 import { useDeviceRole } from '../../utils/useDeviceRole';
-import { sharedCardText } from '../../utils/liveSharedCards';
+import { sharedCardText, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
 
 export default function ShareItineraryCard({ title, date, disabled }: { title: string; date?: string; disabled?: boolean }) {
   const { canEdit } = useDeviceRole();
   const [open, setOpen] = useState(false);
+  const [caption, setCaption] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export default function ShareItineraryCard({ title, date, disabled }: { title: s
       const uid = auth.currentUser?.uid;
       const valid = () => mounted.current && !!tripId && getTripConfig()?.id === tripId && auth.currentUser?.uid === uid && !auth.currentUser?.isAnonymous;
       if (!tripId || !uid || !valid()) throw new Error('Sessione non autorizzata.');
-      const text = sharedCardText(date);
+      const text = sharedCardText(date, caption);
       const { liveService, getStableLivePhoto } = await import('../../services/liveService');
       if (!valid()) throw new Error('Sessione cambiata.');
       if (file) {
@@ -56,7 +57,7 @@ export default function ShareItineraryCard({ title, date, disabled }: { title: s
       } else {
         await liveService.publishToLive(tripId, { title: publicTitle, text });
       }
-      if (mounted.current) { setFile(null); setOpen(false); setSuccess(true); setFeedback('Pubblicata in Diario → Card condivise.'); }
+      if (mounted.current) { setFile(null); setCaption(''); setOpen(false); setSuccess(true); setFeedback('Pubblicata in Diario → Card condivise.'); }
     } catch (error) {
       if (mounted.current) setFeedback(error instanceof Error ? error.message : 'Pubblicazione non riuscita.');
     } finally { busyRef.current = false; if (mounted.current) setBusy(false); }
@@ -71,7 +72,10 @@ export default function ShareItineraryCard({ title, date, disabled }: { title: s
             {date && /^\d{4}-\d{2}-\d{2}$/.test(date) && <p className="text-xs text-slate-500">{date.split('-').reverse().join('/')}</p>}
             {preview && <img src={preview} alt="Anteprima foto da pubblicare" className="mt-2 max-h-52 w-full rounded-lg object-contain" />}
           </div>
-          <p className="text-xs text-slate-500">Solo titolo e data salvati, più la foto che scegli. Note, spese e documenti restano privati. Salva prima eventuali modifiche alla card.</p>
+          <p className="text-xs text-slate-500">Solo titolo e data salvati, più la foto e la didascalia che scegli. Note, spese e documenti restano privati. Salva prima eventuali modifiche alla card.</p>
+          <label className="block text-xs font-bold">Didascalia pubblica (facoltativa)
+            <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={caption} disabled={busy} onChange={event => setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
+          </label>
           <label className="block text-xs font-bold">Vuoi aggiungere una foto? (facoltativa)
             <input type="file" accept="image/*,.heic,.heif" disabled={busy} className="mt-2 block w-full text-xs" onChange={event => {
               const selected = event.target.files?.[0] || null;
@@ -81,7 +85,7 @@ export default function ShareItineraryCard({ title, date, disabled }: { title: s
           </label>
           {file && <button type="button" disabled={busy} onClick={() => setFile(null)} className="min-h-9 text-xs font-bold text-rose-600">Rimuovi foto</button>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => { setOpen(false); setFile(null); setFeedback(''); }} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
+            <button type="button" disabled={busy} onClick={() => { setOpen(false); setFile(null); setCaption(''); setFeedback(''); }} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
             <button type="button" disabled={busy || disabled} onClick={() => void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Pubblicazione…' : file ? 'Pubblica con foto' : 'Pubblica senza foto'}</button>
           </div>
         </div>

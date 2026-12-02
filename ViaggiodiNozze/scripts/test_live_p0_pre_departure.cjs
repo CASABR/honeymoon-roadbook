@@ -80,7 +80,7 @@ async function run() {
     ]);
     assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
     console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
-    const { isSharedItineraryCard, sharedCardText, upcomingSharedCards } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
@@ -91,6 +91,17 @@ async function run() {
     assert.deepEqual(upcomingSharedCards([oldShare,futureShare,diaryPost],'2026-12-02').map(x=>x.id),['future']);
     assert.deepEqual(upcomingSharedCards([futureShare],'2026-12-04'),[]);
     assert.deepEqual(upcomingSharedCards([futureShare]),[]);
+    const captioned = {...futureShare, text:sharedCardText('2026-12-03','Un ricordo\nsu due righe'),photoUrl:'https://example.test/a.jpg'};
+    assert.equal(isExplicitSharedCard(captioned),true);
+    assert.equal(isSharedItineraryCard(captioned),true);
+    assert.equal(sharedCardDate(captioned),'2026-12-03');
+    assert.equal(sharedCardCaption(captioned),'Un ricordo\nsu due righe');
+    assert.equal(sharedCardCaption(futureShare),'');
+    assert.equal(isExplicitSharedCard(oldShare),false);
+    assert.equal(sharedCardText(sharedCardDate(captioned),''),futureShare.text);
+    assert.equal(sharedCardCaption({text:sharedCardText(undefined,'a'.repeat(1500))}).length,MAX_SHARED_CARD_CAPTION);
+    assert.ok(sharedCardText('2026-12-03','a'.repeat(1500)).length <= 1000);
+    assert.deepEqual(upcomingSharedCards([captioned],'2026-12-02').map(x=>x.id),['future']);
     console.log('✓ [PASS] LIVE explicit itinerary shares, diary posts and future public cards remain distinct');
     const { derivePublicDayPlan, splitLongLiveText } = await vite.ssrLoadModule('/src/utils/liveDayPlan.ts');
     const beforeFirst = Date.parse('2026-12-01T18:20:00Z');
