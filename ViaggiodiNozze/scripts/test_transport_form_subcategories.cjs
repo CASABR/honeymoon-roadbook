@@ -209,6 +209,8 @@ async function run() {
     }, { tripId: TRIP_ID });
 
     const page = await ctx.newPage();
+    // Keep OggiView aligned with the synthetic itinerary regardless of CI execution date.
+    await page.clock.setFixedTime(new Date('2026-12-01T10:00:00Z'));
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
     page.setDefaultTimeout(8000);
     await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
