@@ -31,6 +31,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
 
   const paymentInfo = resolvePaymentInfo({
     budget: ristorante.budget,
+    depositPaid: ristorante.depositPaid ?? ristorante.acconto ?? ristorante.amountPaid,
     paymentStatus: (ristorante as any).paymentStatus || (ristorante.status === 'saldato' ? 'saldato' : 'da_saldare'),
     status: ristorante.status,
     completed: (ristorante as any).completed,
@@ -47,12 +48,16 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
 
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isFree) return;
+    if (!canEdit || isFree || paymentInfo.isCurrencyUnresolved) return;
     try {
       const newStatus = isPaid ? 'da_saldare' : 'saldato';
       const updated: Ristorante = {
         ...ristorante,
-        status: newStatus as any,
+        status: newStatus,
+        paymentStatus: newStatus,
+        depositPaid: isPaid ? '0 EUR' : ristorante.budget,
+        acconto: isPaid ? '0 EUR' : ristorante.budget,
+        amountPaid: isPaid ? '0 EUR' : ristorante.budget,
         completed: !isPaid,
         updatedAt: Date.now()
       };
@@ -142,10 +147,13 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
             <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
               Gratuito
             </span>
+          ) : paymentInfo.isCurrencyUnresolved ? (
+            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Valuta da verificare</span>
           ) : costNum > 0 ? (
             <button
               type="button"
               onClick={handleTogglePayment}
+              disabled={!canEdit}
               className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`}
               title="Clicca per invertire stato: Saldato / Da saldare"
               aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}

@@ -44,6 +44,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: npm run build
 
+      - name: Test - Budget e pagamenti multivaluta
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_budget_currency_projection.cjs
+
       - name: Test - Versionamento & Release Consistency
         working-directory: ViaggiodiNozze
         run: node scripts/test_release_versioning.cjs

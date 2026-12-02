@@ -107,5 +107,19 @@ async function test(name, fn) { store.clear(); calls = 0; await fn(); console.lo
     try { const result = await prepareBudgetCurrencySnapshot({ ...empty(), attivita: [{ id: 'network', cost: '100 NZD' }] }, { tripId: 'frankfurter-unit', offline: false }); assert.equal(result.attivita[0].cost, '50.00'); assert.ok(requests[0].startsWith('https://api.frankfurter.dev/')); assert.ok(requests[1].startsWith('https://api.frankfurter.app/')); assert.equal(currency.getCachedEcbExchangeRate('NZD').rate, 2); }
     finally { globalThis.fetch = previousFetch; }
   });
+  await test('restaurant bill uses the existing budget row and paid amount without duplication', async () => {
+    const data = empty();
+    data.ristoranti = [{id:'dinner',budget:'60 NZD',depositPaid:'60 NZD',paymentStatus:'saldato'},{id:'lunch',budget:'40 EUR',depositPaid:'15 EUR',paymentStatus:'da_saldare'}];
+    const rows = (await prepareBudgetCurrencySnapshot(data, options('restaurant-payment'))).ristoranti;
+    assert.equal(rows.length,2);
+    assert.equal(price.resolvePaymentInfo(rows[0]).paidNum,30);
+    assert.equal(price.resolvePaymentInfo(rows[0]).remainingNum,0);
+    assert.equal(price.resolvePaymentInfo(rows[1]).paidNum,15);
+    assert.equal(price.resolvePaymentInfo(rows[1]).remainingNum,25);
+    const form = fs.readFileSync(path.join(root,'src/components/forms/RistoranteForm.tsx'),'utf8');
+    assert.match(form,/restaurant-paid-amount/);
+    assert.match(form,/depositPaid: finalCost \|\| paidRaw \? finalPaid/);
+    assert.match(form,/\.\.\.moneyPatch/);
+  });
   console.log(`Budget EUR: ${passed} targeted tests passed, no production access.`);
 })().catch(e => { console.error(e);process.exitCode = 1; }).finally(() => { if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage); else delete globalThis.localStorage; });
