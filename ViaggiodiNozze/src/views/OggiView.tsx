@@ -295,6 +295,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
   const [quickExpenseTitle, setQuickExpenseTitle] = useState('');
   const [quickExpenseAmount, setQuickExpenseAmount] = useState('');
+  const [quickExpenseDate, setQuickExpenseDate] = useState('');
   const [quickExpenseCurrency, setQuickExpenseCurrency] = useState<'EUR'|'NZD'|'AUD'|'PHP'>('EUR');
   const [quickExpenseSaving, setQuickExpenseSaving] = useState(false);
 
@@ -303,8 +304,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const quickAmountNum = parseFloat(quickExpenseAmount) || 0;
   const quickEur = quickExpenseCurrency === 'EUR' ? quickAmountNum : quickAmountNum / QUICK_RATES[quickExpenseCurrency];
 
+  const hasValidQuickExpenseDate = /^\d{4}-\d{2}-\d{2}$/.test(quickExpenseDate) && !Number.isNaN(Date.parse(quickExpenseDate)) && new Date(quickExpenseDate).toISOString().slice(0, 10) === quickExpenseDate;
+
   const handleSaveQuickExpense = async () => {
-    if (!quickExpenseTitle.trim() || !quickExpenseAmount) return;
+    if (!quickExpenseTitle.trim() || !quickExpenseAmount || !hasValidQuickExpenseDate || quickExpenseSaving) return;
     setQuickExpenseSaving(true);
     try {
       const now = new Date();
@@ -315,11 +318,12 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         amount: parseFloat(quickEur.toFixed(2)),
         category: 'altro',
         status: 'saldato',
-        date: getLocalIsoDate(now),
+        date: quickExpenseDate,
         notes: quickExpenseCurrency !== 'EUR' ? `${quickAmountNum} ${quickExpenseCurrency}` : undefined
       });
       setQuickExpenseTitle('');
       setQuickExpenseAmount('');
+      setQuickExpenseDate('');
       setQuickExpenseCurrency('EUR');
       setIsQuickExpenseOpen(false);
     } finally {
@@ -3298,6 +3302,21 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             )}
           </div>
 
+          <div>
+            <label htmlFor="quick-expense-date" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Data della spesa *</label>
+            <div className="flex items-center gap-2">
+              <input
+                id="quick-expense-date"
+                type="date"
+                required
+                value={quickExpenseDate}
+                onChange={e => setQuickExpenseDate(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-white bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-[#FF6B5F]"
+              />
+              <button type="button" onClick={() => setQuickExpenseDate(getLocalIsoDate(new Date()))} className="shrink-0 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">Oggi</button>
+            </div>
+          </div>
+
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
@@ -3309,7 +3328,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             <button
               type="button"
               onClick={handleSaveQuickExpense}
-              disabled={quickExpenseSaving || !quickExpenseTitle.trim() || !quickExpenseAmount}
+              disabled={quickExpenseSaving || !quickExpenseTitle.trim() || !quickExpenseAmount || !hasValidQuickExpenseDate}
               className="px-5 py-2 rounded-xl text-xs font-bold bg-[#FF6B5F] hover:bg-[#e85c50] text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50"
             >
               {quickExpenseSaving ? 'Salvo...' : 'Aggiungi Spesa'}
