@@ -184,7 +184,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   reactionTripRef.current = activeTripId;
   const pendingReactionsRef = useRef<Set<string>>(new Set());
 
-  const handleReaction = async (updateId: string, emoji: string) => {
+  const handleReaction = async (updateId: string, emoji: string, authorName?: string) => {
     if (!activeTripId || pendingReactionsRef.current.has(updateId)) return;
     // A repeat tap can attach a newly entered guest name without increasing the count.
     const requestTrip = activeTripId;
@@ -193,7 +193,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     pendingReactionsRef.current.add(updateId);
     setPendingReactions(prev=>({...prev,[updateId]:emoji}));
     try {
-      const result = await liveService.addReaction(requestTrip, updateId, emoji as any);
+      const result = await liveService.addReaction(requestTrip, updateId, emoji as any, authorName);
       if (reactionTripRef.current !== requestTrip) return;
       const newReactions = { ...confirmedReactionsRef.current, [updateId]: result.selected };
       confirmedReactionsRef.current = newReactions;
@@ -2160,6 +2160,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   if (typeof document !== 'undefined') return (
     <LiveEditorialExperience
       isExternal={isStandaloneExternal}
+      activeTripId={activeTripId}
       onBack={onBack}
       location={currentLocation}
       realLocation={remoteGpsLocation || lastKnownLocation}

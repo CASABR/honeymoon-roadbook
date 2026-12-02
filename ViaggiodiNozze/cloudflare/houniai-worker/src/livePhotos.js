@@ -558,7 +558,7 @@ export async function handleLivePhotoRequest(request, env, security) {
             type: { stringValue: type },
             visitorId: { stringValue: visitorId },
             timestamp: { integerValue: String(now) },
-            ...(cleanName ? {authorName:{stringValue:cleanName}} : {})
+            ...((cleanName || existingReactionData.authorName) ? {authorName:{stringValue:String(cleanName || existingReactionData.authorName).slice(0,40)}} : {})
           }
         })
       });
@@ -664,9 +664,9 @@ export async function handleLivePhotoRequest(request, env, security) {
         await ensureGuestSchema(database);
         const msg=await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND deleted=0 AND hidden=0').bind(tripId,updateId).first();
         if(!msg)throw error(404,'Messaggio non disponibile.');
-        const rows=await database.prepare('SELECT author_name AS name FROM live_guest_message_reactions WHERE trip_id=?1 AND message_id=?2 AND type=?3 LIMIT 401').bind(tripId,updateId,emoji).all();
+        const rows=await database.prepare(`SELECT r.author_name AS name, (SELECT MIN(m.author_name) FROM live_guest_messages m WHERE m.trip_id=r.trip_id AND m.visitor_id=r.visitor_id AND m.deleted=0 AND m.hidden=0 AND TRIM(m.author_name)<>'' GROUP BY m.visitor_id HAVING COUNT(DISTINCT LOWER(TRIM(m.author_name)))=1) AS recoveredName FROM live_guest_message_reactions r WHERE r.trip_id=?1 AND r.message_id=?2 AND r.type=?3 LIMIT 401`).bind(tripId,updateId,emoji).all();
         const list=rows.results||[];
-        return reply(200,{names:list.slice(0,400).map(r=>({name:r.name||'',source:r.name?'declared':'anonymous'})),truncated:list.length>400});
+        return reply(200,{names:list.slice(0,400).map(r=>({name:r.name||r.recoveredName||'',source:r.name?'declared':r.recoveredName?'same_browser':'anonymous'})),truncated:list.length>400});
       }
       const post=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}/updates/${encodeURIComponent(updateId)}`,saToken,env);
       if(!feed?.fields||readFirestoreFields(feed.fields).deleted===true||readFirestoreFields(feed.fields).status==='disabled'||!post?.fields||readFirestoreFields(post.fields).deleted===true||readFirestoreFields(post.fields).publicSchemaVersion!==2) throw error(404,'Post non disponibile.');
