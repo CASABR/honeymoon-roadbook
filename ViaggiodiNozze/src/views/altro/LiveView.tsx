@@ -201,6 +201,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       // A blocked/quota-limited local cache must not turn a confirmed server write into an error.
       try { localStorage.setItem('hounigo_local_reactions', JSON.stringify(newReactions)); } catch {}
       if (result?.reactionCounts) {
+        if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+          setGuestMessages(prev => prev.map(m => m.id === updateId ? {...m,reactionCounts:result.reactionCounts} : m));
+          window.dispatchEvent(new Event('hounigo-guest-message-saved'));
+        }
         setLiveUpdates((prev) =>
           prev.map((u) => (u.id === updateId ? { ...u, reactionCounts: result.reactionCounts } : u))
         );
