@@ -132,6 +132,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [isNewExpenseModalOpen, setIsNewExpenseModalOpen] = useState(false);
   const [newExpenseTitle, setNewExpenseTitle] = useState("");
   const [newExpenseAmount, setNewExpenseAmount] = useState("");
+  const [newExpenseDate, setNewExpenseDate] = useState("");
   const [newExpenseCategory, setNewExpenseCategory] = useState<CategoriaSpesa | "shopping">("altro");
   const [newExpensePaid, setNewExpensePaid] = useState(true);
   const [isSavingExpense, setIsSavingExpense] = useState(false);
@@ -773,8 +774,10 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     }
   };
 
+  const hasValidExpenseDate = /^\d{4}-\d{2}-\d{2}$/.test(newExpenseDate) && !Number.isNaN(Date.parse(newExpenseDate)) && new Date(newExpenseDate).toISOString().slice(0, 10) === newExpenseDate;
+
   const handleSaveNewExpense = async () => {
-    if (!newExpenseTitle.trim() || !newExpenseAmount.trim() || isSavingExpense) return;
+    if (!newExpenseTitle.trim() || !newExpenseAmount.trim() || !hasValidExpenseDate || isSavingExpense) return;
     setIsSavingExpense(true);
     try {
       const normalized = await normalizeFinancialFieldsToEur({ costRaw: newExpenseAmount.trim() });
@@ -787,7 +790,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           ...normalized,
           amount: normalized.currencyUncertain ? 0 : roundEur(isNaN(num) ? 0 : num),
         category: (newExpenseCategory === 'shopping' ? 'altro' : newExpenseCategory) as CategoriaSpesa,
-        date: new Date().toISOString().split('T')[0],
+        date: newExpenseDate,
         status: newExpensePaid ? 'saldato' : 'da_saldare',
         createdAt: now,
         updatedAt: now
@@ -796,6 +799,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       setIsNewExpenseModalOpen(false);
       setNewExpenseTitle("");
       setNewExpenseAmount("");
+      setNewExpenseDate("");
       await loadAllData();
     } catch (e) {
       console.error("Errore salvataggio nuova spesa:", e);
@@ -1511,6 +1515,27 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             currencyLabel="Valuta nuova spesa" />
           </div>
           <div>
+            <label htmlFor="new-expense-date" className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Data della spesa *</label>
+            <div className="flex items-center gap-2">
+              <input
+                id="new-expense-date"
+                type="date"
+                required
+                value={newExpenseDate}
+                onChange={(e) => setNewExpenseDate(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B5F] bg-slate-50"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const today = new Date();
+                  setNewExpenseDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`);
+                }}
+                className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >Oggi</button>
+            </div>
+          </div>
+          <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
               Categoria
             </label>
@@ -1557,7 +1582,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             </button>
             <button
               type="button"
-              disabled={!newExpenseTitle.trim() || !newExpenseAmount.trim() || isSavingExpense}
+              disabled={!newExpenseTitle.trim() || !newExpenseAmount.trim() || !hasValidExpenseDate || isSavingExpense}
               onClick={handleSaveNewExpense}
               className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-[#172033] hover:bg-slate-800 disabled:opacity-50 transition-all cursor-pointer shadow-sm"
             >
