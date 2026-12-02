@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "2183ac51800a453e8582906295bc718be1f2f883",
+  "ref": "8092d5bb658ad70b713bcc38d47722cf95ab9cec",
   "confirm": "CONFERMA",
-  "requestId": "restaurant-paid-live-captions-2183ac51",
+  "requestId": "live-diary-reactions-8092d5bb",
   "requestedBy": "CASABR",
-  "note": "PR #47 e #48: CI, budget multivaluta e regressioni superati. Deploy autorizzato."
+  "note": "PR #49, CI and targeted tests successful. Authorized deployment."
 }
