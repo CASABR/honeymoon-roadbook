@@ -1,9 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f0f5a39e76271d15668d5a6cbaccb45ba063bc63",
+  "ref": "2183ac51800a453e8582906295bc718be1f2f883",
   "confirm": "CONFERMA",
-  "requestId": "quick-expense-required-date-f0f5a39e",
+  "requestId": "restaurant-paid-live-captions-2183ac51",
   "requestedBy": "CASABR",
-  "requestedAt": "2026-12-02T08:03:21Z",
-  "note": "PR #46 verificata: data obbligatoria anche per Nuova Spesa Rapida, include PR #45."
+  "note": "PR #47 e #48: CI, budget multivaluta e regressioni superati. Deploy autorizzato."
 }
