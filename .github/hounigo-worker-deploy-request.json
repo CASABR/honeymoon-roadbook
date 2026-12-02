@@ -1,8 +1,8 @@
 {
-  "requestId": "live-reaction-names-worker-00e0795c",
+  "requestId": "live-message-reactions-worker-a63c63f7",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #42: reaction names private to trip editors and photo reaction controls."
+  "purpose": "Verified PR #44: guest message reactions and editor-only names."
 }
