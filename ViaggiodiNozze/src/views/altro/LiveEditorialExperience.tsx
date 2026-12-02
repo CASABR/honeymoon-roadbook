@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, sharedCardDate, upcomingSharedCards } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -122,6 +122,7 @@ export interface LiveEditorialExperienceProps {
   galleryPhotos?: LiveGalleryPhotoItem[];
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
+  onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
   onDeleteUpdate?: (updateId: string) => Promise<void>;
   guestMessages?: LiveGuestMessage[];
   onSendGuestMessage?: (authorName: string, message: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
@@ -463,6 +464,19 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
   }, [showRealMarker, currentRealMarkerDx, currentRealMarkerDy]);
 
+  const [captionEdit, setCaptionEdit] = useState<{id:string; tripId?:string; text:string; expectedText?:string; busy:boolean; error?:string} | null>(null);
+  const captionEditBusy = useRef(false);
+  const saveSharedCaption = async (update: LiveUpdate) => {
+    if (!captionEdit || captionEdit.id !== update.id || captionEdit.tripId !== tripConfig?.id || captionEditBusy.current || !props.onEditSharedCardCaption || !props.canPublish || props.isExternal) return;
+    captionEditBusy.current = true;
+    setCaptionEdit({...captionEdit, busy:true, error:undefined});
+    try {
+      await props.onEditSharedCardCaption({...update, text:captionEdit.expectedText}, captionEdit.text);
+      setCaptionEdit(null);
+    } catch (error) {
+      setCaptionEdit(current => current ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : null);
+    } finally { captionEditBusy.current = false; }
+  };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
   const diaryUpdates = useMemo(() => sortedUpdates.filter(u => !u.photoUrl?.trim() && !isSharedItineraryCard(u)), [sortedUpdates]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
@@ -781,7 +795,24 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         )}
       </div>
       {isSharedItineraryCard(update) ? (
-        sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>
+        <>
+          {sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>}
+          {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={180} className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+          {isExplicitSharedCard(update) && props.canPublish && !props.isExternal && props.onEditSharedCardCaption && (
+            captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id ? (
+              <div className="mt-2 space-y-2">
+                <label className="block text-xs font-bold">Didascalia pubblica
+                  <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={captionEdit.text} disabled={captionEdit.busy} onChange={event => setCaptionEdit(current => current ? {...current,text:event.target.value} : null)} className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-2 text-sm dark:border-slate-700" />
+                </label>
+                {captionEdit.error && <p role="alert" className="text-xs text-rose-600">{captionEdit.error}</p>}
+                <div className="flex gap-2">
+                  <button type="button" disabled={captionEdit.busy} onClick={() => setCaptionEdit(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 text-xs font-bold">Annulla</button>
+                  <button type="button" disabled={captionEdit.busy} onClick={() => void saveSharedCaption(update)} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] text-xs font-bold text-white disabled:opacity-50">{captionEdit.busy ? 'Salvataggio…' : 'Salva didascalia'}</button>
+                </div>
+              </div>
+            ) : <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="mt-1 min-h-11 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>
+          )}
+        </>
       ) : update.text && <ExpandableLiveText key={update.id} text={update.text} limit={180} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
       {update.photoUrl && (
         <button

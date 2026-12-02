@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import { isExplicitSharedCard, sharedCardDate, sharedCardText } from '../utils/liveSharedCards';
 import { readGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
@@ -228,6 +229,27 @@ export async function ensureStablePhotoVisible(tripId: string, url: string, post
 }
 
 export const liveService = {
+  async editSharedCardCaption(tripId: string, updateId: string, expectedText: string, caption: string): Promise<string> {
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous || !tripId || !updateId) throw new Error('Sessione non autorizzata.');
+    if (!navigator.onLine) throw new Error('Serve una connessione per modificare la didascalia.');
+    const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
+    if (!isMember || auth.currentUser?.uid !== user.uid) throw new Error('Sessione non autorizzata.');
+    const ref = doc(db, 'live_feeds', tripId, 'updates', updateId);
+    return runTransaction(db, async transaction => {
+      const snap = await transaction.get(ref);
+      const data = snap.data();
+      if (!data || data.deleted === true || typeof data.text !== 'string' || !isExplicitSharedCard({ text: data.text })) {
+        throw new Error('Card condivisa non disponibile.');
+      }
+      if (auth.currentUser?.uid !== user.uid || data.text !== expectedText) {
+        throw new Error('La card è cambiata. Chiudi e riapri la modifica.');
+      }
+      const text = sharedCardText(sharedCardDate({ text: data.text }) || undefined, caption);
+      transaction.update(ref, { text });
+      return text;
+    });
+  },
   /**
    * Pubblica un aggiornamento nel feed pubblico del viaggio.
    */
