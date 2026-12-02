@@ -118,7 +118,7 @@ async function test(name, fn) { store.clear(); calls = 0; await fn(); console.lo
     assert.equal(price.resolvePaymentInfo(rows[1]).remainingNum,25);
     const form = fs.readFileSync(path.join(root,'src/components/forms/RistoranteForm.tsx'),'utf8');
     assert.match(form,/restaurant-paid-amount/);
-    assert.match(form,/depositPaid: finalPaid/);
+    assert.match(form,/depositPaid: finalCost \|\| paidRaw \? finalPaid/);
     assert.match(form,/\.\.\.moneyPatch/);
   });
   console.log(`Budget EUR: ${passed} targeted tests passed, no production access.`);
