@@ -142,9 +142,12 @@ async function run() {
     await page.locator('button:visible').filter({ hasText: /Itinerario Giornaliero/i }).first().click();
     await page.waitForTimeout(300);
 
-    // Seleziona Giorno 2 manualmente (con 5 card)
-    await page.locator('button:visible').filter({ hasText: /Dopo →/i }).first().click();
-    await page.waitForTimeout(300);
+    // The clock is fixed to day 2. Navigate only if the itinerary opened on day 1.
+    const expectedFlight = page.locator('h3:visible').filter({hasText:'Air China CA950'}).first();
+    if (!await expectedFlight.isVisible()) {
+      await page.locator('button:visible').filter({ hasText: /Dopo →/i }).first().click();
+    }
+    await expectedFlight.waitFor({state:'visible'});
 
     // 1. Verifica layout iPad mini 6 landscape (1133x744)
     const landscapeLayout = await page.evaluate(() => {
