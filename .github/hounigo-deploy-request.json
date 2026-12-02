@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "8092d5bb658ad70b713bcc38d47722cf95ab9cec",
+  "ref": "eef361aabd4abd3cc956f6725037338a0e4a9f02",
   "confirm": "CONFERMA",
-  "requestId": "live-diary-reactions-8092d5bb",
+  "requestId": "live-required-reaction-names-eef361aa",
   "requestedBy": "CASABR",
-  "note": "PR #49, CI and targeted tests successful. Authorized deployment."
+  "note": "PR #50 CI passed. Authorized deployment."
 }
