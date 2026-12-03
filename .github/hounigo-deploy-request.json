@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "caf1fa11df0262392d1ab17b41a392ce75f7aac2",
+  "ref": "307554eab0f4e8c9105dd84063e3c100bd7aeab2",
   "confirm": "CONFERMA",
-  "requestId": "diary-pagination-bottom-caf1fa11",
+  "requestId": "diary-photo-captions-307554ea",
   "requestedBy": "CASABR",
-  "note": "PR #56: CI passed. User authorized deployment."
+  "note": "PR #57: CI passed. User authorized deployment."
 }
