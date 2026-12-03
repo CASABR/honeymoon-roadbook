@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "81a7b8c85e591dcad64b9923f044b161cc65a0bd",
+  "ref": "49ae3089c916eaeebf1410bf3a96851306cff03d",
   "confirm": "CONFERMA",
-  "requestId": "tap-confirm-card-time-81a7b8c8",
+  "requestId": "live-diary-attachments-49ae3089",
   "requestedBy": "CASABR",
-  "note": "PR #52: CI passed. Authorized deployment."
+  "note": "PR #53: CI passed. User authorized deployment."
 }
