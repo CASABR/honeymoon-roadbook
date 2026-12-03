@@ -2,6 +2,7 @@ import { isTaskTappa } from '../../utils/taskTappa';
 import { useLiveMapInitialCenter } from '../../hooks/useLiveMapInitialCenter';
 import { useLivePublicPlannedLocation } from '../../hooks/useLivePublicPlannedLocation';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
+import { sharedCardPhotoText, isExplicitSharedCard } from '../../utils/liveSharedCards';
 import { publishLivePhotoOnce, stableLivePhotoId } from '../../services/livePhotoPublication';
 import { loadPredeparturePhoto, type JournalPhotoRecord } from '../../services/photoJournalService';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -2249,6 +2250,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       onEditSharedCardCaption={hasPrivateGalleryAccess ? async (update, caption) => {
         if (!activeTripId || !hasPrivateGalleryAccess) throw new Error('Sessione non autorizzata.');
         await liveService.editSharedCardCaption(activeTripId, update.id, update.text || '', caption);
+      } : undefined}
+      onAttachSharedCardPhoto={hasPrivateGalleryAccess ? async (update, file) => {
+        if (!activeTripId || !currentUid || !hasPrivateGalleryAccess || !isExplicitSharedCard(update)) throw new Error('Sessione o card non autorizzata.');
+        if (!navigator.onLine || (cloudRole !== 'owner' && cloudRole !== 'copilota')) throw new Error('Collegati a Internet per aggiungere le foto.');
+        const compressed = await compressImage(file);
+        await publishLivePhotoOnce(activeTripId, compressed, {title: update.title, text: sharedCardPhotoText(update.id)}, currentUid,
+          () => auth.currentUser?.uid === currentUid && !isTripAuthRevoked(activeTripId));
       } : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
       guestMessages={guestMessages}

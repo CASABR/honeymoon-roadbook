@@ -29,10 +29,25 @@ export function upcomingSharedCards(updates: LiveUpdate[], localDate?: string): 
     .sort((a,b) => (sharedCardDate(a) || '').localeCompare(sharedCardDate(b) || ''));
 }
 
-/** The diary is ordered by publication time, not the itinerary date. Gallery-only photos stay in Foto. */
-export function unifiedDiaryUpdates(updates: LiveUpdate[]): LiveUpdate[] {
+/** Diary follows the journey, oldest date first; standalone photos remain in Foto. */
+export function unifiedDiaryUpdates(updates: LiveUpdate[], timeZone = 'UTC'): LiveUpdate[] {
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'});
+  } catch {
+    formatter = new Intl.DateTimeFormat('en-CA', {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'});
+  }
+  const dateOf = (u: LiveUpdate) => {
+    const planned = sharedCardDate(u);
+    if (planned) return planned;
+    const timestamp = Number.isFinite(u.timestamp) ? u.timestamp : 0;
+    const parts = formatter.formatToParts(new Date(timestamp));
+    return ['year','month','day'].map(type => parts.find(part => part.type === type)?.value || '').join('-');
+  };
   return updates.filter(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))
-    .sort((a,b) => (b.timestamp || 0) - (a.timestamp || 0) || a.id.localeCompare(b.id));
+    .map(update => ({update, date:dateOf(update)}))
+    .sort((a,b) => a.date.localeCompare(b.date) || (a.update.timestamp || 0) - (b.update.timestamp || 0) || a.update.id.localeCompare(b.update.id))
+    .map(entry => entry.update);
 }
 
 
@@ -48,4 +63,16 @@ export function isStableSharedCardId(id: string): boolean { return /^card_[a-f0-
 export function matchesLegacySharedCard(update: Pick<LiveUpdate,'id'|'title'|'text'> & {deleted?:boolean}, title: string, date?: string): boolean {
   return !isStableSharedCardId(update.id) && !update.deleted && update.title === title && isExplicitSharedCard(update)
     && sharedCardDate(update) === (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
+}
+
+/** Public attachment reference; only an already-public LIVE post ID, never a private source ID. */
+export function sharedCardPhotoText(parentId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(parentId)) throw new Error('Card LIVE non valida.');
+  return 'Foto collegata alla card: ' + parentId;
+}
+export function sharedCardPhotoParent(text?: string): string | null {
+  return (text || '').match(/^Foto collegata alla card: ([A-Za-z0-9_-]{1,128})$/)?.[1] || null;
+}
+export function sharedCardPhotos(updates: LiveUpdate[], parentId: string): LiveUpdate[] {
+  return updates.filter(u => Boolean(u.photoUrl?.trim()) && sharedCardPhotoParent(u.text) === parentId);
 }

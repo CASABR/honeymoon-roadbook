@@ -2,6 +2,7 @@ import { auth } from '../firebase';
 import { liveService, getStableLivePhoto, ensureStablePhotoVisible, verifyPrivilegedLivePublisher } from './liveService';
 import { uploadLivePhoto, deleteLivePhoto } from './liveStorageService';
 import { getTripConfig } from '../utils/tripConfig';
+import { sharedCardPhotoParent } from '../utils/liveSharedCards';
 
 type Result = { postId: string; downloadUrl: string };
 type PhotoInfo = { title: string; text?: string; locationName?: string };
@@ -22,7 +23,8 @@ export async function publishLivePhotoOnce(tripId: string, normalizedDataUrl: st
   if (!validSession()) throw new Error('Sessione o viaggio cambiato. La foto resta sul dispositivo.');
   const { isMember } = await verifyPrivilegedLivePublisher(tripId, expectedUid);
   if (!isMember || !validSession()) throw new Error('Solo Owner e Copilota possono pubblicare nel LIVE.');
-  const postId = await stableLivePhotoId(normalizedDataUrl);
+  const parentId = sharedCardPhotoParent(info.text);
+  const postId = await stableLivePhotoId(parentId ? JSON.stringify([parentId, normalizedDataUrl]) : normalizedDataUrl);
   const key = JSON.stringify([tripId, expectedUid, postId]);
   const pending = inFlight.get(key);
   if (pending) return pending;

@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION, sharedCardPhotos } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -124,6 +124,7 @@ export interface LiveEditorialExperienceProps {
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
+  onAttachSharedCardPhoto?: (update: LiveUpdate, file: File) => Promise<void>;
   onDeleteUpdate?: (updateId: string) => Promise<void>;
   guestMessages?: LiveGuestMessage[];
   onSendGuestMessage?: (authorName: string, message: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
@@ -476,8 +477,25 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setCaptionEdit(current => current ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : null);
     } finally { captionEditBusy.current = false; }
   };
+  const [attachmentUpload, setAttachmentUpload] = useState<{id: string; busy: boolean; error?: string} | null>(null);
+  const attachmentBusy = useRef(false);
+  const attachPhotos = async (update: LiveUpdate, files: File[]) => {
+    if (!files.length || attachmentBusy.current || !props.onAttachSharedCardPhoto || !props.canPublish || props.isExternal || !isOnline) return;
+    if (files.some(file => !isSupportedImageFile(file) || file.size > 15 * 1024 * 1024)) {
+      setAttachmentUpload({id:update.id,busy:false,error:'Scegli immagini supportate fino a 15 MB.'});
+      return;
+    }
+    attachmentBusy.current = true;
+    setAttachmentUpload({id:update.id,busy:true});
+    try {
+      for (const file of files) await props.onAttachSharedCardPhoto(update, file);
+      setAttachmentUpload(null);
+    } catch (error) {
+      setAttachmentUpload({id:update.id,busy:false,error:error instanceof Error ? error.message : 'Caricamento non riuscito. Riprova.'});
+    } finally { attachmentBusy.current = false; }
+  };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates), [sortedUpdates]);
+  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates, effectiveClockResolution.timeZone || 'UTC'), [sortedUpdates, effectiveClockResolution.timeZone]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -783,7 +801,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp)}</time>
+          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{sharedCardDate(update) ? 'Pubblicato ' : ''}{formatUpdateDate(update.timestamp)}</time>
           {isSharedItineraryCard(update) && <span className="ml-2 text-[10px] font-bold text-[#C83E31] dark:text-[#FF8C82]">Dall’itinerario</span>}
           <h3 className="mt-0.5 text-base font-extrabold leading-snug text-[#172033] dark:text-white">{update.title}</h3>
           {update.locationName && <p className="mt-1 break-words text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">⌖ {update.locationName}</p>}
@@ -828,8 +846,39 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <img src={update.photoUrl} alt={update.title} className="max-h-[420px] min-h-32 w-full object-contain" loading="lazy" />
+          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" />
         </button>
+      )}
+      {isExplicitSharedCard(update) && (
+        <>
+          {sharedCardPhotos(sortedUpdates, update.id).length > 0 && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {sharedCardPhotos(sortedUpdates, update.id).map(photo => (
+                <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => {
+                  const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
+                  if (index >= 0) setActiveLightboxIndex(index);
+                }}>
+                  <img src={photo.photoUrl} alt={update.title} loading="lazy" className="h-24 w-full object-cover sm:h-36" />
+                </button>
+              ))}
+            </div>
+          )}
+          {props.canPublish && !props.isExternal && props.onAttachSharedCardPhoto && (
+            <div className="mt-1">
+              <label className={`inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${!isOnline || attachmentUpload?.busy ? 'opacity-50' : 'cursor-pointer'}`}>
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                {attachmentUpload?.id === update.id && attachmentUpload.busy ? 'Caricamento…' : 'Aggiungi foto'}
+                <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={!isOnline || attachmentUpload?.busy} onChange={event => {
+                  const files = Array.from(event.currentTarget.files || []);
+                  event.currentTarget.value = '';
+                  void attachPhotos(update, files);
+                }} />
+              </label>
+              {!isOnline && <p className="text-xs text-slate-500">Disponibile online.</p>}
+              {attachmentUpload?.id === update.id && attachmentUpload.error && <p role="alert" className="text-xs text-rose-600">{attachmentUpload.error}</p>}
+            </div>
+          )}
+        </>
       )}
       {renderReactionButtons(update)}
 
@@ -1386,7 +1435,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <div>
                 <p className="text-xs font-bold text-[#FF6B5F]">Diario</p>
                 <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
-                <p className="mt-1 text-xs text-slate-500">Pensieri e racconti degli organizzatori.</p>
+                <p className="mt-1 text-xs text-slate-500">Dal primo giorno, in ordine cronologico.</p>
               </div>
               {props.canPublish && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
             </div>
