@@ -114,6 +114,11 @@ async function run() {
     assert.equal(await sharedItineraryPostId('trip','attivita','123'),stableCard);
     assert.notEqual(await sharedItineraryPostId('trip','ristorante','123'),stableCard);
     assert.notEqual(await sharedItineraryPostId('other','attivita','123'),stableCard);
+    assert.deepEqual(unifiedDiaryUpdates([
+      {id:'hobbiton',title:'Hobbiton',text:sharedCardText('2026-12-03'),timestamp:Date.parse('2026-12-03T02:00:00Z')},
+      {id:'waitomo',title:'Waitomo',text:sharedCardText('2026-12-02'),timestamp:Date.parse('2026-12-03T04:00:00Z')},
+      {id:'note-nz',title:'Diario',text:'Ricordo',timestamp:Date.parse('2026-12-01T22:00:00Z')},
+    ], 'Pacific/Auckland').map(x=>x.id), ['note-nz','waitomo','hobbiton']);
     assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-03'),true);
     assert.equal(matchesLegacySharedCard({...futureShare,id:stableCard},'Escursione','2026-12-03'),false);
     assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-04'),false);
@@ -123,7 +128,7 @@ async function run() {
     assert.equal(sharedCardCaption({text:sharedCardText(undefined,'a'.repeat(1500))}).length,MAX_SHARED_CARD_CAPTION);
     assert.ok(sharedCardText('2026-12-03','a'.repeat(1500)).length <= 1000);
     assert.deepEqual(upcomingSharedCards([captioned],'2026-12-02').map(x=>x.id),['future']);
-    assert.deepEqual(unifiedDiaryUpdates([{...futureShare,timestamp:2},{...diaryPost,timestamp:3},{...captioned,id:'photoCard',timestamp:4},{...diaryPost,id:'galleryOnly',timestamp:5,photoUrl:'https://example.test/a.jpg'}]).map(x=>x.id),['photoCard','note','future']);
+    assert.deepEqual(unifiedDiaryUpdates([{...futureShare,timestamp:2},{...diaryPost,timestamp:3},{...captioned,id:'photoCard',timestamp:4},{...diaryPost,id:'galleryOnly',timestamp:5,photoUrl:'https://example.test/a.jpg'}]).map(x=>x.id),['note','future','photoCard']);
     console.log('✓ [PASS] LIVE explicit itinerary shares and diary posts form one chronological stream; gallery-only photos remain separate');
     const { derivePublicDayPlan, splitLongLiveText } = await vite.ssrLoadModule('/src/utils/liveDayPlan.ts');
     const beforeFirst = Date.parse('2026-12-01T18:20:00Z');
