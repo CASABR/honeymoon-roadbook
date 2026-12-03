@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION, sharedCardPhotos } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -124,6 +124,7 @@ export interface LiveEditorialExperienceProps {
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
+  onAttachSharedCardPhoto?: (update: LiveUpdate, file: File) => Promise<void>;
   onDeleteUpdate?: (updateId: string) => Promise<void>;
   guestMessages?: LiveGuestMessage[];
   onSendGuestMessage?: (authorName: string, message: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
@@ -475,6 +476,23 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } catch (error) {
       setCaptionEdit(current => current ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : null);
     } finally { captionEditBusy.current = false; }
+  };
+  const [attachmentUpload, setAttachmentUpload] = useState<{id: string; busy: boolean; error?: string} | null>(null);
+  const attachmentBusy = useRef(false);
+  const attachPhotos = async (update: LiveUpdate, files: File[]) => {
+    if (!files.length || attachmentBusy.current || !props.onAttachSharedCardPhoto || !props.canPublish || props.isExternal || !isOnline) return;
+    if (files.some(file => !isSupportedImageFile(file) || file.size > 15 * 1024 * 1024)) {
+      setAttachmentUpload({id:update.id,busy:false,error:'Scegli immagini supportate fino a 15 MB.'});
+      return;
+    }
+    attachmentBusy.current = true;
+    setAttachmentUpload({id:update.id,busy:true});
+    try {
+      for (const file of files) await props.onAttachSharedCardPhoto(update, file);
+      setAttachmentUpload(null);
+    } catch (error) {
+      setAttachmentUpload({id:update.id,busy:false,error:error instanceof Error ? error.message : 'Caricamento non riuscito. Riprova.'});
+    } finally { attachmentBusy.current = false; }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
   const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates), [sortedUpdates]);
@@ -830,6 +848,37 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         >
           <img src={update.photoUrl} alt={update.title} className="max-h-[420px] min-h-32 w-full object-contain" loading="lazy" />
         </button>
+      )}
+      {isExplicitSharedCard(update) && (
+        <>
+          {sharedCardPhotos(sortedUpdates, update.id).length > 0 && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {sharedCardPhotos(sortedUpdates, update.id).map(photo => (
+                <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => {
+                  const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
+                  if (index >= 0) setActiveLightboxIndex(index);
+                }}>
+                  <img src={photo.photoUrl} alt={update.title} loading="lazy" className="aspect-square w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          )}
+          {props.canPublish && !props.isExternal && props.onAttachSharedCardPhoto && (
+            <div className="mt-1">
+              <label className={`inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${!isOnline || attachmentUpload?.busy ? 'opacity-50' : 'cursor-pointer'}`}>
+                <Camera className="h-4 w-4" aria-hidden="true" />
+                {attachmentUpload?.id === update.id && attachmentUpload.busy ? 'Caricamento…' : 'Aggiungi foto'}
+                <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={!isOnline || attachmentUpload?.busy} onChange={event => {
+                  const files = Array.from(event.currentTarget.files || []);
+                  event.currentTarget.value = '';
+                  void attachPhotos(update, files);
+                }} />
+              </label>
+              {!isOnline && <p className="text-xs text-slate-500">Disponibile online.</p>}
+              {attachmentUpload?.id === update.id && attachmentUpload.error && <p role="alert" className="text-xs text-rose-600">{attachmentUpload.error}</p>}
+            </div>
+          )}
+        </>
       )}
       {renderReactionButtons(update)}
 
