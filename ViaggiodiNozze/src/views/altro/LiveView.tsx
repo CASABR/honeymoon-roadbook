@@ -249,6 +249,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
             hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'
           }).format(d);
           setStatusUpdatedAt(`Aggiornato alle ${timeStr}`);
+          setStatusTimestamp(d.getTime());
         }
       }
     });
@@ -262,6 +263,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   }, [activeTripId, hasPrivateGalleryAccess]);
 
   // Messaggio di stato locale/fallback
+  const [statusTimestamp, setStatusTimestamp] = useState<number | undefined>(undefined);
   const [statusMessage, setStatusMessage] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem(STATUS_MESSAGE_KEY) || DEFAULT_STATUS_MESSAGE;
@@ -2213,6 +2215,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       plannedMarkerOffset={plannedMarkerOffset}
       statusMessage={statusMessage}
       statusUpdatedAt={statusUpdatedAt}
+      statusTimestamp={statusTimestamp}
       canPublish={isSposiAdmin && (cloudRole === 'owner' || cloudRole === 'copilota')}
       isEditingStatus={isEditingStatus}
       tempStatus={tempStatus}
