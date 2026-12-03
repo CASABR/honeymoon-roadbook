@@ -21,6 +21,7 @@ function load(file, dependencies, globals = {}) {
   const key = (trip, id) => JSON.stringify([trip,id]);
   const pub = load('src/services/livePhotoPublication.ts', {
     '../firebase': { auth },
+    '../utils/liveSharedCards': load('src/utils/liveSharedCards.ts', {}),
     '../utils/tripConfig': { getTripConfig: () => ({ id: tripId }) },
     './liveService': {
       verifyPrivilegedLivePublisher: async () => ({ isMember: allowed }),
@@ -51,6 +52,18 @@ function load(file, dependencies, globals = {}) {
   allowed = true; tripId = 'trip-b';
   await assert.rejects(() => pub.publishLivePhotoOnce(...args), /Sessione/);
   assert.equal(uploads,1);
+  tripId = 'trip-a';
+  const attachmentInfo = {title:'Hobbiton',text:'Foto collegata alla card: hobbiton'};
+  const [attached1,attached2] = await Promise.all([
+    pub.publishLivePhotoOnce('trip-a',image,attachmentInfo,'owner-test'),
+    pub.publishLivePhotoOnce('trip-a',image,attachmentInfo,'owner-test')
+  ]);
+  assert.equal(attached1.postId, attached2.postId);
+  assert.notEqual(attached1.postId, first.postId);
+  const another = await pub.publishLivePhotoOnce('trip-a',image,{...attachmentInfo,text:'Foto collegata alla card: waitomo'},'owner-test');
+  assert.notEqual(another.postId, attached1.postId);
+  assert.equal(uploads,3);
+  assert.equal(writes,3);
 
   const store = new Map(), archive = new Map();
   const localStorage = {
