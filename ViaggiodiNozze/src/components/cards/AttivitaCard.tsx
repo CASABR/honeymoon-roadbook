@@ -14,6 +14,7 @@ import { formatHikingDuration, isPhotoSpotActivity, isTrekkingActivity, isPasseg
 import OpeningHoursBadge from '../common/OpeningHoursBadge';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { TripPhotoShareActions } from '../common/ShareTripPhotoButton';
 
 interface AttivitaCardProps {
@@ -259,6 +260,11 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
             </div>
 
             <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(displayTime) && !isConfirmed ? async () => {
+                const updated = await confirmCardTime(activity, () => storageService.getActivities(), item => storageService.saveActivity(item), item => (item.orarioInizio || item.time || item.orarioRitrovo || ''), item => [item.orarioInizio,item.time,item.orarioRitrovo].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'attivita', data: updated } }));
+              } : undefined}
               label={headerTimeSummary}
               status={displayTime ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}
               title={displayTime ? (isConfirmed ? 'Orario confermato' : 'Orario indicativo') : undefined}

@@ -12,6 +12,7 @@ import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { findFlightContinuation, type FlightContinuation } from '../../utils/flightContinuation';
 
 export interface TrasportoCardProps {
@@ -460,7 +461,13 @@ export default function TrasportoCard({
             </div>
 
             <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(resolvedTimeSummary) && transport.timeStatus === 'indicativo' ? async () => {
+                const updated = await confirmCardTime(transport, () => storageService.getTransports(), item => storageService.saveTransport(item), item => (item.departureTime || item.arrivalTime || item.dropoffTime || ''), item => [item.departureTime,item.arrivalTime,item.dropoffTime].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
+              } : undefined}
               label={headerTimeSummary}
+              status={resolvedTimeSummary && transport.timeStatus === 'indicativo' ? 'indicativo' : resolvedTimeSummary && transport.timeStatus === 'confermato' ? 'confermato' : undefined}
               title={resolvedTimeSummary ? 'Orario trasporto' : undefined}
             />
           </div>

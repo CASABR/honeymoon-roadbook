@@ -13,6 +13,7 @@ import { PHOTO_LIGHT_LABELS } from '../../utils/activityType';
 import { processFileForAttachment } from '../../utils/fileAttachment';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { TripPhotoShareActions } from '../common/ShareTripPhotoButton';
 
 interface TappaCardProps {
@@ -134,6 +135,11 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
           </div>
 
           <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(orario) && !isConfirmed ? async () => {
+                const updated = await confirmCardTime(tappa, () => storageService.getTappe(), item => storageService.saveTappa(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'tappe', data: updated } }));
+              } : undefined}
             label={headerTimeSummary}
             status={orario ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}
             title={orario ? (isConfirmed ? 'Orario confermato' : 'Orario indicativo') : undefined}

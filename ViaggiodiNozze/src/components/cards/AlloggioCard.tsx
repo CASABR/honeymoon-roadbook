@@ -10,6 +10,7 @@ import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 
 interface AlloggioCardProps {
   accommodation: Alloggio;
@@ -172,7 +173,9 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
     ? copilotNotes
     : copilotNotes.replace(/\b(PIN|codice|keybox|cassaforte|digita)\s*[:=-]?\s*([A-Z0-9#*]{3,12})/gi, '$1: [Riservato]');
 
-  const headerTimeSummary = accommodation.checkInTime && accommodation.checkOutTime
+  const headerTimeSummary = accommodation.arrivalTime
+    ? `Arrivo ore ${accommodation.arrivalTime}${accommodation.timeStatus === 'confermato' ? ' · Confermato' : ' · indicativo'}`
+    : accommodation.checkInTime && accommodation.checkOutTime
     ? `IN ${accommodation.checkInTime} · OUT ${accommodation.checkOutTime}`
     : accommodation.checkInTime
     ? `Check-in ${accommodation.checkInTime}`
@@ -218,8 +221,14 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
           </div>
 
           <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(accommodation.arrivalTime || accommodation.checkInTime) && accommodation.timeStatus !== 'confermato' ? async () => {
+                const updated = await confirmCardTime(accommodation, () => storageService.getAlloggi(), item => storageService.saveAlloggio(item), item => (item.arrivalTime || item.checkInTime || ''), item => [item.arrivalTime,item.checkInTime,item.checkOutTime].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
+              } : undefined}
             label={headerTimeSummary}
-            title={headerTimeSummary ? 'Orario check-in / check-out' : undefined}
+            status={accommodation.arrivalTime || accommodation.checkInTime ? (accommodation.timeStatus === 'confermato' ? 'confermato' : 'indicativo') : undefined}
+            title={headerTimeSummary ? 'Orario arrivo / check-in / check-out' : undefined}
           />
         </div>
       </div>
