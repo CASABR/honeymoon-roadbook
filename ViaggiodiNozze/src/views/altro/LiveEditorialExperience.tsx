@@ -1490,7 +1490,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <span>{effectiveClockResolution.timeZone ? 'Orari del viaggio' : 'Orari locali'}</span>
               <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}} className="min-h-10 rounded-full border border-slate-200 px-3 font-semibold dark:border-slate-700">{diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}</button>
             </div>
-            {renderDiaryPagination('top')}
 
             {isComposerOpen && props.canPublish && !props.isExternal && (
               <form onSubmit={props.onSendMessage} className="mt-3.5 rounded-2xl bg-white p-3.5 dark:bg-slate-900">
