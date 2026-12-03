@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { setAppUpdateAvailable } from '../../utils/appUpdateState';
 
@@ -8,18 +8,23 @@ import { setAppUpdateAvailable } from '../../utils/appUpdateState';
  */
 export default function UpdateToast() {
   const [visible, setVisible] = useState(false);
+  const registrationRef = useRef<ServiceWorkerRegistration | undefined>(undefined);
 
   const {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegistered(r: ServiceWorkerRegistration | undefined) {
-      // Controlla aggiornamenti ogni ora in background
-      if (r) {
-        setInterval(() => r.update(), 60 * 60 * 1000);
-      }
+      registrationRef.current = r;
     },
   });
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (navigator.onLine && document.visibilityState === 'visible') void registrationRef.current?.update().catch(() => {});
+    }, 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     setAppUpdateAvailable(needRefresh);

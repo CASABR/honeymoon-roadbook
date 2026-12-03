@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, MAX_SHARED_CARD_CAPTION, sharedCardPhotos } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -95,6 +95,7 @@ export interface LiveEditorialExperienceProps {
   plannedMarkerOffset?: { dx: number; dy: number } | null;
   statusMessage: string;
   statusUpdatedAt: string | Date;
+  statusTimestamp?: number;
   canPublish: boolean;
   isEditingStatus: boolean;
   tempStatus: string;
@@ -136,7 +137,6 @@ export interface LiveEditorialExperienceProps {
 }
 
 const REACTIONS = ['❤️', '😍', '😂', '👋'];
-const PAGE_SIZE = 10;
 
 export function parseSafeDate(date: any): Date | null {
   return parseSafeGpsDate(date);
@@ -375,6 +375,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [pendingUploadItems, setPendingUploadItems] = useState<Array<{ id: string; file: File; preview: string; name: string }>>([]);
+  const pendingPreviewUrls = useRef(new Set<string>());
+  useEffect(() => () => {
+    pendingPreviewUrls.current.forEach(url => URL.revokeObjectURL(url));
+    pendingPreviewUrls.current.clear();
+  }, []);
+  const releasePreview = (url: string) => {
+    URL.revokeObjectURL(url);
+    pendingPreviewUrls.current.delete(url);
+  };
   const [pendingCaptionInput, setPendingCaptionInput] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [photoRevealVersion, setPhotoRevealVersion] = useState(0);
@@ -497,7 +506,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } finally { attachmentBusy.current = false; }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates, diaryOrder), [sortedUpdates, diaryOrder]);
+  const diaryUpdates = useMemo(() => unifiedDiaryEntries(sortedUpdates, diaryOrder, {message:props.statusMessage,timestamp:props.statusTimestamp}), [sortedUpdates, diaryOrder, props.statusMessage, props.statusTimestamp]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -518,11 +527,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.'});
     }
   };
-  const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / PAGE_SIZE));
+  const diaryPageSize = 5;
+  const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / diaryPageSize));
+  const currentDiaryPage = Math.min(diaryPage, totalDiaryPages);
   const paginatedUpdates = useMemo(() => {
-    const start = (Math.min(diaryPage, totalDiaryPages) - 1) * PAGE_SIZE;
-    return diaryUpdates.slice(start, start + PAGE_SIZE);
-  }, [diaryUpdates, diaryPage, totalDiaryPages]);
+    const start = (currentDiaryPage - 1) * diaryPageSize;
+    return diaryUpdates.slice(start, start + diaryPageSize);
+  }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
   useEffect(() => { setDiaryPage(page => Math.min(page, totalDiaryPages)); }, [totalDiaryPages]);
 
   useEffect(() => {
@@ -554,6 +565,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const preload = new Image();
     preload.decoding = 'async';
     preload.src = next.url;
+    return () => { preload.removeAttribute('src'); };
   }, [activeLightboxIndex, displayPhotos, isOnline]);
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
@@ -673,25 +685,28 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const files = event.target.files ? Array.from(event.target.files) : [];
     const valid: Array<{ id: string; file: File; preview: string; name: string }> = [];
     const rejected: string[] = [];
+    const availableSlots = Math.max(0, 5 - pendingUploadItems.length);
     files.forEach(file => {
-      if (!isSupportedImageFile(file) || file.size > 15 * 1024 * 1024) {
+      if (valid.length >= availableSlots || !isSupportedImageFile(file) || file.size > 15 * 1024 * 1024) {
         rejected.push(file.name);
         return;
       }
+      const preview = URL.createObjectURL(file);
+      pendingPreviewUrls.current.add(preview);
       valid.push({
         id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         file,
-        preview: URL.createObjectURL(file),
+        preview,
         name: file.name
       });
     });
-    setUploadError(rejected.length ? `Non posso usare: ${rejected.slice(0, 2).join(', ')}. Scegli immagini fino a 15 MB.` : null);
+    setUploadError(rejected.length ? `Non posso usare: ${rejected.slice(0, 2).join(', ')}. Scegli fino a 5 immagini per volta, massimo 15 MB ciascuna.` : null);
     setPendingUploadItems(current => [...current, ...valid]);
     event.target.value = '';
   };
 
   const clearPendingPhotos = () => {
-    pendingUploadItems.forEach(item => URL.revokeObjectURL(item.preview));
+    pendingUploadItems.forEach(item => releasePreview(item.preview));
     setPendingUploadItems([]);
     setPendingCaptionInput('');
     setUploadError(null);
@@ -799,6 +814,35 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     </div>
   );
 
+  const renderDiaryPagination = (position: 'top' | 'bottom') => (
+    <nav aria-label={position === 'top' ? 'Paginazione diario in alto' : 'Paginazione diario in basso'} className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-2 text-xs dark:border-slate-700">
+      <button type="button" disabled={currentDiaryPage === 1} onClick={() => {setDiaryPage(page => Math.max(1, page - 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
+      <span className="text-slate-500 tabular-nums">Pagina {currentDiaryPage} / {totalDiaryPages}</span>
+      <button type="button" disabled={currentDiaryPage === totalDiaryPages} onClick={() => {setDiaryPage(page => Math.min(totalDiaryPages, page + 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">Dopo →</button>
+    </nav>
+  );
+  const renderDiaryStatus = () => (
+    <article key="diary-status" data-testid="live-diary-status" className="rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-[11px] font-bold text-slate-400">Dagli organizzatori</p>
+                {props.canPublish && !props.isExternal && <button type="button" onClick={props.onToggleStatusEdit} className="min-h-9 text-xs font-bold text-[#FF6B5F]">{props.isEditingStatus ? 'Annulla' : 'Modifica'}</button>}
+              </div>
+              {props.isEditingStatus ? (
+                <div className="mt-1.5">
+                  <textarea rows={2} value={props.tempStatus} onChange={event => props.onTempStatusChange(event.target.value)} className="w-full rounded-2xl border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900" />
+                  <button type="button" onClick={props.onSaveStatus} className="mt-2 min-h-10 rounded-full bg-[#172033] px-4 text-xs font-bold text-white dark:bg-white dark:text-[#172033]">Salva</button>
+                </div>
+              ) : (
+                <>
+                  <p className="mt-1 break-words text-sm sm:text-base font-semibold leading-relaxed text-[#172033] dark:text-white">{props.statusMessage}</p>
+                  <time className="mt-1 block text-[11px] text-slate-400">
+                    {props.statusTimestamp ? 'Aggiornato il ' + formatUpdateDate(props.statusTimestamp, effectiveClockResolution.timeZone || undefined) : 'Data non disponibile'}
+                  </time>
+                </>
+              )}
+            </article>
+  );
+
   const renderUpdateCard = (update: LiveUpdate) => (
     <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -848,7 +892,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" />
+          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" decoding="async" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -1446,31 +1490,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <span>{effectiveClockResolution.timeZone ? 'Orari del viaggio' : 'Orari locali'}</span>
               <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}} className="min-h-10 rounded-full border border-slate-200 px-3 font-semibold dark:border-slate-700">{diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}</button>
             </div>
-            <article className="mt-2 rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[11px] font-bold text-slate-400">Dagli organizzatori</p>
-                {props.canPublish && !props.isExternal && <button type="button" onClick={props.onToggleStatusEdit} className="min-h-9 text-xs font-bold text-[#FF6B5F]">{props.isEditingStatus ? 'Annulla' : 'Modifica'}</button>}
-              </div>
-              {props.isEditingStatus ? (
-                <div className="mt-1.5">
-                  <textarea rows={2} value={props.tempStatus} onChange={event => props.onTempStatusChange(event.target.value)} className="w-full rounded-2xl border border-slate-300 bg-white p-2.5 text-sm dark:border-slate-700 dark:bg-slate-900" />
-                  <button type="button" onClick={props.onSaveStatus} className="mt-2 min-h-10 rounded-full bg-[#172033] px-4 text-xs font-bold text-white dark:bg-white dark:text-[#172033]">Salva</button>
-                </div>
-              ) : (
-                <>
-                  <p className="mt-1 break-words text-sm sm:text-base font-semibold leading-relaxed text-[#172033] dark:text-white">{props.statusMessage}</p>
-                  {props.statusUpdatedAt && (
-                    <time className="mt-1 block text-[11px] text-slate-400">
-                      {typeof props.statusUpdatedAt === 'string'
-                        ? props.statusUpdatedAt
-                        : (props.statusUpdatedAt instanceof Date
-                          ? props.statusUpdatedAt.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })
-                          : String(props.statusUpdatedAt))}
-                    </time>
-                  )}
-                </>
-              )}
-            </article>
+            {renderDiaryPagination('top')}
 
             {isComposerOpen && props.canPublish && !props.isExternal && (
               <form onSubmit={props.onSendMessage} className="mt-3.5 rounded-2xl bg-white p-3.5 dark:bg-slate-900">
@@ -1513,8 +1533,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <div className="py-5 text-center"><p className="text-sm font-bold">Nessun nuovo ricordo pubblicato.</p><p className="mt-0.5 text-xs text-slate-500">Gli aggiornamenti condivisi dagli organizzatori compariranno qui.</p></div>
               ) : (
                 <>
-                  {paginatedUpdates.map(renderUpdateCard)}
-                  {totalDiaryPages > 1 && <div className="mt-3 flex items-center justify-between gap-3"><button type="button" disabled={diaryPage === 1} onClick={() => setDiaryPage(page => Math.max(1, page - 1))} className="min-h-10 px-2 text-xs font-bold disabled:opacity-30">← Prima</button><span className="text-xs text-slate-500">{diaryPage} / {totalDiaryPages}</span><button type="button" disabled={diaryPage === totalDiaryPages} onClick={() => setDiaryPage(page => Math.min(totalDiaryPages, page + 1))} className="min-h-10 px-2 text-xs font-bold disabled:opacity-30">Dopo →</button></div>}
+                  {paginatedUpdates.map(entry => entry.kind === 'status' ? renderDiaryStatus() : renderUpdateCard(entry.update))}
+                  {totalDiaryPages > 1 && renderDiaryPagination('bottom')}
                 </>
               )}
             </div>
@@ -2029,7 +2049,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.75rem] bg-white p-5 text-[#172033] dark:bg-[#172033] dark:text-white">
             <div className="flex items-center justify-between"><h3 className="text-lg font-black">Aggiungi {pendingUploadItems.length === 1 ? 'foto' : `${pendingUploadItems.length} foto`}</h3><button type="button" onClick={clearPendingPhotos} className="h-11 w-11 rounded-full text-xl" aria-label="Chiudi">×</button></div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} className="h-full w-full object-cover" /><button type="button" onClick={() => { URL.revokeObjectURL(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
+              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
             </div>
             <label className="mt-4 block text-xs font-bold">Didascalia</label><input type="text" value={pendingCaptionInput} onChange={event => setPendingCaptionInput(event.target.value)} placeholder="Un luogo o un momento" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Salvataggio locale su questo dispositivo. Nessuna pubblicazione automatica.</p>
