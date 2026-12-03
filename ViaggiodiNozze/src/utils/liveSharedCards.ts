@@ -39,6 +39,16 @@ export function unifiedDiaryUpdates(updates: LiveUpdate[], order: DiaryOrder = '
     .sort((a,b) => direction * (timestamp(a) - timestamp(b)) || a.id.localeCompare(b.id));
 }
 
+export type DiaryEntry = {kind:'update'; timestamp:number; key:string; update:LiveUpdate} | {kind:'status'; timestamp:number; key:string};
+export function unifiedDiaryEntries(updates: LiveUpdate[], order: DiaryOrder, status?: {message:string; timestamp?:number}): DiaryEntry[] {
+  const entries: DiaryEntry[] = unifiedDiaryUpdates(updates, order).map(update => ({
+    kind:'update', update, timestamp:Number.isFinite(update.timestamp) ? update.timestamp : 0, key:'update:'+update.id
+  }));
+  if (status?.message.trim()) entries.push({kind:'status',key:'status',timestamp:Number.isFinite(status.timestamp) ? status.timestamp! : 0});
+  const direction = order === 'oldest' ? 1 : -1;
+  return entries.sort((a,b) => direction * (a.timestamp - b.timestamp) || a.key.localeCompare(b.key));
+}
+
 /** A stable opaque public ID, independent of title, date, photo or device. */
 export async function sharedItineraryPostId(tripId: string, type: string, sourceId: string): Promise<string> {
   if (!tripId || !type || !sourceId) throw new Error('Card non identificabile.');
