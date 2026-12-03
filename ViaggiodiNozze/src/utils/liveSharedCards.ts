@@ -49,3 +49,15 @@ export function matchesLegacySharedCard(update: Pick<LiveUpdate,'id'|'title'|'te
   return !isStableSharedCardId(update.id) && !update.deleted && update.title === title && isExplicitSharedCard(update)
     && sharedCardDate(update) === (date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
 }
+
+/** Public attachment reference; only an already-public LIVE post ID, never a private source ID. */
+export function sharedCardPhotoText(parentId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(parentId)) throw new Error('Card LIVE non valida.');
+  return 'Foto collegata alla card: ' + parentId;
+}
+export function sharedCardPhotoParent(text?: string): string | null {
+  return (text || '').match(/^Foto collegata alla card: ([A-Za-z0-9_-]{1,128})$/)?.[1] || null;
+}
+export function sharedCardPhotos(updates: LiveUpdate[], parentId: string): LiveUpdate[] {
+  return updates.filter(u => Boolean(u.photoUrl?.trim()) && sharedCardPhotoParent(u.text) === parentId);
+}
