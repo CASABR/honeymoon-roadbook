@@ -2,7 +2,7 @@ import { auth } from '../firebase';
 import { liveService, getStableLivePhoto, ensureStablePhotoVisible, verifyPrivilegedLivePublisher } from './liveService';
 import { uploadLivePhoto, deleteLivePhoto } from './liveStorageService';
 import { getTripConfig } from '../utils/tripConfig';
-import { sharedCardPhotoParent } from '../utils/liveSharedCards';
+import { sharedCardPhotoParent, explicitLivePhotoCaption } from '../utils/liveSharedCards';
 
 type Result = { postId: string; downloadUrl: string };
 type PhotoInfo = { title: string; text?: string; locationName?: string };
@@ -16,7 +16,7 @@ export async function stableLivePhotoId(normalizedDataUrl: string): Promise<stri
 
 /** Explicit publication only; same normalized image shares one post per trip, including retries. */
 export async function publishLivePhotoOnce(tripId: string, normalizedDataUrl: string, info: PhotoInfo,
-  expectedUid: string, mayContinue: () => boolean = () => true): Promise<Result> {
+  expectedUid: string, mayContinue: () => boolean = () => true, allowCaptionReplace = false): Promise<Result> {
   await auth.authStateReady?.();
   const validSession = () => Boolean(auth.currentUser && !auth.currentUser.isAnonymous
     && auth.currentUser.uid === expectedUid && getTripConfig()?.id === tripId && mayContinue());
@@ -34,6 +34,8 @@ export async function publishLivePhotoOnce(tripId: string, normalizedDataUrl: st
     if (existing) {
       if (existing.deleted || !existing.photoUrl) throw new Error('Foto già rimossa dal LIVE.');
       await ensureStablePhotoVisible(tripId, existing.photoUrl, postId);
+      if (!validSession()) throw new Error('Pubblicazione annullata.');
+      if (!parentId && explicitLivePhotoCaption(info.text)) await liveService.updateStandalonePhotoCaption(tripId, postId, info.text!, allowCaptionReplace);
       return { postId, downloadUrl: existing.photoUrl };
     }
     const uploaded = await uploadLivePhoto(tripId, normalizedDataUrl, postId, expectedUid);
@@ -44,6 +46,8 @@ export async function publishLivePhotoOnce(tripId: string, normalizedDataUrl: st
     await liveService.publishToLive(tripId, { ...info, photoUrl: uploaded.downloadUrl }, {}, postId);
     const published = await getStableLivePhoto(tripId, postId);
     if (!published || published.deleted || !published.photoUrl) throw new Error('Pubblicazione non confermata.');
+    if (!validSession()) throw new Error('Pubblicazione annullata.');
+    if (!parentId && explicitLivePhotoCaption(info.text) && published.text !== info.text) await liveService.updateStandalonePhotoCaption(tripId, postId, info.text!, allowCaptionReplace);
     return { postId, downloadUrl: published.photoUrl };
   })();
   inFlight.set(key, work);

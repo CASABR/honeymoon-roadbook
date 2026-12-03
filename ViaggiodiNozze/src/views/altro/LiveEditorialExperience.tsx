@@ -18,7 +18,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -28,6 +28,7 @@ export interface LiveGalleryPhotoItem {
   id: string;
   url: string;
   caption?: string;
+  explicitCaption?: string;
   location?: string;
   timestamp: number;
   isCustom?: boolean;
@@ -756,7 +757,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const latestSignals = useMemo<Record<LiveSectionTab, string>>(() => ({
     mappa: lastDetectedDate ? String(lastDetectedDate.getTime()) : '',
     foto: latestPhoto ? `${latestPhoto.id}:${latestPhoto.timestamp}` : '',
-    diario: sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u)) ? `${sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))?.id}:${sortedUpdates.find(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))?.timestamp || 0}` : '',
+    diario: sortedUpdates.find(isDiaryUpdate) ? `${sortedUpdates.find(isDiaryUpdate)?.id}:${sortedUpdates.find(isDiaryUpdate)?.timestamp || 0}` : '',
     messaggi: visibleGuestMessages[0] ? `${visibleGuestMessages[0].id}:${visibleGuestMessages[0].createdAt || 0}` : ''
   }), [lastDetectedDate, latestPhoto, sortedUpdates, visibleGuestMessages]);
 
@@ -882,7 +883,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             ) : <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="mt-1 min-h-11 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>
           )}
         </>
-      ) : update.text && <ExpandableLiveText key={update.id} text={update.text} limit={180} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+      ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={180} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
       {update.photoUrl && (
         <button
           type="button"
@@ -2050,7 +2051,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="mt-3 grid grid-cols-3 gap-2">
               {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
             </div>
-            <label className="mt-4 block text-xs font-bold">Didascalia</label><input type="text" value={pendingCaptionInput} onChange={event => setPendingCaptionInput(event.target.value)} placeholder="Un luogo o un momento" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
+            <label className="mt-4 block text-xs font-bold">Didascalia</label><textarea rows={3} maxLength={MAX_LIVE_PHOTO_CAPTION} value={pendingCaptionInput} onChange={event => setPendingCaptionInput(event.target.value)} placeholder="Un luogo o un momento" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Salvataggio locale su questo dispositivo. Nessuna pubblicazione automatica.</p>
             {uploadError && <p className="mt-2 text-xs font-semibold text-rose-600">{uploadError}</p>}
             <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Salva nel diario'}</button></div>
