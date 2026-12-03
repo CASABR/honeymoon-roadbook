@@ -495,7 +495,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } finally { attachmentBusy.current = false; }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates), [sortedUpdates]);
+  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates, effectiveClockResolution.timeZone || 'UTC'), [sortedUpdates, effectiveClockResolution.timeZone]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -801,7 +801,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp)}</time>
+          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{sharedCardDate(update) ? 'Pubblicato ' : ''}{formatUpdateDate(update.timestamp)}</time>
           {isSharedItineraryCard(update) && <span className="ml-2 text-[10px] font-bold text-[#C83E31] dark:text-[#FF8C82]">Dall’itinerario</span>}
           <h3 className="mt-0.5 text-base font-extrabold leading-snug text-[#172033] dark:text-white">{update.title}</h3>
           {update.locationName && <p className="mt-1 break-words text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">⌖ {update.locationName}</p>}
@@ -846,7 +846,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <img src={update.photoUrl} alt={update.title} className="max-h-[420px] min-h-32 w-full object-contain" loading="lazy" />
+          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -858,7 +858,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
                   if (index >= 0) setActiveLightboxIndex(index);
                 }}>
-                  <img src={photo.photoUrl} alt={update.title} loading="lazy" className="aspect-square w-full object-cover" />
+                  <img src={photo.photoUrl} alt={update.title} loading="lazy" className="h-24 w-full object-cover sm:h-36" />
                 </button>
               ))}
             </div>
@@ -1435,7 +1435,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <div>
                 <p className="text-xs font-bold text-[#FF6B5F]">Diario</p>
                 <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
-                <p className="mt-1 text-xs text-slate-500">Pensieri e racconti degli organizzatori.</p>
+                <p className="mt-1 text-xs text-slate-500">Dal primo giorno, in ordine cronologico.</p>
               </div>
               {props.canPublish && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
             </div>
