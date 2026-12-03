@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { isExplicitSharedCard, sharedCardDate, sharedCardText, isStableSharedCardId, matchesLegacySharedCard } from '../utils/liveSharedCards';
+import { isExplicitSharedCard, sharedCardDate, sharedCardText, isStableSharedCardId, matchesLegacySharedCard, sharedCardPhotoParent } from '../utils/liveSharedCards';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
@@ -256,6 +256,10 @@ export const liveService = {
     if (!tripId || !expectedUid || !valid() || !isStableSharedCardId(postId)) throw new Error('Sessione non autorizzata.');
     const safe = sanitizeLiveUpdate(info);
     if (!safe.title || !isExplicitSharedCard(safe)) throw new Error('Card da condividere non valida.');
+    // Recheck legacy publications at the service boundary, not just when opening the UI.
+    const prior = await this.inspectSharedCard(tripId, postId, safe.title, sharedCardDate(safe) || undefined);
+    if (!valid()) throw new Error('Sessione cambiata.');
+    if (prior) return { publication: prior, created: false };
     const now = Date.now();
     const feedRef = doc(db,'live_feeds',tripId);
     const postRef = doc(feedRef,'updates',postId);
@@ -335,9 +339,15 @@ export const liveService = {
       reactionCounts: { '❤️': 0, '😍': 0, '😂': 0, '👋': 0 },
     };
     const stablePhoto = Boolean(safe.photoUrl && clientMutationId && /^photo_[a-f0-9]{64}$/.test(clientMutationId));
+    const parentId = sharedCardPhotoParent(safe.text);
+    if (parentId && !stablePhoto) throw new Error('Allegato LIVE non valido.');
     if (stablePhoto) {
       const existing = await runTransaction(db, async transaction => {
         const snap = await transaction.get(updateRef);
+        if (parentId) {
+          const parent = (await transaction.get(doc(feedRef, 'updates', parentId))).data();
+          if (!parent || parent.deleted === true || !isExplicitSharedCard({ text: parent.text })) throw new Error('Card LIVE non disponibile.');
+        }
         if (snap.exists()) return snap.data();
         transaction.set(updateRef, payload);
         transaction.set(feedRef, headerPatch, { merge: true });
