@@ -2,7 +2,7 @@ import { isTaskTappa } from '../../utils/taskTappa';
 import { useLiveMapInitialCenter } from '../../hooks/useLiveMapInitialCenter';
 import { useLivePublicPlannedLocation } from '../../hooks/useLivePublicPlannedLocation';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
-import { sharedCardPhotoText, isExplicitSharedCard } from '../../utils/liveSharedCards';
+import { sharedCardPhotoText, isExplicitSharedCard, livePhotoCaptionText, legacyLivePhotoCaption } from '../../utils/liveSharedCards';
 import { publishLivePhotoOnce, stableLivePhotoId } from '../../services/livePhotoPublication';
 import { loadPredeparturePhoto, type JournalPhotoRecord } from '../../services/photoJournalService';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -1022,7 +1022,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     if (syncingOfflinePhotoIdsRef.current.has(photoId)) throw new Error('Questa foto è già in pubblicazione.');
     const localPhoto: LiveGalleryPhotoItem = {
       id: photoId, tripId: activeTripId, userId: currentUid, url: compressedDataUrl,
-      caption: caption || 'Foto dal viaggio',
+      caption: caption?.trim() || 'Foto dal viaggio',
+      explicitCaption: caption?.trim() || '',
       location: currentLocation?.city || 'In viaggio', timestamp: Date.now(), isCustom: true, pendingSync: true
     };
     syncingOfflinePhotoIdsRef.current.add(photoId);
@@ -1049,8 +1050,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       const stillQueued = () => auth.currentUser?.uid === currentUid && !isTripAuthRevoked(activeTripId)
         && JSON.parse(localStorage.getItem('hounigo_live_gallery') || '[]').some((p: LiveGalleryPhotoItem) => p.id === photoId && p.tripId === activeTripId && p.userId === currentUid);
       const uploadRes = await publishLivePhotoOnce(activeTripId, compressedDataUrl, {
-        title: localPhoto.caption || 'Nuovo scatto', text: '', locationName: currentLocation?.city || undefined
-      }, currentUid, stillQueued);
+        title: localPhoto.explicitCaption ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(localPhoto.explicitCaption), locationName: currentLocation?.city || undefined
+      }, currentUid, stillQueued, true);
       if (!stillQueued()) throw new Error('Sessione o foto locale cambiata.');
       setGalleryCustomPhotos(prev => {
         const updated = prev.map(p => p.id === photoId && p.tripId === activeTripId && p.userId === currentUid ? { ...p, url: uploadRes.downloadUrl, liveUpdateId: uploadRes.postId, isCustom: false, pendingSync: false } : p);
@@ -1087,7 +1088,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
             && JSON.parse(localStorage.getItem('hounigo_live_gallery') || '[]').some((item: LiveGalleryPhotoItem) =>
               item.id === p.id && item.tripId === activeTripId && item.userId === currentUid && item.pendingSync === true);
           const uploadRes = await publishLivePhotoOnce(activeTripId, p.url, {
-            title: p.caption || 'Nuovo scatto dal vivo 📸', text: '', locationName: p.location || undefined
+            title: (p.explicitCaption ?? legacyLivePhotoCaption(p.caption)) ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(p.explicitCaption ?? legacyLivePhotoCaption(p.caption)), locationName: p.location || undefined
           }, currentUid, stillQueued);
           if (!stillQueued()) continue;
           setGalleryCustomPhotos(prev => {
