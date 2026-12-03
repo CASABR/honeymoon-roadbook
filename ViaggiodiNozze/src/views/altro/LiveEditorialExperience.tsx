@@ -137,7 +137,6 @@ export interface LiveEditorialExperienceProps {
 }
 
 const REACTIONS = ['❤️', '😍', '😂', '👋'];
-const PAGE_SIZE = 10;
 
 export function parseSafeDate(date: any): Date | null {
   return parseSafeGpsDate(date);
@@ -804,13 +803,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const renderDiaryPagination = (position: 'top' | 'bottom') => (
     <nav aria-label={position === 'top' ? 'Paginazione diario in alto' : 'Paginazione diario in basso'} className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-2 text-xs dark:border-slate-700">
-      <button type="button" disabled={currentDiaryPage === 1} onClick={() => setDiaryPage(page => Math.max(1, page - 1))} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
+      <button type="button" disabled={currentDiaryPage === 1} onClick={() => {setDiaryPage(page => Math.max(1, page - 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
       <span className="text-slate-500 tabular-nums">Pagina {currentDiaryPage} / {totalDiaryPages}</span>
       <button type="button" disabled={currentDiaryPage === totalDiaryPages} onClick={() => {setDiaryPage(page => Math.min(totalDiaryPages, page + 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">Dopo →</button>
     </nav>
   );
   const renderDiaryStatus = () => (
-    <article key="diary-status" data-testid="live-diary-status" className=" rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
+    <article key="diary-status" data-testid="live-diary-status" className="rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[11px] font-bold text-slate-400">Dagli organizzatori</p>
                 {props.canPublish && !props.isExternal && <button type="button" onClick={props.onToggleStatusEdit} className="min-h-9 text-xs font-bold text-[#FF6B5F]">{props.isEditingStatus ? 'Annulla' : 'Modifica'}</button>}
