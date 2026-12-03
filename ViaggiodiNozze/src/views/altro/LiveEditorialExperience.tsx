@@ -375,6 +375,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [pendingUploadItems, setPendingUploadItems] = useState<Array<{ id: string; file: File; preview: string; name: string }>>([]);
+  const pendingPreviewUrls = useRef(new Set<string>());
+  useEffect(() => () => {
+    pendingPreviewUrls.current.forEach(url => URL.revokeObjectURL(url));
+    pendingPreviewUrls.current.clear();
+  }, []);
+  const releasePreview = (url: string) => {
+    URL.revokeObjectURL(url);
+    pendingPreviewUrls.current.delete(url);
+  };
   const [pendingCaptionInput, setPendingCaptionInput] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [photoRevealVersion, setPhotoRevealVersion] = useState(0);
@@ -556,6 +565,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const preload = new Image();
     preload.decoding = 'async';
     preload.src = next.url;
+    return () => { preload.removeAttribute('src'); };
   }, [activeLightboxIndex, displayPhotos, isOnline]);
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
@@ -675,25 +685,28 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const files = event.target.files ? Array.from(event.target.files) : [];
     const valid: Array<{ id: string; file: File; preview: string; name: string }> = [];
     const rejected: string[] = [];
+    const availableSlots = Math.max(0, 5 - pendingUploadItems.length);
     files.forEach(file => {
-      if (!isSupportedImageFile(file) || file.size > 15 * 1024 * 1024) {
+      if (valid.length >= availableSlots || !isSupportedImageFile(file) || file.size > 15 * 1024 * 1024) {
         rejected.push(file.name);
         return;
       }
+      const preview = URL.createObjectURL(file);
+      pendingPreviewUrls.current.add(preview);
       valid.push({
         id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         file,
-        preview: URL.createObjectURL(file),
+        preview,
         name: file.name
       });
     });
-    setUploadError(rejected.length ? `Non posso usare: ${rejected.slice(0, 2).join(', ')}. Scegli immagini fino a 15 MB.` : null);
+    setUploadError(rejected.length ? `Non posso usare: ${rejected.slice(0, 2).join(', ')}. Scegli fino a 5 immagini per volta, massimo 15 MB ciascuna.` : null);
     setPendingUploadItems(current => [...current, ...valid]);
     event.target.value = '';
   };
 
   const clearPendingPhotos = () => {
-    pendingUploadItems.forEach(item => URL.revokeObjectURL(item.preview));
+    pendingUploadItems.forEach(item => releasePreview(item.preview));
     setPendingUploadItems([]);
     setPendingCaptionInput('');
     setUploadError(null);
@@ -879,7 +892,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" />
+          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" decoding="async" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -2036,7 +2049,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.75rem] bg-white p-5 text-[#172033] dark:bg-[#172033] dark:text-white">
             <div className="flex items-center justify-between"><h3 className="text-lg font-black">Aggiungi {pendingUploadItems.length === 1 ? 'foto' : `${pendingUploadItems.length} foto`}</h3><button type="button" onClick={clearPendingPhotos} className="h-11 w-11 rounded-full text-xl" aria-label="Chiudi">×</button></div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} className="h-full w-full object-cover" /><button type="button" onClick={() => { URL.revokeObjectURL(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
+              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
             </div>
             <label className="mt-4 block text-xs font-bold">Didascalia</label><input type="text" value={pendingCaptionInput} onChange={event => setPendingCaptionInput(event.target.value)} placeholder="Un luogo o un momento" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Salvataggio locale su questo dispositivo. Nessuna pubblicazione automatica.</p>
