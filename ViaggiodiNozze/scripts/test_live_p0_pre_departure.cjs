@@ -92,7 +92,7 @@ async function run() {
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[{...latestTime,time:'10:00'}],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
     console.log('✓ [PASS] Confirm displayed card time without overwriting latest data or recreating a removed card');
-    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, sharedItineraryPostId, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, unifiedDiaryEntries, sharedItineraryPostId, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
@@ -122,6 +122,13 @@ async function run() {
     ];
     assert.deepEqual(unifiedDiaryUpdates(mixedDiary).map(x=>x.id), ['waitomo','note-between','hobbiton','note-nz']);
     assert.deepEqual(unifiedDiaryUpdates(mixedDiary,'oldest').map(x=>x.id), ['note-nz','hobbiton','note-between','waitomo']);
+    const status = {message:'Siamo partiti!',timestamp:Date.parse('2026-11-29T06:09:00Z')};
+    const newest = unifiedDiaryEntries(mixedDiary,'newest',status);
+    const oldest = unifiedDiaryEntries(mixedDiary,'oldest',status);
+    assert.deepEqual(newest.map(x=>x.key), ['update:waitomo','update:note-between','update:hobbiton','update:note-nz','status']);
+    assert.deepEqual(oldest.map(x=>x.key), ['status','update:note-nz','update:hobbiton','update:note-between','update:waitomo']);
+    assert.equal(unifiedDiaryEntries(mixedDiary,'newest',{message:'Nuovo stato',timestamp:Date.parse('2026-12-03T03:30:00Z')})[1].kind,'status');
+    assert.equal(newest.slice(0,2).some(x=>x.kind==='status'),false);
     assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-03'),true);
     assert.equal(matchesLegacySharedCard({...futureShare,id:stableCard},'Escursione','2026-12-03'),false);
     assert.equal(matchesLegacySharedCard(futureShare,'Escursione','2026-12-04'),false);
