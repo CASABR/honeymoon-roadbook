@@ -113,3 +113,19 @@ require('node:child_process').execFileSync(process.execPath, [path.join(__dirnam
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_flight_continuation.cjs')], { stdio: 'inherit' });
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_offline_queue_durability.cjs')], { stdio: 'inherit' });
+
+const updateToast = read('src/components/common/UpdateToast.tsx');
+const liveImages = read('src/utils/livePhotoImage.ts');
+const editorial = read('src/views/altro/LiveEditorialExperience.tsx');
+test('PWA: non ricarica al primo controller e limita ricariche anche tra documenti',
+  app.includes('!current || !previous || current === previous') &&
+  app.includes("sessionStorage.getItem(key)") && app.includes("now - previous < 120_000") &&
+  app.includes('disposed || checking || !navigator.onLine') && !app.includes('sessionStorage.clear()'));
+test('PWA: rimuove listener e timer alla chiusura del componente',
+  app.includes("window.removeEventListener('storage', handleConfigChange)") &&
+  updateToast.includes('return () => clearInterval(timer)') && updateToast.includes("document.visibilityState === 'visible'"));
+test('LIVE: libera risorse fotografiche e limita anteprime contemporanee',
+  liveImages.includes('canvas.width = 0; canvas.height = 0') &&
+  liveImages.includes("decoded.removeAttribute('src')") &&
+  editorial.includes('pendingPreviewUrls.current.clear()') && editorial.includes("preload.removeAttribute('src')") &&
+  editorial.includes('5 - pendingUploadItems.length'));
