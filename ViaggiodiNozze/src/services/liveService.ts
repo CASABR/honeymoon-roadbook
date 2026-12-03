@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { isExplicitSharedCard, sharedCardDate, sharedCardText, isStableSharedCardId, matchesLegacySharedCard, sharedCardPhotoParent } from '../utils/liveSharedCards';
+import { isExplicitSharedCard, sharedCardDate, sharedCardText, isStableSharedCardId, matchesLegacySharedCard, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption } from '../utils/liveSharedCards';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
   toPublicUpcomingTransportsFeedProjection,
@@ -271,6 +271,20 @@ export const liveService = {
       tx.set(postRef,{...safe,publicSchemaVersion:2,timestamp:now,reactionCounts:{'❤️':0,'😍':0,'😂':0,'👋':0}});
       tx.set(feedRef,feed.exists()?{lastUpdateAt:now}:{lastUpdateAt:now,title:cleanString(tripTitle,MAX_TITLE)||'Il nostro viaggio',status:'in_corso',coverPhotoUrl:''},{merge:true});
       return {publication:sharedPublication(postId,safe),created:true};
+    });
+  },
+  async updateStandalonePhotoCaption(tripId: string, updateId: string, text: string, allowReplace: boolean): Promise<void> {
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous || !/^photo_[a-f0-9]{64}$/.test(updateId) || !explicitLivePhotoCaption(text)) throw new Error('Didascalia non valida.');
+    const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
+    if (!isMember || auth.currentUser?.uid !== user.uid) throw new Error('Sessione non autorizzata.');
+    const ref = doc(db, 'live_feeds', tripId, 'updates', updateId);
+    await runTransaction(db, async tx => {
+      const data = (await tx.get(ref)).data();
+      if (!data || data.deleted === true || !data.photoUrl || isExplicitSharedCard({text:data.text}) || sharedCardPhotoParent(data.text) || auth.currentUser?.uid !== user.uid) throw new Error('Foto LIVE non disponibile.');
+      const currentCaption = diaryPhotoCaption({id:updateId,title:data.title,text:data.text,photoUrl:data.photoUrl});
+      if (currentCaption && currentCaption !== explicitLivePhotoCaption(text) && !allowReplace) throw new Error('La foto ha già una didascalia diversa nel LIVE. Controllala prima di riprovare.');
+      if (data.text !== text || data.title !== 'Ricordo fotografico') tx.update(ref, {title:'Ricordo fotografico',text});
     });
   },
   async editSharedCardCaption(tripId: string, updateId: string, expectedText: string, caption: string): Promise<string> {
