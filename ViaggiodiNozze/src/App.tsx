@@ -274,26 +274,38 @@ export default function App() {
     // NOTA: nessuna deduplicazione/cancellazione automatica all'avvio.
     // L'apertura dell'app non deve mai eliminare record (le cancellazioni sono solo azioni esplicite dell'utente).
 
-    return () => window.removeEventListener('trip_config_changed', handleConfigChange);
+    return () => {
+      window.removeEventListener('trip_config_changed', handleConfigChange);
+      window.removeEventListener('storage', handleConfigChange);
+    };
   }, []);
 
   // Aggiornamento immediato Service Worker per allineamento PWA
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
-    navigator.serviceWorker.ready.then((registration) => {
-      registration.update().catch(() => {});
-    });
+    let disposed = false;
+    let lastUpdateCheck = 0;
+    let checking = false;
+    const checkForUpdate = async () => {
+      if (disposed || checking || !navigator.onLine || Date.now() - lastUpdateCheck < 60_000) return;
+      checking = true;
+      lastUpdateCheck = Date.now();
+      try {
+        const registration = await navigator.serviceWorker.ready;
+        if (!disposed) await registration.update();
+      } catch {} finally { checking = false; }
+    };
+    void checkForUpdate();
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        navigator.serviceWorker.ready.then((reg) => reg.update().catch(() => {}));
-      }
+      if (document.visibilityState === 'visible') void checkForUpdate();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
     let refreshing = false;
     let pendingReload = false;
+    let previousController = navigator.serviceWorker.controller;
 
     const trySafeReload = () => {
       if (refreshing) return;
@@ -310,12 +322,25 @@ export default function App() {
         console.log('[App] Nuovo Service Worker pronto: ricarico posticipato al termine della modifica in corso.');
         return;
       }
+      // A WebKit process can be relaunched with a fresh JS context; guard across reloads too.
+      try {
+        const key = 'hounigo_sw_reload_at';
+        const now = Date.now();
+        const previous = Number(sessionStorage.getItem(key) || 0);
+        if (previous > 0 && now - previous < 120_000) { pendingReload = false; return; }
+        sessionStorage.setItem(key, String(now));
+      } catch { pendingReload = false; return; }
       refreshing = true;
+      pendingReload = false;
       console.log('[App] Nuovo Service Worker attivo: ricarico per applicare l\'aggiornamento.');
       window.location.reload();
     };
 
     const handleControllerChange = () => {
+      const current = navigator.serviceWorker.controller;
+      const previous = previousController;
+      previousController = current;
+      if (!current || !previous || current === previous) return;
       trySafeReload();
     };
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
@@ -328,6 +353,7 @@ export default function App() {
     document.addEventListener('focusout', handleCheckPendingReload);
 
     return () => {
+      disposed = true;
       document.removeEventListener('visibilitychange', handleVisibility);
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       document.removeEventListener('focusout', handleCheckPendingReload);
