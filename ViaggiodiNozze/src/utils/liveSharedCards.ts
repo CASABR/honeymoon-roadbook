@@ -29,13 +29,34 @@ export function upcomingSharedCards(updates: LiveUpdate[], localDate?: string): 
     .sort((a,b) => (sharedCardDate(a) || '').localeCompare(sharedCardDate(b) || ''));
 }
 
-/** All diary post types use the same actual publication timestamp.
- * Planned dates are metadata only; standalone photos remain in Foto. */
+export const MAX_LIVE_PHOTO_CAPTION = 900;
+const PHOTO_CAPTION_PREFIX = 'Didascalia foto: ';
+const DEFAULT_PHOTO_TITLES = new Set(['Foto dal viaggio', 'Nuovo scatto', 'Nuovo scatto dal vivo 📸', 'Foto scattata dagli sposi ❤️', 'Foto dalla tappa', 'Foto ricordo pre-partenza', 'Ricordo fotografico']);
+export function livePhotoCaptionText(caption?: string): string {
+  const clean = (caption || '').trim().slice(0, MAX_LIVE_PHOTO_CAPTION);
+  return clean ? PHOTO_CAPTION_PREFIX + clean : '';
+}
+export function explicitLivePhotoCaption(text?: string): string {
+  return text?.startsWith(PHOTO_CAPTION_PREFIX) ? text.slice(PHOTO_CAPTION_PREFIX.length).trim() : '';
+}
+/** Older standalone uploads stored their caption in title, not text. */
+export function legacyLivePhotoCaption(title?: string): string {
+  const clean = (title || '').trim();
+  return clean && !DEFAULT_PHOTO_TITLES.has(clean) ? clean : '';
+}
+export function diaryPhotoCaption(update: Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'>): string {
+  if (!update.photoUrl?.trim() || isSharedItineraryCard(update) || sharedCardPhotoParent(update.text)) return '';
+  return explicitLivePhotoCaption(update.text) || (/^photo_[a-f0-9]{64}$/.test(update.id) && !update.text?.trim() ? legacyLivePhotoCaption(update.title) : '');
+}
+export function isDiaryUpdate(update: LiveUpdate): boolean {
+  return !update.photoUrl?.trim() || isSharedItineraryCard(update) || Boolean(diaryPhotoCaption(update));
+}
+/** All diary post types use actual publication time; uncaptioned photos stay in Foto. */
 export type DiaryOrder = 'newest' | 'oldest';
 export function unifiedDiaryUpdates(updates: LiveUpdate[], order: DiaryOrder = 'newest'): LiveUpdate[] {
   const timestamp = (u: LiveUpdate) => Number.isFinite(u.timestamp) ? u.timestamp : 0;
   const direction = order === 'oldest' ? 1 : -1;
-  return updates.filter(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))
+  return updates.filter(isDiaryUpdate)
     .sort((a,b) => direction * (timestamp(a) - timestamp(b)) || a.id.localeCompare(b.id));
 }
 
