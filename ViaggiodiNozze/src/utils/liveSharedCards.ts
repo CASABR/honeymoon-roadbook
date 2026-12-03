@@ -29,27 +29,15 @@ export function upcomingSharedCards(updates: LiveUpdate[], localDate?: string): 
     .sort((a,b) => (sharedCardDate(a) || '').localeCompare(sharedCardDate(b) || ''));
 }
 
-/** Diary follows the journey, oldest date first; standalone photos remain in Foto. */
-export function unifiedDiaryUpdates(updates: LiveUpdate[], timeZone = 'UTC'): LiveUpdate[] {
-  let formatter: Intl.DateTimeFormat;
-  try {
-    formatter = new Intl.DateTimeFormat('en-CA', {timeZone, year:'numeric', month:'2-digit', day:'2-digit'});
-  } catch {
-    formatter = new Intl.DateTimeFormat('en-CA', {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'});
-  }
-  const dateOf = (u: LiveUpdate) => {
-    const planned = sharedCardDate(u);
-    if (planned) return planned;
-    const timestamp = Number.isFinite(u.timestamp) ? u.timestamp : 0;
-    const parts = formatter.formatToParts(new Date(timestamp));
-    return ['year','month','day'].map(type => parts.find(part => part.type === type)?.value || '').join('-');
-  };
+/** All diary post types use the same actual publication timestamp.
+ * Planned dates are metadata only; standalone photos remain in Foto. */
+export type DiaryOrder = 'newest' | 'oldest';
+export function unifiedDiaryUpdates(updates: LiveUpdate[], order: DiaryOrder = 'newest'): LiveUpdate[] {
+  const timestamp = (u: LiveUpdate) => Number.isFinite(u.timestamp) ? u.timestamp : 0;
+  const direction = order === 'oldest' ? 1 : -1;
   return updates.filter(u => !u.photoUrl?.trim() || isSharedItineraryCard(u))
-    .map(update => ({update, date:dateOf(update)}))
-    .sort((a,b) => a.date.localeCompare(b.date) || (a.update.timestamp || 0) - (b.update.timestamp || 0) || a.update.id.localeCompare(b.update.id))
-    .map(entry => entry.update);
+    .sort((a,b) => direction * (timestamp(a) - timestamp(b)) || a.id.localeCompare(b.id));
 }
-
 
 /** A stable opaque public ID, independent of title, date, photo or device. */
 export async function sharedItineraryPostId(tripId: string, type: string, sourceId: string): Promise<string> {

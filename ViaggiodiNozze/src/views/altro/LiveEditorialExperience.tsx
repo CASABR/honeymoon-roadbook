@@ -150,13 +150,14 @@ export function formatLastDetectedTimestamp(date: any): string | null {
   return `Aggiornata ${time} · ${day}`;
 }
 
-function formatUpdateDate(timestamp: number): string {
+function formatUpdateDate(timestamp: number, timeZone?: string): string {
   try {
     return new Intl.DateTimeFormat('it-IT', {
       day: 'numeric',
       month: 'short',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      timeZone
     }).format(new Date(timestamp));
   } catch {
     return '';
@@ -368,6 +369,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [isGuideControlsOpen, setIsGuideControlsOpen] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [diaryPage, setDiaryPage] = useState(1);
+  const [diaryOrder, setDiaryOrder] = useState<'newest' | 'oldest'>('newest');
   const [isHandoverLoading, setIsHandoverLoading] = useState(false);
   const [handoverFeedback, setHandoverFeedback] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -495,7 +497,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } finally { attachmentBusy.current = false; }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates, effectiveClockResolution.timeZone || 'UTC'), [sortedUpdates, effectiveClockResolution.timeZone]);
+  const diaryUpdates = useMemo(() => unifiedDiaryUpdates(sortedUpdates, diaryOrder), [sortedUpdates, diaryOrder]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -801,7 +803,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{sharedCardDate(update) ? 'Pubblicato ' : ''}{formatUpdateDate(update.timestamp)}</time>
+          <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp, effectiveClockResolution.timeZone || undefined)}</time>
           {isSharedItineraryCard(update) && <span className="ml-2 text-[10px] font-bold text-[#C83E31] dark:text-[#FF8C82]">Dall’itinerario</span>}
           <h3 className="mt-0.5 text-base font-extrabold leading-snug text-[#172033] dark:text-white">{update.title}</h3>
           {update.locationName && <p className="mt-1 break-words text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">⌖ {update.locationName}</p>}
@@ -1435,12 +1437,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <div>
                 <p className="text-xs font-bold text-[#FF6B5F]">Diario</p>
                 <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
-                <p className="mt-1 text-xs text-slate-500">Dal primo giorno, in ordine cronologico.</p>
+                <p className="mt-1 text-xs text-slate-500">Per data e ora di pubblicazione.</p>
               </div>
               {props.canPublish && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
             </div>
 
-            <article className="mt-3.5 rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span>{effectiveClockResolution.timeZone ? 'Orari del viaggio' : 'Orari locali'}</span>
+              <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}} className="min-h-10 rounded-full border border-slate-200 px-3 font-semibold dark:border-slate-700">{diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}</button>
+            </div>
+            <article className="mt-2 rounded-2xl border border-slate-200 border-l-[3px] border-l-[#FF6B5F] bg-white p-3.5 dark:border-slate-800 dark:border-l-[#FF6B5F] dark:bg-slate-900/70">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[11px] font-bold text-slate-400">Dagli organizzatori</p>
                 {props.canPublish && !props.isExternal && <button type="button" onClick={props.onToggleStatusEdit} className="min-h-9 text-xs font-bold text-[#FF6B5F]">{props.isEditingStatus ? 'Annulla' : 'Modifica'}</button>}
