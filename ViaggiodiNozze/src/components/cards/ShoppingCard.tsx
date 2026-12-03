@@ -10,6 +10,7 @@ import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 
 interface ShoppingCardProps {
   shopping: Shopping;
@@ -108,6 +109,11 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
           </div>
 
           <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(displayTime) && !isConfirmed ? async () => {
+                const updated = await confirmCardTime(shopping, () => storageService.getShopping(), item => storageService.saveShopping(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'shopping', data: updated } }));
+              } : undefined}
             label={headerTimeSummary}
             status={displayTime ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}
             title={displayTime ? (isConfirmed ? 'Orario confermato' : 'Orario indicativo') : undefined}

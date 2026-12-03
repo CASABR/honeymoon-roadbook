@@ -10,6 +10,7 @@ import { resolvePaymentInfo, resolveCardPaymentBadge } from '../../utils/priceHe
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
+import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 
 interface RistoranteCardProps {
   ristorante: Ristorante;
@@ -109,6 +110,11 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
           </div>
 
           <CardHeaderTimeBadge
+              onConfirm={canEdit && Boolean(time) && !isConfirmed ? async () => {
+                const updated = await confirmCardTime(ristorante, () => storageService.getRistoranti(), item => storageService.saveRistorante(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+                onUpdate?.(updated);
+                window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'ristoranti', data: updated } }));
+              } : undefined}
             label={headerTimeSummary}
             status={time ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}
             title={time ? (isConfirmed ? 'Orario confermato' : 'Orario indicativo') : undefined}

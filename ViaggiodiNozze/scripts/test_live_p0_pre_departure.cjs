@@ -80,6 +80,18 @@ async function run() {
     ]);
     assert.deepEqual(dupes.map(group => group.map(item => item.id)), [['a','b']]);
     console.log('✓ [PASS] Duplicate review flags only distinct matching day cards without modifying records');
+    const { confirmCardTime } = await vite.ssrLoadModule('/src/utils/cardTimeConfirmation.ts');
+    const beforeTime = {id:'a',time:'09:30',timeStatus:'indicativo',updatedAt:10,notes:'old'};
+    const latestTime = {...beforeTime,notes:'newer',cost:'42 EUR'};
+    let timeWrite;
+    const timeResult = await confirmCardTime(beforeTime,async()=>[latestTime],async item=>{timeWrite=item;},item=>item.time,item=>item.time);
+    assert.equal(timeResult.timeStatus,'confermato');
+    assert.equal(timeWrite.time,'09:30');
+    assert.equal(timeWrite.notes,'newer');
+    assert.equal(timeWrite.cost,'42 EUR');
+    await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[{...latestTime,time:'10:00'}],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
+    await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
+    console.log('✓ [PASS] Confirm displayed card time without overwriting latest data or recreating a removed card');
     const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, sharedItineraryPostId, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
