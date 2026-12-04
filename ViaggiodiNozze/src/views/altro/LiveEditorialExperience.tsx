@@ -558,16 +558,22 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     };
   }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length]);
 
-  // Warm only the adjacent image, not the entire gallery, to limit mobile data and memory.
+  // Start warming the next photo in the photo tab, before the gallery opens.
+  // Depend on its URL, not the live array: unrelated updates must not restart the request.
+  const photoPreloadIndex = activeLightboxIndex ?? 0;
+  const photoPreloadUrl = activeLightboxIndex !== null || activeTab === 'foto'
+    ? (displayPhotos[photoPreloadIndex + 1] || displayPhotos[photoPreloadIndex - 1])?.url
+    : undefined;
   useEffect(() => {
-    if (activeLightboxIndex === null || !isOnline || typeof Image === 'undefined') return;
-    const next = displayPhotos[activeLightboxIndex + 1] || displayPhotos[activeLightboxIndex - 1];
-    if (!next?.url || !/^https?:/i.test(next.url)) return;
+    if (!isOnline || typeof Image === 'undefined' || !photoPreloadUrl || !/^https?:/i.test(photoPreloadUrl)) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
     const preload = new Image();
     preload.decoding = 'async';
-    preload.src = next.url;
+    preload.setAttribute('fetchpriority', 'low');
+    preload.src = photoPreloadUrl;
     return () => { preload.removeAttribute('src'); };
-  }, [activeLightboxIndex, displayPhotos, isOnline]);
+  }, [photoPreloadUrl, isOnline]);
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
   const activeLightboxPhotoId = activeLightboxPhoto?.id || null;
@@ -1420,6 +1426,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 >
                   <img
                     src={latestPhoto.url}
+                    loading="eager"
+                    fetchPriority="high"
                     decoding="async"
                     alt={latestPhoto.caption || 'Ultima foto del viaggio'}
                     className="h-full w-full object-cover"
@@ -1452,7 +1460,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </span>
               </div>
               <figcaption className="p-3.5 sm:p-4">
-                <p className="break-words text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">{latestPhoto.caption || 'Momento dal viaggio'}</p>
+                <ExpandableLiveText key={latestPhoto.id + (latestPhoto.caption || '')} text={latestPhoto.caption || 'Momento dal viaggio'} limit={100} className="break-words text-sm font-semibold leading-snug text-[#172033] dark:text-white" />
                 <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">
                   {latestPhoto.location ? `${latestPhoto.location} · ` : ''}
                   <time title={formatUpdateDate(latestPhoto.timestamp)}>{formatRelativeTime(new Date(latestPhoto.timestamp), effectiveNowMs)}</time>
@@ -2125,6 +2133,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
             <img
               src={displayPhotos[activeLightboxIndex].url}
+              loading="eager"
+              fetchPriority="high"
               decoding="async"
               alt={displayPhotos[activeLightboxIndex].caption || 'Foto del viaggio'}
               onClick={event => event.stopPropagation()}
@@ -2147,10 +2157,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
           <div className="relative z-10 shrink-0 mx-auto w-full max-w-xl px-4 pb-3" onClick={event => event.stopPropagation()}>
             <div className="text-center">
-              <p className="flex items-center gap-1.5 text-sm font-bold">
-                {displayPhotos[activeLightboxIndex].inheritedFromTrip && <MapPin className="h-4 w-4 shrink-0 text-[#FF9A90]" aria-label="Foto proveniente dal viaggio" />}
-                {displayPhotos[activeLightboxIndex].caption || 'Momento dal viaggio'}
-              </p>
+              <div className="flex items-start justify-center gap-1.5 text-sm font-semibold">
+                {displayPhotos[activeLightboxIndex].inheritedFromTrip && <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#FF9A90]" aria-label="Foto proveniente dal viaggio" />}
+                <ExpandableLiveText key={displayPhotos[activeLightboxIndex].id + (displayPhotos[activeLightboxIndex].caption || '')} text={displayPhotos[activeLightboxIndex].caption || 'Momento dal viaggio'} limit={100} className="min-w-0 max-h-[20dvh] overflow-y-auto leading-snug" />
+              </div>
               {displayPhotos[activeLightboxIndex].location && (
                 <p className="mt-0.5 text-xs text-white/65">{displayPhotos[activeLightboxIndex].location}</p>
               )}
