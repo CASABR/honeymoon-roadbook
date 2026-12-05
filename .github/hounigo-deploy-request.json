@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "dc578f1be08cff7a581a3589b5e2f60a3ebe09a8",
+  "ref": "a3b70416089b17e460ceeead5adc2e0010fc47f9",
   "confirm": "CONFERMA",
-  "requestId": "collaboration-details-dc578f1-20261205",
+  "requestId": "live-photo-prefetch-a3b70416-20261205",
   "requestedBy": "CASABR",
-  "note": "PR #60 general CI passed. User authorized publication; companion Worker deployment initiated."
+  "note": "PR #61 CI 47482617348 passed. User authorized continuation."
 }
