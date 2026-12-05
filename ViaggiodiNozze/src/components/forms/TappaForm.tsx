@@ -19,6 +19,7 @@ import OpeningHoursFields from '../common/OpeningHoursFields';
 
 interface TappaFormProps {
   initialData?: Tappa | null;
+  liveCardType?: 'tappa' | 'attivita';
   defaultDate?: string;
   defaultTime?: string;
   onSave: (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
@@ -34,7 +35,7 @@ export const SOTTOCATEGORIE_TAPPA: { value: string; label: string; icon: string 
   { value: 'Sosta tecnica', label: '☕ Sosta tecnica / Pausa', icon: '☕' }
 ];
 
-export default function TappaForm({ initialData, defaultDate, defaultTime, onSave, onCancel, onDelete }: TappaFormProps) {
+export default function TappaForm({ liveCardType = 'tappa', initialData, defaultDate, defaultTime, onSave, onCancel, onDelete }: TappaFormProps) {
   const { isLockedByOther, lockedBy } = usePresence(initialData?.id);
 
   const [data, setData] = useState(() => initialData?.data || (initialData as any)?.date || defaultDate || new Date().toISOString().split('T')[0]);
@@ -510,7 +511,7 @@ export default function TappaForm({ initialData, defaultDate, defaultTime, onSav
       {/* Azioni finali */}
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData?.id ? { cardType: 'tappa', cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id ? { cardType: liveCardType, savedPhotos: attachments, cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}

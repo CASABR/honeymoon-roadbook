@@ -1,3 +1,6 @@
+import LiveCaptionField from './LiveCaptionField';
+import { isShareableTripPhoto } from './ShareTripPhotoButton';
+import type { TransportAttachment } from '../../types';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LiveFormIntent, LiveSavedFields } from '../../hooks/useLiveFormSubmission';
 import { auth } from '../../firebase';
@@ -8,11 +11,15 @@ import { sharedCardText, sharedCardPhotoText, sharedItineraryPostId, MAX_SHARED_
 const MAX_SELECTED_PHOTOS = 10;
 const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified, file.type]);
 
-export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; onFormIntent?: (intent: LiveFormIntent) => void }) {
+export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void }) {
   const { canEdit } = useDeviceRole();
   const [open, setOpen] = useState(false);
   const [caption, setCaption] = useState('');
   const [files, setFiles] = useState<File[]>([]);
+  const [selectedSavedIds,setSelectedSavedIds]=useState<string[]>([]);
+  const availablePhotos=(savedPhotos||[]).filter(isShareableTripPhoto);
+  const selectedSaved=availablePhotos.filter(photo=>selectedSavedIds.includes(photo.id));
+  const selectedCount=files.length+selectedSaved.length;
   const [previews, setPreviews] = useState<{key:string;url:string}[]>([]);
   const [progress, setProgress] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,7 +68,6 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
     const savedDate = saved ? saved.date : date;
     busyRef.current = true; setBusy(true); setFeedback(''); setSuccess(false); setProgress('');
     const postId = status.postId;
-    let uploadedUrl = '';
     try {
       // The detail-open preflight already loaded the service and checked old shares.
       await auth.authStateReady?.();
@@ -71,43 +77,31 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
       const text = sharedCardText(savedDate, caption);
       const { liveService, ensureStablePhotoVisible } = await import('../../services/liveService');
       if (!valid()) throw new Error('Sessione cambiata.');
-      if (files.length === 1 && !republish && !saved) {
-        const { uploadLivePhoto } = await import('../../services/liveStorageService');
-        // One compression inside uploadLivePhoto, not a second base64 re-compression.
-        const uploaded = await uploadLivePhoto(tripId,files[0],postId,uid);
-        uploadedUrl = uploaded.downloadUrl;
-        if (!valid()) throw new Error('Sessione cambiata.');
-      }
-      const result = await liveService.publishSharedCardOnce(tripId,postId,{title:savedTitle,text,photoUrl:uploadedUrl},uid,getTripConfig()?.title,valid,republish,{title:publicTitle,date});
+      const result = await liveService.publishSharedCardOnce(tripId,postId,{title:savedTitle,text,photoUrl:''},uid,getTripConfig()?.title,valid,republish,{title:publicTitle,date});
       const existing = result.publication;
-      if (uploadedUrl && uploadedUrl !== existing.photoUrl) {
-        const { deleteLivePhoto } = await import('../../services/liveStorageService');
-        if (valid()) await deleteLivePhoto(tripId,uploadedUrl).catch(()=>{});
-      }
       let missing = 0;
       if (!existing.deleted && existing.photoUrl) {
         try { await ensureStablePhotoVisible(tripId,existing.photoUrl,existing.id); }
         catch { missing++; }
       }
-      // Multiple photos use the existing stable per-parent publication flow. Upload
-      // sequentially to bound decoded-image memory on iOS and avoid duplicate posts.
-      if (files.length > 0 && (saved || republish || (files.length > 1 && result.created)) && !existing.deleted) {
-        for (let i=0; i<files.length; i++) {
-          if (!valid()) { missing += files.length-i; break; }
-          if (mounted.current) setProgress('Foto '+(i+1)+' di '+files.length);
+      // Same idempotent attachment path for one or many files and explicitly selected
+      // itinerary photos. Never delete or mutate the original private attachment.
+      const sources:(File|string)[]=[...selectedSaved.map(photo=>photo.dataUrl),...files].slice(0,MAX_SELECTED_PHOTOS);
+      if (!existing.deleted && sources.length) {
+        for (let i=0; i<sources.length; i++) {
+          if (!valid()) { missing += sources.length-i; break; }
+          if (mounted.current) setProgress('Foto '+(i+1)+' di '+sources.length);
           try {
             const { compressLivePhotoToDataUrl } = await import('../../utils/livePhotoImage');
             const { publishLivePhotoOnce } = await import('../../services/livePhotoPublication');
-            const compressed = await compressLivePhotoToDataUrl(files[i]);
+            const compressed = await compressLivePhotoToDataUrl(sources[i]);
             await publishLivePhotoOnce(tripId,compressed,{title:savedTitle,text:sharedCardPhotoText(existing.id)},uid,valid);
           } catch { missing++; }
         }
-      } else if (files.length > 1 && !result.created && !existing.deleted) {
-        missing = files.length;
       }
       if (mounted.current) {
         setCheck({key:scope,state:existing.deleted?'removed':'shared',postId,photoUrl:existing.photoUrl});
-        if (!existing.deleted && !missing) { setFiles([]); setCaption(''); setOpen(false); }
+        if (!existing.deleted && !missing) { setFiles([]); setSelectedSavedIds([]); setCaption(''); setOpen(false); }
         setSuccess(!existing.deleted && !missing);
         setFeedback(existing.deleted?'La card è stata rimossa durante la pubblicazione. Riapri e riprova.':missing?'Card presente nel LIVE. '+missing+' foto non confermate: controllale dal diario LIVE.':republish?'Ripubblicata in cima al Diario LIVE (ordine più recenti).':result.created?'Pubblicata nel Diario LIVE.':'Card già condivisa nel LIVE.');
       }
@@ -143,10 +137,11 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
           {status?.legacy && <span className="block text-[10px] font-normal text-slate-500">Condivisione precedente</span>}</div>
           <button type="button" disabled={disabled||busy} onClick={()=>{setOpen(true);setSuccess(false);setFeedback('');}} className="min-h-11 shrink-0 rounded-lg border border-[#FF6B5F] px-3 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50">{status?.state==='shared'?'Aggiorna nel LIVE':'Ripubblica'}</button>
         </div>
-      ) : status?.state === 'error' ? (
+      ) : status?.state === 'error' && !open ? (
         <div className="flex items-center justify-between gap-2 text-xs"><span>Stato LIVE non disponibile.</span><button type="button" onClick={()=>setRetryCheck(n=>n+1)} className="min-h-10 font-bold text-[#C83E31]">Riprova</button></div>
       ) : !open ? <button type="button" disabled={disabled || busy} onClick={() => { setOpen(true); setSuccess(false); setFeedback(''); }} className="min-h-11 w-full rounded-xl border border-[#FF6B5F] px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82]">Condividi card in LIVE</button> : (
         <div className="space-y-3">
+          {(!status || status.state==='error') && <div role="status" className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs dark:bg-slate-800"><span>{status?.state==='error'?'Verifica LIVE non riuscita. La bozza resta qui.':'Verifica della condivisione in corso… Puoi intanto preparare il testo.'}</span>{status?.state==='error' && <button type="button" disabled={busy||disabled} onClick={()=>setRetryCheck(n=>n+1)} className="min-h-11 shrink-0 font-bold text-[#C83E31]">Riprova</button>}</div>}
           <h3 className="text-sm font-bold">{republish?'Ripubblica nel Diario LIVE':'Anteprima pubblica'}</h3>
           {republish && <p className="text-xs text-slate-500">{status?.state==='shared'?'Riporta la card in cima senza duplicarla. Didascalia vuota: conserva quella già pubblicata.':'Crea una nuova pubblicazione senza ripristinare foto o commenti eliminati.'}</p>}
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
@@ -160,23 +155,32 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
             </div>}
           </div>
           <p className="text-xs text-slate-500">Solo titolo e data salvati, più le foto e la didascalia che scegli. Note, spese e documenti restano privati.{formMode?'':' Salva prima eventuali modifiche alla card.'}</p>
-          <label className="block text-xs font-bold">Didascalia pubblica (facoltativa)
-            <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={caption} disabled={busy||disabled} onChange={event => setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
-          </label>
-          <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||files.length>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
+          <LiveCaptionField value={caption} onChange={setCaption} disabled={busy||disabled} maxLength={MAX_SHARED_CARD_CAPTION} />
+          {availablePhotos.length>0 && <div className="space-y-2">
+            <p className="text-xs font-bold">Foto già nella card</p>
+            <p className="text-xs text-slate-500">Seleziona solo gli scatti che vuoi rendere pubblici.</p>
+            <div className="grid grid-cols-3 gap-2">{availablePhotos.map(photo=>{
+              const selected=selectedSavedIds.includes(photo.id);
+              return <button key={photo.id} type="button" aria-label={(selected?'Deseleziona ':'Seleziona ')+(photo.name||'foto della card')} aria-pressed={selected} disabled={busy||disabled||(!selected&&selectedCount>=MAX_SELECTED_PHOTOS)} onClick={()=>setSelectedSavedIds(ids=>selected?ids.filter(id=>id!==photo.id):[...ids,photo.id])} className={'relative aspect-square min-w-0 overflow-hidden rounded-lg border-2 '+(selected?'border-[#C83E31]':'border-transparent')}>
+                <img src={photo.dataUrl} alt="Foto della card" decoding="async" className="h-full w-full object-cover"/>
+                <span aria-hidden="true" className={'absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold text-white '+(selected?'bg-[#C83E31]':'bg-black/60')}>{selected?'✓':'+'}</span>
+              </button>;
+            })}</div>
+          </div>}
+          <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF6B5F]/10 text-xl">+</span>
-            <span className="flex-1"><span className="block text-sm font-bold">{files.length?'Aggiungi altre foto':'Aggiungi foto'}</span><span className="block text-xs text-slate-500">{files.length}/{MAX_SELECTED_PHOTOS} selezionate · facoltative</span></span>
-            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||disabled||files.length>=MAX_SELECTED_PHOTOS} className="sr-only" onChange={event => {
+            <span className="flex-1"><span className="block text-sm font-bold">{files.length?'Aggiungi altre foto':'Aggiungi foto'}</span><span className="block text-xs text-slate-500">{selectedCount}/{MAX_SELECTED_PHOTOS} selezionate · facoltative</span></span>
+            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS} className="sr-only" onChange={event => {
               const selected = Array.from(event.currentTarget.files || []);
               event.currentTarget.value = '';
               if (selected.some(file=>(!file.type.startsWith('image/') && !/\.(heic|heif|jpg|jpeg|png|webp)$/i.test(file.name)) || file.size>15*1024*1024)) { setFeedback('Scegli immagini supportate fino a 15 MB.'); return; }
               const next = Array.from(new Map([...files,...selected].map(file=>[fileKey(file),file])).values());
-              setFiles(next.slice(0,MAX_SELECTED_PHOTOS)); setFeedback(next.length>MAX_SELECTED_PHOTOS?'Massimo 10 foto per invio; puoi aggiungerne altre dal diario LIVE.':'');
+              setFiles(next.slice(0,Math.max(0,MAX_SELECTED_PHOTOS-selectedSaved.length))); setFeedback(next.length+selectedSaved.length>MAX_SELECTED_PHOTOS?'Massimo 10 foto per invio; puoi aggiungerne altre dal diario LIVE.':'');
             }} />
           </label>
-          {formMode ? <p className="rounded-lg bg-slate-50 p-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{busy ? progress || 'Pubblicazione in corso…' : files.length+' foto selezionate · pubblicazione al salvataggio'}</p> : <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => { setOpen(false); setFiles([]); setCaption(''); setFeedback(''); }} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
-            <button type="button" disabled={busy || disabled || (!republish && status?.state !== 'ready')} onClick={() => void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{busy ? progress || 'Pubblicazione…' : !status ? 'Verifica condivisione…' : republish ? 'Ripubblica'+(files.length?' con '+files.length+' foto':'') : files.length ? 'Pubblica con '+files.length+' foto' : 'Pubblica senza foto'}</button>
+          {formMode ? <p className="rounded-lg bg-slate-50 p-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{busy ? progress || 'Pubblicazione in corso…' : selectedCount+' foto selezionate · pubblicazione al salvataggio'}</p> : <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => { setOpen(false); setFiles([]); setSelectedSavedIds([]); setCaption(''); setFeedback(''); }} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
+            <button type="button" disabled={busy || disabled || (!republish && status?.state !== 'ready')} onClick={() => void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{busy ? progress || 'Pubblicazione…' : !status ? 'Verifica condivisione…' : republish ? 'Ripubblica'+(selectedCount?' con '+selectedCount+' foto':'') : selectedCount ? 'Pubblica con '+selectedCount+' foto' : 'Pubblica senza foto'}</button>
           </div>}
         </div>
       )}

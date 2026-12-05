@@ -1,3 +1,4 @@
+import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
@@ -2059,10 +2060,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="mt-3 grid grid-cols-3 gap-2">
               {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
             </div>
-            <label className="mt-4 block text-xs font-bold">Didascalia</label><textarea rows={3} maxLength={MAX_LIVE_PHOTO_CAPTION} value={pendingCaptionInput} onChange={event => setPendingCaptionInput(event.target.value)} placeholder="Un luogo o un momento" className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
-            <p className="mt-3 text-[11px] leading-5 text-slate-500">Salvataggio locale su questo dispositivo. Nessuna pubblicazione automatica.</p>
+            <div className="mt-4"><LiveCaptionField value={pendingCaptionInput} onChange={setPendingCaptionInput} disabled={isUploadingPhoto} maxLength={MAX_LIVE_PHOTO_CAPTION}/></div>
+            <p className="mt-3 text-[11px] leading-5 text-slate-500">Le foto saranno visibili agli ospiti dopo la pubblicazione. Se manca la connessione, verranno conservate sul dispositivo in attesa di invio.</p>
             {uploadError && <p className="mt-2 text-xs font-semibold text-rose-600">{uploadError}</p>}
-            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Salva nel diario'}</button></div>
+            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Pubblicazione…' : 'Pubblica nel LIVE'}</button></div>
           </div>
         </div>,
         document.body

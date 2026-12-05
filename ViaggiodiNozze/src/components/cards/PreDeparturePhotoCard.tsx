@@ -3,6 +3,8 @@ import { Pencil, Camera, ArrowUpRight, Share2 } from 'lucide-react';
 import { IMAGE_FILE_ACCEPT } from '../../utils/fileAttachment';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
 import { publishLivePhotoOnce } from '../../services/livePhotoPublication';
+import { livePhotoCaptionText, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
+import LiveCaptionField from '../common/LiveCaptionField';
 import {
   dismissPredeparturePrompt,
   getJournalUserId,
@@ -45,6 +47,8 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
   const [editingCaption, setEditingCaption] = useState(false);
   const [captionDraft, setCaptionDraft] = useState('');
   const [expandedPhoto, setExpandedPhoto] = useState(false);
+  const [shareOpen,setShareOpen]=useState(false);
+  const [publicCaption,setPublicCaption]=useState('');
 
   useEffect(() => {
     setIsVisible(false);
@@ -54,6 +58,7 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
     setEditingCaption(false);
     setCaptionDraft('');
     setExpandedPhoto(false);
+    setShareOpen(false); setPublicCaption('');
     setPhotoLoading(true);
     setMessage('');
     if (!canEdit || !tripId || !startDate) return;
@@ -120,10 +125,11 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
     try {
       if (currentPhoto.userId !== getJournalUserId()) throw new Error('Sessione cambiata: riapri la tua foto prima di condividerla.');
       const result = await publishLivePhotoOnce(tripId, currentPhoto.url, {
-        title: 'Foto ricordo pre-partenza', text: currentPhoto.caption || 'Foto pre-partenza'
+        title: 'Foto ricordo pre-partenza', text: livePhotoCaptionText(publicCaption)
       }, currentPhoto.userId);
       const updated = await linkPredeparturePhotoToLive(currentPhoto, result.postId);
       if (getJournalUserId() === currentPhoto.userId) setPhoto(updated);
+      setShareOpen(false);
       setMessage('Foto pubblicata nel LIVE.');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Foto salvata. Condivisione non riuscita.');
@@ -282,7 +288,7 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
           <input ref={inputRef} type="file" accept={IMAGE_FILE_ACCEPT} onChange={handleFileChange} className="hidden" />
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={isSaving || isSharing || photoLoading || editingCaption}
+            <button type="button" onClick={() => inputRef.current?.click()} disabled={isSaving || isSharing || photoLoading || editingCaption || shareOpen}
               aria-label={photo ? 'Sostituisci foto' : 'Scatta o carica foto'} title={photo ? 'Sostituisci foto' : 'Scatta o carica foto'}
               className="min-h-10 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF6B5F] px-2.5 text-xs font-bold text-white disabled:opacity-50">
               <Camera size={16} /> {isSaving ? 'Salvataggio…' : photo ? 'Sostituisci' : 'Scatta o carica'}
@@ -290,7 +296,7 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
             {photo && (photo.liveUpdateId ? (
               <span data-testid="predeparture-published" className="rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">✓ Pubblicata nel LIVE</span>
             ) : (
-              <button type="button" disabled={isSharing || isSaving || photoLoading || editingCaption} onClick={() => void publishPhotoToLive(photo)}
+              <button type="button" disabled={isSharing || isSaving || photoLoading || editingCaption} onClick={() => {setPublicCaption(photo.caption === 'Foto pre-partenza' ? '' : photo.caption || '');setShareOpen(true);}}
                 className="min-h-10 inline-flex items-center gap-1 rounded-lg border border-[#FF6B5F]/40 bg-white px-2.5 text-xs font-bold text-[#B83F36] dark:bg-slate-900 dark:text-[#FF9A90] disabled:opacity-50">
                 <Share2 size={14} /> {isSharing ? 'Pubblicazione…' : 'Condividi'}
               </button>
@@ -298,6 +304,13 @@ export default function PreDeparturePhotoCard({ tripId, startDate, selectedDate,
             {photo && onOpenLive && <button type="button" onClick={onOpenLive} aria-label="Apri diario LIVE" title="Apri diario LIVE" className="min-h-10 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white/85 dark:bg-slate-800 dark:border-slate-700 px-2.5 text-xs font-bold"><ArrowUpRight size={15} /> LIVE</button>}
           </div>
 
+          {photo && shareOpen && !photo.liveUpdateId && <div className="mt-2 space-y-3 rounded-xl border border-slate-200 bg-white/80 p-3 dark:border-slate-700 dark:bg-slate-900">
+            <h3 className="text-sm font-bold">Anteprima pubblica</h3>
+            <img src={photo.url} alt="Foto ricordo da pubblicare" className="max-h-40 w-full rounded-lg object-contain" />
+            <LiveCaptionField value={publicCaption} onChange={setPublicCaption} maxLength={MAX_LIVE_PHOTO_CAPTION} disabled={isSharing}/>
+            <p className="text-xs text-slate-500">Visibile agli ospiti. La foto originale resta nel viaggio.</p>
+            <div className="flex flex-wrap gap-2"><button type="button" disabled={isSharing} onClick={()=>setShareOpen(false)} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button><button type="button" disabled={isSharing||isSaving} onClick={()=>void publishPhotoToLive(photo)} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{isSharing?'Pubblicazione…':'Pubblica nel LIVE'}</button></div>
+          </div>}
           {message && <p className="mt-2 text-[11px] font-semibold text-slate-700 dark:text-slate-200" role="status">{message}</p>}
 
           <div className="mt-2 pt-1 border-t border-[#FF6B5F]/15 flex items-center justify-between gap-2">
