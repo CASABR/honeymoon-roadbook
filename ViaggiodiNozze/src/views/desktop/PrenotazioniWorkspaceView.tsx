@@ -148,7 +148,7 @@ export default function PrenotazioniWorkspaceView({
       createdAt: editingAccommodationItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveAccommodation(alloggioToSave);
+    await storageService.saveAccommodation(alloggioToSave, Boolean(data.id));
     if (afterSave && !await afterSave()) return;
     setEditingAccommodationItem(null);
     await loadBookings();
