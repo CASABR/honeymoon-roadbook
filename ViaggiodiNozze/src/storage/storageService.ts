@@ -4,7 +4,9 @@ import {
   STORES,
   idbGetAll,
   idbGet,
+  idbGetForTrip,
   idbPut,
+  idbPutExistingAtRevision,
   idbApplyDayStopBatch,
   idbReadDayImportSnapshot,
   idbApplyTypedDayPlan,
@@ -633,8 +635,21 @@ class StorageService {
     return this.getAccommodations();
   }
 
-  async saveAccommodation(acc: Alloggio): Promise<void> {
+  async saveAccommodation(acc: Alloggio, editExisting = false): Promise<void> {
     assertCanMutate('alloggi');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('alloggi'); return true; } catch { return false; }
+    };
+    const previous = editExisting ? await idbGetForTrip<Alloggio>(tripId, STORES.ALLOGGI, acc.id) : undefined;
+    if (editExisting) {
+      if (!previous || !mayContinue()) throw new Error('Alloggio non disponibile o sessione cambiata. Nessun dato modificato.');
+      // The form sends only editable fields. Keep every omitted field from the
+      // stored record (including legacy metadata, booking references and files).
+      acc = { ...previous, ...acc, id: previous.id, createdAt: previous.createdAt, updatedAt: previous.updatedAt };
+    }
     const now = Date.now();
     const cleanCopilot = (acc.noteCopilota || '').trim() || undefined;
     const cleanNotes = (acc.notes || (acc as any).nota || '').trim() || undefined;
@@ -654,10 +669,16 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     if (!await this.validateSaveAgainstTombstone('alloggi', item.id, item.createdAt)) {
+      if (editExisting) throw new Error('Alloggio rimosso. Nessun dato modificato.');
       return;
     }
+    if (editExisting && previous) {
+      await idbPutExistingAtRevision(tripId, STORES.ALLOGGI, previous, item, mayContinue);
+      if (!mayContinue()) return;
+    } else {
+      await idbPut(STORES.ALLOGGI, item);
+    }
     this.memoryCache.delete(STORES.ALLOGGI);
-    await idbPut(STORES.ALLOGGI, item);
     notifyDataChanged('alloggi', 'save', item);
     try {
       await this.removeTombstoneIfRecreated('alloggi', item.id, item.createdAt);
