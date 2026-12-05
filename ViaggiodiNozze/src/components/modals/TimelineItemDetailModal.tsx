@@ -766,7 +766,7 @@ export default function TimelineItemDetailModal({
 
         {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} />}
 
-        {isOpen && canEdit && !isExternalLiveView && <ShareItineraryCard key={item.type+':'+(data?.id || item.id)} cardType={item.type} cardId={String(data?.id || item.id)} title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
+        {isOpen && canEdit && !isExternalLiveView && <ShareItineraryCard key={item.type+':'+(data?.id || item.id)} cardType={item.type} savedPhotos={attachments} cardId={String(data?.id || item.id)} title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
 
         {/* ─── 7. AZIONI DISPONIBILI ─── */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800 gap-2 flex-wrap">
