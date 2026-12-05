@@ -407,13 +407,40 @@ async function upsertReminderJobs({ tripId, entityKey, reminders, subscribers, e
 }
 
 const ENTITY_TO_PUSH_VIEW = {
-  trasporto: 'trasporti',
+  trasporti: 'trasporti',
   attivita: 'attivita',
-  alloggio: 'alloggi',
-  tappa: 'tappe',
-  ristorante: 'ristoranti',
+  alloggi: 'alloggi',
+  tappe: 'tappe',
+  ristoranti: 'ristoranti',
   shopping: 'shopping',
 };
+
+const COLLAB_LABEL = {trasporti:'Trasporto',attivita:'Attività',alloggi:'Alloggio',tappe:'Tappa',ristoranti:'Ristorante',shopping:'Shopping',note:'Nota',documenti:'Documento'};
+const COLLAB_FIELD_LABELS = new Set(['titolo','data','orario','partenza','arrivo','check-in','check-out','luogo','stato','descrizione','durata','note','allegati','pagamento','importo']);
+function buildCollaborationMeta(previous, entityKey, canonical, payload, tripId) {
+  const prior = Array.isArray(previous?.items) ? previous.items.filter(item=>item && typeof item.key==='string' && typeof item.label==='string').slice(0,30) : [];
+  const label = COLLAB_LABEL[canonical] || 'Scheda';
+  const data = payload.data || {};
+  const safeTitle = ['trasporti','attivita','alloggi','tappe','ristoranti'].includes(canonical)
+    ? sanitizeEventLabel(data.titolo || data.title || data.nome || data.name,42) : '';
+  const action = payload.action === 'delete' ? 'Rimossa' : payload.changeKind === 'created' ? 'Aggiunta' : 'Aggiornata';
+  const fields = Array.isArray(payload.changedFields) ? [...new Set(payload.changedFields.filter(field=>COLLAB_FIELD_LABELS.has(field)))].slice(0,5) : [];
+  const priorItem = prior.find(item=>item.key===entityKey);
+  const mergedFields = action==='Aggiornata' && priorItem?.action!=='Rimossa' ? [...new Set([...(priorItem?.fields || []),...fields])].filter(field=>COLLAB_FIELD_LABELS.has(field)).slice(0,5) : fields;
+  const item = {key:entityKey,label:safeTitle ? label+': '+safeTitle : label,action,fields:mergedFields,view:ENTITY_TO_PUSH_VIEW[canonical] || 'oggi'};
+  if (priorItem?.action==='Aggiunta' && action==='Aggiornata') item.action='Aggiunta';
+  const items = [...prior.filter(entry=>entry.key!==entityKey),item].slice(-30);
+  const actor = sanitizeEventLabel(payload.actorName,30);
+  const count = items.length;
+  const describe = entry => entry.label+' · '+entry.action.toLowerCase()+(entry.fields?.length && entry.action==='Aggiornata'?' ('+entry.fields.join(', ')+')':'');
+  return {
+    title: actor ? actor+' ha aggiornato '+(count===1?'il viaggio':count+' schede') : count===1?'Viaggio aggiornato':count+' schede aggiornate',
+    body: items.slice(-3).map(describe).join(' · ').slice(0,140),
+    url: `${BASE_PATH}?pushView=${count===1?item.view:'oggi'}`,
+    tag: `collab-${tripId}`,
+    count, items,
+  };
+}
 
 export async function enqueueLivePushEvent(env, {
   tripId,
@@ -534,21 +561,12 @@ async function scheduleMutationJobs(uid, tripId, payload, env) {
     skippedPastLeadCount = res.skippedPastLeadCount;
   }
 
-  const collaborationId = (await sha256(`collaboration|${tripId}`)).slice(0, 56);
+  const collaborationId = (await sha256(`collaboration|${tripId}|${uid}`)).slice(0, 56);
   const canonical = canonicalEntityType(entityType);
-  const pushView = ENTITY_TO_PUSH_VIEW[canonical] || 'oggi';
   const existingCollab = await env.RATE_LIMITS.prepare(
     'SELECT meta_json FROM push_jobs WHERE job_id = ?1'
   ).bind(collaborationId).first().catch(() => null);
-  const prevCollabMeta = parseJobMeta(existingCollab?.meta_json);
-  const collabCount = Math.max(1, Number(prevCollabMeta?.count || 0) + 1);
-  const collabMetaJson = JSON.stringify({
-    title: collabCount > 1 ? `Viaggio aggiornato (${collabCount})` : 'Viaggio aggiornato',
-    body: collabCount > 1 ? `Ci sono ${collabCount} nuovi aggiornamenti nel roadbook.` : 'Il roadbook condiviso contiene un aggiornamento.',
-    url: `${BASE_PATH}?pushView=${collabCount > 1 ? 'oggi' : pushView}`,
-    tag: `collab-${tripId}`,
-    count: collabCount,
-  }).slice(0, 480);
+  const collabMetaJson = JSON.stringify(buildCollaborationMeta(parseJobMeta(existingCollab?.meta_json),entityKey,canonical,payload,tripId));
   await env.RATE_LIMITS.prepare(`
     INSERT INTO push_jobs (job_id, trip_id, subscriber_id, actor_uid, entity_key, kind, event_at, lead_minutes, due_at, attempts, created_at, meta_json)
     VALUES (?1, ?2, NULL, ?3, ?4, 'collaboration', NULL, NULL, ?5, 0, ?6, ?7)
@@ -898,6 +916,7 @@ export const pushTestHelpers = {
   validSubscription,
   validReminder,
   genericPayload,
+  buildCollaborationMeta,
   formatActualLeadText,
   upsertReminderJobs,
   parseServiceAccountConfig,
