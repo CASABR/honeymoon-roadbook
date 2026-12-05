@@ -28,6 +28,21 @@ const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
     assert.equal(/pnr|booking.?code|ticket/i.test(payload), false);
   });
 
+  test('modifiche collaborazione: una scheda, più campi, nessun doppio conteggio', () => {
+    const first = helpers.buildCollaborationMeta(null,'attivita:1','attivita',{action:'save',actorName:'Giusy',data:{title:'Hobbiton'},changedFields:['orario']},'demo');
+    const second = helpers.buildCollaborationMeta(first,'attivita:1','attivita',{action:'save',actorName:'Giusy',data:{title:'Hobbiton'},changedFields:['note','orario','pnr']},'demo');
+    assert.equal(second.count,1);
+    assert.deepEqual(second.items[0].fields,['orario','note']);
+    assert.match(second.body,/Hobbiton.*orario, note/);
+    assert.match(second.title,/Giusy/);
+    const third = helpers.buildCollaborationMeta(second,'trasporti:2','trasporti',{action:'save',data:{title:'Traghetto'},changedFields:['partenza']},'demo');
+    assert.equal(third.count,2);
+    const direct = helpers.buildCollaborationMeta(null,'trasporti:2','trasporti',{action:'save',data:{title:'Traghetto'}},'demo');
+    assert.match(direct.url,/pushView=trasporti/);
+    const privateNote = helpers.buildCollaborationMeta(null,'note:1','note',{action:'save',data:{title:'TEST_PRIVATE'},changedFields:['note']},'demo');
+    assert.doesNotMatch(privateNote.body,/TEST_PRIVATE/);
+  });
+
   const worker = read('cloudflare/houniai-worker/src/push.js');
   const migration = read('cloudflare/houniai-worker/migrations/0002_push_notifications.sql');
   const service = read('src/services/pushNotificationService.ts');
