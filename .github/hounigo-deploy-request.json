@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "16cd60cbf4c7e6f1458ce2e347c1a44b4c5dea76",
+  "ref": "dc578f1be08cff7a581a3589b5e2f60a3ebe09a8",
   "confirm": "CONFERMA",
-  "requestId": "multi-photo-live-16cd60cb-20261205",
+  "requestId": "collaboration-details-dc578f1-20261205",
   "requestedBy": "CASABR",
-  "note": "PR #59 CI passed. User authorized continuation and publication."
+  "note": "PR #60 general CI passed. User authorized publication; companion Worker deployment initiated."
 }
