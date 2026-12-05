@@ -134,7 +134,7 @@ async function run() {
     assert.equal(cardRecords.get(stableCard).deleted,true);
     assert.equal(cardRecords.get(generation2).deleted,true);
     console.log('✓ [PASS] LIVE explicit republish generations preserve old tombstones and stable retry identity');
-    const {executeLiveFormSave}=await vite.ssrLoadModule('/src/hooks/useLiveFormSubmission.ts');
+    const {executeLiveFormSave}=await vite.ssrLoadModule('/src/utils/liveFormSave.ts');
     const flow=[],errors=[];
     const data={title:'Synthetic public title',date:'2030-01-02',privateNote:'Never publish'};
     const fieldsOf=x=>({title:x.title,date:x.date});
