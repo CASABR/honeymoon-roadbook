@@ -92,7 +92,7 @@ async function run() {
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[{...latestTime,time:'10:00'}],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
     console.log('✓ [PASS] Confirm displayed card time without overwriting latest data or recreating a removed card');
-    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, unifiedDiaryEntries, sharedItineraryPostId, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION, livePhotoCaptionText, explicitLivePhotoCaption, sharedCardPhotoText, MAX_LIVE_PHOTO_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
+    const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, unifiedDiaryEntries, sharedItineraryPostId, nextSharedCardPostId, resolveSharedCardChain, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION, livePhotoCaptionText, explicitLivePhotoCaption, sharedCardPhotoText, MAX_LIVE_PHOTO_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};
     const diaryPost = {id:'note',title:'Ricordo',text:'Una bella giornata'};
@@ -114,6 +114,27 @@ async function run() {
     assert.equal(await sharedItineraryPostId('trip','attivita','123'),stableCard);
     assert.notEqual(await sharedItineraryPostId('trip','ristorante','123'),stableCard);
     assert.notEqual(await sharedItineraryPostId('other','attivita','123'),stableCard);
+    const generation2=await nextSharedCardPostId(stableCard,1000);
+    assert.notEqual(generation2,stableCard);
+    assert.equal(await nextSharedCardPostId(stableCard,1000),generation2);
+    const cardRecords=new Map();
+    const readCard=async id=>cardRecords.get(id)||null;
+    assert.equal(await resolveSharedCardChain(stableCard,readCard),null);
+    cardRecords.set(stableCard,{deleted:false,timestamp:50});
+    assert.equal((await resolveSharedCardChain(stableCard,readCard)).id,stableCard);
+    cardRecords.set(stableCard,{deleted:true,deletedAt:1000,timestamp:50});
+    assert.equal((await resolveSharedCardChain(stableCard,readCard)).nextId,generation2);
+    cardRecords.set(generation2,{deleted:false,timestamp:2000});
+    assert.equal((await resolveSharedCardChain(stableCard,readCard)).id,generation2);
+    cardRecords.set(generation2,{deleted:true,deletedAt:3000,timestamp:2000});
+    const generation3=await nextSharedCardPostId(generation2,3000);
+    assert.equal((await resolveSharedCardChain(stableCard,readCard)).nextId,generation3);
+    cardRecords.set(generation3,{deleted:false,timestamp:4000});
+    assert.equal((await resolveSharedCardChain(stableCard,readCard)).id,generation3);
+    assert.equal(cardRecords.get(stableCard).deleted,true);
+    assert.equal(cardRecords.get(generation2).deleted,true);
+    console.log('✓ [PASS] LIVE explicit republish generations preserve old tombstones and stable retry identity');
+
     const mixedDiary = [
       {id:'hobbiton',title:'Hobbiton',text:sharedCardText('2026-12-03'),timestamp:Date.parse('2026-12-03T02:00:00Z')},
       {id:'waitomo',title:'Waitomo',text:sharedCardText('2026-12-02'),timestamp:Date.parse('2026-12-03T04:00:00Z')},
