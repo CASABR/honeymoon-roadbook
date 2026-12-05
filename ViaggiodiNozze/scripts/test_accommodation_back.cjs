@@ -182,11 +182,14 @@ async function run() {
     assert.equal(saved.noteCopilota,'Nota aggiornata');
     assert.equal(Number.parseFloat(saved.cost),120);
     assert.equal(Number.parseFloat(saved.acconto),40);
-    // Exercise the actual trip-pinned transaction, not a mock.
-    const guards=await page.evaluate(async({tripId,id})=>{
-      const sourceUrl=performance.getEntriesByType('resource').map(e=>e.name).find(url=>/\/storage\/indexedDB\.ts(?:\?|$)/.test(url));
-      if(!sourceUrl)throw Error('IndexedDB module not loaded by app');
-      const db=await import(sourceUrl);
+    // Transpile the real, dependency-free storage module for execution against
+    // Chromium's native IndexedDB. No Vite URL, mock storage or production access.
+    const ts=require('typescript');
+    const storageSource=require('node:fs').readFileSync(path.join(projectRoot,'src/storage/indexedDB.ts'),'utf8');
+    const compiled=ts.transpileModule(storageSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const guards=await page.evaluate(async({tripId,id,compiled})=>{
+      const db={};
+      new Function('exports',compiled)(db);
       const current=await db.idbGetForTrip(tripId,db.STORES.ALLOGGI,id);
       const stale={...current,updatedAt:current.updatedAt-1};
       const next={...current,name:'Non deve essere scritto'};
@@ -195,7 +198,7 @@ async function run() {
       try{await db.idbPutExistingAtRevision(tripId,db.STORES.ALLOGGI,{...current,id:'missing'},{...next,id:'missing'},()=>true)}catch{missingRejected=true}
       try{await db.idbPutExistingAtRevision(tripId,db.STORES.ALLOGGI,current,next,()=>false)}catch{sessionRejected=true}
       return {staleRejected,missingRejected,sessionRejected,unchanged:(await db.idbGetForTrip(tripId,db.STORES.ALLOGGI,id)).name===current.name};
-    },{tripId:TRIP_ID,id:original.id});
+    },{tripId:TRIP_ID,id:original.id,compiled});
     assert.deepEqual(guards,{staleRejected:true,missingRejected:true,sessionRejected:true,unchanged:true});
     console.log('✓ [PASS] Compact accommodation back: private fields, payment, check-in, attachments and legacy metadata preserved; stale/deleted/session-changed writes rejected');
   } finally {if(browser)await browser.close();await server.close();}
