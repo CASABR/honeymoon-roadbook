@@ -57,6 +57,7 @@ export default function FormActionButtons({
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"
+          data-testid="itinerary-form-save"
           disabled={isSubmitting || liveBlocked}
           className="flex-1 sm:flex-none sm:min-w-[140px] min-h-[44px] px-4 sm:px-6 rounded-xl text-sm font-bold bg-[#FF6B5F] hover:bg-[#e85c50] active:scale-95 text-white shadow-md shadow-rose-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-normal leading-snug"
         >
