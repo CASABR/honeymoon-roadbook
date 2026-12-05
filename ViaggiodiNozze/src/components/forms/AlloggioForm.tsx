@@ -12,12 +12,13 @@ import type { PlaceSuggestion } from '../../services/photonService';
 import TimeZoneInput from '../common/TimeZoneInput';
 import TimePickerInput from '../common/TimePickerInput';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 
 interface AlloggioFormProps {
   initialData?: Alloggio | null;
   defaultDate?: string;
   defaultTime?: string;
-  onSave: (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onSave: (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -137,6 +138,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
     }
   };
 
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:data.name,date:data.checkIn}),setError);
+
   const processSave = async () => {
     setIsGeocoding(true);
     let finalCoord = coordinate;
@@ -169,7 +172,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
     });
     const { cost: normCost, depositPaid: normDep, acconto: normAcc, ...normMeta } = normalizedMoney;
 
-    onSave({
+    await saveCard({
       id: initialData?.id,
       sottocategoria: sottocategoria || undefined,
       name: name.trim(),
@@ -456,7 +459,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'alloggio', cardId: String(initialData.id), title: initialData.name, date: initialData.checkIn } : undefined}
-        isSubmitting={isGeocoding}
+        isSubmitting={isGeocoding || isLiveSaving}
+        liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Alloggio'}
         submittingLabel="Salvataggio..."
         itemName={name.trim() || initialData?.name || 'questo alloggio'}
