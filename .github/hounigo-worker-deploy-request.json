@@ -1,8 +1,8 @@
 {
-  "requestId": "live-required-reaction-names-eef361aa",
+  "requestId": "collaboration-details-dc578f1-20261205",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "purpose": "Verified PR #50: require names for new LIVE reactions; preserve historical records. CI passed. Deploy authorized."
+  "purpose": "PR #60 general CI passed. User authorized publication of collaborator notification grouping and descriptions."
 }
