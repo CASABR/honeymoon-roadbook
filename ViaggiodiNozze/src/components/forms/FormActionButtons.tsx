@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import type { TransportAttachment } from '../../types';
 import type { LiveFormIntent } from '../../hooks/useLiveFormSubmission';
 import ConfirmDialog from '../common/ConfirmDialog';
 import ShareItineraryCard from '../common/ShareItineraryCard';
@@ -11,7 +12,7 @@ interface FormActionButtonsProps {
   cancelLabel?: string;
   deleteLabel?: string;
   itemName?: string;
-  liveShare?: { title: string; date?: string; cardType: string; cardId: string };
+  liveShare?: { title: string; date?: string; cardType: string; cardId: string; savedPhotos?: TransportAttachment[] };
   liveSubmissionRef?: MutableRefObject<LiveFormIntent | null>;
   onCancel?: () => void;
   onDelete?: () => void;
@@ -53,7 +54,7 @@ export default function FormActionButtons({
 
   return (
     <>
-      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} />}
+      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} />}
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"
