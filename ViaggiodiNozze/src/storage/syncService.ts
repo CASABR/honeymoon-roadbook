@@ -5,7 +5,7 @@ import { notifyDataChanged } from './storageService';
 import { normalizeTimestamp } from '../utils/tripDates';
 import { isCloudAuthorized, isTripAuthRevoked, getAuthoritativeCloudRole } from '../utils/useAuthIdentity';
 import { getTripConfig } from '../utils/tripConfig';
-import { recordPushMutation, recordPushSyncDiagnostic, syncPushRemindersFromStorage } from '../services/pushNotificationService';
+import { describeCollaborationFields, recordPushMutation, recordPushSyncDiagnostic, syncPushRemindersFromStorage } from '../services/pushNotificationService';
 import {
   splitEntitySecurityData,
   mergeEntitySecurityData,
@@ -2254,6 +2254,8 @@ export class SyncService {
     const docRef = doc(db, 'trips', this.tripId, collectionName, data.id);
 
     const initiatingUid = auth?.currentUser?.uid;
+    let changeKind: 'created' | 'updated' | undefined;
+    let changedFields: string[] | undefined;
     const assertAuthorized = () => {
       if (this.isDestroyed || !initiatingUid || auth?.currentUser?.uid !== initiatingUid || !this.canWriteToCloud()) {
         throw new Error('Cloud authorization changed; pending edit retained');
@@ -2359,6 +2361,10 @@ export class SyncService {
         try {
           const { getDoc } = await import('firebase/firestore');
           const serverSnap = await getDoc(docRef);
+          if (!serverSnap.metadata.fromCache) {
+            changeKind = serverSnap.exists() ? 'updated' : 'created';
+            if (serverSnap.exists()) changedFields = describeCollaborationFields(serverSnap.data(), data);
+          }
           if (serverSnap.exists()) {
             const serverData = serverSnap.data();
             const serverUpdated = normalizeTimestamp(
@@ -2724,6 +2730,8 @@ export class SyncService {
         action,
         entityId: data.id,
         mutationId: options.mutationId,
+        changeKind,
+        changedFields,
         data: action === 'save' ? data : undefined,
       }).catch(() => undefined);
     }
