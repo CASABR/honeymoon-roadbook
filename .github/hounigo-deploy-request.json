@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "2bb94ba716fb7f29526a150d73f2c944c9aa7bbb",
+  "ref": "134125a810d9f043a737f581a5e7e448e99a32ba",
   "confirm": "CONFERMA",
-  "requestId": "unified-live-save-republish-2bb94ba7-20261206",
+  "requestId": "aligned-live-caption-134125a8-20261206",
   "requestedBy": "CASABR",
-  "note": "PR #63 final CI 47570116969 and 47570110970 passed. User authorized publication."
+  "note": "PR #64 CI 47582154177 passed. User authorized publication."
 }
