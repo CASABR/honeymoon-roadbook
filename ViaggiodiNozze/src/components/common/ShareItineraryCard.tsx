@@ -54,7 +54,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
     void inspect();
     return ()=>{cancelled=true;};
   },[scope,retryCheck,canEdit,external]);
-  const publish = async (saved?: LiveSavedFields): Promise<boolean> => {
+  const publish = async (saved?: LiveSavedFields, expectedUid?: string): Promise<boolean> => {
     if (busyRef.current || (!saved && disabled) || !canEdit || external || !status?.postId || (status.state !== 'ready' && !republish)) return false;
     if (!navigator.onLine) { setFeedback('Serve una connessione per pubblicare questa card.'); return false; }
     const savedTitle = (saved?.title || publicTitle).trim().slice(0,120);
@@ -67,7 +67,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
       await auth.authStateReady?.();
       const uid = auth.currentUser?.uid;
       const valid = () => mounted.current && !!tripId && getTripConfig()?.id === tripId && auth.currentUser?.uid === uid && !auth.currentUser?.isAnonymous;
-      if (!uid || !valid()) throw new Error('Sessione non autorizzata.');
+      if (!uid || (saved && uid!==expectedUid) || !valid()) throw new Error('Sessione non autorizzata o cambiata.');
       const text = sharedCardText(savedDate, caption);
       const { liveService, ensureStablePhotoVisible } = await import('../../services/liveService');
       if (!valid()) throw new Error('Sessione cambiata.');
@@ -122,7 +122,8 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
   const ready = Boolean(canEdit && !external && publicTitle && status?.postId && (status.state==='ready' || republish));
   // Publish through the saved form only when the user explicitly enables the toggle.
   useLayoutEffect(() => {
-    onFormIntent?.({enabled:open && canEdit && !external && !!publicTitle,ready,label:status?.state==='shared'?'Salva e aggiorna nel LIVE':status?.state==='removed'?'Salva e ripubblica nel LIVE':'Salva e pubblica nel LIVE',run:publish});
+    const uid=auth.currentUser?.uid;
+    onFormIntent?.({enabled:open && canEdit && !external && !!publicTitle,ready:ready&&!!uid,label:status?.state==='shared'?'Salva e aggiorna nel LIVE':status?.state==='removed'?'Salva e ripubblica nel LIVE':'Salva e pubblica nel LIVE',run:fields=>publish(fields,uid)});
   });
   if (!canEdit || external || !publicTitle) return null;
   return (
@@ -154,18 +155,18 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
             {previews.length > 0 && <div className="mt-2 grid grid-cols-3 gap-2">
               {previews.map((item,index) => <div key={item.key} className="relative aspect-square overflow-hidden rounded-lg bg-slate-200 dark:bg-slate-700">
                 <img src={item.url} alt={'Anteprima foto '+(index+1)} decoding="async" className="h-full w-full object-cover" />
-                <button type="button" disabled={busy} aria-label={'Rimuovi foto '+(index+1)} onClick={()=>setFiles(current=>current.filter(file=>fileKey(file)!==item.key))} className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-lg text-white">×</button>
+                <button type="button" disabled={busy||disabled} aria-label={'Rimuovi foto '+(index+1)} onClick={()=>setFiles(current=>current.filter(file=>fileKey(file)!==item.key))} className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center rounded-full bg-black/70 text-lg text-white">×</button>
               </div>)}
             </div>}
           </div>
           <p className="text-xs text-slate-500">Solo titolo e data salvati, più le foto e la didascalia che scegli. Note, spese e documenti restano privati.{formMode?'':' Salva prima eventuali modifiche alla card.'}</p>
           <label className="block text-xs font-bold">Didascalia pubblica (facoltativa)
-            <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={caption} disabled={busy} onChange={event => setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
+            <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={caption} disabled={busy||disabled} onChange={event => setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
           </label>
-          <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||files.length>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
+          <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||files.length>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF6B5F]/10 text-xl">+</span>
             <span className="flex-1"><span className="block text-sm font-bold">{files.length?'Aggiungi altre foto':'Aggiungi foto'}</span><span className="block text-xs text-slate-500">{files.length}/{MAX_SELECTED_PHOTOS} selezionate · facoltative</span></span>
-            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||files.length>=MAX_SELECTED_PHOTOS} className="sr-only" onChange={event => {
+            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||disabled||files.length>=MAX_SELECTED_PHOTOS} className="sr-only" onChange={event => {
               const selected = Array.from(event.currentTarget.files || []);
               event.currentTarget.value = '';
               if (selected.some(file=>(!file.type.startsWith('image/') && !/\.(heic|heif|jpg|jpeg|png|webp)$/i.test(file.name)) || file.size>15*1024*1024)) { setFeedback('Scegli immagini supportate fino a 15 MB.'); return; }
