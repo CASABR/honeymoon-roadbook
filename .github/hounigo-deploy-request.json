@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "50fe78b51f51530487d2b5ee420a1c861b216e1f",
+  "ref": "2bb94ba716fb7f29526a150d73f2c944c9aa7bbb",
   "confirm": "CONFERMA",
-  "requestId": "typed-day-import-six-categories-50fe78b5-20261205",
+  "requestId": "unified-live-save-republish-2bb94ba7-20261206",
   "requestedBy": "CASABR",
-  "note": "PR #62 CI 47482994054 passed including targeted import tests. User authorized publication."
+  "note": "PR #63 final CI 47570116969 and 47570110970 passed. User authorized publication."
 }
