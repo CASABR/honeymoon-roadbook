@@ -674,12 +674,13 @@ class StorageService {
     }
     if (editExisting && previous) {
       await idbPutExistingAtRevision(tripId, STORES.ALLOGGI, previous, item, mayContinue);
-      if (!mayContinue()) return;
+      if (!mayContinue()) throw new Error('Alloggio salvato nel viaggio originale; sessione cambiata. Riapri la card.');
     } else {
       await idbPut(STORES.ALLOGGI, item);
     }
     this.memoryCache.delete(STORES.ALLOGGI);
     notifyDataChanged('alloggi', 'save', item);
+    if (editExisting) return; // An edit is never an explicit recreation.
     try {
       await this.removeTombstoneIfRecreated('alloggi', item.id, item.createdAt);
     } catch (err) {
