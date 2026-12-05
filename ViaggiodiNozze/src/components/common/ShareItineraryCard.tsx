@@ -1,3 +1,4 @@
+import LiveCaptionField from './LiveCaptionField';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LiveFormIntent, LiveSavedFields } from '../../hooks/useLiveFormSubmission';
 import { auth } from '../../firebase';
@@ -160,9 +161,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
             </div>}
           </div>
           <p className="text-xs text-slate-500">Solo titolo e data salvati, più le foto e la didascalia che scegli. Note, spese e documenti restano privati.{formMode?'':' Salva prima eventuali modifiche alla card.'}</p>
-          <label className="block text-xs font-bold">Didascalia pubblica (facoltativa)
-            <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={caption} disabled={busy||disabled} onChange={event => setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700" />
-          </label>
+          <LiveCaptionField value={caption} onChange={setCaption} disabled={busy||disabled} maxLength={MAX_SHARED_CARD_CAPTION} />
           <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||files.length>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF6B5F]/10 text-xl">+</span>
             <span className="flex-1"><span className="block text-sm font-bold">{files.length?'Aggiungi altre foto':'Aggiungi foto'}</span><span className="block text-xs text-slate-500">{files.length}/{MAX_SELECTED_PHOTOS} selezionate · facoltative</span></span>
