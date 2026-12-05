@@ -78,6 +78,29 @@ export async function sharedItineraryPostId(tripId: string, type: string, source
   return 'card_' + Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
 }
 export function isStableSharedCardId(id: string): boolean { return /^card_[a-f0-9]{64}$/.test(id); }
+/** A deliberate republication after deletion uses a fresh ID. Old tombstones,
+ * child photos and comments cannot be resurrected by an interrupted retry. */
+export async function nextSharedCardPostId(previousId: string, deletedAt: number): Promise<string> {
+  if (!isStableSharedCardId(previousId) || !Number.isFinite(deletedAt)) throw new Error('Riferimento LIVE non valido.');
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['republish',previousId,deletedAt])));
+  return 'card_' + Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+}
+export type SharedCardChainRecord = {deleted?:boolean;deletedAt?:number;timestamp?:number};
+export async function resolveSharedCardChain<T extends SharedCardChainRecord>(rootId:string, read:(id:string)=>Promise<T|null>):Promise<{id:string;data:T;nextId?:string}|null> {
+  let id=rootId;
+  for(let i=0;i<32;i++){
+    const data=await read(id);
+    if(!data) return null;
+    if(data.deleted!==true) return {id,data};
+    const nextId=await nextSharedCardPostId(id,Number.isFinite(data.deletedAt)?data.deletedAt!:Number.isFinite(data.timestamp)?data.timestamp!:0);
+    const next=await read(nextId);
+    if(!next) return {id,data,nextId};
+    if(next.deleted!==true) return {id:nextId,data:next};
+    id=nextId;
+  }
+  throw new Error('Troppe ripubblicazioni precedenti: verifica il Diario LIVE.');
+}
+
 /** Older manually shared cards have no source ID: only exact title/date matches count. */
 export function matchesLegacySharedCard(update: Pick<LiveUpdate,'id'|'title'|'text'> & {deleted?:boolean}, title: string, date?: string): boolean {
   return !isStableSharedCardId(update.id) && !update.deleted && update.title === title && isExplicitSharedCard(update)

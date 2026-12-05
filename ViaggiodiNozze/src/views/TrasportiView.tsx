@@ -239,7 +239,7 @@ export default function TrasportiView() {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSave = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const transportToSave: Trasporto = {
       ...data,
       id: data.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'trn_' + Date.now()),
@@ -248,6 +248,7 @@ export default function TrasportiView() {
       updatedAt: Date.now()
     };
     await storageService.saveTransport(transportToSave);
+    if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingTransport(null);
     await loadData();

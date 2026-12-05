@@ -192,7 +192,7 @@ export default function AttivitaView() {
     setIsActivityModalOpen(true);
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const activityToSave: Attivita = {
       ...data,
       id: data.id || editingActivity?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
@@ -200,6 +200,7 @@ export default function AttivitaView() {
       updatedAt: Date.now()
     };
     await storageService.saveActivity(activityToSave);
+    if (afterSave && !await afterSave()) return;
     setIsActivityModalOpen(false);
     setEditingActivity(null);
 

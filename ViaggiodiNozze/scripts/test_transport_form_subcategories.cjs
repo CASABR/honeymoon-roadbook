@@ -223,6 +223,19 @@ async function run() {
 
     const form = page.getByTestId('trasporto-form');
     await form.waitFor({ state: 'visible' });
+    const liveSection=page.getByTestId('share-itinerary-card');
+    const finalSave=page.getByTestId('itinerary-form-save').first();
+    assert.equal((await finalSave.textContent()).trim(),'Salva modifiche');
+    if(await liveSection.isVisible()){
+      const toggle=liveSection.getByRole('switch',{name:'Pubblica anche nel LIVE'});
+      assert.equal(await toggle.isChecked(),false);
+      await toggle.check();
+      assert.equal(await liveSection.getByRole('button',{name:/^Pubblica con|^Pubblica senza|^Ripubblica$/}).count(),0);
+      assert.match((await finalSave.textContent())||'',/LIVE/);
+      await toggle.uncheck();
+      assert.equal((await finalSave.textContent()).trim(),'Salva modifiche');
+    }
+
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Nessun overflow orizzontale nel retro card');
     // Aereo (default 1.7.29: blocco principale compatto + dettagli volo collassati + quadro economico sempre aperto + icone condivise)
@@ -318,7 +331,7 @@ async function run() {
     assert.equal(await page.getByTestId('field-checkinCutoff').isVisible(), true, 'Check-in già compilato resta visibile su Taxi');
 
     // Salva e verifica in IndexedDB che nulla sia stato distrutto
-    await page.locator('button:has-text("Aggiorna")').first().click();
+    await page.getByTestId('itinerary-form-save').first().click();
     await page.waitForTimeout(400);
     const saved = await readTransportFromDb(page, DB_NAME, 'tr-flight-full');
     assert.equal(saved.type, 'taxi');
@@ -350,7 +363,7 @@ async function run() {
     const change = page.getByTestId('train-change');
     await change.getByPlaceholder('es. Bologna Centrale').fill('Bologna Centrale');
     await change.getByPlaceholder('es. FR 9520').fill('FR 9520');
-    await page.locator('button:has-text("Aggiorna")').first().click();
+    await page.getByTestId('itinerary-form-save').first().click();
     await page.waitForTimeout(400);
     const trainSaved = await readTransportFromDb(page, DB_NAME, 'tr-train-legacy');
     assert.equal(trainSaved.posti,'Carrozza: 8 · Posti: 21A, 21B');
@@ -387,7 +400,7 @@ async function run() {
       await page.getByTestId('toggle-transport-notes').click();
       await page.getByRole('textbox',{name:'Note Copilota',exact:true}).fill('Nota aggiornata '+type);
       await page.getByTestId('toggle-transport-notes').click();
-      await page.locator('button:has-text("Aggiorna")').first().click();
+      await page.getByTestId('itinerary-form-save').first().click();
       await page.waitForTimeout(400);
       const actual = await readTransportFromDb(page, DB_NAME, 'tr-compact-'+type);
       const expected = FIXTURES.trasporti.find(x=>x.id==='tr-compact-'+type);

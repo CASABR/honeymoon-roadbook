@@ -121,7 +121,7 @@ export default function PrenotazioniWorkspaceView({
     }
   }, []);
 
-  const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const transportToSave: Trasporto = {
       ...data,
       id: data.id || editingTransportItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'trans_' + Date.now()),
@@ -129,6 +129,7 @@ export default function PrenotazioniWorkspaceView({
       updatedAt: Date.now()
     };
     await storageService.saveTransport(transportToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingTransportItem(null);
     await loadBookings();
   };
@@ -140,7 +141,7 @@ export default function PrenotazioniWorkspaceView({
     await loadBookings();
   };
 
-  const handleSaveAccommodation = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveAccommodation = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const alloggioToSave: Alloggio = {
       ...data,
       id: data.id || editingAccommodationItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'acc_' + Date.now()),
@@ -148,6 +149,7 @@ export default function PrenotazioniWorkspaceView({
       updatedAt: Date.now()
     };
     await storageService.saveAccommodation(alloggioToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingAccommodationItem(null);
     await loadBookings();
   };
@@ -159,7 +161,7 @@ export default function PrenotazioniWorkspaceView({
     await loadBookings();
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const activityToSave: Attivita = {
       ...data,
       id: data.id || editingActivityItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
@@ -167,6 +169,7 @@ export default function PrenotazioniWorkspaceView({
       updatedAt: Date.now()
     };
     await storageService.saveActivity(activityToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingActivityItem(null);
     await loadBookings();
   };
@@ -178,7 +181,7 @@ export default function PrenotazioniWorkspaceView({
     await loadBookings();
   };
 
-  const handleSaveRestaurant = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveRestaurant = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const ristoranteToSave: Ristorante = {
       ...data,
       id: data.id || editingRestaurantItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'rist_' + Date.now()),
@@ -186,6 +189,7 @@ export default function PrenotazioniWorkspaceView({
       updatedAt: Date.now()
     };
     await storageService.saveRistorante(ristoranteToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingRestaurantItem(null);
     await loadBookings();
   };
@@ -197,7 +201,7 @@ export default function PrenotazioniWorkspaceView({
     await loadBookings();
   };
 
-  const handleSaveShopping = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveShopping = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const shoppingToSave: Shopping = {
       ...data,
       id: data.id || editingShoppingItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'shop_' + Date.now()),
@@ -205,6 +209,7 @@ export default function PrenotazioniWorkspaceView({
       updatedAt: Date.now()
     };
     await storageService.saveShopping(shoppingToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingShoppingItem(null);
     await loadBookings();
   };
@@ -222,7 +227,7 @@ export default function PrenotazioniWorkspaceView({
     await loadBookings();
   };
 
-  const handleSaveTappa = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveTappa = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (!editingTappaItem) return;
     await storageService.saveTappa({
       ...editingTappaItem,
@@ -231,6 +236,7 @@ export default function PrenotazioniWorkspaceView({
       createdAt: editingTappaItem.createdAt,
       updatedAt: Date.now()
     });
+    if (afterSave && !await afterSave()) return;
     setEditingTappaItem(null);
     await loadBookings();
   };

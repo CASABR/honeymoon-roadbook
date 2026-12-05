@@ -9,6 +9,7 @@ import { DateTimePickerInput } from '../common/TimePickerInput';
 import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import type { PlaceSuggestion } from '../../services/photonService';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import Modal from '../common/Modal';
 import TrasportoBagagliModal from '../modals/TrasportoBagagliModal';
 import TrasportoTicketsModal from '../modals/TrasportoTicketsModal';
@@ -25,7 +26,7 @@ interface TrasportoFormProps {
   initialData?: Trasporto | null;
   defaultDate?: string;
   defaultTime?: string;
-  onSave: (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onSave: (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -515,6 +516,8 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
     }
   }, [isSaldato, cost, initialData?.depositPaid, initialData?.acconto]);
 
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:[data.departureLocation,data.arrivalLocation].filter(Boolean).join(' → '),date:data.date}),setError);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!departureLocation.trim() || !departureDate) {
@@ -608,7 +611,7 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
     };
 
     if (isRental) {
-      onSave({
+      await saveCard({
         ...baseData,
         arrivalLocation: departureLocation.trim(),
         dropoffLocation: arrivalLocation.trim() || undefined,
@@ -617,7 +620,7 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
         dropoffTimeZone: dropoffTimeZone.trim() || resolveUnambiguousPlaceTimeZone(arrivalLocation) || undefined,
       });
     } else {
-      onSave({
+      await saveCard({
         ...baseData,
         arrivalLocation: arrivalLocation.trim() || departureLocation.trim(),
         arrivalDate: parsedArrDate || parsedDepDate || undefined,
@@ -2110,6 +2113,8 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
         <FormActionButtons
           isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'trasporto', cardId: String(initialData.id), title: [initialData.departureLocation, initialData.arrivalLocation].filter(Boolean).join(' → '), date: initialData.date } : undefined}
+          isSubmitting={isLiveSaving}
+          liveSubmissionRef={liveSubmissionRef}
           submitLabel={initialData ? 'Aggiorna' : 'Crea Trasporto'}
           itemName={carrier.trim() || (departureLocation && arrivalLocation ? `${departureLocation} → ${arrivalLocation}` : '') || initialData?.carrier || 'questo trasporto'}
           onCancel={onCancel}

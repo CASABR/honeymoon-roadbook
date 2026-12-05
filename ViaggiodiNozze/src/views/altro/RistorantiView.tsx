@@ -160,12 +160,13 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSave = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (data.id) {
       await storageService.updateRistorante(data.id, data);
     } else {
       await storageService.addRistorante(data);
     }
+    if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingRistorante(null);
     await loadData();

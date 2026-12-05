@@ -20,6 +20,7 @@ import DarkModeToggle from './components/common/DarkModeToggle';
 import NotificationBellButton from './components/common/NotificationBellButton';
 import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
+import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
 import OnboardingView from './views/OnboardingView';
 import { getTripConfig, saveTripConfig, normalizeTripConfig, type TripConfig } from './utils/tripConfig';
@@ -73,6 +74,13 @@ function getInitialTripConfig(): TripConfig | null {
 }
 
 export default function App() {
+  const [liveFormPublished,setLiveFormPublished]=useState(false);
+  useEffect(()=>{
+    let timer:number|undefined;
+    const show=()=>{setLiveFormPublished(true);window.clearTimeout(timer);timer=window.setTimeout(()=>setLiveFormPublished(false),4500);};
+    window.addEventListener(LIVE_FORM_PUBLISHED_EVENT,show);
+    return ()=>{window.removeEventListener(LIVE_FORM_PUBLISHED_EVENT,show);window.clearTimeout(timer);};
+  },[]);
   // Rileva se il visitatore ha aperto il link condiviso esterno (es. ?live=1 oppure #live)
   const [isExternalLive] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1169,6 +1177,7 @@ export default function App() {
 
       {/* PWA Update Toast */}
       <UpdateToast />
+      {liveFormPublished && <div role="status" className="fixed z-[100] bottom-24 left-1/2 -translate-x-1/2 w-[min(90%,24rem)] rounded-2xl bg-[#172033] px-4 py-3 text-center text-sm font-bold text-white shadow-xl">Card salvata e pubblicata nel LIVE.</div>}
 
       {/* Versione installata e cronologia aggiornamenti */}
       <AppInfoModal />

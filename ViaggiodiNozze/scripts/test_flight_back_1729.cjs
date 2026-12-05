@@ -389,7 +389,7 @@ async function run() {
 
     await layoverBox.getByTestId('flight-layover-notes').fill('Nota scalo aggiornata');
     // Salva e verifica persistenza integrale in IndexedDB
-    await page.locator('button:has-text("Aggiorna")').first().click();
+    await page.getByTestId('itinerary-form-save').first().click();
     await page.waitForTimeout(400);
     const savedDirect = await readTransportFromDb(page, DB_NAME, 'tr-direct');
     assert.equal(savedDirect.carrier, 'Air China CA950 Mod');

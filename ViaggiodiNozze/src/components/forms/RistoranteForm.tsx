@@ -10,12 +10,13 @@ import type { PlaceSuggestion } from '../../services/photonService';
 import TimePickerInput from '../common/TimePickerInput';
 import { buildEurSavePatch, detectCurrencyFromValue, parseRawNumericAmount } from '../../services/currencyService';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 
 interface RistoranteFormProps {
   initialData?: Ristorante | null;
   defaultDate?: string;
   defaultTime?: string;
-  onSave: (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onSave: (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -94,6 +95,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
     setIsConflictConfirmed(false);
     setConflictWarning('');
   }, [orario, data]);
+
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:data.nome,date:data.date || data.data}),setError);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -204,7 +207,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
     }
     setIsGeocoding(false);
 
-    onSave({
+    await saveCard({
       id: initialData?.id,
       dayId: dayId,
       nome: nome.trim(),
@@ -434,7 +437,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'ristorante', cardId: String(initialData.id), title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
-        isSubmitting={isGeocoding}
+        isSubmitting={isGeocoding || isLiveSaving}
+        liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Salva Ristorante'}
         submittingLabel="Salvataggio..."
         itemName={nome.trim() || initialData?.nome || 'questo ristorante'}
