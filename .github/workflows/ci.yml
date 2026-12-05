@@ -48,6 +48,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_budget_currency_projection.cjs
 
+      - name: Test - Importazione sicura delle card
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_typed_day_plan.cjs
+
       - name: Test - Versionamento & Release Consistency
         working-directory: ViaggiodiNozze
         run: node scripts/test_release_versioning.cjs
