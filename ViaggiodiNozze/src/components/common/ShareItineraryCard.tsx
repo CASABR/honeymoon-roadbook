@@ -86,7 +86,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
       }
       // Same idempotent attachment path for one or many files and explicitly selected
       // itinerary photos. Never delete or mutate the original private attachment.
-      const sources:(File|string)[]=[...selectedSaved.map(photo=>photo.dataUrl),...files];
+      const sources:(File|string)[]=[...selectedSaved.map(photo=>photo.dataUrl),...files].slice(0,MAX_SELECTED_PHOTOS);
       if (!existing.deleted && sources.length) {
         for (let i=0; i<sources.length; i++) {
           if (!valid()) { missing += sources.length-i; break; }
@@ -137,10 +137,11 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
           {status?.legacy && <span className="block text-[10px] font-normal text-slate-500">Condivisione precedente</span>}</div>
           <button type="button" disabled={disabled||busy} onClick={()=>{setOpen(true);setSuccess(false);setFeedback('');}} className="min-h-11 shrink-0 rounded-lg border border-[#FF6B5F] px-3 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50">{status?.state==='shared'?'Aggiorna nel LIVE':'Ripubblica'}</button>
         </div>
-      ) : status?.state === 'error' ? (
+      ) : status?.state === 'error' && !open ? (
         <div className="flex items-center justify-between gap-2 text-xs"><span>Stato LIVE non disponibile.</span><button type="button" onClick={()=>setRetryCheck(n=>n+1)} className="min-h-10 font-bold text-[#C83E31]">Riprova</button></div>
       ) : !open ? <button type="button" disabled={disabled || busy} onClick={() => { setOpen(true); setSuccess(false); setFeedback(''); }} className="min-h-11 w-full rounded-xl border border-[#FF6B5F] px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82]">Condividi card in LIVE</button> : (
         <div className="space-y-3">
+          {(!status || status.state==='error') && <div role="status" className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs dark:bg-slate-800"><span>{status?.state==='error'?'Verifica LIVE non riuscita. La bozza resta qui.':'Verifica della condivisione in corso… Puoi intanto preparare il testo.'}</span>{status?.state==='error' && <button type="button" disabled={busy||disabled} onClick={()=>setRetryCheck(n=>n+1)} className="min-h-11 shrink-0 font-bold text-[#C83E31]">Riprova</button>}</div>}
           <h3 className="text-sm font-bold">{republish?'Ripubblica nel Diario LIVE':'Anteprima pubblica'}</h3>
           {republish && <p className="text-xs text-slate-500">{status?.state==='shared'?'Riporta la card in cima senza duplicarla. Didascalia vuota: conserva quella già pubblicata.':'Crea una nuova pubblicazione senza ripristinare foto o commenti eliminati.'}</p>}
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
