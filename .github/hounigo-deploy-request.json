@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a3b70416089b17e460ceeead5adc2e0010fc47f9",
+  "ref": "50fe78b51f51530487d2b5ee420a1c861b216e1f",
   "confirm": "CONFERMA",
-  "requestId": "live-photo-prefetch-a3b70416-20261205",
+  "requestId": "typed-day-import-six-categories-50fe78b5-20261205",
   "requestedBy": "CASABR",
-  "note": "PR #61 CI 47482617348 passed. User authorized continuation."
+  "note": "PR #62 CI 47482994054 passed including targeted import tests. User authorized publication."
 }
