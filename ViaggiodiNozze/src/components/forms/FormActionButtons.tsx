@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import type { LiveFormIntent } from '../../hooks/useLiveFormSubmission';
 import ConfirmDialog from '../common/ConfirmDialog';
 import ShareItineraryCard from '../common/ShareItineraryCard';
 
@@ -11,6 +12,7 @@ interface FormActionButtonsProps {
   deleteLabel?: string;
   itemName?: string;
   liveShare?: { title: string; date?: string; cardType: string; cardId: string };
+  liveSubmissionRef?: MutableRefObject<LiveFormIntent | null>;
   onCancel?: () => void;
   onDelete?: () => void;
 }
@@ -28,29 +30,44 @@ export default function FormActionButtons({
   deleteLabel = 'Elimina',
   itemName,
   liveShare,
+  liveSubmissionRef,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const resolvedSubmitLabel = submitLabel || (isEditing ? 'Aggiorna' : 'Salva');
+  const [liveLabel,setLiveLabel] = useState('');
+  const [liveBlocked,setLiveBlocked] = useState(false);
+  const registerLiveIntent = useCallback((intent: LiveFormIntent) => {
+    if (liveSubmissionRef) liveSubmissionRef.current = intent;
+    setLiveLabel(intent.enabled ? intent.label : '');
+    setLiveBlocked(intent.enabled && !intent.ready);
+  },[liveSubmissionRef]);
+  useEffect(()=>{
+    if (!isEditing || !liveShare?.cardId) {
+      if (liveSubmissionRef) liveSubmissionRef.current = null;
+      setLiveLabel(''); setLiveBlocked(false);
+    }
+  },[isEditing,liveShare?.cardId,liveSubmissionRef]);
+  const resolvedSubmitLabel = liveLabel || (isEditing && liveSubmissionRef ? 'Salva modifiche' : submitLabel || (isEditing ? 'Aggiorna' : 'Salva'));
   const resolvedItemName = itemName?.trim() || 'questo elemento';
 
   return (
     <>
-      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} disabled={isSubmitting} />}
+      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} />}
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"
-          disabled={isSubmitting}
-          className="flex-1 sm:flex-none sm:min-w-[140px] min-h-[44px] px-4 sm:px-6 rounded-xl text-sm font-bold bg-[#FF6B5F] hover:bg-[#e85c50] active:scale-95 text-white shadow-md shadow-rose-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+          disabled={isSubmitting || liveBlocked}
+          className="flex-1 sm:flex-none sm:min-w-[140px] min-h-[44px] px-4 sm:px-6 rounded-xl text-sm font-bold bg-[#FF6B5F] hover:bg-[#e85c50] active:scale-95 text-white shadow-md shadow-rose-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-normal leading-snug"
         >
-          {isSubmitting ? submittingLabel : resolvedSubmitLabel}
+          {isSubmitting ? submittingLabel : liveBlocked ? 'Verifica LIVE…' : resolvedSubmitLabel}
         </button>
 
         {onCancel && (
           <button
             type="button"
             onClick={onCancel}
+            disabled={isSubmitting}
             className="min-h-[44px] px-3 sm:px-4 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-200/80 dark:hover:bg-slate-700 transition-all cursor-pointer whitespace-nowrap"
           >
             {cancelLabel}
@@ -61,6 +78,7 @@ export default function FormActionButtons({
           <button
             type="button"
             onClick={() => setIsConfirmOpen(true)}
+            disabled={isSubmitting}
             className="min-h-[44px] px-3 sm:px-4 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-950/70 hover:text-rose-700 transition-all cursor-pointer whitespace-nowrap"
           >
             {deleteLabel}
