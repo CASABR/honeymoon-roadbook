@@ -8,6 +8,7 @@ import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import type { PlaceSuggestion } from '../../services/photonService';
 import { getCoordinatesFromAddress } from '../../utils/mapsHelper';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import { auth } from '../../firebase';
 import { getActiveTripId } from '../../storage/indexedDB';
 import { isCloudAuthorized } from '../../utils/useAuthIdentity';
@@ -37,7 +38,7 @@ interface ShoppingFormProps {
   initialData?: Shopping | null;
   defaultDate?: string;
   defaultTime?: string;
-  onSave: (data: ShoppingSavePayload) => Promise<void> | void;
+  onSave: (data: ShoppingSavePayload, afterSave?: LiveAfterSave) => Promise<void> | void;
   onAutoSave?: (data: ShoppingSavePayload) => Promise<Shopping | void>;
   onAutoSaveCompleteClose?: () => void;
   onDiscardInvalidClose?: () => void;
@@ -391,6 +392,8 @@ export default function ShoppingForm({
     }
   };
 
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:data.nome,date:data.date || data.data}),setError);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (inFlightSubmitRef.current) return;
@@ -421,17 +424,20 @@ export default function ShoppingForm({
       cachedMoneyRef.current = moneyCache;
 
       if (isAutoSaveEnabled && onAutoSave) {
-        const saved = await onAutoSave(enrichedPayload);
-        if (saved) {
-          latestInitialDataRef.current = saved;
-          lastSavedEntityIdRef.current = saved.id;
-        }
-        savedBaselineRef.current = draftFingerprint;
-        if (draftScope) clearShoppingDraft(draftScope);
-        await evaluateCloudProof(saved?.id || initialData?.id, startedAt);
-        (onAutoSaveCompleteClose || onCancel)();
+        await saveCard(enrichedPayload,async(payload,afterSave)=>{
+          const saved = await onAutoSave(payload);
+          if (saved) {
+            latestInitialDataRef.current = saved;
+            lastSavedEntityIdRef.current = saved.id;
+          }
+          savedBaselineRef.current = draftFingerprint;
+          if (draftScope) clearShoppingDraft(draftScope);
+          await evaluateCloudProof(saved?.id || initialData?.id, startedAt);
+          if (afterSave && !await afterSave()) return;
+          (onAutoSaveCompleteClose || onCancel)();
+        });
       } else {
-        await onSave(enrichedPayload);
+        if (!await saveCard(enrichedPayload)) return;
         savedBaselineRef.current = draftFingerprint;
         if (draftScope) clearShoppingDraft(draftScope);
         await evaluateCloudProof(initialData?.id, startedAt);
@@ -743,7 +749,8 @@ export default function ShoppingForm({
         <FormActionButtons
           isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'shopping', cardId: String(initialData.id), title: initialData.nome, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
-          isSubmitting={isSubmitting}
+          isSubmitting={isSubmitting || isLiveSaving}
+          liveSubmissionRef={liveSubmissionRef}
           submitLabel={initialData ? 'Aggiorna' : 'Salva Shopping'}
           submittingLabel="Salvataggio…"
           cancelLabel={isAutoSaveEnabled ? 'Chiudi' : 'Annulla'}
