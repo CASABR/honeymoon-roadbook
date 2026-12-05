@@ -346,12 +346,37 @@ async function buildMutationDayContext(deviceTimeZone: string | null) {
   }
 }
 
+// Only field labels, never previous/new values, leave the device in the change summary.
+const COLLABORATION_FIELD_GROUPS: Record<string,string[]> = {
+  titolo:['titolo','title','nome','name'], data:['data','date','startDate','endDate','departureDate','arrivalDate','checkInDate','checkOutDate'],
+  orario:['orario','time','orarioInizio','orarioFine','orarioRitrovo','startTime','endTime','timeStatus'],
+  partenza:['departureTime','departureLocation','partenza'], arrivo:['arrivalTime','arrivalLocation','arrivo'],
+  'check-in':['checkInTime','checkIn'], 'check-out':['checkOutTime','checkOut'],
+  luogo:['location','luogo','indirizzo','address','citta','city'], stato:['status','stato','completed','done'],
+  descrizione:['description','descrizione'], durata:['duration','durata'], note:['notes','note','noteCopilota','copilotNotes'],
+  allegati:['attachments'], pagamento:['paymentStatus','paid','pagato','statoPagamento'], importo:['price','cost','amount','prezzo','importo','costo']
+};
+export function describeCollaborationFields(before: Record<string,unknown>, after: Record<string,unknown>): string[] {
+  const differs = (key:string) => {
+    if (!Object.prototype.hasOwnProperty.call(after,key) || after[key] === undefined) return false;
+    const a=before[key] ?? '', b=after[key] ?? '';
+    if (key === 'attachments') {
+      const ids=(v:unknown)=>Array.isArray(v)?v.map(item=>String(item?.id||'')).sort().join('|'):'';
+      return ids(a)!==ids(b);
+    }
+    if (typeof a === 'object' || typeof b === 'object') return false;
+    return a!==b;
+  };
+  return Object.entries(COLLABORATION_FIELD_GROUPS).filter(([,keys])=>keys.some(differs)).map(([label])=>label);
+}
 export async function recordPushMutation(input: {
   tripId: string;
   entityType: string;
   action: 'save' | 'delete';
   entityId: string;
   mutationId: string;
+  changeKind?: 'created' | 'updated';
+  changedFields?: string[];
   data?: Record<string, unknown>;
 }): Promise<void> {
   if (!BACKGROUND_PUSH_ENABLED || !COLLABORATION_ENTITIES.has(input.entityType)) return;
@@ -377,6 +402,8 @@ export async function recordPushMutation(input: {
     console.warn(`[PushService] Mutazione push ignorata per ${input.entityType}: permessi di scrittura assenti per viaggio ${input.tripId}.`);
     return;
   }
+  const actorUid = auth.currentUser.uid;
+  const actorName = auth.currentUser.displayName?.trim().split(/\s+/)[0] || undefined;
   const deviceTimeZone = getDeviceTimeZone();
   const dayContext = input.action === 'save' && input.data
     ? await buildMutationDayContext(deviceTimeZone)
@@ -392,8 +419,9 @@ export async function recordPushMutation(input: {
       })
     : { reminders: [], skipReason: 'ok' as PushReminderSkipReason, appliedTimeZone: null as string | null, timeZoneSource: 'none' as TimeZoneSource };
   const reminders = diagnosis.reminders;
+  if (auth.currentUser?.uid !== actorUid || !isCloudAuthorized(input.tripId)) return;
   try {
-    const res = await callPush<{ scheduledCount?: number; recoveredCount?: number; skippedPastLeadCount?: number }>('mutation', { ...input, reminders });
+    const res = await callPush<{ scheduledCount?: number; recoveredCount?: number; skippedPastLeadCount?: number }>('mutation', { ...input, actorName, reminders });
     appendPushDiagnostic({
       ts: Date.now(),
       stage: 'mutation',
