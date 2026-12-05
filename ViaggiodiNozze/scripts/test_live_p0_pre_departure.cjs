@@ -134,6 +134,39 @@ async function run() {
     assert.equal(cardRecords.get(stableCard).deleted,true);
     assert.equal(cardRecords.get(generation2).deleted,true);
     console.log('✓ [PASS] LIVE explicit republish generations preserve old tombstones and stable retry identity');
+    const {executeLiveFormSave}=await vite.ssrLoadModule('/src/hooks/useLiveFormSubmission.ts');
+    const flow=[],errors=[];
+    const data={title:'Synthetic public title',date:'2030-01-02',privateNote:'Never publish'};
+    const fieldsOf=x=>({title:x.title,date:x.date});
+    const intent={enabled:true,ready:true,label:'Salva e pubblica nel LIVE',run:async fields=>{
+      assert.deepEqual(fields,{title:data.title,date:data.date});
+      flow.push('publish');return true;
+    }};
+    const save=async(x,gate)=>{flow.push('save');if(gate){assert.equal(await gate(),true);assert.equal(await gate(),true);}flow.push('close');};
+    assert.equal(await executeLiveFormSave(data,save,intent,fieldsOf,e=>errors.push(e)),true);
+    assert.deepEqual(flow,['save','publish','close']);
+    flow.length=0;
+    assert.equal(await executeLiveFormSave(data,save,{...intent,enabled:false},fieldsOf,e=>errors.push(e)),true);
+    assert.deepEqual(flow,['save','close']);
+    flow.length=0;
+    assert.equal(await executeLiveFormSave(data,async()=>{flow.push('save');throw Error('private save failed');},intent,fieldsOf,e=>errors.push(e)),false);
+    assert.deepEqual(flow,['save']);
+    flow.length=0;
+    assert.equal(await executeLiveFormSave(data,async(x,gate)=>{flow.push('save');if(gate&&await gate())flow.push('close');},{...intent,run:async()=>{flow.push('publish');return false;}},fieldsOf,e=>errors.push(e)),false);
+    assert.deepEqual(flow,['save','publish']);
+    flow.length=0;
+    assert.equal(await executeLiveFormSave(data,save,{...intent,ready:false},fieldsOf,e=>errors.push(e)),false);
+    assert.deepEqual(flow,[]);
+    const footer=fs.readFileSync(path.join(root,'src/components/forms/FormActionButtons.tsx'),'utf8');
+    assert.match(footer,/onFormIntent=\{liveSubmissionRef/);
+    assert.match(footer,/disabled=\{isSubmitting \|\| liveBlocked\}/);
+    for(const name of ['Attivita','Alloggio','Ristorante','Tappa','Trasporto','Shopping']){
+      const form=fs.readFileSync(path.join(root,'src/components/forms/'+name+'Form.tsx'),'utf8');
+      assert.match(form,/useLiveFormSubmission\(onSave/);
+      assert.match(form,/liveSubmissionRef=\{liveSubmissionRef\}/);
+    }
+    console.log('✓ [PASS] Unified LIVE form save: private-first, opt-in, single gate, errors retain form, all six categories');
+
 
     const mixedDiary = [
       {id:'hobbiton',title:'Hobbiton',text:sharedCardText('2026-12-03'),timestamp:Date.parse('2026-12-03T02:00:00Z')},
