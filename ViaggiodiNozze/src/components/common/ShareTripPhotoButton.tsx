@@ -1,3 +1,4 @@
+import LiveCaptionField from './LiveCaptionField';
 import { useEffect, useRef, useState } from 'react';
 import { livePhotoCaptionText, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
 import { TRIP_PHOTO_TITLE } from '../../utils/livePhotoOrigin';
@@ -74,9 +75,7 @@ export default function ShareTripPhotoButton({ photo }: { photo: TransportAttach
         <h3 className="text-sm font-bold">Anteprima pubblica</h3>
         <img src={photo.dataUrl} alt="Foto da pubblicare" decoding="async" className="max-h-40 w-full rounded-lg object-contain bg-slate-50 dark:bg-slate-800" />
         <p className="text-xs text-slate-500">Visibile agli ospiti. Controlla che la foto non contenga documenti o informazioni private.</p>
-        <label className="block text-xs font-bold">Didascalia pubblica (facoltativa)
-          <textarea rows={3} maxLength={MAX_LIVE_PHOTO_CAPTION} value={caption} disabled={sending} onChange={event=>setCaption(event.target.value)} placeholder="Racconta questo momento…" className="mt-2 block w-full rounded-xl border border-slate-300 bg-transparent p-3 text-sm dark:border-slate-700"/>
-        </label>
+        <LiveCaptionField value={caption} onChange={setCaption} disabled={sending} maxLength={MAX_LIVE_PHOTO_CAPTION} />
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={sending} onClick={()=>{setOpen(false);setCaption('');setMessage('');}} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
           <button type="button" data-testid="publish-trip-photo-live" disabled={sending} onClick={()=>void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{sending?'Pubblicazione…':'Pubblica nel LIVE'}</button>
