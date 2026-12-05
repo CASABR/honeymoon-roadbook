@@ -184,7 +184,9 @@ async function run() {
     assert.equal(Number.parseFloat(saved.acconto),40);
     // Exercise the actual trip-pinned transaction, not a mock.
     const guards=await page.evaluate(async({tripId,id})=>{
-      const db=await import('/honeymoon-roadbook/src/storage/indexedDB.ts');
+      const sourceUrl=performance.getEntriesByType('resource').map(e=>e.name).find(url=>/\/storage\/indexedDB\.ts(?:\?|$)/.test(url));
+      if(!sourceUrl)throw Error('IndexedDB module not loaded by app');
+      const db=await import(sourceUrl);
       const current=await db.idbGetForTrip(tripId,db.STORES.ALLOGGI,id);
       const stale={...current,updatedAt:current.updatedAt-1};
       const next={...current,name:'Non deve essere scritto'};
