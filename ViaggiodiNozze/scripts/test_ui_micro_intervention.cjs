@@ -56,10 +56,17 @@ test('Ripristino foto solo sul dispositivo e revocabile',
 test('Condivisione LIVE solo di foto esplicite e previa conferma',
   photoShare.includes("attachment.purpose === 'photo'") &&
   photoShare.includes("attachment.type === 'image'") &&
-  photoShare.includes('window.confirm(') && photoShare.includes('!navigator.onLine') &&
+  photoShare.includes('data-testid="publish-trip-photo-live"') && photoShare.includes('onClick={()=>void publish()}') && photoShare.includes('!navigator.onLine') &&
   photoShare.includes('verifyPrivilegedLivePublisher(tripId, user.uid)') &&
   photoShare.includes('publishLivePhotoOnce(tripId, normalized') &&
-  !photoShare.includes('useEffect('));
+  photoShare.includes('if (busy.current || !open || !canEdit) return;') && photoShare.includes('text: livePhotoCaptionText(caption)'));
+test('Didascalia pubblica coerente, anteprima e foto già presenti nelle card',
+  [photoShare,predeparture,read('src/components/common/ShareItineraryCard.tsx'),read('src/views/altro/LiveEditorialExperience.tsx')].every(source=>source.includes('<LiveCaptionField')) &&
+  read('src/components/common/LiveCaptionField.tsx').includes('Didascalia pubblica (facoltativa)') &&
+  read('src/components/common/ShareItineraryCard.tsx').includes('filter(isShareableTripPhoto)') &&
+  read('src/components/common/ShareItineraryCard.tsx').includes('selectedSaved.map(photo=>photo.dataUrl)') &&
+  read('src/components/forms/TappaForm.tsx').includes('savedPhotos: attachments') &&
+  read('src/components/forms/AttivitaForm.tsx').includes('liveCardType="attivita"'));
 test('Condivisione foto integrata in tappe, attività e dettagli',
   ['src/components/cards/TappaCard.tsx','src/components/cards/AttivitaCard.tsx','src/components/modals/TimelineItemDetailModal.tsx']
     .every(p => read(p).includes('<TripPhotoShareActions attachments=')));
