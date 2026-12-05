@@ -168,7 +168,7 @@ export default function AlloggiView() {
       createdAt: editingAccommodation?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveAccommodation(accToSave);
+    await storageService.saveAccommodation(accToSave, Boolean(data.id));
     if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingAccommodation(null);

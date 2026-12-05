@@ -210,6 +210,35 @@ export async function idbPut<T>(storeName: StoreName, item: T): Promise<void> {
   });
 }
 
+/** Edit an existing local record only, without resurrecting a deletion or overwriting
+ * a newer local revision. The check and put occur in the same trip-pinned transaction. */
+export async function idbPutExistingAtRevision<T extends {id:string;createdAt:number;updatedAt:number}>(
+  tripId:string,storeName:StoreName,before:T,after:T,mayContinue:()=>boolean
+):Promise<void>{
+  if(before.id!==after.id||!mayContinue()||getActiveTripId()!==tripId) throw new Error('Sessione o riferimento cambiato.');
+  const db=await openDatabase(tripId);
+  if(!mayContinue()||getActiveTripId()!==tripId) throw new Error('Sessione cambiata.');
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(storeName,'readwrite');
+    const store=tx.objectStore(storeName);
+    let reason='Salvataggio non completato. Nessun dato modificato.';
+    tx.oncomplete=()=>resolve();
+    tx.onabort=()=>reject(new Error(reason));
+    tx.onerror=()=>{reason=tx.error?.message||reason;};
+    const request=store.get(before.id);
+    request.onsuccess=()=>{
+      const current=request.result as T|undefined;
+      if(!mayContinue()||getActiveTripId()!==tripId){
+        reason='Sessione cambiata. Nessun dato modificato.';tx.abort();return;
+      }
+      if(!current||current.updatedAt!==before.updatedAt||current.createdAt!==before.createdAt){
+        reason='La card è stata modificata o rimossa. Riaprila prima di salvare.';tx.abort();return;
+      }
+      store.put(after);
+    };
+  });
+}
+
 /** Atomic, trip-pinned local batch. All writes are aborted if the preview is stale or authorization changes. */
 export async function idbApplyDayStopBatch<T extends { id: string; updatedAt: number }>(
   tripId: string, items: { before?: T; after: T }[], mayContinue: () => boolean,

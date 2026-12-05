@@ -931,7 +931,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingAlloggioItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveAccommodation(alloggioToSave);
+    await storageService.saveAccommodation(alloggioToSave, Boolean(data.id));
     if (afterSave && !await afterSave()) return;
     setEditingAlloggioItem(null);
     setCreatingCategory(null);
