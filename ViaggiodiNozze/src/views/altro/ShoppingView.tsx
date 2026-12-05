@@ -162,12 +162,13 @@ export default function ShoppingView({ onBack }: ShoppingViewProps) {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSave = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (data.id) {
       await storageService.updateShopping(data.id, data);
     } else {
       await storageService.addShopping(data);
     }
+    if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingShopping(null);
     await loadData();
