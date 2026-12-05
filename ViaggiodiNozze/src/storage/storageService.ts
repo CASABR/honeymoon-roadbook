@@ -934,7 +934,7 @@ class StorageService {
   async applyTypedDayPlan(tripId: string, uid: string, plan: DayPlan, preview: TypedDayPreview, selected: number[]): Promise<number> {
     const mayContinue = () => Boolean(getActiveTripId() === tripId && auth.currentUser?.uid === uid && getAuthorizedLocalEditorRole(tripId,uid));
     if (!mayContinue()) throw new Error('Viaggio o sessione non autorizzati.');
-    for (const store of ['tappe','ristoranti','trasporti']) assertCanMutate(store);
+    for (const store of (plan.patchMode?['tappe','ristoranti','trasporti','alloggi','attivita','shopping']:['tappe','ristoranti','trasporti'])) assertCanMutate(store);
     const operations = await idbApplyTypedDayPlan(tripId,mayContinue,snapshot=>buildTypedDayOperations(
       plan,snapshot,preview,selected,uid,Date.now(),()=>crypto.randomUUID(),(store,id)=>this.isTombstoneActiveSync(store,id)
     ));
