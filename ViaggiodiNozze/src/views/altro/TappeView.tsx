@@ -185,12 +185,13 @@ export default function TappeView({ onBack }: TappeViewProps) {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSave = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (data.id) {
       await storageService.updateTappa(data.id, data);
     } else {
       await storageService.addTappa(data);
     }
+    if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingTappa(null);
     await loadData();
