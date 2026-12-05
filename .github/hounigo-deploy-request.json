@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "134125a810d9f043a737f581a5e7e448e99a32ba",
+  "ref": "289628a96ca4760368b774e990ae897c92fa779f",
   "confirm": "CONFERMA",
-  "requestId": "aligned-live-caption-134125a8-20261206",
+  "requestId": "compact-accommodation-289628a9-20261206",
   "requestedBy": "CASABR",
-  "note": "PR #64 CI 47582154177 passed. User authorized publication."
+  "note": "PR #65 CI 47584168365 passed including native IndexedDB revision guards and accommodation retention. User authorized publication."
 }
