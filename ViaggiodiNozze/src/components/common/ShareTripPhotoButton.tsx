@@ -30,7 +30,7 @@ export default function ShareTripPhotoButton({ photo }: { photo: TransportAttach
   if (!canEdit || external || !isShareableTripPhoto(photo)) return null;
 
   const publish = async () => {
-    if (busy.current || shared || !open || !canEdit) return;
+    if (busy.current || !open || !canEdit) return;
     if (!navigator.onLine) { setMessage('Foto conservata nella tappa. Riprova quando sei online.'); return; }
     const tripId = getTripConfig()?.id;
     if (!tripId) { setMessage('Viaggio non configurato.'); return; }
@@ -54,8 +54,7 @@ export default function ShareTripPhotoButton({ photo }: { photo: TransportAttach
       if (!valid()) return;
       setShared(true);
       setOpen(false);
-      setCaption('');
-      setMessage('Foto pubblicata nel LIVE.');
+      setMessage(shared ? 'Didascalia aggiornata nel LIVE.' : 'Foto pubblicata nel LIVE.');
     } catch (error) {
       if (mounted.current) setMessage(error instanceof Error ? error.message : 'Pubblicazione non riuscita. La foto resta nella tappa.');
     } finally {
@@ -67,10 +66,10 @@ export default function ShareTripPhotoButton({ photo }: { photo: TransportAttach
   return (
     <div className="min-w-0 flex-1 space-y-2" onClick={e => e.stopPropagation()}>
       {!open ? <button type="button" data-testid="share-trip-photo-live"
-        disabled={sending || shared}
+        disabled={sending}
         className="min-h-11 rounded-xl border border-[#FF6B5F]/40 px-3 py-1.5 text-xs font-bold text-[#B83F36] dark:text-[#FF9A90] disabled:opacity-60"
         onClick={() => {setOpen(true);setMessage('');}}>
-        {shared ? '✓ Condivisa nel LIVE' : 'Condividi foto nel LIVE'}
+        {shared ? '✓ Condivisa · modifica didascalia' : 'Condividi foto nel LIVE'}
       </button> : <div data-testid="trip-photo-live-composer" className="space-y-3 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
         <h3 className="text-sm font-bold">Anteprima pubblica</h3>
         <img src={photo.dataUrl} alt="Foto da pubblicare" decoding="async" className="max-h-40 w-full rounded-lg object-contain bg-slate-50 dark:bg-slate-800" />
@@ -78,7 +77,7 @@ export default function ShareTripPhotoButton({ photo }: { photo: TransportAttach
         <LiveCaptionField value={caption} onChange={setCaption} disabled={sending} maxLength={MAX_LIVE_PHOTO_CAPTION} />
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={sending} onClick={()=>{setOpen(false);setCaption('');setMessage('');}} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
-          <button type="button" data-testid="publish-trip-photo-live" disabled={sending} onClick={()=>void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{sending?'Pubblicazione…':'Pubblica nel LIVE'}</button>
+          <button type="button" data-testid="publish-trip-photo-live" disabled={sending} onClick={()=>void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{sending?'Pubblicazione…':shared?'Aggiorna nel LIVE':'Pubblica nel LIVE'}</button>
         </div>
       </div>}
       {message && <p role="status" className={`text-xs font-semibold ${shared?'text-emerald-700 dark:text-emerald-300':'text-rose-600 dark:text-rose-300'}`}>{message}</p>}
