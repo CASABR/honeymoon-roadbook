@@ -2,7 +2,7 @@
   "action": "deploy",
   "ref": "307554eab0f4e8c9105dd84063e3c100bd7aeab2",
   "confirm": "CONFERMA",
-  "requestId": "diary-photo-captions-307554ea",
+  "requestId": "diary-photo-captions-307554ea-rebuild-20261205",
   "requestedBy": "CASABR",
-  "note": "PR #57: CI passed. User authorized deployment."
+  "note": "Retry previously authorized deployment with fresh artifact after Pages ECONNRESET and missing artifact."
 }
