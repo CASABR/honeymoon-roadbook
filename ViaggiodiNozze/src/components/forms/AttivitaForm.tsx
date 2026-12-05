@@ -14,6 +14,7 @@ import { isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_L
 import TimeZoneInput from '../common/TimeZoneInput';
 import TappaForm from './TappaForm';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import TimePickerInput from '../common/TimePickerInput';
 import OpeningHoursFields from '../common/OpeningHoursFields';
 import { buildEurSavePatch } from '../../services/currencyService';
@@ -24,7 +25,7 @@ interface AttivitaFormProps {
   selectedDayId?: string;
   defaultTime?: string;
   initialData?: Attivita | null;
-  onSave: (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onSave: (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -66,7 +67,7 @@ function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDel
         defaultTime={defaultTime}
         onCancel={onCancel}
         onDelete={onDelete}
-        onSave={(tappa) => onSave({
+        onSave={(tappa,afterSave) => onSave({
           ...activity,
           id: activity.id,
           dayId: tappa.dayId || activity.dayId,
@@ -90,7 +91,7 @@ function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDel
           sottocategoria: 'Spot fotografico',
           category: activity.category || 'natura',
           status: activity.status || 'da_valutare'
-        })}
+        },afterSave)}
       />
     </div>
   );
@@ -342,6 +343,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     openAttachmentInNewTab(dataUrl, fileName);
   };
 
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:data.title,date:data.date || data.dayId?.replace(/^day_/, '')}),setError);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -397,7 +400,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     });
     const { cost: normCost, depositPaid: normDep, acconto: normAcc, ...normMeta } = normalizedMoney;
 
-    onSave({
+    await saveCard({
       id: initialData?.id,
       dayId: `day_${customDate}`,
       date: customDate,
@@ -1173,7 +1176,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'attivita', cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
-        isSubmitting={isGeocoding}
+        isSubmitting={isGeocoding || isLiveSaving}
+        liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Attività'}
         submittingLabel="Salvataggio in corso..."
         itemName={title.trim() || initialData?.title || 'questa attività'}
