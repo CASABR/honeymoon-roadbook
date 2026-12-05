@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "307554eab0f4e8c9105dd84063e3c100bd7aeab2",
+  "ref": "16cd60cbf4c7e6f1458ce2e347c1a44b4c5dea76",
   "confirm": "CONFERMA",
-  "requestId": "diary-photo-captions-307554ea-rebuild-20261205",
+  "requestId": "multi-photo-live-16cd60cb-20261205",
   "requestedBy": "CASABR",
-  "note": "Retry previously authorized deployment with fresh artifact after Pages ECONNRESET and missing artifact."
+  "note": "PR #59 CI passed. User authorized continuation and publication."
 }
