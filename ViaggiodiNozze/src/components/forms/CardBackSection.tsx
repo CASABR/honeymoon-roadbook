@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, type LucideIcon } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
-type Props={title:string;icon:LucideIcon;tone?:'itinerary'|'finance'|'technical'|'notes';collapsible?:boolean;status?:string;testId?:string;children:ReactNode};
+type Props={title:string;icon:typeof ChevronDown;tone?:'itinerary'|'finance'|'technical'|'notes';collapsible?:boolean;status?:string;testId?:string;children:ReactNode};
 
 /** Keep fields mounted when collapsed: closing a section never resets the draft. */
 export default function CardBackSection({title,icon:Icon,tone='technical',collapsible=false,status,testId,children}:Props){
