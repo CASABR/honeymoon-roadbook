@@ -64,6 +64,7 @@ function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDel
       </div>
       <TappaForm
         initialData={legacyTappa}
+        liveCardType="attivita"
         defaultTime={defaultTime}
         onCancel={onCancel}
         onDelete={onDelete}
@@ -1175,7 +1176,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData?.id ? { cardType: 'attivita', cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Attività'}
