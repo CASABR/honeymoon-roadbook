@@ -161,7 +161,7 @@ export default function AlloggiView() {
     setIsModalOpen(true);
   };
 
-  const handleSave = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSave = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const accToSave: Alloggio = {
       ...data,
       id: data.id || editingAccommodation?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'acc_' + Date.now()),
@@ -169,6 +169,7 @@ export default function AlloggiView() {
       updatedAt: Date.now()
     };
     await storageService.saveAccommodation(accToSave);
+    if (afterSave && !await afterSave()) return;
     setIsModalOpen(false);
     setEditingAccommodation(null);
     await loadData();
