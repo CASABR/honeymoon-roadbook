@@ -12,6 +12,8 @@ import type { PlaceSuggestion } from '../../services/photonService';
 import TimeZoneInput from '../common/TimeZoneInput';
 import TimePickerInput from '../common/TimePickerInput';
 import FormActionButtons from './FormActionButtons';
+import CardBackSection from './CardBackSection';
+import { CalendarDays, Wallet, KeyRound, MessageSquare, Settings2 } from 'lucide-react';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 
 interface AlloggioFormProps {
@@ -218,7 +220,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
   const saldo = calculateSaldo();
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 pb-4">
+    <form onSubmit={handleSubmit} className="card-back-compact space-y-2.5 pb-4" data-testid="accommodation-back-layout">
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -232,30 +234,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         </div>
       )}
 
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-          Sottocategoria
-        </label>
-        <div className="flex flex-wrap gap-2">
-          {SOTTOCATEGORIE.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSottocategoria(cat === sottocategoria ? '' : cat)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors border ${
-                cat === sottocategoria
-                  ? 'bg-[#FF6B5F] text-white border-[#FF6B5F]'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
             Cerca o digita nome
           </span>
@@ -268,7 +248,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
             <span>Ricerca Avanzata &amp; Confronto</span>
           </button>
         </div>
-        <PlaceAutocompleteInput
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,0.65fr)] items-end gap-2">
+        <div className="min-w-0"><PlaceAutocompleteInput
           value={name}
           onChange={setName}
           onSelectPlace={handleSelectPlace}
@@ -276,10 +257,18 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
           label="Nome Struttura"
           placeholder="es. Grand Hotel, Hilton, Airbnb..."
           required
-        />
+        /></div>
+        <div className="min-w-0"><label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Tipologia
+          <select aria-label="Sottocategoria alloggio" value={sottocategoria} onChange={event=>setSottocategoria(event.target.value as typeof sottocategoria)} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+            <option value="">Non specificata</option>
+            {sottocategoria&&!SOTTOCATEGORIE.includes(sottocategoria)&&<option value={sottocategoria}>{sottocategoria}</option>}
+            {SOTTOCATEGORIE.map(cat=><option key={cat} value={cat}>{cat}</option>)}
+          </select></label></div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <CardBackSection title="Soggiorno" icon={CalendarDays} tone="itinerary" testId="accommodation-stay">
+      <div className="grid grid-cols-2 gap-2 [&>div]:min-w-0">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Data Check-in *
@@ -307,7 +296,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
       </div>
 
       {/* Griglia Orari: Check-in struttura, Mio arrivo previsto, Check-out struttura */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 [&>div]:min-w-0">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Check-in struttura
@@ -332,8 +321,6 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         </div>
       </div>
 
-      <TimeZoneInput value={timeZone} onChange={setTimeZone} label="Fuso orario della struttura" />
-
       <div>
         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
           Indirizzo / Strada Maps
@@ -350,39 +337,11 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Codice PIN / Accesso
-          </label>
-          <input
-            type="text"
-            placeholder="es. 1234 o #5521"
-            value={pinCode}
-            onChange={(e) => setPinCode(e.target.value)}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Telefono Reception
-          </label>
-          <input
-            type="tel"
-            placeholder="+39..."
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400"
-          />
-        </div>
-      </div>
+      </CardBackSection>
 
-      <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl space-y-3">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-          Dettaglio Economico
-        </label>
+      <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="accommodation-finance">
         
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-2 [&>div]:min-w-0">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Costo totale e valuta</label>
             <CurrencyAmountInput
@@ -428,8 +387,39 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
             />
           </div>
         </div>
+      </CardBackSection>
+
+      <CardBackSection title={sottocategoria==='Appartamento'?'Accesso e host':sottocategoria==='Campeggio/Piazzola'?'Accesso e campeggio':'Accesso e contatti'} icon={KeyRound} collapsible status={pinCode||phone?'Presenti':'Facoltativo'} testId="accommodation-access">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            Codice PIN / Accesso
+          </label>
+          <input
+            type="text"
+            placeholder="es. 1234 o #5521"
+            value={pinCode}
+            onChange={(e) => setPinCode(e.target.value)}
+            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            Telefono Reception
+          </label>
+          <input
+            type="tel"
+            placeholder="+39..."
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400"
+          />
+        </div>
       </div>
 
+      </CardBackSection>
+      <CardBackSection title="Informazioni aggiuntive" icon={Settings2} collapsible status={timeZone||cancellazioneGratuitaEntro?'Presenti':'Facoltative'} testId="accommodation-details">
+        <TimeZoneInput value={timeZone} onChange={setTimeZone} label="Fuso orario della struttura" />
       <div>
         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
           <span>🛡️</span> Cancellazione Gratuita Entro Il
@@ -443,6 +433,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         />
       </div>
 
+      </CardBackSection>
+      <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'} testId="accommodation-notes">
       <div>
         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
           <span>🧭</span> Note per il Copilota (Istruzioni, Accesso, Parcheggio)
@@ -455,6 +447,8 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
           className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400 resize-none"
         />
       </div>
+
+      </CardBackSection>
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
