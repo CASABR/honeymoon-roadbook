@@ -867,7 +867,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       {isSharedItineraryCard(update) ? (
         <>
           {sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>}
-          {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={180} className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+          {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={120} className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-200" />}
           {isExplicitSharedCard(update) && props.canPublish && !props.isExternal && props.onEditSharedCardCaption && (
             captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id ? (
               <div className="mt-2 space-y-2">
@@ -883,7 +883,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             ) : <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="mt-1 min-h-11 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>
           )}
         </>
-      ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={180} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+      ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={120} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
       {update.photoUrl && (
         <button
           type="button"
@@ -905,7 +905,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
                   if (index >= 0) setActiveLightboxIndex(index);
                 }}>
-                  <img src={photo.photoUrl} alt={update.title} loading="lazy" className="h-24 w-full object-cover sm:h-36" />
+                  <img src={photo.photoUrl} alt={update.title} loading="lazy" decoding="async" className="h-24 w-full object-cover sm:h-36" />
                 </button>
               ))}
             </div>
