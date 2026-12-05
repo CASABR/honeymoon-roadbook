@@ -254,12 +254,12 @@ export const liveService = {
 
   /** Normal sharing is idempotent. Explicit republication either moves the existing
    * public card to the top, or creates one new generation after confirmed removal. */
-  async publishSharedCardOnce(tripId: string, postId: string, info: LiveUpdateInput, expectedUid: string, tripTitle?: string, mayContinue: () => boolean = () => true, republish = false): Promise<{publication: SharedCardPublication; created: boolean}> {
+  async publishSharedCardOnce(tripId: string, postId: string, info: LiveUpdateInput, expectedUid: string, tripTitle?: string, mayContinue: () => boolean = () => true, republish = false, lookup?: {title:string;date?:string}): Promise<{publication: SharedCardPublication; created: boolean}> {
     const valid = () => auth.currentUser?.uid === expectedUid && !auth.currentUser?.isAnonymous && mayContinue();
     if (!tripId || !expectedUid || !valid() || !isStableSharedCardId(postId)) throw new Error('Sessione non autorizzata.');
     const safe = sanitizeLiveUpdate(info);
     if (!safe.title || !isExplicitSharedCard(safe)) throw new Error('Card da condividere non valida.');
-    const prior = await this.inspectSharedCard(tripId, postId, safe.title, sharedCardDate(safe) || undefined);
+    const prior = await this.inspectSharedCard(tripId, postId, lookup?.title || safe.title, lookup ? lookup.date : sharedCardDate(safe) || undefined);
     if (!valid()) throw new Error('Sessione cambiata.');
     if (prior && !republish) return { publication: prior, created: false };
     if (prior?.deleted && !prior.nextId) throw new Error('Riferimento alla card rimossa non disponibile.');
@@ -277,8 +277,8 @@ export const liveService = {
         // An automatic retry or a simultaneous restore never replaces another post.
         if (!republish || !prior || prior.deleted) return {publication:sharedPublication(targetId,data),created:false};
         if (!isExplicitSharedCard({text:data.text}) || classifyLegacyLiveUpdate(data)==='requires_classification') throw new Error('Card non verificata: controlla il Diario LIVE.');
-        const text = sharedCardCaption(safe) ? safe.text : (data.text || safe.text);
-        tx.update(postRef,{timestamp:now,text,publicSchemaVersion:2});
+        const text = sharedCardText(sharedCardDate(safe) || undefined,sharedCardCaption(safe) || sharedCardCaption({text:data.text}));
+        tx.update(postRef,{timestamp:now,title:safe.title,text,publicSchemaVersion:2});
         tx.set(feedRef,feed.exists()?{lastUpdateAt:now}:{lastUpdateAt:now,title:cleanString(tripTitle,MAX_TITLE)||'Il nostro viaggio',status:'in_corso',coverPhotoUrl:''},{merge:true});
         return {publication:sharedPublication(targetId,data),created:false};
       }
