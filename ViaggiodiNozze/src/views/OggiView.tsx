@@ -807,7 +807,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     await fetchTimeline(selectedDate);
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const activityToSave: Attivita = {
       ...data,
       id: data.id || editingActivityItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
@@ -815,6 +815,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveActivity(activityToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingActivityItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
@@ -838,7 +839,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     await fetchTimeline(targetDate || selectedDate);
   };
 
-  const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const transportToSave: Trasporto = {
       ...data,
       id: data.id || editingTransportItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'trans_' + Date.now()),
@@ -846,6 +847,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveTransport(transportToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingTransportItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
@@ -887,7 +889,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     showFeedbackBanner('Tappa eliminata ✓');
   };
 
-  const handleSaveTappa = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveTappa = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const cleanDate = data.data ? data.data.trim().split('T')[0] : '';
     const tappaId = data.id || editingTappaItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'tappa_' + Date.now());
     const tappaToSave: Tappa = {
@@ -898,6 +900,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveTappa(tappaToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingTappaItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
@@ -921,7 +924,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     showFeedbackBanner('Tappa aggiornata con successo ✓');
   };
 
-  const handleSaveAlloggio = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveAlloggio = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const alloggioToSave: Alloggio = {
       ...data,
       id: data.id || editingAlloggioItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'acc_' + Date.now()),
@@ -929,6 +932,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveAccommodation(alloggioToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingAlloggioItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
@@ -956,7 +960,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     showFeedbackBanner('Alloggio eliminato ✓');
   };
 
-  const handleSaveRistorante = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveRistorante = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const ristoranteToSave: Ristorante = {
       ...data,
       id: data.id || editingRistoranteItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'rist_' + Date.now()),
@@ -964,6 +968,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveRistorante(ristoranteToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingRistoranteItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
@@ -977,7 +982,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     showFeedbackBanner('Ristorante aggiornato con successo ✓');
   };
 
-  const handleSaveShopping = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => {
+  const handleSaveShopping = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const shoppingToSave: Shopping = {
       ...data,
       id: data.id || editingShoppingItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'shopping_' + Date.now()),
@@ -985,6 +990,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       updatedAt: Date.now()
     };
     await storageService.saveShopping(shoppingToSave);
+    if (afterSave && !await afterSave()) return;
     setEditingShoppingItem(null);
     setCreatingCategory(null);
     setInsertDraftTime('');
