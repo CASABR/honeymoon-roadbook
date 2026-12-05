@@ -14,13 +14,14 @@ import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import type { PlaceSuggestion } from '../../services/photonService';
 import TimePickerInput from '../common/TimePickerInput';
 import FormActionButtons from './FormActionButtons';
+import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import OpeningHoursFields from '../common/OpeningHoursFields';
 
 interface TappaFormProps {
   initialData?: Tappa | null;
   defaultDate?: string;
   defaultTime?: string;
-  onSave: (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }) => void;
+  onSave: (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -151,6 +152,8 @@ export default function TappaForm({ initialData, defaultDate, defaultTime, onSav
     setAttachments(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
+  const {liveSubmissionRef,isLiveSaving,saveCard}=useLiveFormSubmission(onSave,data=>({title:data.titolo,date:data.date || data.data}),setError);
+
   const processSave = async () => {
     setError('');
     setIsGeocoding(true);
@@ -183,7 +186,7 @@ export default function TappaForm({ initialData, defaultDate, defaultTime, onSav
     const hasCopilotaNotes = (noteCopilota || '').trim().length > 0;
     const dateClean = data.trim() || undefined;
 
-    onSave({
+    await saveCard({
       id: initialData?.id,
       titolo: titolo.trim(),
       sottocategoria: (sottocategoria === 'Sosta fotografica' ? 'Spot fotografico' : (sottocategoria.trim() || 'Tappa')),
@@ -508,7 +511,8 @@ export default function TappaForm({ initialData, defaultDate, defaultTime, onSav
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'tappa', cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
-        isSubmitting={isGeocoding}
+        isSubmitting={isGeocoding || isLiveSaving}
+        liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}
         submittingLabel="Salvataggio..."
         itemName={titolo.trim() || initialData?.titolo || 'questa tappa'}
