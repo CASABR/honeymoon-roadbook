@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "5349e6a35e521cda0e7f698b1a41bf1de88ff4ed",
+  "ref": "41824f41af874e85f255c5158afca04b6bcbcc31",
   "confirm": "CONFERMA",
-  "requestId": "tomorrow-offline-ready-5349e6a3-20261206",
+  "requestId": "quick-tappa-time-41824f41-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 75; CI 47598340021 passed and exact tree verified. Synthetic next-day inventory, missing-only downloads and account isolation. User authorized continuation and automatic release."
+  "note": "PR 76, CI 47600224234 passed and exact tree verified. Synthetic touch and offline tests passed. User authorized automatic deploy."
 }
