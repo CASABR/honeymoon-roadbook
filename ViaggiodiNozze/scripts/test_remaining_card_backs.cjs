@@ -183,6 +183,48 @@ async function run() {
         assert.equal(await form.getByRole('combobox',{name:'Categoria tappa'}).inputValue(),fixture.sottocategoria);
       }
       for(const id of primaryIds) assert.equal(await form.getByTestId(id).isVisible(),true,id);
+      if (rootId === 'spot-back-layout') {
+        const photos=form.getByTestId('spot-attachments');
+        const summary=photos.locator('summary');
+        const chooser=photos.locator('input[type=file]');
+        const collapsed=await photos.boundingBox();
+        assert.equal(await photos.getAttribute('open'),null);
+        assert.ok(collapsed && collapsed.height<=58,'sezione foto chiusa in una sola riga');
+        assert.equal(await form.getByLabel(/Fascia di luce consigliata/).isVisible(),true);
+        assert.equal(await photos.getByAltText(attachment.name).isVisible(),false);
+        assert.match(await summary.innerText(),/Aggiungi foto.*1 foto/s);
+        await summary.click();
+        await photos.getByAltText(attachment.name).waitFor();
+        assert.equal(await chooser.getAttribute('multiple'),'');
+        const buffer=Buffer.from(attachment.dataUrl.split(',')[1],'base64');
+        // Slow the browser's storage check so we can close the panel mid-processing.
+        await page.evaluate(()=>{
+          const estimate=navigator.storage.estimate.bind(navigator.storage);
+          let release;
+          const ready=new Promise(resolve=>{release=resolve;});
+          navigator.storage.estimate=async()=>{await ready;return estimate();};
+          window.releaseSpotPhotoCheck=()=>{navigator.storage.estimate=estimate;release();};
+        });
+        await chooser.setInputFiles(['foto-nuova-a.png','foto-nuova-b.png'].map(name=>({name,mimeType:'image/png',buffer})));
+        await photos.getByRole('status').waitFor();
+        await summary.click();
+        assert.equal(await photos.getAttribute('open'),null);
+        assert.equal(await form.getByTestId('itinerary-form-save').isDisabled(),true);
+        assert.match(await summary.innerText(),/Preparazione/);
+        await page.evaluate(()=>window.releaseSpotPhotoCheck());
+        await summary.getByText('3 foto',{exact:true}).waitFor();
+        assert.equal(await photos.getByAltText('foto-nuova-a.png').isVisible(),false);
+        assert.equal(await form.getByTestId('itinerary-form-save').isEnabled(),true);
+        await summary.click();
+        await photos.getByAltText('foto-nuova-a.png').waitFor();
+        await photos.getByRole('button',{name:'Rimuovi foto-nuova-a.png',exact:true}).click();
+        assert.match(await summary.innerText(),/2 foto/);
+        await photos.getByRole('button',{name:'Rimuovi foto-nuova-b.png',exact:true}).click();
+        await photos.getByAltText(attachment.name).waitFor();
+        await summary.click();
+        assert.match(await summary.innerText(),/1 foto/);
+        console.log('PASS retro Spot: luce visibile, allegati in una riga, multi-selezione e rimozione singola');
+      }
       const overflow=await form.evaluate(el=>el.scrollWidth-el.clientWidth);
       assert.ok(overflow<=1,'horizontal overflow '+title+': '+overflow);
       const notes=form.getByTestId(notesId);
