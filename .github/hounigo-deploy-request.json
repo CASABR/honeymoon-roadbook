@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "e5c3081804a696680a57904f33226a377febfcc1",
+  "ref": "085311d4cf7a362ede6be877726da55fd69d9509",
   "confirm": "CONFERMA",
-  "requestId": "grocery-suggestion-e5c30818-20261206",
+  "requestId": "restaurant-day-expenses-085311d4-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 85; CI 47607266960 passed; exact tree and dated grocery expense save verified on mobile."
+  "note": "PR 86; CI 47607891576 passed; exact tree, restaurant EUR/NZD and private dated expense views verified. User authorized automatic deploy."
 }
