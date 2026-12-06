@@ -8,6 +8,7 @@ import { processFileForAttachment, formatFileSize } from '../../utils/fileAttach
 import type { TransportAttachment, Attivita, Tappa, Alloggio, Ristorante, Trasporto } from '../../types';
 import { formatDateIT } from '../../utils/tripDates';
 import TimePickerInput from '../common/TimePickerInput';
+import { EXPERIENCE_ACTIVITY_SUBCATEGORIES, getExperienceActivityProfile, type ExperienceActivitySubcategory } from '../../utils/activityType';
 
 interface UnifiedBookingModalProps {
   isOpen: boolean;
@@ -62,7 +63,7 @@ export default function UnifiedBookingModal({
 
   // Campi Specifici: Attività / Tour
   const [attivitaProvider, setAttivitaProvider] = useState('');
-  const [attivitaSottocategoria, setAttivitaSottocategoria] = useState<'Escursione' | 'Tour Guidato' | 'Museo' | 'Adrenalina' | 'Altro'>('Tour Guidato');
+  const [attivitaSottocategoria, setAttivitaSottocategoria] = useState<'Escursione' | 'Tour Guidato' | 'Museo' | 'Adrenalina' | 'Altro' | ExperienceActivitySubcategory>('Tour Guidato');
 
   // Campi Specifici: Ristorante
   const [ristoranteIndirizzo, setRistoranteIndirizzo] = useState('');
@@ -271,7 +272,7 @@ export default function UnifiedBookingModal({
     }
 
     if (s.categoryOrSubcategory) {
-      if (category === 'attivita' && ['Escursione', 'Tour Guidato', 'Museo', 'Adrenalina', 'Altro'].includes(s.categoryOrSubcategory)) {
+      if (category === 'attivita' && ['Escursione', 'Tour Guidato', 'Museo', 'Adrenalina', ...EXPERIENCE_ACTIVITY_SUBCATEGORIES, 'Altro'].includes(s.categoryOrSubcategory)) {
         setAttivitaSottocategoria(s.categoryOrSubcategory as any);
       } else if (category === 'alloggio' && ['Hotel', 'B&B', 'Appartamento', 'Campeggio/Piazzola', 'Altro'].includes(s.categoryOrSubcategory)) {
         setSottocategoriaAlloggio(s.categoryOrSubcategory as any);
@@ -436,7 +437,7 @@ export default function UnifiedBookingModal({
           time: time || undefined,
           title: title.trim(),
           location: title.trim(),
-          category: 'visita',
+          category: getExperienceActivityProfile(attivitaSottocategoria)?.defaultCategory || 'visita',
           sottocategoria: attivitaSottocategoria,
           platform: attivitaProvider.trim() || undefined,
           cost: formattedCost,
@@ -770,6 +771,7 @@ export default function UnifiedBookingModal({
                     <option value="Escursione">Escursione / Trekking</option>
                     <option value="Museo">Museo / Attrazione</option>
                     <option value="Adrenalina">Adrenalina / Sport</option>
+                    {EXPERIENCE_ACTIVITY_SUBCATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}
                     <option value="Altro">Altro</option>
                   </select>
                 </div>

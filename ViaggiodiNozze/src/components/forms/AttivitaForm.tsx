@@ -10,7 +10,7 @@ import { processFileForAttachment, formatFileSize, openAttachmentInNewTab, check
 import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import DropZone from '../common/DropZone';
 import type { PlaceSuggestion } from '../../services/photonService';
-import { isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_LIGHT_LABELS, TREKKING_ROUTE_LABELS } from '../../utils/activityType';
+import { isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_LIGHT_LABELS, TREKKING_ROUTE_LABELS, EXPERIENCE_ACTIVITY_SUBCATEGORIES, getExperienceActivityProfile } from '../../utils/activityType';
 import TimeZoneInput from '../common/TimeZoneInput';
 import TappaForm from './TappaForm';
 import FormActionButtons from './FormActionButtons';
@@ -100,6 +100,11 @@ function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDel
   );
 }
 
+const ACTIVITY_FORM_SUBCATEGORIES: NonNullable<Attivita['sottocategoria']>[] = [
+  'Trekking', 'Spot fotografico', 'Tour Guidato', 'Museo', 'Adrenalina', 'Passeggiata',
+  ...EXPERIENCE_ACTIVITY_SUBCATEGORIES, 'Altro',
+];
+
 export default function AttivitaForm(props: AttivitaFormProps) {
   if (props.initialData && isPhotoSpotActivity(props.initialData)) {
     return <LegacyPhotoStopForm {...props} />;
@@ -112,6 +117,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
 
   const [sottocategoria, setSottocategoria] = useState<Attivita['sottocategoria'] | ''>('');
+  const experienceProfile = getExperienceActivityProfile(sottocategoria);
   const [title, setTitle] = useState('');
   const [customDate, setCustomDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -411,7 +417,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       endDate: endDate.trim() || undefined,
       title: title.trim(),
       sottocategoria: trekking ? 'Trekking' : (photoSpot ? 'Spot fotografico' : (isPasseggiata ? 'Passeggiata' : (sottocategoria || undefined))),
-      category: trekking || photoSpot || isPasseggiata ? 'natura' : (initialData?.category || 'visita'),
+      category: trekking || photoSpot || isPasseggiata ? 'natura' : (initialData?.category || experienceProfile?.defaultCategory || 'visita'),
       orarioRitrovo: finalRitrovo,
       time: effectiveTime, // primary timeline time
       timeStatus: effectiveTime ? timeStatus : undefined,
@@ -548,8 +554,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         <div className="min-w-0"><label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Tipologia
           <select aria-label="Sottocategoria attività" value={sottocategoria} onChange={event=>setSottocategoria(event.target.value as typeof sottocategoria)} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
             <option value="">Non specificata</option>
-            {sottocategoria&&!['Trekking','Spot fotografico','Tour Guidato','Museo','Adrenalina','Altro','Passeggiata','Escursione'].includes(sottocategoria)&&<option value={sottocategoria}>{sottocategoria}</option>}
-            {['Trekking','Spot fotografico','Tour Guidato','Museo','Adrenalina','Passeggiata','Altro'].map(value=><option key={value} value={value}>{value}</option>)}
+            {sottocategoria&&sottocategoria !== 'Escursione' && !ACTIVITY_FORM_SUBCATEGORIES.includes(sottocategoria)&&<option value={sottocategoria}>{sottocategoria}</option>}
+            {ACTIVITY_FORM_SUBCATEGORIES.map(value=><option key={value} value={value}>{value}</option>)}
           </select></label></div>
       </div>
 
@@ -672,7 +678,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       </>)}
 
       {!isTrekking && !isPhotoSpot && <>
-      <CardBackSection title={isPasseggiata?'Passeggiata':sottocategoria==='Museo'?'Visita al museo':sottocategoria==='Tour Guidato'?'Tour e ritrovo':sottocategoria==='Adrenalina'?'Avventura e ritrovo':'Programma'} icon={CalendarDays} tone="itinerary" testId="activity-program">
+      <CardBackSection title={isPasseggiata?'Passeggiata':sottocategoria==='Museo'?'Visita al museo':sottocategoria==='Tour Guidato'?'Tour e ritrovo':sottocategoria==='Adrenalina'?'Avventura e ritrovo':(experienceProfile?.section || 'Programma')} icon={CalendarDays} tone="itinerary" testId="activity-program">
       <div className="card-back-date-pair grid grid-cols-2 gap-2 [&>div]:min-w-0">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -721,15 +727,15 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Ore Ritrovo
+            {experienceProfile?.meetingTime || 'Ore Ritrovo'}
           </label>
-          <TimePickerInput value={orarioRitrovo} onChange={setOrarioRitrovo} ariaLabel="Ora ritrovo" />
+          <TimePickerInput value={orarioRitrovo} onChange={setOrarioRitrovo} ariaLabel={experienceProfile?.meetingTime || "Ora ritrovo"} />
         </div>
         <div>
           <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Ore Inizio
+            {experienceProfile?.startTime || 'Ore Inizio'}
           </label>
-          <TimePickerInput value={orarioInizio} onChange={setOrarioInizio} ariaLabel="Ora inizio" />
+          <TimePickerInput value={orarioInizio} onChange={setOrarioInizio} ariaLabel={experienceProfile?.startTime || "Ora inizio"} />
         </div>
         <div>
           <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -749,11 +755,12 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       <div className="space-y-3">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Punto di Ritrovo / Indirizzo leggibile
+            {experienceProfile?.addressLabel || 'Punto di Ritrovo / Indirizzo leggibile'}
           </label>
           <input
             type="text"
-            placeholder="es. Molo 4, Marina Grande o Piazza Duomo"
+            aria-label={experienceProfile?.addressLabel || "Punto di ritrovo"}
+            placeholder={experienceProfile?.addressPlaceholder || "es. Molo 4, Marina Grande o Piazza Duomo"}
             value={address}
             onChange={(e) => {
               const extracted = extractMapsUrlFromText(e.target.value);
@@ -1151,7 +1158,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </label>
         <textarea
           rows={3}
-          placeholder="es. Abbigliamento termico, ritrovo con la guida, snack, protezione solare..."
+          placeholder={experienceProfile?.notesPlaceholder || "es. Abbigliamento termico, ritrovo con la guida, snack, protezione solare..."}
           value={noteCopilota}
           onChange={(e) => setNoteCopilota(e.target.value)}
           className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400 resize-none"

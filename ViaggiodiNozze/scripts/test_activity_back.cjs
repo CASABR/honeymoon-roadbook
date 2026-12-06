@@ -69,24 +69,25 @@ async function seedIndexedDB(page, dbName, fixtures) {
   );
 }
 
-async function readActivityFromDb(page, dbName, transportId) {
+async function readActivityFromDb(page, dbName, activityId, title) {
   return page.evaluate(
-    ({ name, trId }) =>
+    ({ name, id, title }) =>
       new Promise((resolve, reject) => {
         const req = indexedDB.open(name, 8);
         req.onsuccess = () => {
           const db = req.result;
           const tx = db.transaction(['attivita'], 'readonly');
-          const getReq = tx.objectStore('attivita').get(trId);
+          const store = tx.objectStore('attivita');
+          const getReq = id ? store.get(id) : store.getAll();
           getReq.onsuccess = () => {
             db.close();
-            resolve(getReq.result);
+            resolve(id ? getReq.result : getReq.result.find(item => item.title === title));
           };
           getReq.onerror = () => reject(getReq.error);
         };
         req.onerror = () => reject(req.error);
       }),
-    { name: dbName, trId: transportId }
+    { name: dbName, id: activityId, title }
   );
 }
 
@@ -200,6 +201,42 @@ async function run() {
     assert.deepEqual(saved.routePreview,trek.routePreview);
     assert.deepEqual(saved.attachments,trek.attachments);
     assert.deepEqual(saved.legacyMetadata,trek.legacyMetadata);
+    for (const [sub, heading, addressLabel, startLabel, defaultCategory, ghostTitle] of [
+      ['Terme / Spa', 'Ingresso e fascia prenotata', 'Struttura / Ingresso', 'Inizio fascia prenotata', 'relax', 'Passeggiata alle terme'],
+      ['Escursione in barca', 'Ritrovo e imbarco', 'Molo / Punto di imbarco', 'Ora di partenza', 'natura', 'Trekking e uscita in barca'],
+    ]) {
+      const title = ghostTitle + ' sintetica';
+      await page.getByTitle('Aggiungi una tappa, attività, alloggio o trasporto a questa giornata').click();
+      await page.getByRole('button', { name: /Attività.*Esperienza, tour o attività organizzata/ }).click();
+      form = page.getByTestId('activity-back-layout');
+      await form.waitFor({state:'visible'});
+      const subtype = form.getByRole('combobox',{name:'Sottocategoria attività'});
+      await subtype.selectOption(sub);
+      const program = form.getByTestId('activity-program');
+      assert.equal(await program.getByRole('heading', {name:heading}).isVisible(),true);
+      assert.equal(await program.getByText(startLabel,{exact:true}).isVisible(),true);
+      await form.getByPlaceholder('es. Safari in Jeep, Hobbiton...').fill(title);
+      await program.getByRole('textbox',{name:addressLabel}).fill('Luogo sintetico');
+      await form.getByTestId('itinerary-form-save').click();
+      await form.waitFor({state:'hidden',timeout:20000});
+      saved=await readActivityFromDb(page,DB_NAME,undefined,title);
+      assert.equal(saved.sottocategoria,sub);
+      assert.equal(saved.category,defaultCategory);
+      assert.equal(saved.address,'Luogo sintetico');
+      form=await open(title);
+      assert.equal(await form.getByRole('combobox',{name:'Sottocategoria attività'}).inputValue(),sub);
+      assert.equal(await form.getByTestId('activity-trekking').count(),0);
+      assert.equal(await form.getByTestId('activity-walk').count(),0);
+      const notesSection=form.getByTestId('activity-notes');
+      await notesSection.locator('summary').click();
+      await notesSection.locator('textarea').fill('Appunti di prova');
+      await form.getByTestId('itinerary-form-save').click();
+      await form.waitFor({state:'hidden',timeout:20000});
+      saved=await readActivityFromDb(page,DB_NAME,saved.id);
+      assert.equal(saved.sottocategoria,sub);
+      assert.equal(saved.noteCopilota,'Appunti di prova');
+    }
+    console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');
     console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');
   }finally{if(browser)await browser.close();await server.close();}
 }
