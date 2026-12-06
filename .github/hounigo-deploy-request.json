@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ea52a1ebd001daeaa9f85deda3753c48338e47fd",
+  "ref": "8c44797362317a15f212877d9a6a295aa76feeec",
   "confirm": "CONFERMA",
-  "requestId": "map-stage-trail-20261206-ea52a1eb",
+  "requestId": "split-guest-live-20261206-8c447973",
   "requestedBy": "CASABR",
-  "note": "PR 89; CI 47717012890 passed; iPhone tap and reduced-motion behavior verified, no guest startup asset added. Approved by Nunzio."
+  "note": "PR 90; CI 47717815711 passed; guest entry and public interactions verified without changing data or link formats. Approved by Nunzio."
 }
