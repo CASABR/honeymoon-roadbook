@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "86a34b7738589e3f5e6e83c1ee22a63f71351386",
+  "ref": "6faf033dd39ee71ffcbeaa6fb957a2968d6aadf0",
   "confirm": "CONFERMA",
-  "requestId": "offline-sync-replay-86a34b77-20261206",
+  "requestId": "live-photo-reconnect-6faf033d-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 71 CI run 47594971746 passed; exact tested tree verified. Six two-client scenarios and local Firestore SDK/rules check; automatic publish approved."
+  "note": "PR 72; CI 47595727777 passed and exact tested tree verified. Owner/guest simulated offline photo batch, interrupted activation, reopen and quota tests. Automatic publication approved."
 }
