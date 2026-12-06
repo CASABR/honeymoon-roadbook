@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "76299a16b0e3c792119a0b147d09a8c67d8826b4",
+  "ref": "f5850efdc546b59d35cf9d5eef0884af9326042c",
   "confirm": "CONFERMA",
-  "requestId": "live-push-navigation-76299a16-20261206",
+  "requestId": "offline-ferry-docs-f5850efd-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 69 CI run 47592769148 passed; verified exact tested tree, warm/cold notification routing and stable photo target. User approved automatic publication."
+  "note": "PR 70 CI run 47594241656 passed; verified exact tested tree and offline PWA restart from ferry and Documents. User approved automatic publication."
 }
