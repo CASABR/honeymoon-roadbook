@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "23cc4f05c383069e597125858ddb13b6657edb74",
+  "ref": "0cb10823d7d6b69d6baf6334a85a162aebb3b016",
   "confirm": "CONFERMA",
-  "requestId": "unified-spots-23cc4f05-20261206",
+  "requestId": "daily-budget-0cb10823-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 81; CI 47604164214 passed and exact tree verified. Legacy view grouping (no data migration) and budget filter tested with synthetic fixtures. User authorized automatic deploy."
+  "note": "PR 82; CI 47604512699 passed and exact tree verified. Daily mobile scroll and standalone vs undated booking integration tests passed. Automatic deploy authorized."
 }
