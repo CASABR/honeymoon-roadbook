@@ -263,6 +263,46 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
     }
   };
 
+  const isStreetFood = sottocategoria === 'Street Food';
+  const locationField = (
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Indirizzo / Posizione Maps
+        </label>
+        <input
+          type="text"
+          placeholder="Via Roma 1, Milano"
+          value={indirizzo}
+          onChange={(e) => {
+            setIndirizzo(e.target.value);
+            setCoordinate(undefined);
+          }}
+          className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] transition-colors placeholder:text-slate-400"
+        />
+      </div>
+  );
+  const costDetails = (
+    <>
+        <div>
+          <label htmlFor="restaurant-total-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Costo totale / previsto (facoltativo)</label>
+          <CurrencyAmountInput id="restaurant-total-amount" value={!BUDGET_OPTIONS.includes(budget) ? budget : ''} onValueChange={value => { setBudget(value); setMoneyTouched(true); }} placeholder="es. 40,00" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta costo ristorante" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
+        </div>
+        {!/\d/.test(budget) && !paidAmount && <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-slate-500 dark:text-slate-400">Fascia indicativa:</span>
+          {BUDGET_OPTIONS.map(opt => <button key={opt} type="button" onClick={() => { setBudget(budget === opt ? '' : opt); setMoneyTouched(true); }} className={`min-h-10 rounded-xl border px-3 text-xs font-bold ${budget === opt ? 'bg-[#172033] text-white border-[#172033]' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'}`}>{opt}</button>)}
+        </div>}
+        <label className="flex items-center gap-2 border-t border-slate-200 pt-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200">
+          <input type="checkbox" checked={status === 'saldato'} onChange={event => {
+            const checked = event.target.checked;
+            setMoneyTouched(true); setStatus(checked ? 'saldato' : 'da_saldare');
+            if (checked && /\d/.test(budget)) setPaidAmount(budget);
+            if (!checked && paidAmount === budget) setPaidAmount('');
+          }} className="h-4 w-4 accent-emerald-600" />
+          Saldato interamente
+        </label>
+    </>
+  );
+
   return (
     <form onSubmit={handleSubmit} className="space-y-3 pb-4 card-back-compact" data-testid="ristorante-back-layout">
       {isLockedByOther && (
@@ -285,7 +325,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         </div>
       )}
 
-      <CardBackSection title="Prenotazione" icon={CalendarDays} tone="itinerary" testId="restaurant-booking-section">
+      <CardBackSection title={isStreetFood ? "Sosta Street Food" : "Prenotazione"} icon={CalendarDays} tone="itinerary" testId="restaurant-booking-section">
       <PlaceAutocompleteInput
         value={nome}
         onChange={setNome}
@@ -318,13 +358,16 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         </div>
       </div>
 
+      {isStreetFood && <div data-testid="restaurant-location-section">{locationField}</div>}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Data Prenotazione *
+            {isStreetFood ? "Giorno *" : "Data Prenotazione *"}
           </label>
           <input
             type="date"
+            aria-label={isStreetFood ? "Giorno Street Food" : "Data prenotazione ristorante"}
             value={data}
             onChange={(e) => setData(e.target.value)}
             className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] transition-colors"
@@ -334,7 +377,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Ora Prenotazione
+              {isStreetFood ? "Orario" : "Ora Prenotazione"}
             </label>
             <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-[10px] font-bold">
               <button
@@ -361,55 +404,34 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
               </button>
             </div>
           </div>
-          <TimePickerInput value={orario} onChange={setOrario} ariaLabel="Ora prenotazione ristorante" />
+          <TimePickerInput value={orario} onChange={setOrario} ariaLabel={isStreetFood ? "Orario Street Food" : "Ora prenotazione ristorante"} />
         </div>
       </div>
       </CardBackSection>
-      <CardBackSection title="Indirizzo" icon={MapPin} tone="itinerary" testId="restaurant-location-section">
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-          Indirizzo / Posizione Maps
-        </label>
-        <input
-          type="text"
-          placeholder="Via Roma 1, Milano"
-          value={indirizzo}
-          onChange={(e) => {
-            setIndirizzo(e.target.value);
-            setCoordinate(undefined);
-          }}
-          className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] transition-colors placeholder:text-slate-400"
-        />
-      </div>
-      </CardBackSection>
-      <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="restaurant-economic-section">
+      {!isStreetFood && (
+        <CardBackSection title="Indirizzo" icon={MapPin} tone="itinerary" testId="restaurant-location-section">
+          {locationField}
+        </CardBackSection>
+      )}
+      <CardBackSection title={isStreetFood ? "Spesa" : "Quadro economico"} icon={Wallet} tone="finance" testId="restaurant-economic-section">
         <div>
           <label htmlFor="restaurant-paid-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Quanto hai pagato</label>
           <CurrencyAmountInput id="restaurant-paid-amount" value={paidAmount} onValueChange={value => {
             setPaidAmount(value); setMoneyTouched(true);
             if (!/\d/.test(budget) && value.trim()) setStatus('saldato');
           }} placeholder="es. 35,50" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta importo pagato" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Se il totale non è indicato, il conto viene registrato come interamente saldato.</p>
+          {!isStreetFood && <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Se il totale non è indicato, il conto viene registrato come interamente saldato.</p>}
         </div>
-        <div>
-          <label htmlFor="restaurant-total-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Costo totale / previsto (facoltativo)</label>
-          <CurrencyAmountInput id="restaurant-total-amount" value={!BUDGET_OPTIONS.includes(budget) ? budget : ''} onValueChange={value => { setBudget(value); setMoneyTouched(true); }} placeholder="es. 40,00" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta costo ristorante" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
-        </div>
-        {!/\d/.test(budget) && !paidAmount && <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-500 dark:text-slate-400">Fascia indicativa:</span>
-          {BUDGET_OPTIONS.map(opt => <button key={opt} type="button" onClick={() => { setBudget(budget === opt ? '' : opt); setMoneyTouched(true); }} className={`min-h-10 rounded-xl border px-3 text-xs font-bold ${budget === opt ? 'bg-[#172033] text-white border-[#172033]' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'}`}>{opt}</button>)}
-        </div>}
-        <label className="flex items-center gap-2 border-t border-slate-200 pt-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200">
-          <input type="checkbox" checked={status === 'saldato'} onChange={event => {
-            const checked = event.target.checked;
-            setMoneyTouched(true); setStatus(checked ? 'saldato' : 'da_saldare');
-            if (checked && /\d/.test(budget)) setPaidAmount(budget);
-            if (!checked && paidAmount === budget) setPaidAmount('');
-          }} className="h-4 w-4 accent-emerald-600" />
-          Saldato interamente
-        </label>
+        {isStreetFood ? (
+          <CardBackSection title="Costo previsto e saldo" icon={Wallet} tone="finance" collapsible
+            status={status === 'saldato' ? 'Saldato' : budget.trim() ? 'Dati presenti' : undefined}
+            testId="street-food-cost-details">
+            {costDetails}
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Se non indichi un totale, l’importo pagato vale come saldo.</p>
+          </CardBackSection>
+        ) : costDetails}
       </CardBackSection>
-      <CardBackSection title="Contatti e menu" icon={Phone} collapsible status={telefono.trim() || linkPrenotazione.trim() ? "Presenti" : undefined} testId="restaurant-contacts-section">
+      <CardBackSection title={isStreetFood ? "Contatti e prenotazione" : "Contatti e menu"} icon={Phone} collapsible status={telefono.trim() || linkPrenotazione.trim() ? "Presenti" : undefined} testId="restaurant-contacts-section">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -425,7 +447,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Link Menu / Web
+            {isStreetFood ? "Link menu o prenotazione (facoltativo)" : "Link Menu / Web"}
           </label>
           <input
             type="url"

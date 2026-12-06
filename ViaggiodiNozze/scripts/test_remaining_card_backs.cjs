@@ -119,8 +119,9 @@ async function run() {
     const tappa={...common,id:'test-tappa',titolo:'Tappa sintetica',sottocategoria:'Punto d’interesse',orario:'09:15',openingHours:{status:'manual',accessType:'outdoor'},linkedDocumentId:'private-synthetic-doc',bookingCode:'SYNTH-01'};
     const spot={...common,timeStatus:'indicativo',id:'test-spot',titolo:'Spot sintetico',sottocategoria:'Sosta fotografica',orario:'10:15',photoSubject:'Soggetto di prova',attachments:[attachment]};
     const restaurant={...common,id:'test-restaurant',nome:'Ristorante sintetico',sottocategoria:'Pranzo',orario:'13:15',budget:'24 EUR',depositPaid:'12 EUR',originalCurrency:'NZD',originalCost:42,attachments:[attachment],telefono:'+3906123',linkPrenotazione:'https://example.com/menu'};
+    const street={...restaurant,id:'test-street',nome:'Street Food sintetico',sottocategoria:'Street Food',orario:'12:15',timeStatus:'indicativo'};
     const shopping={...common,id:'test-shopping',nome:'Shopping sintetico',sottocategoria:'Shopping',orario:'14:15',scopo:'Lista sintetica',budget:'50 EUR',link:'https://example.com/negozio'};
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant],shopping:[shopping],alloggi:[],trasporti:[]};
+    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -244,6 +245,42 @@ async function run() {
       check(saved);
       console.log('PASS '+rootId+' (mobile, offline fixtures and draft retention)');
     }
+    await page.locator('h3:visible').filter({hasText:street.nome}).first().click();
+    const food=page.getByTestId('ristorante-back-layout');
+    const foodPlan=food.getByTestId('restaurant-booking-section');
+    const foodMoney=food.getByTestId('restaurant-economic-section');
+    const foodDetails=food.getByTestId('street-food-cost-details');
+    const foodContacts=food.getByTestId('restaurant-contacts-section');
+    await food.getByText('Sosta Street Food',{exact:true}).waitFor();
+    assert.equal(await food.getByLabel('Giorno Street Food').inputValue(),date);
+    assert.equal(await food.getByLabel('Orario Street Food').inputValue(),'12:15');
+    assert.equal(await foodPlan.getByTestId('restaurant-location-section').isVisible(),true);
+    assert.equal(await foodMoney.getByLabel('Quanto hai pagato').isVisible(),true);
+    assert.equal(await foodDetails.getAttribute('open'),null);
+    assert.equal(await foodContacts.getAttribute('open'),null);
+    assert.equal(await food.getByText('Data Prenotazione *',{exact:true}).count(),0);
+    assert.equal(await foodMoney.getByLabel('Costo totale / previsto (facoltativo)').isVisible(),false);
+    const compactHeight=await food.evaluate(el=>el.scrollHeight);
+    await food.getByRole('button',{name:'Pranzo',exact:true}).click();
+    assert.equal(await food.getByText('Data Prenotazione *',{exact:true}).isVisible(),true);
+    assert.equal(await foodMoney.getByLabel('Costo totale / previsto (facoltativo)').isVisible(),true);
+    assert.ok(await food.evaluate(el=>el.scrollHeight)>compactHeight,'retro Street Food più corto del retro Pranzo');
+    await food.getByRole('button',{name:'Street Food',exact:true}).click();
+    await foodContacts.locator('summary').click();
+    assert.equal(await foodContacts.locator('input[type=tel]').inputValue(),street.telefono);
+    assert.equal(await foodContacts.locator('input[type=url]').inputValue(),street.linkPrenotazione);
+    await foodContacts.locator('summary').click();
+    await foodDetails.locator('summary').click();
+    assert.equal(await foodMoney.getByLabel('Costo totale / previsto (facoltativo)').isVisible(),true);
+    await foodDetails.locator('summary').click();
+    assert.ok(await food.evaluate(el=>el.scrollWidth-el.clientWidth)<=1,'Street Food senza overflow orizzontale');
+    await food.getByTestId('itinerary-form-save').click();
+    await food.waitFor({state:'hidden',timeout:20000});
+    const savedStreet=await readCardFromDb(page,DB_NAME,'ristoranti',street.id);
+    for(const name of ['data','orario','timeStatus','indirizzo','sottocategoria','telefono','linkPrenotazione','budget','depositPaid','originalCurrency','originalCost','attachments']){
+      assert.deepEqual(savedStreet[name],street[name],`Street Food: ${name} preservato`);
+    }
+    console.log('PASS Street Food: luogo/orario/spesa, dettagli chiusi e dati conservati');
     const card = page.locator('.hounigo-ds-cat-tappa').filter({ has: page.getByRole('heading', { name: spot.titolo }) });
     const badge = card.getByTestId('confirm-card-time');
     const before = await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
