@@ -100,6 +100,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_startup.cjs
 
+      - name: Test - Percorso indicativo della Mappa al tocco
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_map_stage_trail.cjs
+
       - name: Test - Schermata LIVE e area di scorrimento su iPhone
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_phone_viewport.cjs

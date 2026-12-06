@@ -1,0 +1,25 @@
+.hounigo-stage-trail-guide {
+  animation: hounigo-stage-guide-in 130ms ease-out 350ms backwards;
+}
+
+.hounigo-stage-trail-ink {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: hounigo-stage-trail-draw 520ms cubic-bezier(.25,.65,.3,1) both;
+}
+
+@keyframes hounigo-stage-guide-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes hounigo-stage-trail-draw {
+  0% { stroke-dashoffset: 1; opacity: 1; }
+  76% { stroke-dashoffset: 0; opacity: 1; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hounigo-stage-trail-guide { animation: none; }
+  .hounigo-stage-trail-ink { animation: none; opacity: 0; }
+}

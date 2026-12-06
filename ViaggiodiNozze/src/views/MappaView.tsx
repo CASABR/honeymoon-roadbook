@@ -7,7 +7,8 @@ import L from 'leaflet';
 import { storageService } from '../storage/storageService';
 import { lookupKnownCoordinate } from '../services/routingService';
 import type { Coordinate } from '../types';
-import { formatDateIT } from '../utils/tripDates';
+import { formatDateIT, normalizeDateToISO } from '../utils/tripDates';
+import MapStageTrail, { type StageTrailPoints } from '../components/common/MapStageTrail';
 import { getTripConfig } from '../utils/tripConfig';
 
 export type POICategory = 'tappa' | 'alloggio' | 'attivita' | 'ristorante';
@@ -21,6 +22,48 @@ export interface MapMarkerData {
   time?: string;
   details?: string;
   originalItem?: any;
+}
+
+interface StageTrailSelection {
+  id: number;
+  targetId: string;
+  points: StageTrailPoints;
+}
+
+function clockMinutes(time?: string) {
+  const match = /^(\d{1,2}):([0-5]\d)$/.exec(time?.trim() || '');
+  if (!match || Number(match[1]) > 23) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function getStageTrail(target: MapMarkerData, markers: MapMarkerData[]): StageTrailPoints | null {
+  const day = normalizeDateToISO(target.date);
+  const targetTime = clockMinutes(target.time);
+  if (target.type !== 'tappa' || !day || targetTime === null) return null;
+
+  let previous: MapMarkerData | undefined;
+  let previousTime = -1;
+  let ambiguous = false;
+  for (const candidate of markers) {
+    if (candidate.type !== 'tappa' || candidate.id === target.id || normalizeDateToISO(candidate.date) !== day) continue;
+    const time = clockMinutes(candidate.time);
+    if (time === null || time >= targetTime || time < previousTime) continue;
+    if (time === previousTime) {
+      ambiguous = true;
+      continue;
+    }
+    previousTime = time;
+    previous = candidate;
+    ambiguous = false;
+  }
+  if (!previous || ambiguous) return null;
+
+  const start = previous.coord;
+  const end = target.coord;
+  if (![start.lat, end.lat, start.lng, end.lng].every(Number.isFinite)) return null;
+  const longitudeDelta = ((start.lng - end.lng + 540) % 360) - 180;
+  if (start.lat === end.lat && longitudeDelta === 0) return null;
+  return [[start.lat, end.lng + longitudeDelta], [end.lat, end.lng]];
 }
 
 // Configurazione grafica e icone SVG inline per categoria
@@ -141,11 +184,13 @@ function createUserLocationIcon() {
 function MapController({
   markers,
   selectedMarker,
+  stageTrail,
   userLocation,
   shouldFlyToUser
 }: {
   markers: MapMarkerData[];
   selectedMarker: MapMarkerData | null;
+  stageTrail: StageTrailSelection | null;
   userLocation: Coordinate | null;
   shouldFlyToUser: boolean;
 }) {
@@ -178,11 +223,15 @@ function MapController({
     if (selectedMarker) {
       userManuallyMovedRef.current = false;
       userCenteringActiveRef.current = false;
-      map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), {
-        animate: true
-      });
+      if (stageTrail) {
+        map.fitBounds(L.latLngBounds(stageTrail.points), { padding: [40, 65], maxZoom: 15, animate: false });
+      } else {
+        map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), {
+          animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        });
+      }
     }
-  }, [selectedMarker, map]);
+  }, [selectedMarker, stageTrail, map]);
 
   // Adatta i bordi iniziali una sola volta all'avvio solo se non stiamo già centrando sulla posizione utente
   useEffect(() => {
@@ -211,6 +260,8 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<POICategory | 'all'>('all');
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
+  const [stageTrail, setStageTrail] = useState<StageTrailSelection | null>(null);
+  const stageTrailSequence = useRef(0);
 
   // Stato Geolocalizzazione "Dove sono io"
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
@@ -274,6 +325,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   }, [GPS_PREF_KEY, showToast]);
 
   const handleLocateMe = () => {
+    setStageTrail(null);
     requestPosition(true);
   };
 
@@ -407,12 +459,17 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     return [45.4642, 9.1900]; // Milano
   }, [filteredMarkers, selectedMarker]);
 
-  const handleSelectMarker = (marker: MapMarkerData) => {
+  const activeStageTrail = stageTrail?.targetId === selectedMarker?.id ? stageTrail : null;
+
+  const handleSelectMarker = (marker: MapMarkerData, openPopup = true) => {
     setSelectedMarkerId(marker.id);
-    const mRef = markerRefs.current[marker.id];
-    if (mRef) {
-      mRef.openPopup();
-    }
+    const points = getStageTrail(marker, markers);
+    setStageTrail(points ? { id: ++stageTrailSequence.current, targetId: marker.id, points } : null);
+    if (openPopup) markerRefs.current[marker.id]?.openPopup();
+  };
+  const handleCategoryChange = (category: POICategory | 'all') => {
+    setStageTrail(null);
+    setSelectedCategory(category);
   };
 
   return (
@@ -435,7 +492,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
           <button
             type="button"
-            onClick={() => setSelectedCategory('all')}
+            onClick={() => handleCategoryChange('all')}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
               selectedCategory === 'all'
                 ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-xs'
@@ -452,7 +509,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               <button
                 key={catKey}
                 type="button"
-                onClick={() => setSelectedCategory(catKey)}
+                onClick={() => handleCategoryChange(catKey)}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border flex items-center gap-1.5 ${
                   isSelected
                     ? `${meta.badgeBg} ${meta.badgeText} ${meta.badgeBorder} shadow-xs font-bold ring-1 ring-current`
@@ -519,9 +576,12 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
             <MapController
               markers={filteredMarkers}
               selectedMarker={selectedMarker}
+              stageTrail={activeStageTrail}
               userLocation={userLocation}
               shouldFlyToUser={shouldFlyToUser}
             />
+
+            {activeStageTrail && <MapStageTrail key={activeStageTrail.id} points={activeStageTrail.points} />}
 
             {/* Marker Posizione Attuale Utente (Pallino Blu Pulsante) */}
             {userLocation && (
@@ -549,14 +609,13 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
                 <Marker
                   key={m.id}
                   position={[m.coord.lat, m.coord.lng]}
+                  title={m.title}
                   icon={createPinIcon(m.type, isSelected)}
                   ref={(ref) => {
                     markerRefs.current[m.id] = ref;
                   }}
                   eventHandlers={{
-                    click: () => {
-                      setSelectedMarkerId(m.id);
-                    }
+                    click: () => handleSelectMarker(m, false)
                   }}
                 >
                   <Popup className="custom-leaflet-popup">
@@ -606,6 +665,12 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
                 : `Ultima nota (${Math.max(1, Math.round((Date.now() - (locationTimestamp || Date.now())) / 60000))} min fa)`}
             </span>
           </div>
+        )}
+
+        {activeStageTrail && (
+          <span className="pointer-events-none absolute bottom-6 left-3 z-[400] rounded-full border border-orange-200 bg-white/95 px-2.5 py-1 text-[10px] font-bold text-[#9b332c] shadow-sm dark:border-orange-800 dark:bg-slate-900 dark:text-orange-200">
+            Linea indicativa
+          </span>
         )}
 
         {/* Pulsante Flottante "Torna alla mia posizione" */}
