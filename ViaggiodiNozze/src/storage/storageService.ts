@@ -1136,6 +1136,38 @@ class StorageService {
     }
   }
 
+  /** Changes only the indicative hour of an existing card, including while offline. */
+  async rescheduleTappaTime(displayed: Tappa, time: string): Promise<Tappa> {
+    assertCanMutate('tappe');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('Scegli un orario valido.');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+          this.isTombstoneActiveSync('tappe', displayed.id)) return false;
+      try { assertCanMutate('tappe'); return true; } catch { return false; }
+    };
+    const previous = await idbGetForTrip<Tappa>(tripId, STORES.TAPPE, displayed.id);
+    if (!mayContinue() || !previous || previous.createdAt !== displayed.createdAt ||
+        (previous.data || previous.date) !== (displayed.data || displayed.date) ||
+        (previous.orario || previous.time) !== (displayed.orario || displayed.time) ||
+        previous.timeStatus !== displayed.timeStatus || previous.timeStatus === 'confermato' ||
+        !(previous.orario || previous.time)) {
+      throw new Error('La tappa o l’orario è cambiato. Chiudi e riapri la card.');
+    }
+    if ((previous.orario || previous.time) === time) return previous;
+    const revision = computeMonotonicUpdatedAt(previous);
+    const updated: Tappa = { ...previous, orario: time, time, timeStatus: 'indicativo', ...revision };
+    if (!await this.validateSaveAgainstTombstone('tappe', updated.id, updated.createdAt)) {
+      throw new Error('La tappa non è più disponibile.');
+    }
+    await idbPutExistingAtRevision(tripId, STORES.TAPPE, previous, updated, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.memoryCache.delete(STORES.TAPPE);
+    notifyDataChanged('tappe', 'save', updated);
+    return updated;
+  }
+
   async deleteTappa(id: string): Promise<void> {
     assertCanMutate('tappe');
     this.memoryCache.delete(STORES.TAPPE);
