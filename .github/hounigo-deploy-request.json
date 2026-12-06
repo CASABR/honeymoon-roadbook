@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0e134a93031323d1a67ab99d3fa0ccfc41747dce",
+  "ref": "cc04adbd203e9a9c36692dd2330a0f54e543530f",
   "confirm": "CONFERMA",
-  "requestId": "restaurant-simple-0e134a93-20261206",
+  "requestId": "live-fast-20261206-cc04adbd",
   "requestedBy": "CASABR",
-  "note": "PR 87; CI 47715748866 passed; two simulated iPhone sizes and legacy Budget behavior verified. User authorized automatic deploy."
+  "note": "PR 88; CI 47716243312 passed; all guest links, regular logo, deferred search, and PWA offline ferry PDF verified. Approved by Nunzio."
 }
