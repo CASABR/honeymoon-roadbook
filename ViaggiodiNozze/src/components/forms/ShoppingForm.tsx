@@ -458,6 +458,69 @@ export default function ShoppingForm({
     }
   };
 
+  const isFuel = sottocategoria === 'Carburante';
+  const scopeField = (
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            {isFuel ? "Promemoria rifornimento" : "Scopo / Titolo breve"}
+          </label>
+          <input
+            type="text"
+            placeholder="es. Souvenir, Rifornimento, Spesa..."
+            value={scopo}
+            onChange={(e) => updateDraftFields({ scopo: e.target.value })}
+            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
+          />
+        </div>
+  );
+  const addressField = (
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            {isFuel ? "Indirizzo o link Maps" : "Indirizzo / Città o Link Maps"}
+          </label>
+          <input
+            type="text"
+            placeholder="es. The Rocks, Sydney o link Google Maps"
+            value={indirizzo}
+            onChange={(e) => {
+              updateDraftFields({ indirizzo: e.target.value });
+              setCoordinate(undefined);
+            }}
+            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
+          />
+        </div>
+  );
+  const budgetField = (
+          <div>
+            <label htmlFor={isFuel ? "shopping-fuel-budget" : undefined} className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              {isFuel ? "Costo previsto" : "Budget indicativo e valuta"}
+            </label>
+            <CurrencyAmountInput
+              id={isFuel ? "shopping-fuel-budget" : undefined}
+              type="text"
+              placeholder="es. 100"
+              value={budget}
+              onValueChange={(value) => updateDraftFields({ budget: value })}
+              className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
+            uncertain={Boolean((initialData as { currencyUncertain?: boolean } | null | undefined)?.currencyUncertain)} currencyLabel={isFuel ? "Valuta costo carburante" : "Valuta budget"} />
+          </div>
+  );
+  const linkField = (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              Link / Sito Web
+            </label>
+            <input
+              type="url"
+              placeholder="https://..."
+              value={link}
+              onChange={(e) => updateDraftFields({ link: e.target.value })}
+              className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
+            />
+          </div>
+  );
+  const notesPresent = noteCopilota.trim() || (isFuel && (scopo.trim() || link.trim()));
+
   return (
     <div className="space-y-4">
       {/* Box AI Concierge */}
@@ -572,7 +635,7 @@ export default function ShoppingForm({
           </div>
         )}
 
-        <CardBackSection title="Negozio e acquisti" icon={ShoppingBag} tone="itinerary" testId="shopping-purpose-section">
+        <CardBackSection title={isFuel ? "Rifornimento" : "Negozio e acquisti"} icon={isFuel ? MapPin : ShoppingBag} tone="itinerary" testId="shopping-purpose-section">
         <div>
           <PlaceAutocompleteInput
             value={nome}
@@ -586,25 +649,18 @@ export default function ShoppingForm({
               updateDraftFields(patch);
               setCoordinate(place.coordinate);
             }}
-            label="Negozio / Centro Commerciale / Mercato *"
-            placeholder="es. Queenstown Mall, Harrods, Conad..."
+            label={isFuel ? "Distributore *" : "Negozio / Centro Commerciale / Mercato *"}
+            placeholder={isFuel ? "es. Distributore sulla statale" : "es. Queenstown Mall, Harrods, Conad..."}
             required
           />
         </div>
         
-        {/* Scopo (Cosa comprare brevemente) */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Scopo / Titolo breve
-          </label>
-          <input
-            type="text"
-            placeholder="es. Souvenir, Rifornimento, Spesa..."
-            value={scopo}
-            onChange={(e) => updateDraftFields({ scopo: e.target.value })}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
-          />
-        </div>
+        {isFuel ? (
+          <>
+            {addressField}
+            {budgetField}
+          </>
+        ) : scopeField}
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Sottocategoria
@@ -627,7 +683,9 @@ export default function ShoppingForm({
           </div>
         </div>
         </CardBackSection>
-        <CardBackSection title="Quando e dove" icon={MapPin} tone="itinerary" testId="shopping-visit-section">
+        <CardBackSection title={isFuel ? "Giorno e ora" : "Quando e dove"} icon={MapPin} tone="itinerary"
+          collapsible={isFuel} status={isFuel && (orario || data) ? orario || "Giorno impostato" : undefined}
+          testId="shopping-visit-section">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -635,6 +693,7 @@ export default function ShoppingForm({
             </label>
             <input
               type="date"
+              aria-label={isFuel ? "Giorno del rifornimento" : undefined}
               value={data}
               onChange={(e) => updateDraftFields({ data: e.target.value })}
               className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors"
@@ -670,59 +729,31 @@ export default function ShoppingForm({
                 </button>
               </div>
             </div>
-            <TimePickerInput value={orario} onChange={(val) => updateDraftFields({ orario: val })} ariaLabel="Orario shopping" />
+            <TimePickerInput value={orario} onChange={(val) => updateDraftFields({ orario: val })} ariaLabel={isFuel ? "Orario del rifornimento" : "Orario shopping"} />
           </div>
         </div>
 
-        {/* Indirizzo / Città / Link Maps */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Indirizzo / Città o Link Maps
-          </label>
-          <input
-            type="text"
-            placeholder="es. The Rocks, Sydney o link Google Maps"
-            value={indirizzo}
-            onChange={(e) => {
-              updateDraftFields({ indirizzo: e.target.value });
-              setCoordinate(undefined);
-            }}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
-          />
-        </div>
+        {!isFuel && addressField}
         </CardBackSection>
-        <CardBackSection title="Budget e sito" icon={Wallet} tone="finance" collapsible status={budget.trim() || link.trim() ? "Presenti" : undefined} testId="shopping-finance-section">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Budget indicativo e valuta
-            </label>
-            <CurrencyAmountInput
-              type="text"
-              placeholder="es. 100"
-              value={budget}
-              onValueChange={(value) => updateDraftFields({ budget: value })}
-              className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
-            uncertain={Boolean((initialData as { currencyUncertain?: boolean } | null | undefined)?.currencyUncertain)} currencyLabel="Valuta budget" />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Link / Sito Web
-            </label>
-            <input
-              type="url"
-              placeholder="https://..."
-              value={link}
-              onChange={(e) => updateDraftFields({ link: e.target.value })}
-              className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
-            />
-          </div>
-        </div>
-        </CardBackSection>
-        <CardBackSection title="Lista acquisti e note" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim() ? "Presenti" : undefined} testId="shopping-notes-section">
+        {!isFuel && (
+          <CardBackSection title="Budget e sito" icon={Wallet} tone="finance" collapsible status={budget.trim() || link.trim() ? "Presenti" : undefined} testId="shopping-finance-section">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {budgetField}
+              {linkField}
+            </div>
+          </CardBackSection>
+        )}
+        <CardBackSection title={isFuel ? "Link, lista e note" : "Lista acquisti e note"} icon={MessageSquare} tone="notes" collapsible
+          status={notesPresent ? "Presenti" : undefined} testId="shopping-notes-section">
+          {isFuel && (
+            <>
+              {scopeField}
+              {linkField}
+            </>
+          )}
           <textarea aria-label="Note Copilota"
             rows={3}
-            placeholder="es. Miele di Manuka, maglione in lana merino, artigianato locale Maori, souvenir per famiglia..."
+            placeholder={isFuel ? "es. Verificare gli orari del distributore" : "es. Miele di Manuka, maglione in lana merino, artigianato locale Maori, souvenir per famiglia..."}
             value={noteCopilota}
             onChange={(e) => {
               const val = e.target.value;

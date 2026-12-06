@@ -121,7 +121,8 @@ async function run() {
     const restaurant={...common,id:'test-restaurant',nome:'Ristorante sintetico',sottocategoria:'Pranzo',orario:'13:15',budget:'24 EUR',depositPaid:'12 EUR',originalCurrency:'NZD',originalCost:42,attachments:[attachment],telefono:'+3906123',linkPrenotazione:'https://example.com/menu'};
     const street={...restaurant,id:'test-street',nome:'Street Food sintetico',sottocategoria:'Street Food',orario:'12:15',timeStatus:'indicativo'};
     const shopping={...common,id:'test-shopping',nome:'Shopping sintetico',sottocategoria:'Shopping',orario:'14:15',scopo:'Lista sintetica',budget:'50 EUR',link:'https://example.com/negozio'};
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping],alloggi:[],trasporti:[]};
+    const fuel={...shopping,id:'test-fuel',nome:'Distributore sintetico',sottocategoria:'Carburante',scopo:'Rifornimento sintetico',orario:'14:45',link:'https://example.com/distributore',attachments:[attachment]};
+    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -149,6 +150,7 @@ async function run() {
 
 
 
+    let shoppingBackHeight=0;
     for(const [fixture,storeName,rootId,primaryIds,notesId,check] of [
       [tappa,'tappe','tappa-back-layout',['tappa-schedule','tappa-location'],'tappa-notes', saved=>{
         assert.deepEqual(saved.openingHours,tappa.openingHours);
@@ -184,6 +186,7 @@ async function run() {
         assert.equal(await form.getByRole('combobox',{name:'Categoria tappa'}).inputValue(),fixture.sottocategoria);
       }
       for(const id of primaryIds) assert.equal(await form.getByTestId(id).isVisible(),true,id);
+      if (rootId === 'shopping-back-layout') shoppingBackHeight=await form.evaluate(el=>el.scrollHeight);
       if (rootId === 'spot-back-layout') {
         const photos=form.getByTestId('spot-attachments');
         const summary=photos.locator('summary');
@@ -281,6 +284,37 @@ async function run() {
       assert.deepEqual(savedStreet[name],street[name],`Street Food: ${name} preservato`);
     }
     console.log('PASS Street Food: luogo/orario/spesa, dettagli chiusi e dati conservati');
+    await page.locator('h3:visible').filter({hasText:fuel.nome}).first().click();
+    const fuelForm=page.getByTestId('shopping-back-layout');
+    const fuelMain=fuelForm.getByTestId('shopping-purpose-section');
+    const fuelSchedule=fuelForm.getByTestId('shopping-visit-section');
+    const fuelDetails=fuelForm.getByTestId('shopping-notes-section');
+    await fuelMain.getByText('Rifornimento',{exact:true}).waitFor();
+    assert.equal(await fuelMain.getByPlaceholder('es. Distributore sulla statale').inputValue(),fuel.nome);
+    assert.equal(await fuelMain.getByPlaceholder('es. The Rocks, Sydney o link Google Maps').inputValue(),fuel.indirizzo);
+    assert.match(await fuelMain.getByLabel('Costo previsto',{exact:true}).inputValue(),/50/);
+    assert.equal(await fuelSchedule.getAttribute('open'),null);
+    assert.equal(await fuelDetails.getAttribute('open'),null);
+    assert.equal(await fuelForm.getByTestId('shopping-finance-section').count(),0);
+    assert.ok(await fuelForm.evaluate(el=>el.scrollHeight)<shoppingBackHeight,'retro Carburante più corto del retro Shopping');
+    assert.equal(await fuelDetails.locator('input[type=url]').isVisible(),false);
+    await fuelSchedule.locator('summary').click();
+    assert.equal(await fuelSchedule.getByLabel('Giorno del rifornimento').inputValue(),date);
+    assert.equal(await fuelSchedule.getByLabel('Orario del rifornimento').inputValue(),fuel.orario);
+    await fuelSchedule.locator('summary').click();
+    await fuelDetails.locator('summary').click();
+    assert.equal(await fuelDetails.locator('input[type=url]').inputValue(),fuel.link);
+    assert.equal(await fuelDetails.getByPlaceholder('es. Souvenir, Rifornimento, Spesa...').inputValue(),fuel.scopo);
+    await fuelDetails.locator('summary').click();
+    assert.ok(await fuelForm.evaluate(el=>el.scrollWidth-el.clientWidth)<=1,'Carburante senza overflow orizzontale');
+    await fuelForm.getByTestId('itinerary-form-save').click();
+    await fuelForm.waitFor({state:'hidden',timeout:20000});
+    const savedFuel=await readCardFromDb(page,DB_NAME,'shopping',fuel.id);
+    for(const name of ['nome','data','orario','timeStatus','indirizzo','sottocategoria','link','scopo','attachments','noteCopilota']){
+      assert.deepEqual(savedFuel[name],fuel[name],`Carburante: ${name} preservato`);
+    }
+    assert.match(String(savedFuel.budget),/50/);
+    console.log('PASS Carburante: distributore e costo in vista, dettagli chiusi e dati conservati');
     const card = page.locator('.hounigo-ds-cat-tappa').filter({ has: page.getByRole('heading', { name: spot.titolo }) });
     const badge = card.getByTestId('confirm-card-time');
     const before = await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
