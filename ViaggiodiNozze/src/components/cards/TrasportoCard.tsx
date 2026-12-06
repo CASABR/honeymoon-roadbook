@@ -461,8 +461,8 @@ export default function TrasportoCard({
             </div>
 
             <CardHeaderTimeBadge
-              onConfirm={canEdit && Boolean(resolvedTimeSummary) && transport.timeStatus === 'indicativo' ? async () => {
-                const updated = await confirmCardTime(transport, () => storageService.getTransports(), item => storageService.saveTransport(item), item => (item.departureTime || item.arrivalTime || item.dropoffTime || ''), item => [item.departureTime,item.arrivalTime,item.dropoffTime].join('|'));
+              onToggleStatus={canEdit && Boolean(resolvedTimeSummary) && (transport.timeStatus === 'indicativo' || transport.timeStatus === 'confermato') ? async target => {
+                const updated = await confirmCardTime(transport, () => storageService.getTransports(), item => storageService.saveTransport(item), item => (item.departureTime || item.arrivalTime || item.dropoffTime || ''), item => [item.departureTime,item.arrivalTime,item.dropoffTime].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
               } : undefined}

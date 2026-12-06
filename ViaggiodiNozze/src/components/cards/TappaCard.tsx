@@ -111,7 +111,7 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
       });
 
   const headerTimeSummary = orario
-    ? `Ore ${orario}${isConfirmed ? ' · Confermato' : ' · indicativo'}`
+    ? `Ore ${orario}`
     : (!isCompact && tappa.data ? formatDateIT(tappa.data) : '');
 
   const closeQuickTime = () => {
@@ -172,8 +172,8 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
               setTimeError('');
               setQuickTime({ displayed: tappa, value: orario, tripId: getActiveTripId(), uid: auth.currentUser?.uid });
             } : undefined}
-              onConfirm={canEdit && Boolean(orario) && !isConfirmed ? async () => {
-                const updated = await confirmCardTime(tappa, () => storageService.getTappe(), item => storageService.saveTappa(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+              onToggleStatus={canEdit && Boolean(orario) ? async target => {
+                const updated = await confirmCardTime(tappa, () => storageService.getTappe(), item => storageService.saveTappa(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'tappe', data: updated } }));
               } : undefined}

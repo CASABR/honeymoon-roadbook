@@ -91,7 +91,12 @@ async function run() {
     assert.equal(timeWrite.cost,'42 EUR');
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[{...latestTime,time:'10:00'}],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
     await assert.rejects(()=>confirmCardTime(beforeTime,async()=>[],async()=>{throw new Error('unexpected write')},item=>item.time,item=>item.time),/Orario cambiato/);
-    console.log('✓ [PASS] Confirm displayed card time without overwriting latest data or recreating a removed card');
+    const reversed = await confirmCardTime(timeResult,async()=>[{...timeResult,notes:'edited again'}],async item=>{timeWrite=item;},item=>item.time,item=>item.time,'indicativo');
+    assert.equal(reversed.timeStatus,'indicativo');
+    assert.equal(timeWrite.notes,'edited again');
+    assert.equal(timeWrite.time,'09:30');
+    await confirmCardTime(timeResult,async()=>[reversed],async()=>assert.fail('Retry would repeat the write'),item=>item.time,item=>item.time,'indicativo');
+    console.log('✓ [PASS] Confirm and reverse displayed card time without overwriting latest data or recreating a removed card');
     const { isSharedItineraryCard, isExplicitSharedCard, sharedCardText, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryUpdates, unifiedDiaryEntries, sharedItineraryPostId, nextSharedCardPostId, resolveSharedCardChain, matchesLegacySharedCard, MAX_SHARED_CARD_CAPTION, livePhotoCaptionText, explicitLivePhotoCaption, sharedCardPhotoText, MAX_LIVE_PHOTO_CAPTION } = await vite.ssrLoadModule('/src/utils/liveSharedCards.ts');
     const oldShare = {id:'museum',title:'Iniziata attività: Museo del 900',text:'Aggiornamento dal diario di viaggio'};
     const futureShare = {id:'future',title:'Escursione',text:sharedCardText('2026-12-03')};

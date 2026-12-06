@@ -221,11 +221,10 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
   const headerIcon = isTrekking ? '△' : isPhotoSpot ? '📸' : '📌';
 
   const isConfirmed = Boolean(displayTime) && activity.timeStatus === 'confermato';
-  const timeStatusSuffix = isConfirmed ? ' · Confermato' : ' · indicativo';
   const headerTimeSummary = hasDistinctMeetingTime
-    ? `${meetingTime} → ${startTime}${timeStatusSuffix}`
+    ? `${meetingTime} → ${startTime}`
     : displayTime
-    ? `Ore ${displayTime}${timeStatusSuffix}`
+    ? `Ore ${displayTime}`
     : '';
 
   return (
@@ -260,8 +259,8 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
             </div>
 
             <CardHeaderTimeBadge
-              onConfirm={canEdit && Boolean(displayTime) && !isConfirmed ? async () => {
-                const updated = await confirmCardTime(activity, () => storageService.getActivities(), item => storageService.saveActivity(item), item => (item.orarioInizio || item.time || item.orarioRitrovo || ''), item => [item.orarioInizio,item.time,item.orarioRitrovo].join('|'));
+              onToggleStatus={canEdit && Boolean(displayTime) ? async target => {
+                const updated = await confirmCardTime(activity, () => storageService.getActivities(), item => storageService.saveActivity(item), item => (item.orarioInizio || item.time || item.orarioRitrovo || ''), item => [item.orarioInizio,item.time,item.orarioRitrovo].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'attivita', data: updated } }));
               } : undefined}

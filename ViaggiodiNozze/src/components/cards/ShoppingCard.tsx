@@ -84,7 +84,7 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
   const displayTime = (shopping.orario || (shopping as any).time || '').trim();
   const isConfirmed = Boolean(displayTime) && shopping.timeStatus === 'confermato';
   const headerTimeSummary = displayTime
-    ? `Ore ${displayTime}${isConfirmed ? ' · Confermato' : ' · indicativo'}`
+    ? `Ore ${displayTime}`
     : ((shopping.data || shopping.date) ? formatDateIT((shopping.data || shopping.date)!) : '');
 
   return (
@@ -109,8 +109,8 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
           </div>
 
           <CardHeaderTimeBadge
-              onConfirm={canEdit && Boolean(displayTime) && !isConfirmed ? async () => {
-                const updated = await confirmCardTime(shopping, () => storageService.getShopping(), item => storageService.saveShopping(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+              onToggleStatus={canEdit && Boolean(displayTime) ? async target => {
+                const updated = await confirmCardTime(shopping, () => storageService.getShopping(), item => storageService.saveShopping(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'shopping', data: updated } }));
               } : undefined}

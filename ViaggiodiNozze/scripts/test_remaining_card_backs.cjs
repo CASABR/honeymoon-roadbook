@@ -377,6 +377,21 @@ async function run() {
     await badge.filter({hasText:'11:41'}).tap();
     await card.locator('[data-time-status="confermato"]').waitFor();
     assert.equal(await dialog.count(),0);
+    assert.equal(await badge.getAttribute('aria-pressed'),'true');
+    assert.match(await badge.innerText(),/^Ore 11:41$/);
+    assert.match(await badge.getAttribute('class'),/hounigo-ds-time-stamp-confirmed/);
+    const confirmedRecord=await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
+    await ctx.setOffline(true);
+    await badge.tap();
+    await badge.filter({hasText:'Da confermare'}).waitFor();
+    assert.equal(await badge.getAttribute('aria-pressed'),'false');
+    const indicativeRecord=await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
+    assert.equal(indicativeRecord.timeStatus,'indicativo');
+    for(const key of ['orario','data','noteCopilota','attachments']) {
+      assert.deepEqual(indicativeRecord[key],confirmedRecord[key],`Conferma reversibile: ${key} preservato`);
+    }
+    assert.equal(await dialog.count(),0);
+    console.log('PASS orario reversibile: semplice ora rossa da confermato; secondo tap offline senza perdere dati');
     console.log('PASS cambio orario: pressione lunga, annulla, solo ora offline, conflitto e tap di conferma');
   }finally{if(browser)await browser.close();await server.close();}
 }
