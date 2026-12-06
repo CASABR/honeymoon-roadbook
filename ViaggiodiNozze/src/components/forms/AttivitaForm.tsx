@@ -14,6 +14,8 @@ import { isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_L
 import TimeZoneInput from '../common/TimeZoneInput';
 import TappaForm from './TappaForm';
 import FormActionButtons from './FormActionButtons';
+import CardBackSection from './CardBackSection';
+import { CalendarDays, Wallet, Ticket, MapPin, Mountain, Camera, MessageSquare, Settings2, Footprints } from 'lucide-react';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import TimePickerInput from '../common/TimePickerInput';
 import OpeningHoursFields from '../common/OpeningHoursFields';
@@ -182,6 +184,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       setTitle(initialData.title);
       const dateVal = initialData.date || (initialData as any).data || (initialData.dayId.startsWith('day_') ? initialData.dayId.replace('day_', '') : '');
       setCustomDate(dateVal);
+      setEndDate(initialData.endDate || '');
       setOrarioRitrovo(initialData.orarioRitrovo || '');
       setOrarioInizio(initialData.orarioInizio || initialData.time || (initialData as any).orario || initialData.orarioRitrovo || '');
       setTimeStatus(initialData.timeStatus || 'indicativo');
@@ -419,15 +422,15 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       elevationGainM: trekking && parsedElevation && parsedElevation > 0 ? parsedElevation : initialData?.elevationGainM,
       hikingDurationMinutes: trekking && totalHikingMinutes > 0 ? totalHikingMinutes : initialData?.hikingDurationMinutes,
       routeType: trekking && routeType ? routeType : initialData?.routeType,
-      routePreview: trekking ? initialData?.routePreview : undefined,
+      routePreview: initialData?.routePreview,
       currency: normMeta.originalCurrency ? 'EUR' : (trekking && cost.trim() ? currency : initialData?.currency),
       difficulty: trekking && difficulty.trim() ? difficulty.trim() : initialData?.difficulty,
       lightWindow: photoSpot ? lightWindow : initialData?.lightWindow,
       photoSubject: photoSpot && photoSubject.trim() ? photoSubject.trim() : initialData?.photoSubject,
       address: address.trim() || undefined,
       googleMapsUrl: googleMapsUrl.trim() || undefined,
-      originLocation: isRoute ? (originLocation.trim() || undefined) : undefined,
-      destinationLocation: isRoute ? (destinationLocation.trim() || undefined) : undefined,
+      originLocation: originLocation.trim() || undefined,
+      destinationLocation: destinationLocation.trim() || undefined,
       isRoute: Boolean(isRoute),
       location: address.trim() || title.trim(),
       coordinate: finalCoordToSave,
@@ -441,7 +444,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       noteCopilota: noteCopilota.trim() || undefined,
       notes: noteCopilota.trim() || undefined,
       copilota: Boolean(noteCopilota.trim()) || initialData?.copilota || undefined,
-      status: paymentStatus === 'saldato' ? 'prenotato' : status,
+      status,
       attachments: attachments.length > 0 ? attachments : undefined,
       platform: platform.trim() || undefined,
       openingHours
@@ -516,7 +519,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
   );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 pb-4">
+    <form onSubmit={handleSubmit} className="card-back-compact space-y-2.5 pb-4" data-testid="activity-back-layout">
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -532,48 +535,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       
 
 
-      {/* Selettore Tipologia Attività Riconcepito (Roadbook Editorial) */}
-      <div className="space-y-1.5">
-        <label className="block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Tipologia Attività
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[
-            { id: 'Trekking', label: 'Trekking', icon: '🥾', desc: 'Sentieri & dislivelli' },
-            { id: 'Spot fotografico', label: 'Spot foto', icon: '📸', desc: 'Scorci & golden hour' },
-            { id: 'Tour Guidato', label: 'Tour Guidato', icon: '🧭', desc: 'Visite organizzate' },
-            { id: 'Museo', label: 'Museo', icon: '🏛️', desc: 'Arte & mostre' },
-            { id: 'Adrenalina', label: 'Adrenalina', icon: '⚡', desc: 'Avventura & sport' },
-            { id: 'Altro', label: 'Altro', icon: '🎯', desc: 'Attività libera' }
-          ].map(cat => {
-            const isSelected = sottocategoria === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSottocategoria(isSelected ? '' : (cat.id as any))}
-                className={`flex items-center gap-2.5 p-2.5 rounded-2xl border text-left transition-all active:scale-[0.98] cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 border-[#FF6B5F] text-[#FF6B5F] dark:text-[#ff9a90] shadow-xs'
-                    : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
-                }`}
-              >
-                <span className="text-xl shrink-0" aria-hidden="true">{cat.icon}</span>
-                <div className="min-w-0">
-                  <span className={`block text-xs font-bold leading-tight truncate ${isSelected ? 'text-[#FF6B5F] dark:text-[#ff9a90]' : 'text-slate-800 dark:text-slate-100'}`}>
-                    {cat.label}
-                  </span>
-                  <span className="block text-[10px] text-slate-400 dark:text-slate-500 truncate leading-none mt-0.5">
-                    {cat.desc}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <PlaceAutocompleteInput
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,0.65fr)] items-end gap-2">
+        <div className="min-w-0"><PlaceAutocompleteInput
         value={title}
         onChange={setTitle}
         onSelectPlace={handleSelectPlace}
@@ -581,10 +544,17 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         label={isTrekking ? 'Titolo del trekking' : isPhotoSpot ? 'Titolo dello spot' : 'Titolo Attività'}
         placeholder={isTrekking ? 'es. Tongariro Alpine Crossing' : isPhotoSpot ? 'es. Belvedere sul lago' : 'es. Safari in Jeep, Hobbiton...'}
         required
-      />
+      /></div>
+        <div className="min-w-0"><label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Tipologia
+          <select aria-label="Sottocategoria attività" value={sottocategoria} onChange={event=>setSottocategoria(event.target.value as typeof sottocategoria)} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+            <option value="">Non specificata</option>
+            {sottocategoria&&!['Trekking','Spot fotografico','Tour Guidato','Museo','Adrenalina','Altro','Passeggiata','Escursione'].includes(sottocategoria)&&<option value={sottocategoria}>{sottocategoria}</option>}
+            {['Trekking','Spot fotografico','Tour Guidato','Museo','Adrenalina','Passeggiata','Altro'].map(value=><option key={value} value={value}>{value}</option>)}
+          </select></label></div>
+      </div>
 
-      {isTrekking && (
-        <div className="hounigo-panel rounded-2xl p-4 space-y-4 dark:bg-slate-800 dark:border-slate-700">
+      {isTrekking && (<>
+        <CardBackSection title="Percorso trekking" icon={Mountain} tone="itinerary" testId="activity-trekking">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-200">
               <span className="block uppercase tracking-wider mb-1.5">Data *</span>
@@ -624,21 +594,27 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             </div>
           </div>
           <label className="text-xs font-bold text-slate-700 dark:text-slate-200"><span className="block uppercase tracking-wider mb-1.5">Punto di partenza</span><input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Parcheggio, trailhead o indirizzo" className="w-full h-11 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+        </CardBackSection>
+        <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="activity-trekking-finance">
+          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Prezzo</span><CurrencyAmountInput type="number" min="0" step="0.01" inputMode="decimal" value={cost} onValueChange={(value) => setCost(value)} placeholder="Facoltativo" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" uncertain={Boolean((initialData as { currencyUncertain?: boolean } | null | undefined)?.currencyUncertain)} currencyLabel="Valuta costo" currency={isTrekking ? currency : undefined} onCurrencyChange={isTrekking ? setCurrency : undefined} /></label>
             <p className="self-center text-[11px] text-slate-500">Scegli la valuta accanto al prezzo.</p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        </CardBackSection>
+        <CardBackSection title="Traccia e difficoltà" icon={MapPin} tone="itinerary" testId="activity-trekking-trace">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Link percorso o traccia</span><input type="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Difficoltà</span><input type="text" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} placeholder="Facile, media, impegnativa…" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
           </div>
+        </CardBackSection>
+        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'}>
           <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="flex items-center gap-1.5 mb-1"><span>🧭</span> Note per il Copilota</span><textarea rows={3} value={noteCopilota} onChange={(e) => setNoteCopilota(e.target.value)} placeholder="Indicazioni utili per la guida, sentiero, attrezzatura o meteo..." className="w-full p-3 hounigo-card-subtle rounded-xl text-sm resize-none" /></label>
-          {renderPhotoField('Foto facoltativa', 'Resta negli allegati e non sostituisce una traccia GPS del percorso.')}
-        </div>
-      )}
+        </CardBackSection>
+        <CardBackSection title="Foto" icon={Camera} collapsible status={photoAttachments.length?String(photoAttachments.length):'Facoltative'}>{renderPhotoField('Foto facoltativa', 'Resta negli allegati e non sostituisce una traccia GPS del percorso.')}</CardBackSection>
+      </>)}
 
-      {isPhotoSpot && (
-        <div className="hounigo-panel rounded-2xl p-4 space-y-4 dark:bg-slate-800 dark:border-slate-700">
+      {isPhotoSpot && (<>
+        <CardBackSection title="Spot fotografico" icon={Camera} tone="itinerary" testId="activity-photo-spot">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="text-xs font-bold text-slate-700 dark:text-slate-200">
               <span className="block uppercase tracking-wider mb-1.5">Data *</span>
@@ -679,6 +655,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             <span className="block uppercase tracking-wider mb-1.5">Soggetto *</span>
             <input type="text" value={photoSubject} onChange={(e) => setPhotoSubject(e.target.value)} required placeholder="Paesaggio, skyline, aurora, ritratto…" className="w-full h-11 px-3 hounigo-card-subtle rounded-xl text-sm" />
           </label>
+        </CardBackSection>
+        <CardBackSection title="Coordinate" icon={MapPin} collapsible status={latitude&&longitude?'Presenti':'Facoltative'}>
           <div>
             <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">Coordinate facoltative</span>
             <div className="grid grid-cols-2 gap-3">
@@ -686,13 +664,16 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
               <input type="text" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setCoordinate(undefined); }} placeholder="Longitudine" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" aria-label="Longitudine" />
             </div>
           </div>
+        </CardBackSection>
+        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'}>
           <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="flex items-center gap-1.5 mb-1"><span>🧭</span> Note per il Copilota</span><textarea rows={3} value={noteCopilota} onChange={(e) => setNoteCopilota(e.target.value)} placeholder="Accesso, punto esatto, composizione, attrezzatura o meteo..." className="w-full p-3 hounigo-card-subtle rounded-xl text-sm resize-none" /></label>
-          {renderPhotoField('Aggiungi foto dello spot', 'La prima foto diventa la copertina della card.')}
-        </div>
-      )}
+        </CardBackSection>
+        <CardBackSection title="Foto dello spot" icon={Camera} tone="itinerary">{renderPhotoField('Aggiungi foto dello spot', 'La prima foto diventa la copertina della card.')}</CardBackSection>
+      </>)}
 
       {!isTrekking && !isPhotoSpot && <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <CardBackSection title={isPasseggiata?'Passeggiata':sottocategoria==='Museo'?'Visita al museo':sottocategoria==='Tour Guidato'?'Tour e ritrovo':sottocategoria==='Adrenalina'?'Avventura e ritrovo':'Programma'} icon={CalendarDays} tone="itinerary" testId="activity-program">
+      <div className="grid grid-cols-2 gap-2 [&>div]:min-w-0">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Data Inizio *
@@ -806,9 +787,11 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </div>
       </div>
 
+      </CardBackSection>
+
       {/* Dettagli specifici per Passeggiata e Tappe subordinate */}
       {isPasseggiata && (
-        <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl space-y-3">
+        <CardBackSection title="Percorso e tappe collegate" icon={Footprints} tone="itinerary" testId="activity-walk">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 uppercase tracking-wider flex items-center gap-1.5">
               <span>🚶</span> Percorso Passeggiata
@@ -917,13 +900,10 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
               )}
             </div>
           )}
-        </div>
+        </CardBackSection>
       )}
 
-      <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl space-y-3">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-          Dettaglio Economico
-        </label>
+      <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="activity-finance">
         
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -972,9 +952,10 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             />
           </div>
         </div>
-      </div>
+      </CardBackSection>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':'Facoltativi'} testId="activity-booking">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Piattaforma di prenotazione
@@ -1013,8 +994,11 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </div>
       </div>
 
-      {/* Sezione Allegati Documenti / PDF / QR Code Originali */}
-      <div className="bg-slate-50 border border-slate-200 p-4 rounded-xl space-y-3">
+      </CardBackSection>
+      </>}
+
+      {/* Documenti accessibili anche nelle sottocategorie speciali. */}
+      <CardBackSection title="Allegati offline" icon={Ticket} collapsible status={attachments.length?String(attachments.length):'Nessuno'} testId="activity-attachments">
         <div className="flex items-center justify-between">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1148,10 +1132,9 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             subtitle="Rilascia direttamente dal desktop oppure clicca per sfogliare la cartella (PDF o immagini)."
           />
         )}
-      </div>
+      </CardBackSection>
 
-      </>}
-
+      <CardBackSection title="Aperture e fuso orario" icon={Settings2} collapsible status={openingHours||timeZone?'Presenti':'Facoltativi'} testId="activity-details">
       <OpeningHoursFields value={openingHours} onChange={setOpeningHours} date={customDate} time={orarioInizio || orarioRitrovo} />
 
       <TimeZoneInput value={timeZone} onChange={setTimeZone} label="Fuso orario dell'attività" />
@@ -1161,7 +1144,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </p>
       )}
 
-      {!isTrekking && !isPhotoSpot && <div>
+      </CardBackSection>
+      {!isTrekking && !isPhotoSpot && <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'} testId="activity-notes">
         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
           <span>🧭</span> Note per il Copilota (Istruzioni, Cosa portare, Promemoria)
         </label>
@@ -1172,12 +1156,12 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           onChange={(e) => setNoteCopilota(e.target.value)}
           className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400 resize-none"
         />
-      </div>}
+      </CardBackSection>}
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
-        isSubmitting={isGeocoding || isLiveSaving}
+        isSubmitting={isGeocoding || isLiveSaving || isUploadingAttachment}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Attività'}
         submittingLabel="Salvataggio in corso..."
