@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b547306b783837a0630590bd099f4de15267421c",
+  "ref": "0e8ae0ed0ed7e4b533d68972295ef93609687926",
   "confirm": "CONFERMA",
-  "requestId": "live-diary-drafts-card-photos-b547306b-20261206",
+  "requestId": "live-iphone-viewport-0e8ae0ed-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 73; CI 47596800831 passed, exact tree verified. Synthetic permission-loss/replay, card photo recovery and historical diary pagination checks. Automatic publication approved."
+  "note": "PR 74; CI 47597445962 passed and exact tree verified. Portrait phone layout tests for organizer and guest; no data or backend changes."
 }
