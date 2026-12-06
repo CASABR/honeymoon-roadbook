@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0cb10823d7d6b69d6baf6334a85a162aebb3b016",
+  "ref": "55590904723f7ff94b480a3bbb047cd393160576",
   "confirm": "CONFERMA",
-  "requestId": "daily-budget-0cb10823-20261206",
+  "requestId": "manual-categories-55590904-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 82; CI 47604512699 passed and exact tree verified. Daily mobile scroll and standalone vs undated booking integration tests passed. Automatic deploy authorized."
+  "note": "PR 83; CI 47605077063 passed and exact tree verified. Synthetic quick add, corrected budget grouping and source-safe changes tested. Automatic deploy authorized."
 }
