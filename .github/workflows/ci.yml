@@ -131,6 +131,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_budget_free_photo_spots.cjs
 
+      - name: Test - Oggi e Domani con letture condivise e PWA offline
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_oggi_shared_schedule.cjs
+
       - name: Test - Saldo progressivo delle spese per giorno
         working-directory: ViaggiodiNozze
         run: node scripts/test_daily_paid_timeline.cjs --browser
