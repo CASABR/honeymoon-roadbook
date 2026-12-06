@@ -189,6 +189,18 @@ async function run() {
     assert.equal(await chip.inputValue(),'altro');
     await title.fill('Rifornimento');
     assert.equal(await chip.inputValue(),'carburante');
+    await page.clock.setFixedTime(new Date('2026-12-01T10:00:02Z'));
+    await title.fill('Spesa per il 4');
+    assert.equal(await chip.inputValue(),'shopping');
+    await amount.fill('19.25');
+    await expenseDate.fill('2026-12-04');
+    await save.click();
+    await dialog.waitFor({state:'hidden'});
+    list=await readExpenses(page, DB_NAME);
+    expense=list.find(row=>row.title==='Spesa per il 4');
+    assert.equal(expense.category,'shopping');
+    assert.equal(expense.amount,19.25);
+    assert.equal(expense.date,'2026-12-04');
     console.log('PASS browser: suggerimento, selezione manuale, reset e salvataggio rapido per categoria, importo e data.');
   } finally {
     if (browser) await browser.close();
@@ -203,6 +215,15 @@ const compiled = ts.transpileModule(fs.readFileSync(categoryFile, 'utf8'), {
 const mod = {exports:{}};
 new Function('module', 'exports', compiled)(mod, mod.exports);
 const { resolveManualExpenseCategory, manualExpenseCategoryFields, manualExpenseCategoryChoice } = mod.exports;
+assert.equal(resolveManualExpenseCategory('Spesa per il 4'), 'shopping');
+assert.equal(resolveManualExpenseCategory('  SPESA   del 4 dicembre  '), 'shopping');
+assert.equal(resolveManualExpenseCategory('Spesa 04/12'), 'shopping');
+assert.equal(resolveManualExpenseCategory('Spesa alimentare'), 'shopping');
+assert.equal(resolveManualExpenseCategory('Spesa taxi'), 'altro');
+assert.equal(resolveManualExpenseCategory('Spesa e benzina'), 'altro');
+assert.equal(resolveManualExpenseCategory('Spesa per il 54'), 'altro');
+assert.equal(resolveManualExpenseCategory('Spesa per il 4', 'altro'), 'altro');
+assert.equal(resolveManualExpenseCategory('Spesa per il 4', 'ristoranti'), 'ristoranti');
 for (const title of ['benzina', 'Spesa benzina', 'Diesel a Nelson', 'Carburante 30', 'Rifornimento', 'Rifornimento del camper', 'Rifornimento 50 €']){
   assert.equal(resolveManualExpenseCategory(title),'carburante',title);
 }

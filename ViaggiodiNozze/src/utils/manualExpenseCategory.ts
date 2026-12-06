@@ -12,8 +12,11 @@ export const MANUAL_EXPENSE_CATEGORIES = [
   { value: 'shopping', label: 'Shopping' },
 ] as const satisfies readonly {value: ManualExpenseCategory; label: string}[];
 
-function suggestsFuel(title: string): boolean {
-  const normalized = title.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().trim();
+function normalizeExpenseTitle(title: string): string {
+  return title.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().trim().replace(/\s+/gu, ' ');
+}
+
+function suggestsFuel(normalized: string): boolean {
   const words = normalized.match(/[a-z0-9]+/g) ?? [];
   // Do not move mixed purchases or non-fuel expenses just because the title
   // mentions a petrol station, a diesel car, or a stock refill.
@@ -26,11 +29,19 @@ function suggestsFuel(title: string): boolean {
     /^rifornimento\s+(?:(?:del|della|di|per)\s+)?(?:auto|camper|moto|veicolo|serbatoio|[0-9]+)\b/.test(normalized);
 }
 
+// Match grocery descriptions or the user's shorthand for dated grocery runs.
+// Leave ambiguous descriptions, such as "spesa taxi" or "spesa e benzina", alone.
+const groceryDescription = /^(?:spesa alimentare|la spesa|spesa (?:al|dal) supermercato|supermercato|generi alimentari|alimentari|provviste|cambusa)$/u;
+const datedGrocery = /^spesa(?: alimentare)? (?:(?:per il|del|il) )?(?:0?[1-9]|[12][0-9]|3[01])(?: (?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)|[/-](?:0?[1-9]|1[0-2]))?$/u;
+
 export function resolveManualExpenseCategory(
   title: string,
   explicit?: ManualExpenseCategory | null,
 ): ManualExpenseCategory {
-  return explicit ?? (suggestsFuel(title) ? 'carburante' : 'altro');
+  if (explicit != null) return explicit;
+  const normalized = normalizeExpenseTitle(title);
+  if (groceryDescription.test(normalized) || datedGrocery.test(normalized)) return 'shopping';
+  return suggestsFuel(normalized) ? 'carburante' : 'altro';
 }
 
 export function manualExpenseCategoryFields(value: ManualExpenseCategory): {
