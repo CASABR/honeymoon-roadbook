@@ -1,3 +1,4 @@
+import OfflineDayReadiness from '../components/common/OfflineDayReadiness';
 import { computePasseggiataSequences } from '../utils/passeggiataHelper';
 import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -2697,6 +2698,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             </button>
           )}
         </div>
+
+        {nextDayMeta && <OfflineDayReadiness date={nextDayMeta.dateStr} online={isOnline} />}
 
         {/* Carosello orizzontale eventi di domani */}
         {tomorrowTimeline && tomorrowTimeline.length > 0 ? (
