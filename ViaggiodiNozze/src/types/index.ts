@@ -184,7 +184,7 @@ export type StatoAlloggio = 'da_prenotare' | 'prenotato' | 'completato';
 export interface Alloggio {
   id: string;
   name: string;
-  sottocategoria?: 'Hotel' | 'B&B' | 'Appartamento' | 'Campeggio/Piazzola' | 'Altro';
+  sottocategoria?: 'Hotel' | 'B&B' | 'Appartamento' | 'Ostello' | 'Resort' | 'Motel' | 'Guesthouse' | 'Lodge/Cabin' | 'Campeggio/Piazzola' | 'Area camper' | 'Altro';
   pinCode?: string;
   acconto?: string;
   location: string;
