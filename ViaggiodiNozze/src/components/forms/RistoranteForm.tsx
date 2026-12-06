@@ -38,7 +38,6 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
   const [paidAmount, setPaidAmount] = useState('');
   const [moneyTouched, setMoneyTouched] = useState(false);
   const [noteCopilota, setNoteCopilota] = useState('');
-  const [status, setStatus] = useState<'da_saldare' | 'saldato'>('da_saldare');
   const [coordinate, setCoordinate] = useState<Coordinate | undefined>(() => initialData?.coordinate);
   
   const [error, setError] = useState('');
@@ -74,7 +73,6 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       setMoneyTouched(false);
       const existingNotes = [initialData.noteCopilota, initialData.nota, (initialData as any).notes].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n\n');
       setNoteCopilota(existingNotes);
-      setStatus(initialData.paymentStatus === 'saldato' || (initialData.paymentStatus !== 'da_saldare' && (initialData.status === 'saldato' || initialData.completed)) ? 'saldato' : 'da_saldare');
       setCoordinate(initialData.coordinate);
     } else {
       setNome('');
@@ -90,7 +88,6 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       setMoneyTouched(false);
       setNoteCopilota('');
       setCoordinate(undefined);
-      setStatus('da_saldare');
     }
   }, [defaultDate, defaultTime, initialData]);
 
@@ -176,14 +173,13 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       : {};
     if (updateMoney) {
       let costRaw = budget.trim();
-      let paidRaw = paidAmount.trim();
-      let nextStatus = status;
+      const paidRaw = paidAmount.trim();
+      let nextStatus: 'da_saldare' | 'saldato' = 'da_saldare';
       const hasNumericTotal = /\d/.test(costRaw);
       if (paidRaw && !hasNumericTotal) {
         costRaw = paidRaw;
         nextStatus = 'saldato';
       }
-      if (nextStatus === 'saldato' && !paidRaw && /\d/.test(costRaw)) paidRaw = costRaw;
       try {
         const normalizedMoney = await buildEurSavePatch({
           costRaw: costRaw || undefined,
@@ -301,15 +297,6 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           <span className="text-xs text-slate-500 dark:text-slate-400">Fascia indicativa:</span>
           {BUDGET_OPTIONS.map(opt => <button key={opt} type="button" onClick={() => { setBudget(budget === opt ? '' : opt); setMoneyTouched(true); }} className={`min-h-10 rounded-xl border px-3 text-xs font-bold ${budget === opt ? 'bg-[#172033] text-white border-[#172033]' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'}`}>{opt}</button>)}
         </div>}
-        <label className="flex items-center gap-2 border-t border-slate-200 pt-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:text-slate-200">
-          <input type="checkbox" checked={status === 'saldato'} onChange={event => {
-            const checked = event.target.checked;
-            setMoneyTouched(true); setStatus(checked ? 'saldato' : 'da_saldare');
-            if (checked && /\d/.test(budget)) setPaidAmount(budget);
-            if (!checked && paidAmount === budget) setPaidAmount('');
-          }} className="h-4 w-4 accent-emerald-600" />
-          Saldato interamente
-        </label>
     </>
   );
 
@@ -423,23 +410,18 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           {locationField}
         </CardBackSection>
       )}
-      <CardBackSection title={isStreetFood ? "Spesa" : "Quadro economico"} icon={Wallet} tone="finance" testId="restaurant-economic-section">
+      <CardBackSection title="Spesa" icon={Wallet} tone="finance" testId="restaurant-economic-section">
         <div>
           <label htmlFor="restaurant-paid-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Quanto hai pagato</label>
           <CurrencyAmountInput id="restaurant-paid-amount" value={paidAmount} onValueChange={value => {
             setPaidAmount(value); setMoneyTouched(true);
-            if (!/\d/.test(budget) && value.trim()) setStatus('saldato');
           }} placeholder="es. 35,50" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta importo pagato" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
-          {!isStreetFood && <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Se il totale non è indicato, il conto viene registrato come interamente saldato.</p>}
         </div>
-        {isStreetFood ? (
-          <CardBackSection title="Costo previsto e saldo" icon={Wallet} tone="finance" collapsible
-            status={status === 'saldato' ? 'Saldato' : budget.trim() ? 'Dati presenti' : undefined}
-            testId="street-food-cost-details">
-            {costDetails}
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">Se non indichi un totale, l’importo pagato vale come saldo.</p>
-          </CardBackSection>
-        ) : costDetails}
+        <CardBackSection title="Costo previsto" icon={Wallet} tone="finance" collapsible
+          status={budget.trim() && budget !== paidAmount ? 'Presente' : undefined}
+          testId="restaurant-cost-details">
+          {costDetails}
+        </CardBackSection>
       </CardBackSection>
       <CardBackSection title={isStreetFood ? "Contatti e prenotazione" : "Contatti e menu"} icon={Phone} collapsible status={telefono.trim() || linkPrenotazione.trim() ? "Presenti" : undefined} testId="restaurant-contacts-section">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
