@@ -135,7 +135,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
   
   const isPhotoSpot = sottocategoria === 'Spot fotografico' || sottocategoria === 'Sosta fotografica';
 
-  const spotAttachmentStatus = attachments.length > 0
+  const spotAttachmentStatus = isUploadingPhoto ? 'Preparazione…' : attachments.length > 0
     ? `${attachments.length} ${attachments.every(attachment => attachment.type === 'image')
       ? 'foto' : attachments.length === 1 ? 'allegato' : 'allegati'}`
     : undefined;
@@ -234,6 +234,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingPhoto) return;
     if (!titolo.trim()) {
       setError('Il titolo/nome della sosta è obbligatorio.');
       return;
@@ -530,10 +531,10 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: liveCardType, savedPhotos: attachments, cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
-        isSubmitting={isGeocoding || isLiveSaving}
+        isSubmitting={isGeocoding || isLiveSaving || isUploadingPhoto}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}
-        submittingLabel="Salvataggio..."
+        submittingLabel={isUploadingPhoto ? 'Preparazione foto…' : 'Salvataggio...'}
         itemName={titolo.trim() || initialData?.titolo || 'questa tappa'}
         onCancel={onCancel}
         onDelete={onDelete}
