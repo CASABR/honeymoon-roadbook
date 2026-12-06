@@ -131,6 +131,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_quick_manual_expense.cjs --browser
 
+      - name: Test - Virgola e importi ristoranti su iPhone
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_restaurant_decimal_money.cjs
+
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs

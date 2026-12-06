@@ -11,6 +11,7 @@ import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
+import { restaurantPaidAmount, restaurantRecordedCost, restaurantUnverifiedPriceLabel } from '../../utils/restaurantMoney';
 
 interface RistoranteCardProps {
   ristorante: Ristorante;
@@ -23,16 +24,19 @@ interface RistoranteCardProps {
 }
 
 export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplicate, onUpdate, variant = 'full' }: RistoranteCardProps) {
-  const { canEdit } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
   const copilotData = (ristorante as any).noteCopilota || (ristorante as any).nota || (ristorante as any).notes || '';
   const hasCopilotNotes = Boolean(copilotData.trim());
   const isCompact = variant === 'compact';
 
+  const restaurantAmounts = ristorante as Ristorante & Parameters<typeof restaurantUnverifiedPriceLabel>[0];
+  const recordedCost = restaurantRecordedCost(restaurantAmounts);
+  const recordedPaid = restaurantPaidAmount(restaurantAmounts);
   const paymentInfo = resolvePaymentInfo({
-    budget: ristorante.budget,
-    depositPaid: ristorante.depositPaid ?? ristorante.acconto ?? ristorante.amountPaid,
+    budget: recordedCost,
+    depositPaid: recordedPaid,
     paymentStatus: (ristorante as any).paymentStatus || (ristorante.status === 'saldato' ? 'saldato' : 'da_saldare'),
     status: ristorante.status,
     completed: (ristorante as any).completed,
@@ -46,19 +50,26 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
   });
 
   const { isFree, isPaid, costNum } = paymentInfo;
+  const exactUnverified = paymentInfo.isCurrencyUnresolved
+    ? restaurantUnverifiedPriceLabel(restaurantAmounts, recordedCost ?? recordedPaid)
+    : undefined;
 
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!canEdit || isFree || paymentInfo.isCurrencyUnresolved) return;
     try {
       const newStatus = isPaid ? 'da_saldare' : 'saldato';
+      const nextPaid = isPaid ? '0 EUR' : String(recordedCost ?? '');
       const updated: Ristorante = {
         ...ristorante,
         status: newStatus,
         paymentStatus: newStatus,
-        depositPaid: isPaid ? '0 EUR' : ristorante.budget,
-        acconto: isPaid ? '0 EUR' : ristorante.budget,
-        amountPaid: isPaid ? '0 EUR' : ristorante.budget,
+        // Once changing the paid portion, keep a paid-only legacy bill as
+        // the recorded cost even if its sole old paid field is now cleared.
+        budget: recordedCost === undefined ? undefined : String(recordedCost),
+        depositPaid: nextPaid,
+        acconto: nextPaid,
+        amountPaid: nextPaid,
         completed: !isPaid,
         updatedAt: Date.now()
       };
@@ -149,12 +160,15 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {isFree ? (
+          {!canSeePrivateInfo ? null : isFree ? (
             <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
               Gratuito
             </span>
           ) : paymentInfo.isCurrencyUnresolved ? (
-            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Valuta da verificare</span>
+            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300"
+              title="Valuta o cambio da verificare">
+              {exactUnverified ? <>{exactUnverified}<span className="sr-only"> · Valuta o cambio da verificare</span></> : 'Valuta da verificare'}
+            </span>
           ) : costNum > 0 ? (
             <button
               type="button"

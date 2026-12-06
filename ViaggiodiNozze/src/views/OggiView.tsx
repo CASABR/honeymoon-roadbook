@@ -14,6 +14,7 @@ import { isPhotoSpotActivity, legacyPhotoSpotToTappa } from '../utils/activityTy
 import { findPossibleTimelineDuplicates } from '../utils/timelineDuplicateReview';
 import Modal from '../components/common/Modal';
 import ExpenseCategoryChip from '../components/budget/ExpenseCategoryChip';
+import DayExpenses from '../components/budget/DayExpenses';
 import { manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../utils/manualExpenseCategory';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import AttivitaForm from '../components/forms/AttivitaForm';
@@ -2646,6 +2647,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           );
         })()}
       </div>
+
+      {canEdit && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
 
       {/* QUICK ACTIONS 2-COLONNE: Nuova Spesa ed Emergenze */}
       <div className="grid grid-cols-2 gap-3 mt-1 mb-4">

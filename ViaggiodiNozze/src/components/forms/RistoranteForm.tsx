@@ -12,6 +12,7 @@ import { buildEurSavePatch, detectCurrencyFromValue, parseRawNumericAmount } fro
 import FormActionButtons from './FormActionButtons';
 import CardBackSection from './CardBackSection';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
+import { restaurantListedCost, restaurantPaidAmount } from '../../utils/restaurantMoney';
 
 interface RistoranteFormProps {
   initialData?: Ristorante | null;
@@ -66,9 +67,10 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       setIndirizzo(initialData.indirizzo || '');
       setTelefono(initialData.telefono || '');
       setLinkPrenotazione(initialData.linkPrenotazione || '');
-      setBudget(initialData.budget || '');
-      const existingPaid = initialData.depositPaid ?? initialData.acconto ?? initialData.amountPaid;
-      setPaidAmount(existingPaid !== undefined ? String(existingPaid) : (initialData.paymentStatus === 'saldato' || initialData.status === 'saldato' || initialData.completed) && /\d/.test(initialData.budget || '') ? initialData.budget || '' : '');
+      const previousCost = String(restaurantListedCost(initialData) ?? '');
+      const previousPaid = restaurantPaidAmount(initialData);
+      setBudget(previousCost);
+      setPaidAmount(previousPaid !== undefined ? String(previousPaid) : (initialData.paymentStatus === 'saldato' || initialData.status === 'saldato' || initialData.completed) && /\d/.test(previousCost) ? previousCost : '');
       setMoneyTouched(false);
       const existingNotes = [initialData.noteCopilota, initialData.nota, (initialData as any).notes].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n\n');
       setNoteCopilota(existingNotes);
@@ -162,7 +164,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
 
     // A non-financial edit must carry the original values and conversion evidence unchanged.
     const moneyKeys = [
-      'budget', 'costo', 'depositPaid', 'acconto', 'amountPaid', 'paymentStatus', 'status', 'completed',
+      'budget', 'costo', 'cost', 'depositPaid', 'acconto', 'amountPaid', 'paymentStatus', 'status', 'completed',
       'originalCurrency', 'originalCost', 'originalRemaining', 'exchangeRate', 'exchangeRateDate',
       'exchangeRateSource', 'convertedAt', 'conversionType', 'originalDepositCurrency',
       'originalDepositPaid', 'depositExchangeRate', 'depositExchangeRateDate',
@@ -189,6 +191,12 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           existingItem: initialData
         });
         const { cost: normCost, depositPaid: normPaid, acconto: _ac, ...normMeta } = normalizedMoney;
+        const typedCost = detectCurrencyFromValue(costRaw);
+        const typedPaid = detectCurrencyFromValue(paidRaw);
+        // Keep historical foreign evidence, but do not leave stale original
+        // EUR amounts behind after correcting a EUR bill.
+        if (normMeta.originalCurrency === 'EUR' && typedCost.isExplicitEur) normMeta.originalCost = typedCost.amount;
+        if (normMeta.originalDepositCurrency === 'EUR' && typedPaid.isExplicitEur) normMeta.originalDepositPaid = typedPaid.amount;
         const finalCost = normCost ?? costRaw;
         const finalPaid = normPaid ?? (paidRaw || '0 EUR');
         if (!normalizedMoney.currencyUncertain && /\d/.test(finalCost)) {
@@ -204,6 +212,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         moneyPatch = {
           ...normMeta,
           budget: finalCost || undefined,
+          costo: finalCost || undefined,
+          ...(initialData && Object.hasOwn(initialData, 'cost') ? { cost: finalCost || undefined } : {}),
           depositPaid: finalCost || paidRaw ? finalPaid : undefined,
           acconto: finalCost || paidRaw ? finalPaid : undefined,
           amountPaid: finalCost || paidRaw ? finalPaid : undefined,

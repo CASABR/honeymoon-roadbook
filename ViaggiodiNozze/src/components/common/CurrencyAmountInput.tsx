@@ -1,5 +1,5 @@
 ﻿import { forwardRef, useEffect, useState, type InputHTMLAttributes } from 'react';
-import { detectCurrencyFromValue, SUPPORTED_CURRENCIES } from '../../services/currencyService';
+import { detectCurrencyFromValue, getRawMoneyLexeme, SUPPORTED_CURRENCIES } from '../../services/currencyService';
 
 export interface CurrencyAmountInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> {
   value: string;
@@ -24,7 +24,10 @@ export default forwardRef<HTMLInputElement, CurrencyAmountInputProps>(function C
     else if (!value) setSelected('EUR');
   }, [value, uncertain]);
   const code = (detected.isForeign || detected.isExplicitEur) && supported(knownCode) ? knownCode : uncertain && !selected ? '' : currency && supported(currency) ? currency : selected;
-  const amount = detected.hasValue && !detected.isAmbiguous && /\d/.test(value) ? String(detected.amount) : value;
+  const lexeme = getRawMoneyLexeme(value);
+  // A controlled input must retain the user's incomplete decimal and scale:
+  // rendering Number('35,') on every keystroke swallows the comma.
+  const amount = detected.hasValue && !detected.isAmbiguous ? lexeme ?? value : value;
   return <div className={`flex min-w-0 flex-1 items-center gap-1.5 ${containerClassName}`}>
     <input {...props} ref={ref} className={`${props.className || ''} min-w-0 flex-1`} style={{ ...props.style, minWidth: 0 }} type="text" inputMode="decimal" value={amount} onChange={event => {
       const raw = event.target.value;
@@ -37,7 +40,7 @@ export default forwardRef<HTMLInputElement, CurrencyAmountInputProps>(function C
     <select aria-label={currencyLabel} value={code} disabled={props.disabled || props.readOnly} className="h-10 max-w-24 shrink-0 rounded-xl border border-slate-200 bg-white px-1.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" onChange={event => {
       const next = event.target.value;
       setSelected(next as typeof SUPPORTED_CURRENCIES[number]);onCurrencyChange?.(next);
-      onValueChange(/\d/.test(value) ? `${detected.amount} ${next}` : value);
+      onValueChange(lexeme ? `${lexeme} ${next}` : value);
     }}>{uncertain && <option value="">Da confermare</option>}{SUPPORTED_CURRENCIES.map(option => <option key={option} value={option}>{option}</option>)}</select>
   </div>;
 });
