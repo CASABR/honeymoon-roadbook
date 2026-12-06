@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
 import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, X } from 'lucide-react';
-import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget } from '../../services/liveService';
+import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
 import type { LiveIntelligenceState } from '../../utils/liveIntelligenceHelper';
@@ -19,6 +19,7 @@ import {
 import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
+import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
@@ -36,6 +37,9 @@ export interface LiveGalleryPhotoItem {
   isCustom?: boolean;
   pendingSync?: boolean;
   liveUpdateId?: string;
+  sharedCardId?: string;
+  sharedCardTitle?: string;
+  syncBlockedReason?: 'card_unavailable';
   inheritedFromTrip?: boolean;
   tripId?: string;
   userId?: string;
@@ -112,6 +116,11 @@ export interface LiveEditorialExperienceProps {
   messageError: string | null;
   messageSuccess: string | null;
   updates: LiveUpdate[];
+  enableDiaryHistory?: boolean;
+  diaryHead?: LiveDiaryWindow;
+  diaryIncludesUnreviewed?: boolean;
+  olderReactionCounts?: Record<string, LiveUpdate['reactionCounts']>;
+  olderDiaryCaptions?: Record<string, string>;
   hidePreTripAutomaticUpdatesBefore?: number;
   reactions: Record<string, string>;
   pendingReactions?: Record<string,string>;
@@ -330,21 +339,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     return [...candidates.values()];
   }, [props.tripMembers, props.gpsDevices, props.ownerUid, props.membersMap]);
 
+  const [diaryPage, setDiaryPage] = useState(1);
+  const [diaryOrder, setDiaryOrder] = useState<'newest' | 'oldest'>('newest');
+  const diaryHistory = useLiveDiaryHistory({
+    tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory), order: diaryOrder,
+    head: props.diaryHead, recent: props.updates, includeUnreviewed: Boolean(props.diaryIncludesUnreviewed),
+  });
+  const diaryTombstones = useMemo(() => props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>(), [props.activeTripId, props.updates, diaryHistory.updates]);
+  const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()], [diaryHistory.updates, props.updates]);
   const displayPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
-    if (props.galleryPhotos?.length) return [...props.galleryPhotos].sort((a, b) => b.timestamp - a.timestamp);
-    return props.updates
-      .filter(update => Boolean(update.photoUrl))
-      .map(update => ({
-        id: update.id,
-        url: update.photoUrl || '',
-        caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
-        location: update.locationName,
-        timestamp: update.timestamp || Date.now(),
-        isCustom: false,
+    const photos = new Map((props.galleryPhotos ?? []).map(photo => [photo.id, photo]));
+    const knownUrls = new Set([...photos.values()].map(photo => photo.url));
+    for (const update of archivedMedia) {
+      if (!update.photoUrl || photos.has(update.id) || knownUrls.has(update.photoUrl)) continue;
+      photos.set(update.id, {
+        id: update.id, url: update.photoUrl, caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
+        location: update.locationName, timestamp: update.timestamp || Date.now(), isCustom: false,
         inheritedFromTrip: isTripPhotoOrigin(update)
-      }))
-      .sort((a, b) => b.timestamp - a.timestamp);
-  }, [props.galleryPhotos, props.updates]);
+      });
+      knownUrls.add(update.photoUrl);
+    }
+    const removed = props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>();
+    return [...photos.values()].filter(photo => !removed.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
+  }, [props.galleryPhotos, archivedMedia, props.activeTripId]);
 
   const sortedUpdates = useMemo(
     () => [...props.updates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
@@ -385,8 +402,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const photoTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [isGuideControlsOpen, setIsGuideControlsOpen] = useState(false);
   const [isComposerOpen, setIsComposerOpen] = useState(false);
-  const [diaryPage, setDiaryPage] = useState(1);
-  const [diaryOrder, setDiaryOrder] = useState<'newest' | 'oldest'>('newest');
   const [isHandoverLoading, setIsHandoverLoading] = useState(false);
   const [handoverFeedback, setHandoverFeedback] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -505,25 +520,45 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setCaptionEdit(current => current ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : null);
     } finally { captionEditBusy.current = false; }
   };
-  const [attachmentUpload, setAttachmentUpload] = useState<{id: string; busy: boolean; error?: string} | null>(null);
+  const [attachmentUploadId, setAttachmentUploadId] = useState<string | null>(null);
+  const [attachmentFailures, setAttachmentFailures] = useState<Record<string, {remaining: File[]; error: string}>>({});
+  const clearAttachmentFailure = (id: string) => setAttachmentFailures(previous => {
+    const next = { ...previous };
+    delete next[id];
+    return next;
+  });
   const attachmentBusy = useRef(false);
   const attachPhotos = async (update: LiveUpdate, files: File[]) => {
-    if (!files.length || attachmentBusy.current || !props.onAttachSharedCardPhoto || !props.canPublish || props.isExternal || !isOnline) return;
-    if (files.some(file => !isSupportedImageFile(file) || file.size > 15 * 1024 * 1024)) {
-      setAttachmentUpload({id:update.id,busy:false,error:'Scegli immagini supportate fino a 15 MB.'});
-      return;
-    }
+    if (!files.length || attachmentBusy.current || !props.onAttachSharedCardPhoto || !(props.canStagePhotos ?? props.canPublish) || props.isExternal) return;
     attachmentBusy.current = true;
-    setAttachmentUpload({id:update.id,busy:true});
+    setAttachmentUploadId(update.id);
+    const remaining: File[] = [];
+    let error = '';
     try {
-      for (const file of files) await props.onAttachSharedCardPhoto(update, file);
-      setAttachmentUpload(null);
-    } catch (error) {
-      setAttachmentUpload({id:update.id,busy:false,error:error instanceof Error ? error.message : 'Caricamento non riuscito. Riprova.'});
-    } finally { attachmentBusy.current = false; }
+      for (const file of files) {
+        try {
+          if (!isSupportedImageFile(file) || file.size > 15 * 1024 * 1024) throw new Error('Scegli immagini supportate fino a 15 MB.');
+          await props.onAttachSharedCardPhoto(update, file);
+        } catch (reason) {
+          remaining.push(file);
+          error ||= reason instanceof Error ? reason.message : 'Foto non salvata. Riprova.';
+        }
+      }
+      if (remaining.length < files.length) props.onPhotosStaged?.();
+      if (remaining.length) setAttachmentFailures(previous => ({ ...previous, [update.id]: { error, remaining } }));
+      else clearAttachmentFailure(update.id);
+    } finally { attachmentBusy.current = false; setAttachmentUploadId(null); }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const diaryUpdates = useMemo(() => unifiedDiaryEntries(sortedUpdates, diaryOrder, {message:props.statusMessage,timestamp:props.statusTimestamp}), [sortedUpdates, diaryOrder, props.statusMessage, props.statusTimestamp]);
+  const effectiveStatusTimestamp = props.statusTimestamp ?? 0;
+  const includeDiaryStatus = !props.enableDiaryHistory || !diaryHistory.hasMore || (!diaryHistory.findingOldest && diaryHistory.boundary != null
+    && (diaryOrder === 'newest' ? effectiveStatusTimestamp >= diaryHistory.boundary : effectiveStatusTimestamp <= diaryHistory.boundary));
+  const diaryUpdates = useMemo(() => unifiedDiaryEntries(diaryHistory.updates.filter(update => !diaryTombstones.has(update.id)).map(update => ({
+    ...update, text: props.olderDiaryCaptions?.[update.id] ?? update.text,
+    reactionCounts: props.olderReactionCounts?.[update.id] ?? update.reactionCounts,
+  })), diaryOrder, includeDiaryStatus ? { message: props.statusMessage, timestamp: props.statusTimestamp } : undefined),
+  [diaryHistory.updates, diaryTombstones, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
+    includeDiaryStatus, props.statusMessage, props.statusTimestamp]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -544,7 +579,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.'});
     }
   };
-  const diaryPageSize = 5;
+  const diaryPageSize = diaryHistory.pageSize;
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / diaryPageSize));
   const currentDiaryPage = Math.min(diaryPage, totalDiaryPages);
   const paginatedUpdates = useMemo(() => {
@@ -552,6 +587,26 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     return diaryUpdates.slice(start, start + diaryPageSize);
   }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
   useEffect(() => { setDiaryPage(page => Math.min(page, totalDiaryPages)); }, [totalDiaryPages]);
+  useEffect(() => { setDiaryPage(1); }, [props.activeTripId, props.diaryIncludesUnreviewed]);
+  useEffect(() => {
+    if (activeTab !== 'diario' || !isOnline || !diaryHistory.hasMore || diaryHistory.loading
+        || diaryHistory.started || diaryUpdates.length >= diaryPageSize) return;
+    void diaryHistory.load(diaryPageSize);
+  }, [activeTab, isOnline, diaryHistory.hasMore, diaryHistory.loading, diaryHistory.started, diaryUpdates.length,
+    diaryPageSize, props.activeTripId, diaryOrder, props.diaryIncludesUnreviewed, diaryHistory.load]);
+  const moveDiaryPage = (page: number) => {
+    setDiaryPage(page);
+    document.getElementById('live-diary')?.scrollIntoView({ block: 'start' });
+  };
+  const advanceDiary = async () => {
+    if (diaryHistory.loading) return;
+    if (currentDiaryPage < totalDiaryPages) { moveDiaryPage(currentDiaryPage + 1); return; }
+    const visibleBefore = diaryUpdates.length;
+    const page = currentDiaryPage;
+    const count = await diaryHistory.load((page + 1) * diaryPageSize);
+    // If the previous page was only partially filled, first reveal the extra entries there.
+    if (visibleBefore >= page * diaryPageSize && count > page * diaryPageSize) moveDiaryPage(page + 1);
+  };
 
   useEffect(() => {
     if (activeLightboxIndex === null && pendingUploadItems.length === 0) return;
@@ -847,11 +902,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     </div>
   );
 
-  const renderDiaryPagination = (position: 'top' | 'bottom') => (
-    <nav aria-label={position === 'top' ? 'Paginazione diario in alto' : 'Paginazione diario in basso'} className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-2 text-xs dark:border-slate-700">
-      <button type="button" disabled={currentDiaryPage === 1} onClick={() => {setDiaryPage(page => Math.max(1, page - 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
-      <span className="text-slate-500 tabular-nums">Pagina {currentDiaryPage} / {totalDiaryPages}</span>
-      <button type="button" disabled={currentDiaryPage === totalDiaryPages} onClick={() => {setDiaryPage(page => Math.min(totalDiaryPages, page + 1)); if (position === 'bottom') document.getElementById('live-diary')?.scrollIntoView({block:'start'});}} className="min-h-10 px-2 font-bold disabled:opacity-30">Dopo →</button>
+  const renderDiaryPagination = () => (
+    <nav aria-label="Paginazione diario in basso" className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-2 text-xs dark:border-slate-700">
+      <button type="button" disabled={currentDiaryPage === 1 || diaryHistory.loading} onClick={() => moveDiaryPage(currentDiaryPage - 1)} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
+      <span className="text-slate-500 tabular-nums">Pagina {currentDiaryPage}{!diaryHistory.hasMore && ' / ' + totalDiaryPages}</span>
+      <button type="button" disabled={diaryHistory.loading || (currentDiaryPage === totalDiaryPages && (!diaryHistory.hasMore || !isOnline))} onClick={() => void advanceDiary()} className="min-h-10 px-2 font-bold disabled:opacity-30">
+        {diaryHistory.loading ? 'Caricamento…' : currentDiaryPage < totalDiaryPages ? 'Dopo →' : diaryHistory.hasMore ? 'Carica altri →' : 'Dopo →'}
+      </button>
     </nav>
   );
   const renderDiaryStatus = () => (
@@ -876,8 +933,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </article>
   );
 
-  const renderUpdateCard = (update: LiveUpdate) => (
-    <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
+  const renderUpdateCard = (update: LiveUpdate) => {
+    const cardPhotos = isExplicitSharedCard(update) ? sharedCardPhotos(archivedMedia, update.id) : [];
+    const openArchivePhoto = (photo: LiveUpdate) => {
+      const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
+      if (index >= 0) setActiveLightboxIndex(index);
+    };
+    return <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp, effectiveClockResolution.timeZone || undefined)}</time>
@@ -930,39 +992,50 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       )}
       {isExplicitSharedCard(update) && (
         <>
-          {sharedCardPhotos(sortedUpdates, update.id).length > 0 && (
+          {cardPhotos.length > 0 && (
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {sharedCardPhotos(sortedUpdates, update.id).map(photo => (
-                <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => {
-                  const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
-                  if (index >= 0) setActiveLightboxIndex(index);
-                }}>
+              {cardPhotos.slice(0, 3).map(photo => (
+                <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => openArchivePhoto(photo)}>
                   <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} loading="lazy" decoding="async" className="h-24 w-full object-cover sm:h-36" />
                 </button>
               ))}
+              {cardPhotos.length > 3 && <button type="button" onClick={() => openArchivePhoto(cardPhotos[3])}
+                className="min-h-12 rounded-xl border border-slate-200 text-sm font-bold dark:border-slate-700">
+                +{cardPhotos.length - 3} foto
+              </button>}
             </div>
           )}
-          {props.canPublish && !props.isExternal && props.onAttachSharedCardPhoto && (
+          {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onAttachSharedCardPhoto && (
             <div className="mt-1">
-              <label className={`inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${!isOnline || attachmentUpload?.busy ? 'opacity-50' : 'cursor-pointer'}`}>
+              <label className={`inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${attachmentUploadId || attachmentFailures[update.id] ? 'opacity-50' : 'cursor-pointer'}`}>
                 <Camera className="h-4 w-4" aria-hidden="true" />
-                {attachmentUpload?.id === update.id && attachmentUpload.busy ? 'Caricamento…' : 'Aggiungi foto'}
-                <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={!isOnline || attachmentUpload?.busy} onChange={event => {
+                {attachmentUploadId === update.id ? 'Salvataggio…' : 'Aggiungi foto'}
+                <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={Boolean(attachmentUploadId || attachmentFailures[update.id])} onChange={event => {
                   const files = Array.from(event.currentTarget.files || []);
                   event.currentTarget.value = '';
                   void attachPhotos(update, files);
                 }} />
               </label>
-              {!isOnline && <p className="text-xs text-slate-500">Disponibile online.</p>}
-              {attachmentUpload?.id === update.id && attachmentUpload.error && <p role="alert" className="text-xs text-rose-600">{attachmentUpload.error}</p>}
+              {displayPhotos.some(photo => photo.sharedCardId === update.id && photo.pendingSync && !photo.syncBlockedReason) && (
+                <p role="status" className="text-xs text-slate-500">Foto in attesa di invio.{isOnline && props.onRetryPhotoUploads && (
+                  <button type="button" className="ml-1 min-h-10 font-semibold" onClick={props.onRetryPhotoUploads}>Riprova l’invio</button>
+                )}</p>
+              )}
+              {attachmentFailures[update.id] && (
+                <div>
+                  <p role="alert" className="text-xs text-rose-600">{attachmentFailures[update.id].error}</p>
+                  <button type="button" className="mr-3 min-h-10 text-xs font-semibold" disabled={Boolean(attachmentUploadId)} onClick={() => void attachPhotos(update, attachmentFailures[update.id].remaining)}>Riprova a salvare</button>
+                  <button type="button" className="min-h-10 text-xs font-semibold" disabled={Boolean(attachmentUploadId)} onClick={() => clearAttachmentFailure(update.id)}>Scarta selezione</button>
+                </div>
+              )}
             </div>
           )}
         </>
       )}
       {renderReactionButtons(update)}
 
-    </article>
-  );
+    </article>;
+  };
 
   return (
     <div className={`hounigo-live-entry mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
@@ -1434,7 +1507,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </button>
                 </>
               )}
-              {isOnline && !props.isExternal && props.onRetryPhotoUploads && displayPhotos.some(photo => photo.pendingSync) && (
+              {isOnline && !props.isExternal && props.onRetryPhotoUploads && displayPhotos.some(photo => photo.pendingSync && !photo.syncBlockedReason) && (
                 <button type="button" onClick={props.onRetryPhotoUploads} className="min-h-10 rounded-full border border-amber-400 px-3 text-xs font-bold">
                   Riprova invio
                 </button>
@@ -1471,7 +1544,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 )}
                 {latestPhoto.pendingSync && !props.isExternal && (
                   <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                    Solo sul dispositivo · in attesa di invio
+                    {latestPhoto.syncBlockedReason ? 'Solo sul dispositivo · card rimossa' : 'Solo sul dispositivo · in attesa di invio'}
                   </span>
                 )}
                 {props.canPublish && !props.isExternal && props.onDeletePhoto && (
@@ -1522,7 +1595,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
                 <p className="mt-1 text-xs text-slate-500">Per data e ora di pubblicazione.</p>
               </div>
-              {props.canPublish && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
+              {(props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
             </div>
 
             <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-500">
@@ -1530,7 +1603,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}} className="min-h-10 rounded-full border border-slate-200 px-3 font-semibold dark:border-slate-700">{diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}</button>
             </div>
 
-            {isComposerOpen && props.canPublish && !props.isExternal && (
+            {isComposerOpen && (props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && (
               <form onSubmit={props.onSendMessage} className="mt-3.5 rounded-2xl bg-white p-3.5 dark:bg-slate-900">
                 <div className="flex items-center justify-between gap-2"><label className="text-sm font-extrabold">Nuovo ricordo</label><span className="text-[11px] text-slate-400">{props.liveTextMessage.length}/500</span></div>
                 <textarea rows={3} maxLength={500} autoFocus value={props.liveTextMessage} onChange={event => props.onLiveTextChange(event.target.value)} placeholder="Racconta un momento…" className="mt-2 w-full resize-none rounded-2xl border border-slate-300 bg-[#F8F7F3] p-2.5 text-sm dark:border-slate-700 dark:bg-[#172033]" />
@@ -1567,14 +1640,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </div>
                 </div>
               ))}
-              {diaryUpdates.length === 0 && (props.offlineQueueItems || []).filter(q => q.kind === 'diary_message').length === 0 ? (
-                <div className="py-5 text-center"><p className="text-sm font-bold">Nessun nuovo ricordo pubblicato.</p><p className="mt-0.5 text-xs text-slate-500">Gli aggiornamenti condivisi dagli organizzatori compariranno qui.</p></div>
-              ) : (
-                <>
-                  {paginatedUpdates.map(entry => entry.kind === 'status' ? renderDiaryStatus() : renderUpdateCard(entry.update))}
-                  {totalDiaryPages > 1 && renderDiaryPagination('bottom')}
-                </>
-              )}
+              {diaryUpdates.length === 0 && (props.offlineQueueItems || []).filter(q => q.kind === 'diary_message').length === 0 && !diaryHistory.loading && !diaryHistory.hasMore &&
+                <div className="py-5 text-center"><p className="text-sm font-bold">Nessun nuovo ricordo pubblicato.</p><p className="mt-0.5 text-xs text-slate-500">Gli aggiornamenti condivisi dagli organizzatori compariranno qui.</p></div>}
+              {paginatedUpdates.map(entry => entry.kind === 'status' ? renderDiaryStatus() : renderUpdateCard(entry.update))}
+              {diaryHistory.findingOldest && <p role="status" className="text-xs text-slate-500">Ricerca dei primi ricordi nel Diario.</p>}
+              {diaryHistory.error && <p role="status" className="text-xs text-rose-600">{diaryHistory.error}</p>}
+              {diaryHistory.hasMore && totalDiaryPages === currentDiaryPage && !isOnline && <p role="status" className="text-xs text-slate-500">Torna online per caricare altri ricordi.</p>}
+              {(totalDiaryPages > 1 || diaryHistory.hasMore) && renderDiaryPagination()}
+
             </div>
           </section>
           {canSeeInteractionReport && (

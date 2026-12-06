@@ -35,3 +35,11 @@ export function confirmLiveGalleryPhoto(photo: LiveGalleryPhotoItem, result: { p
   localStorage.setItem(LIVE_PHOTO_GALLERY_KEY, JSON.stringify(next));
   return next;
 }
+
+/** Keep the original bytes available privately, while stopping retries to a removed card. */
+export function blockQueuedLiveGalleryPhoto(photo: LiveGalleryPhotoItem, reason: 'card_unavailable'): LiveGalleryPhotoItem[] {
+  const next = readLivePhotoGallery().map(item => sameLocalLivePhoto(photo, item) && item.pendingSync === true
+    ? { ...item, syncBlockedReason: reason } : item);
+  localStorage.setItem(LIVE_PHOTO_GALLERY_KEY, JSON.stringify(next));
+  return next;
+}

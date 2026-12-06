@@ -80,9 +80,13 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     const docs=new Map([['trips/'+trip,{ownerUid:'qa-owner',title:'Viaggio fittizio'}]]);
     const images=new Map(), slots=[];
     const postPrefix='live_feeds/'+trip+'/updates/';
+    const cardText = "Card condivisa dall'itinerario";
+    const cardId = 'synthetic-parent';
+    const removedCardId = 'synthetic-parent-to-delete';
+    const addCard=(id,title)=>docs.set(postPrefix+id,{title,text:cardText,timestamp:123456,publicSchemaVersion:2});
     const getPosts=()=>[...docs.entries()].filter(([key,doc])=>key.startsWith(postPrefix)&&doc.photoUrl);
     const pages=[];
-    let uploads=0, failedActivation=false, lostCommit=false, permitActivation=false;
+    let uploads=0, failedActivation=false, lostCommit=false, permitActivation=false, dropUpload=false;
     const publishCloud=()=>{
       for(const page of pages)page.evaluate(()=>window.cloudUpdate?.()).catch(()=>{});
     };
@@ -119,6 +123,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
         const respond=(status,json)=>r.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(json)});
         const id=url.pathname.split('/')[4];
         if(method==='POST'&&!id){
+          if (dropUpload) { dropUpload = false; return r.abort(); }
           const photoId=(++uploads).toString(16).padStart(48,'0');
           images.set(photoId,{bytes:r.request().postDataBuffer(),public:false});
           return respond(201,{photoId,downloadUrl:photoOrigin+'/v1/live-photos/'+trip+'/'+photoId});
@@ -181,12 +186,51 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await guest.page.getByRole('button',{name:'Apri galleria (3)'}).waitFor();
     await guest.page.waitForFunction(()=>{const img=document.querySelector('[data-testid="live-latest-photo-trigger"] img');return !!(img?.naturalWidth&&img.getBoundingClientRect().width);});
     console.log('PASS lost write acknowledgement and interrupted activation, one public image per photo');
+    // Already-published card: every file is queued before the first network request.
+    addCard(cardId,'Card sintetica');
+    addCard(removedCardId,'Card da rimuovere');
+    publishCloud();
+    const cardAttachments=id=>getPosts().filter(([,post])=>post.text==='Foto collegata alla card: '+id);
+    const openDiary=page=>page.getByTestId('live-tab-diario').click();
+    await openDiary(owner.page);
+    await openDiary(guest.page);
+    const cardFiles=owner.page.getByLabel('Aggiungi foto alla card LIVE').first();
+    const filePayload=indices=>indices.map(i=>({name:files[i].name,mimeType:'image/png',buffer:Buffer.from(files[i].bytes)}));
+    await owner.ctx.setOffline(true);
+    await cardFiles.setInputFiles(filePayload([0,1,2]));
+    await until(async()=>(await gallery()).filter(p=>p.pendingSync && p.sharedCardId).length===3,'Cards did not stage every attachment offline');
+    assert.equal(getPosts().length,3,'Guests must not see pending child photos');
+    const chosenParent=(await gallery()).find(p=>p.sharedCardId).sharedCardId;
+    dropUpload=true;
+    await owner.ctx.setOffline(false);
+    await until(()=>!dropUpload,'No interrupted upload attempted');
+    assert.equal((await gallery()).filter(p=>p.pendingSync && p.sharedCardId===chosenParent).length,3);
+    await owner.page.reload();
+    await openDiary(owner.page);
+    await until(()=>cardAttachments(chosenParent).length===3,'Card attachments did not resume after reopening');
+    await until(async()=>(await gallery()).filter(p=>p.pendingSync).length===0,'Resumed photo queue not cleared');
+    assert.equal(new Set(cardAttachments(chosenParent).map(([id])=>id)).size,3);
+    await until(()=>guest.page.getByRole('button',{name:'Apri foto della card'}).count().then(n=>n===3),'Guests did not receive all three photos at the original parent');
+    console.log('PASS existing card batch, interrupted upload, restart and stable child IDs');
+    await owner.ctx.setOffline(true);
+    const otherParent=chosenParent===cardId?removedCardId:cardId;
+    await owner.page.getByLabel('Aggiungi foto alla card LIVE').nth(1).setInputFiles(filePayload([4]));
+    await until(async()=>(await gallery()).some(p=>p.pendingSync && p.sharedCardId===otherParent),'Missing offline attachment for the card about to be removed');
+    docs.set(postPrefix+otherParent,{...docs.get(postPrefix+otherParent),deleted:true});
+    publishCloud();
+    await owner.ctx.setOffline(false);
+    await until(async()=>await owner.page.getByLabel('Aggiungi foto alla card LIVE').count()===1,'The removed card is still visible');
+    await until(async()=>(await gallery()).some(p=>p.sharedCardId===otherParent && p.syncBlockedReason==='card_unavailable'),'Removed card draft should stop retrying and keep its file');
+    assert.equal(cardAttachments(otherParent).length,0,'A draft for a removed card must not upload');
+    assert.ok((await gallery()).some(p=>p.pendingSync && p.sharedCardId===otherParent),'Removed parent draft must not be erased');
+    await owner.page.getByTestId('live-tab-foto').click();
+    console.log('PASS removed card never receives its queued photo');
     // The first file fits; storage rejects the second. Only the rejected preview should stay.
     await owner.ctx.setOffline(true);
     await owner.page.evaluate(()=>{
       const set=Storage.prototype.setItem;
       Storage.prototype.setItem=function(k,v){
-        if(k==='hounigo_live_gallery' && JSON.parse(v).filter(p=>p.pendingSync).length>1)throw new Error('Simulated quota');
+        if(k==='hounigo_live_gallery' && JSON.parse(v).filter(p=>p.pendingSync && !p.sharedCardId).length>1)throw new Error('Simulated quota');
         return set.call(this,k,v);
       };
     });
@@ -195,8 +239,8 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await dialog.getByText('Foto non salvata sul dispositivo', {exact:false}).waitFor();
     await dialog.getByRole('img',{name:'foto-4.png'}).waitFor();
     assert.equal(await dialog.getByRole('img',{name:'foto-3.png'}).count(),0);
-    assert.equal((await gallery()).filter(p=>p.pendingSync===true).length,1);
-    assert.equal(getPosts().length,3);
+    assert.equal((await gallery()).filter(p=>p.pendingSync===true && !p.sharedCardId).length,1);
+    assert.equal(getPosts().length,6);
     console.log('PASS storage failure retains unaccepted selection');
   } finally {if(browser)await browser.close();if(server)await server.close();fs.rmSync(fixtures,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

@@ -21,7 +21,7 @@ import { resolveMapUrl, openMapLink } from '../../utils/mapsHelper';
 import { generateTripDays, getTripDateRange, formatDateTimeIT, formatDateIT } from '../../utils/tripDates';
 import { lookupKnownCoordinate } from '../../services/routingService';
 import { useAuthIdentity, getAuthorizedLocalEditorRole, isTripAuthRevoked } from '../../utils/useAuthIdentity';
-import { LIVE_PHOTO_STAGED_EVENT, readLivePhotoGallery, stageLiveGalleryPhoto, sameLocalLivePhoto, confirmLiveGalleryPhoto } from '../../utils/livePhotoGallery';
+import { LIVE_PHOTO_STAGED_EVENT, readLivePhotoGallery, stageLiveGalleryPhoto, sameLocalLivePhoto, confirmLiveGalleryPhoto, blockQueuedLiveGalleryPhoto } from '../../utils/livePhotoGallery';
 import { canReadLocalLivePhoto } from '../../utils/livePhotoPrivacy';
 import { publicPhotoCaption, isTripPhotoOrigin, readHiddenLocalPhotos, hideLocalPhotos } from '../../utils/livePhotoOrigin';
 import { persistDeviceSession } from '../../utils/deviceSession';
@@ -89,7 +89,7 @@ interface CustomLivePhoto {
   timestamp: string;
 }
 
-import { liveService, verifyPrivilegedLivePublisher, type LiveUpdate, type LiveGuestMessage } from '../../services/liveService';
+import { liveService, verifyLiveDraftPublisher, type LiveUpdate, type LiveGuestMessage, type LiveDiaryWindow } from '../../services/liveService';
 import {
   enqueueLiveOfflineItem,
   flushLiveOfflineQueue,
@@ -98,7 +98,8 @@ import {
   type LiveOfflineQueueItem,
 } from '../../utils/liveOfflineQueue';
 import { getTripConfig } from '../../utils/tripConfig';
-import { auth } from '../../firebase';
+import { auth, db } from '../../firebase';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import LiveEditorialExperience, { type LiveGalleryPhotoItem, type LivePhotoComment } from './LiveEditorialExperience';
 import { describeLiveGpsStartError, liveGpsService, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation, type TripMemberInfo } from '../../services/liveGpsService';
 import {
@@ -160,6 +161,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   // Live Feed Data from Firestore
   const [liveUpdates, setLiveUpdates] = useState<LiveUpdate[]>([]);
+  const [liveDiaryHead, setLiveDiaryHead] = useState<{ key: string; window?: LiveDiaryWindow } | null>(null);
+  const diaryScope = JSON.stringify([activeTripId, hasPrivateGalleryAccess]);
+  const [olderReactionCounts, setOlderReactionCounts] = useState<Record<string, LiveUpdate['reactionCounts']>>({});
+  const [olderDiaryCaptions, setOlderDiaryCaptions] = useState<Record<string, string>>({});
+  useEffect(() => { setOlderReactionCounts({}); setOlderDiaryCaptions({}); }, [diaryScope]);
+
   const [photoComments, setPhotoComments] = useState<Record<string, LivePhotoComment[]>>({});
   const [liveFeedTransports, setLiveFeedTransports] = useState<{
     nextTransport: PublicNextTransportFeedProjection | null;
@@ -207,6 +214,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
           setGuestMessages(prev => prev.map(m => m.id === updateId ? {...m,reactionCounts:result.reactionCounts} : m));
           window.dispatchEvent(new Event('hounigo-guest-message-saved'));
         }
+        if (!liveUpdates.some(u => u.id === updateId)) setOlderReactionCounts(prev => ({ ...prev, [updateId]: result.reactionCounts }));
         setLiveUpdates((prev) =>
           prev.map((u) => (u.id === updateId ? { ...u, reactionCounts: result.reactionCounts } : u))
         );
@@ -254,8 +262,9 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         }
       }
     });
-    const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates) => {
+    const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates, window) => {
       setLiveUpdates(updates);
+      setLiveDiaryHead({ key: diaryScope, window });
     }, hasPrivateGalleryAccess);
     return () => {
       unsubHeader();
@@ -389,7 +398,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     activeTripId &&
     currentUid &&
     !isTripAuthRevoked(activeTripId) &&
-    (cloudRole === 'owner' || cloudRole === 'copilota' || hasPrivateGalleryAccess)
+    hasPrivateGalleryAccess
   );
   const [offlineQueueItems, setOfflineQueueItems] = useState<LiveOfflineQueueItem[]>(() =>
     loadLiveOfflineQueue(activeTripId || undefined)
@@ -406,31 +415,63 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   useEffect(() => {
     if (!isOnline || !canWriteOffline || !activeTripId || !currentUid) return;
-    void flushLiveOfflineQueue({
-      tripId: activeTripId,
-      currentUid,
-      isOnline,
-      verifyPermission: async (tId, uid) => {
-        if (isTripAuthRevoked(tId)) return false;
-        const { isMember } = await verifyPrivilegedLivePublisher(tId, uid);
-        return isMember;
-      },
-      sendItem: async (item) => {
-        if (item.kind === 'guest_message') {
-          await liveService.sendGuestMessage(item.tripId, item.authorName, item.text, item.replyTo, item.id);
-        } else if (item.kind === 'photo_comment') {
-          await liveService.addPhotoComment(item.tripId, item.photoId || '', item.authorName, item.text, item.replyTo, item.id);
-        } else if (item.kind === 'diary_message') {
-          await liveService.publishToLive(
-            item.tripId,
-            { title: item.authorName, text: item.text, locationName: item.locationName },
-            {},
-            item.id
-          );
+    if (cloudRole !== 'owner' && cloudRole !== 'copilota') return;
+
+    let disposed = false;
+    let running = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const maySend = () => !disposed && navigator.onLine && auth.currentUser?.uid === currentUid
+      && !auth.currentUser.isAnonymous && getTripConfig()?.id === activeTripId && !isTripAuthRevoked(activeTripId);
+    const retryDelays = [3000, 11000, 30000];
+    const flush = async () => {
+      if (running || !maySend()) return;
+      running = true;
+      try {
+        const sent = await flushLiveOfflineQueue({
+          tripId: activeTripId, currentUid, isOnline: true,
+          maySend,
+          verifyPermission: verifyLiveDraftPublisher,
+          sendItem: async item => {
+            if (item.kind === 'guest_message') {
+              await liveService.sendGuestMessage(item.tripId, item.authorName, item.text, item.replyTo, item.id);
+            } else if (item.kind === 'photo_comment') {
+              await liveService.addPhotoComment(item.tripId, item.photoId || '', item.authorName, item.text, item.replyTo, item.id);
+            } else if (item.kind === 'diary_message') {
+              await liveService.publishToLive(
+                item.tripId, { title: item.authorName, text: item.text, locationName: item.locationName }, {}, item.id
+              );
+            } else {
+              throw new Error('Tipo di bozza non riconosciuto.');
+            }
+          },
+        });
+        if (sent > 0) attempt = 0;
+      } finally {
+        running = false;
+        if (maySend() && attempt < retryDelays.length
+          && loadLiveOfflineQueue(activeTripId).some(item => item.uid === currentUid)) {
+          timer = setTimeout(() => void flush(), retryDelays[attempt++]);
         }
-      },
-    });
-  }, [isOnline, canWriteOffline, activeTripId, currentUid]);
+      }
+    };
+    const wake = () => {
+      if (running) return;
+      clearTimeout(timer);
+      attempt = 0;
+      void flush();
+    };
+    const visible = () => { if (document.visibilityState === 'visible') wake(); };
+    wake();
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      window.removeEventListener('focus', wake);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [isOnline, canWriteOffline, activeTripId, currentUid, cloudRole]);
 
   // A guest opening LIVE on a new device must still see the last authorized position.
   // Revalidate on visibility/online and periodically to revoke the cached marker after STOP.
@@ -759,8 +800,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       return;
     }
 
-    if (cloudRole !== 'owner' && cloudRole !== 'copilota') {
-      setLiveMsgError('Solo i membri verificati dal cloud possono pubblicare messaggi nel Live.');
+    if (navigator.onLine ? (cloudRole !== 'owner' && cloudRole !== 'copilota') : !canWriteOffline) {
+      setLiveMsgError('Solo Owner e Copilota verificati possono scrivere nel Diario LIVE.');
       return;
     }
     if (cleanMsg.length > 500) {
@@ -926,7 +967,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       if (canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, isStandaloneExternal)) {
         const remoteUrl = p.pendingSync ? publicUrlsById.get(p.id) : undefined;
         if (remoteUrl) map.delete(remoteUrl);
-        if (!map.has(p.url)) map.set(p.url, { ...p, inheritedFromTrip: isTripPhotoOrigin(p) });
+        const key = p.pendingSync ? 'pending:' + p.id : p.url;
+        if (!map.has(key)) map.set(key, { ...p, inheritedFromTrip: isTripPhotoOrigin(p) });
       }
     });
 
@@ -1019,17 +1061,24 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   // The explicitly confirmed selection is persisted before any upload, one file at a time.
   const syncingOfflinePhotoIdsRef = useRef<Set<string>>(new Set());
-  const handleUploadPhoto = async (file: File, caption?: string) => {
+  const stagePhotoUpload = async (file: File, caption?: string, parent?: LiveUpdate) => {
     if (!hasPrivateGalleryAccess || !file || !activeTripId || !currentUid) throw new Error('Accedi come Owner o Copilota per caricare foto.');
+    if (parent) {
+      if (!isExplicitSharedCard(parent) || liveService.getLocalUpdateTombstones(activeTripId).has(parent.id)) {
+        throw new Error('Card LIVE non disponibile.');
+      }
+      sharedCardPhotoText(parent.id);
+    }
     const url = await compressImage(file);
-    const id = await stableLivePhotoId(url);
+    const id = await stableLivePhotoId(parent ? JSON.stringify([parent.id, url]) : url);
     if (auth.currentUser?.uid !== currentUid || getTripConfig()?.id !== activeTripId || isTripAuthRevoked(activeTripId)) {
       throw new Error('Sessione o viaggio cambiato. La selezione non è stata inviata.');
     }
     const explicitCaption = caption?.trim() || '';
     const photo: LiveGalleryPhotoItem = {
       id, tripId: activeTripId, userId: currentUid, url, explicitCaption,
-      caption: explicitCaption || 'Foto dal viaggio', location: currentLocation?.city || 'In viaggio',
+      caption: parent?.title || explicitCaption || 'Foto dal viaggio',
+      sharedCardId: parent?.id, sharedCardTitle: parent?.title, location: currentLocation?.city || 'In viaggio',
       timestamp: Date.now(), isCustom: true, pendingSync: true
     };
     setGalleryCustomPhotos(stageLiveGalleryPhoto(photo));
@@ -1050,7 +1099,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       busy = true;
       try {
         while (!cancelled && allowed()) {
-          const photo = readLivePhotoGallery().filter(p => p.pendingSync === true &&
+          const photo = readLivePhotoGallery().filter(p => p.pendingSync === true && !p.syncBlockedReason &&
             !skipped.has(p.id) && !hiddenPhotoIds.has(p.id) && !syncingOfflinePhotoIdsRef.current.has(p.id) &&
             p.url?.startsWith('data:image/') && canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, false))
             .sort((a, b) => a.timestamp - b.timestamp)[0];
@@ -1059,11 +1108,25 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
           try {
             const stillQueued = () => allowed() && readLivePhotoGallery().some(item =>
               sameLocalLivePhoto(photo, item) && item.pendingSync === true && item.explicitCaption === photo.explicitCaption);
+            if (photo.sharedCardId) {
+              // This public ID is the original card, never a title match or a replacement.
+              const parent = await getDocFromServer(doc(db, 'live_feeds', activeTripId, 'updates', photo.sharedCardId));
+              const data = parent.data();
+              if (!parent.exists() || data?.deleted === true || !isExplicitSharedCard({ text: data?.text })
+                || liveService.getLocalUpdateTombstones(activeTripId).has(photo.sharedCardId)) {
+                if (stillQueued()) {
+                  const next = blockQueuedLiveGalleryPhoto(photo, 'card_unavailable');
+                  if (!cancelled) setGalleryCustomPhotos(next);
+                }
+                skipped.add(photo.id);
+                continue;
+              }
+            }
             const caption = photo.explicitCaption ?? legacyLivePhotoCaption(photo.caption);
-            const result = await publishLivePhotoOnce(activeTripId, photo.url, {
-              title: caption ? 'Ricordo fotografico' : 'Foto dal viaggio',
-              text: livePhotoCaptionText(caption), locationName: photo.location
-            }, currentUid, stillQueued, photo.explicitCaption !== undefined);
+            const result = await publishLivePhotoOnce(activeTripId, photo.url, photo.sharedCardId
+              ? { title: photo.sharedCardTitle || 'Foto della card', text: sharedCardPhotoText(photo.sharedCardId) }
+              : { title: caption ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(caption), locationName: photo.location },
+            currentUid, stillQueued, !photo.sharedCardId && photo.explicitCaption !== undefined);
             if (stillQueued()) {
               const next = confirmLiveGalleryPhoto(photo, result);
               if (!cancelled) setGalleryCustomPhotos(next);
@@ -1071,7 +1134,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
             attempt = 0;
           } catch (error) {
             // A removed photo is never recreated and does not block the rest of the batch.
-            if (error instanceof Error && error.message === 'Foto già rimossa dal LIVE.') {
+            if (error instanceof Error && ['Foto già rimossa dal LIVE.', 'Card LIVE non disponibile.'].includes(error.message)) {
+              if (photo.sharedCardId && error.message === 'Card LIVE non disponibile.' && allowed()) {
+                const next = blockQueuedLiveGalleryPhoto(photo, 'card_unavailable');
+                if (!cancelled) setGalleryCustomPhotos(next);
+              }
               skipped.add(photo.id);
               continue;
             }
@@ -1125,7 +1192,9 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     }
     const matchingUpdate = liveUpdates.find(u => u.id === photoId || u.id === photo.liveUpdateId || u.photoUrl === photo.url);
     const scoped = (p: LiveGalleryPhotoItem) => p.tripId === activeTripId && p.userId === currentUid;
-    const matches = (p: LiveGalleryPhotoItem) => scoped(p) && (p.id === photoId || p.url === photo.url || Boolean(matchingUpdate && (p.liveUpdateId === matchingUpdate.id || p.id === matchingUpdate.id)));
+    const matches = (p: LiveGalleryPhotoItem) => scoped(p) && (p.id === photoId
+      || (!p.sharedCardId && !photo.sharedCardId && p.url === photo.url)
+      || Boolean(matchingUpdate && (p.liveUpdateId === matchingUpdate.id || p.id === matchingUpdate.id)));
     deletingPhotoIds.current.add(photoId);
     try {
       if (matchingUpdate) {
@@ -1146,7 +1215,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         localStorage.setItem('hounigo_live_gallery', JSON.stringify(updated));
         setGalleryCustomPhotos(updated);
       }
-      if (customPhoto?.tripId === activeTripId && customPhoto.userId === currentUid &&
+      if (!photo.sharedCardId && customPhoto?.tripId === activeTripId && customPhoto.userId === currentUid &&
         (customPhoto.dataUrl === photo.url || photoId === 'sposi_custom_photo_' + customPhoto.timestamp ||
           (customPhoto.dataUrl.startsWith('data:image/') && await stableLivePhotoId(customPhoto.dataUrl).catch(() => '') === matchingUpdate?.id) ||
           galleryCustomPhotos.some(p => matches(p) && (p.url === customPhoto.dataUrl ||
@@ -2236,6 +2305,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       messageError={liveMsgError}
       messageSuccess={liveMsgSuccess}
       updates={liveUpdates}
+      enableDiaryHistory
+      diaryHead={liveDiaryHead?.key === diaryScope ? liveDiaryHead.window : undefined}
+      diaryIncludesUnreviewed={hasPrivateGalleryAccess}
+      olderReactionCounts={olderReactionCounts}
+      olderDiaryCaptions={olderDiaryCaptions}
       hidePreTripAutomaticUpdatesBefore={isStandaloneExternal && isMasterTripCode(activeTripId) ? Date.parse(`${MASTER_TRIP_START_DATE}T00:00:00+01:00`) : undefined}
       reactions={localReactions}
       pendingReactions={pendingReactions}
@@ -2246,26 +2320,27 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       copiedLink={copiedLink}
       online={isOnline}
       canWriteOffline={canWriteOffline}
-      offlineQueueItems={offlineQueueItems}
-      onCancelOfflineItem={removeLiveOfflineItem}
+      offlineQueueItems={canWriteOffline ? offlineQueueItems.filter(item => item.tripId === activeTripId && item.uid === currentUid) : []}
+      onCancelOfflineItem={id => {
+        if (canWriteOffline && activeTripId && currentUid) {
+          try { removeLiveOfflineItem(id, { tripId: activeTripId, uid: currentUid }); } catch { /* Leave the draft visible if storage is unavailable. */ }
+        }
+      }}
       galleryPhotos={allLiveGalleryPhotos}
       canStagePhotos={hasPrivateGalleryAccess && deviceRole !== 'viewer'}
       onPhotosStaged={() => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT))}
       onRetryPhotoUploads={hasPrivateGalleryAccess && (cloudRole === 'owner' || cloudRole === 'copilota')
         ? () => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT)) : undefined}
-      onUploadPhoto={hasPrivateGalleryAccess ? handleUploadPhoto : undefined}
+      onUploadPhoto={hasPrivateGalleryAccess ? stagePhotoUpload : undefined}
       onDeletePhoto={hasPrivateGalleryAccess ? handleDeletePhoto : undefined}
       onEditSharedCardCaption={hasPrivateGalleryAccess ? async (update, caption) => {
         if (!activeTripId || !hasPrivateGalleryAccess) throw new Error('Sessione non autorizzata.');
-        await liveService.editSharedCardCaption(activeTripId, update.id, update.text || '', caption);
+        const text = await liveService.editSharedCardCaption(activeTripId, update.id, update.text || '', caption);
+        if (reactionTripRef.current !== activeTripId) return;
+        if (!liveUpdates.some(item => item.id === update.id)) setOlderDiaryCaptions(prev => ({ ...prev, [update.id]: text }));
+        setLiveUpdates(prev => prev.map(item => item.id === update.id ? { ...item, text } : item));
       } : undefined}
-      onAttachSharedCardPhoto={hasPrivateGalleryAccess ? async (update, file) => {
-        if (!activeTripId || !currentUid || !hasPrivateGalleryAccess || !isExplicitSharedCard(update)) throw new Error('Sessione o card non autorizzata.');
-        if (!navigator.onLine || (cloudRole !== 'owner' && cloudRole !== 'copilota')) throw new Error('Collegati a Internet per aggiungere le foto.');
-        const compressed = await compressImage(file);
-        await publishLivePhotoOnce(activeTripId, compressed, {title: update.title, text: sharedCardPhotoText(update.id)}, currentUid,
-          () => auth.currentUser?.uid === currentUid && !isTripAuthRevoked(activeTripId));
-      } : undefined}
+      onAttachSharedCardPhoto={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? (update, file) => stagePhotoUpload(file, undefined, update) : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
       guestMessages={guestMessages}
       onSendGuestMessage={async (authorName, message, replyTo) => {

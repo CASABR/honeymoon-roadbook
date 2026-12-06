@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption } from '../utils/liveSharedCards';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
@@ -16,6 +16,18 @@ import {
  */
 
 export type LiveFeedStatus = 'in_corso' | 'completato';
+
+export type LiveDiaryCursor = QueryDocumentSnapshot;
+export interface LiveDiaryWindow {
+  cursor: LiveDiaryCursor | null;
+  hasMore: boolean;
+  boundary: number | null;
+}
+export interface LiveDiaryChunk extends LiveDiaryWindow {
+  updates: LiveUpdate[];
+}
+const LIVE_HEAD_SIZE = 50;
+const LIVE_DIARY_CHUNK_SIZE = 25;
 
 export interface LiveFeedHeader {
   title?: string;
@@ -202,6 +214,35 @@ export async function verifyPrivilegedLivePublisher(
     isMember,
     tripTitle: typeof tripData?.title === 'string' ? tripData.title : undefined,
   };
+}
+
+/** Offline drafts must never use a cached membership snapshot to authorize a replay. */
+export async function verifyLiveDraftPublisher(tripId: string, uid: string): Promise<boolean> {
+  const snapshot = await getDocFromServer(doc(db, 'trips', tripId));
+  if (snapshot.metadata.hasPendingWrites) return false;
+  const trip = snapshot.data();
+  if (!trip) return false;
+  if (trip.ownerUid === uid || trip.ownerId === uid) return true;
+  const memberSnapshot = await getDocFromServer(doc(db, 'trips', tripId, 'members', uid));
+  if (memberSnapshot.metadata.hasPendingWrites) return false;
+  const member = memberSnapshot.data();
+  return member?.role === 'owner' || member?.role === 'copilota';
+}
+
+function assertLiveDraftActor(uid: string): void {
+  if (auth?.currentUser?.uid !== uid || auth.currentUser.isAnonymous) {
+    throw new Error('Sessione non disponibile: invio conservato in coda.');
+  }
+}
+
+async function createLiveDraftOnce(ref: ReturnType<typeof doc>, payload: Record<string, unknown>, uid: string): Promise<boolean> {
+  return runTransaction(db, async tx => {
+    const existing = await tx.get(ref);
+    assertLiveDraftActor(uid);
+    if (existing.exists()) return false;
+    tx.set(ref, payload);
+    return true;
+  });
 }
 
 // A stable image mutation never overwrites an existing public post or its reactions.
@@ -401,6 +442,15 @@ export const liveService = {
         await ensureStablePhotoVisible(tripId, existing.photoUrl, updateRef.id);
         return updateRef.id;
       }
+    } else if (clientMutationId && !safe.photoUrl) {
+      // A retry must not move the entry, reset reactions, or undo a moderation tombstone.
+      await runTransaction(db, async tx => {
+        const existing = await tx.get(updateRef);
+        assertLiveDraftActor(user.uid);
+        if (existing.exists()) return;
+        tx.set(updateRef, payload);
+        tx.set(feedRef, headerPatch, { merge: true });
+      });
     } else {
       const batch = writeBatch(db);
       batch.set(updateRef, payload);
@@ -643,27 +693,33 @@ export const liveService = {
    * Sottoscrizione agli updates con classificazione sicura dei record legacy,
    * esclusione automatica di cartoline eliminate/non classificate e fallback v2 su regole restrittive.
    */
-  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[]) => void, includeUnreviewed = false) {
+  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[], window?: LiveDiaryWindow) => void, includeUnreviewed = false) {
     const base = collection(db, 'live_feeds', tripId, 'updates');
     let unsubCurrent: (() => void) | null = null;
     let disposed = false;
 
     const attach = (useStrictV2Query: boolean) => {
       const q = (includeUnreviewed || !useStrictV2Query)
-        ? query(base, orderBy('timestamp', 'desc'), limit(50))
-        : query(base, where('publicSchemaVersion', '==', 2), orderBy('timestamp', 'desc'), limit(50));
+        ? query(base, orderBy('timestamp', 'desc'), limit(LIVE_HEAD_SIZE))
+        : query(base, where('publicSchemaVersion', '==', 2), orderBy('timestamp', 'desc'), limit(LIVE_HEAD_SIZE));
 
       unsubCurrent = onSnapshot(q, (snap) => {
         const tombstones = this.getLocalUpdateTombstones(tripId);
         const results: LiveUpdate[] = [];
+        let cursor: LiveDiaryCursor | null = null;
+        let boundary: number | null = null;
+        let rawCount = 0;
         snap.forEach(doc => {
-          const data = doc.data() as any;
+          const data = doc.data();
+          cursor = doc;
+          boundary = typeof data.timestamp === 'number' ? data.timestamp : null;
+          rawCount++;
           if (tombstones.has(doc.id)) return;
           if (data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]') return;
           if (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification') return;
-          results.push({ id: doc.id, ...data } as LiveUpdate);
+          results.push({ ...data, id: doc.id } as LiveUpdate);
         });
-        callback(results);
+        callback(results, { cursor, boundary, hasMore: rawCount === LIVE_HEAD_SIZE });
       }, (err: any) => {
         if (!disposed && !includeUnreviewed && !useStrictV2Query && err?.code === 'permission-denied') {
           attach(true);
@@ -679,6 +735,27 @@ export const liveService = {
       disposed = true;
       unsubCurrent?.();
     };
+  },
+
+  /** Load only the next raw slice. Advance past gallery-only and hidden posts too. */
+  async fetchLiveDiaryChunk(tripId: string, order: 'newest' | 'oldest', cursor: LiveDiaryCursor | null,
+    includeUnreviewed = false): Promise<LiveDiaryChunk> {
+    const base = collection(db, 'live_feeds', tripId, 'updates');
+    const page = await getDocsFromServer(query(base,
+      ...(!includeUnreviewed ? [where('publicSchemaVersion', '==', 2)] : []),
+      orderBy('timestamp', order === 'oldest' ? 'asc' : 'desc'),
+      ...(cursor ? [startAfter(cursor)] : []), limit(LIVE_DIARY_CHUNK_SIZE)));
+    const tombstones = this.getLocalUpdateTombstones(tripId);
+    const updates = page.docs.flatMap((snap): LiveUpdate[] => {
+      const data = snap.data();
+      if (tombstones.has(snap.id) || data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]'
+        || (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification')) return [];
+      return [{ ...data, id: snap.id } as LiveUpdate];
+    });
+    const tail = page.docs.at(-1);
+    const time = tail?.data()?.timestamp;
+    return { updates, cursor: tail ?? cursor, boundary: typeof time === 'number' ? time : null,
+      hasMore: page.docs.length === LIVE_DIARY_CHUNK_SIZE };
   },
 
   /**
@@ -766,12 +843,15 @@ export const liveService = {
     const now = Date.now();
     const user = auth?.currentUser;
     if (user && !user.isAnonymous && !replyTo?.id) {
-      const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
+      const isMember = clientMutationId ? await verifyLiveDraftPublisher(tripId, user.uid)
+        : (await verifyPrivilegedLivePublisher(tripId, user.uid)).isMember;
+      // Keep idempotent top-level drafts on one backend. Do not retry them as guest writes.
+      if (clientMutationId && !isMember) throw new Error('Permessi LIVE non verificati: invio conservato in coda.');
       if (isMember) {
         const msgRef = clientMutationId
           ? doc(db, 'live_feeds', tripId, 'guest_messages', clientMutationId)
           : doc(collection(db, 'live_feeds', tripId, 'guest_messages'));
-        await setDoc(msgRef, {
+        const payload = {
           visitorId,
           authorName: safe.authorName,
           message: safe.message,
@@ -779,7 +859,12 @@ export const liveService = {
           hidden: false,
           deleted: false,
           publicSchemaVersion: 2,
-        });
+        };
+        if (clientMutationId) {
+          if (!await createLiveDraftOnce(msgRef, payload, user.uid)) return msgRef.id;
+        } else {
+          await setDoc(msgRef, payload);
+        }
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem(`hounigo_guest_msg_last_ts_${tripId}`, String(now));
@@ -803,7 +888,10 @@ export const liveService = {
       throw new Error('Invio messaggi pubblici non disponibile.');
     }
     const actorToken = user && !user.isAnonymous ? await user.getIdToken().catch(() => '') : '';
-    if (clientMutationId && !actorToken) throw new Error('Sessione non disponibile: invio conservato in coda.');
+    if (clientMutationId) {
+      if (!actorToken || !user) throw new Error('Sessione non disponibile: invio conservato in coda.');
+      assertLiveDraftActor(user.uid);
+    }
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/guest-messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(actorToken ? { Authorization: `Bearer ${actorToken}` } : {}) },
@@ -1162,18 +1250,26 @@ export const liveService = {
     const user = auth?.currentUser;
     const now = Date.now();
     if (user && !user.isAnonymous && !replyTo?.id) {
-      const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
+      const isMember = clientMutationId ? await verifyLiveDraftPublisher(tripId, user.uid)
+        : (await verifyPrivilegedLivePublisher(tripId, user.uid)).isMember;
+      // Keep idempotent top-level drafts on one backend. Do not retry them as guest writes.
+      if (clientMutationId && !isMember) throw new Error('Permessi LIVE non verificati: invio conservato in coda.');
       if (isMember) {
         const commentRef = clientMutationId
           ? doc(db, 'live_feeds', tripId, 'updates', photoId, 'comments', clientMutationId)
           : doc(collection(db, 'live_feeds', tripId, 'updates', photoId, 'comments'));
-        await setDoc(commentRef, {
+        const payload = {
           authorName: cleanAuthor,
           text: cleanText,
           createdAt: now,
           deleted: false,
           publicSchemaVersion: 2,
-        });
+        };
+        if (clientMutationId) {
+          if (!await createLiveDraftOnce(commentRef, payload, user.uid)) return;
+        } else {
+          await setDoc(commentRef, payload);
+        }
         if (typeof window !== 'undefined') {
           try { localStorage.setItem(`hounigo_photo_comment_ts_${tripId}_${photoId}`, String(now)); } catch {}
         }
@@ -1194,7 +1290,10 @@ export const liveService = {
     const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
     if (!LIVE_PHOTO_ORIGIN) throw new Error('Commenti pubblici non disponibili.');
     const actorToken = user && !user.isAnonymous ? await user.getIdToken().catch(() => '') : '';
-    if (clientMutationId && !actorToken) throw new Error('Sessione non disponibile: invio conservato in coda.');
+    if (clientMutationId) {
+      if (!actorToken || !user) throw new Error('Sessione non disponibile: invio conservato in coda.');
+      assertLiveDraftActor(user.uid);
+    }
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(actorToken ? { Authorization: `Bearer ${actorToken}` } : {}) },
