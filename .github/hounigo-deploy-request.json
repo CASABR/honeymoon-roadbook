@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "062355a5f2b1b1cdc61200acd5aa5594d3e4eac6",
+  "ref": "072f4c1b53ae2c25e6a3a26fbcd37df14582d8f1",
   "confirm": "CONFERMA",
-  "requestId": "remaining-card-backs-062355a5-20261206",
+  "requestId": "spa-boat-072f4c1b-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 67 CI run 47590569443 passed. Exact tested tree verified. User approved proceeding with publication."
+  "note": "PR 68 CI run 47591317445 passed. Exact tested tree verified. User approved automatic publication."
 }
