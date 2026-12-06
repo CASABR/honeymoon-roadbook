@@ -117,11 +117,11 @@ async function run() {
     const common={dayId:'day_'+date,date,data:date,timeStatus:'confermato',indirizzo:'Piazza sintetica',coordinate:{lat:41.9,lng:12.5},noteCopilota:'Nota privata originale',createdAt:1,updatedAt:2};
     const attachment={id:'mock-image',name:'foto-test.png',type:'image',purpose:'photo',dataUrl:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aLuoAAAAASUVORK5CYII=',size:68,createdAt:1};
     const tappa={...common,id:'test-tappa',titolo:'Tappa sintetica',sottocategoria:'Punto d’interesse',orario:'09:15',openingHours:{status:'manual',accessType:'outdoor'},linkedDocumentId:'private-synthetic-doc',bookingCode:'SYNTH-01'};
-    const spot={...common,id:'test-spot',titolo:'Spot sintetico',sottocategoria:'Sosta fotografica',orario:'10:15',photoSubject:'Soggetto di prova',attachments:[attachment]};
+    const spot={...common,timeStatus:'indicativo',id:'test-spot',titolo:'Spot sintetico',sottocategoria:'Sosta fotografica',orario:'10:15',photoSubject:'Soggetto di prova',attachments:[attachment]};
     const restaurant={...common,id:'test-restaurant',nome:'Ristorante sintetico',sottocategoria:'Pranzo',orario:'13:15',budget:'24 EUR',depositPaid:'12 EUR',originalCurrency:'NZD',originalCost:42,attachments:[attachment],telefono:'+3906123',linkPrenotazione:'https://example.com/menu'};
     const shopping={...common,id:'test-shopping',nome:'Shopping sintetico',sottocategoria:'Shopping',orario:'14:15',scopo:'Lista sintetica',budget:'50 EUR',link:'https://example.com/negozio'};
     const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant],shopping:[shopping],alloggi:[],trasporti:[]};
-    const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
       sessionStorage.setItem('houni_dev_simulated_role', 'owner');
@@ -202,6 +202,69 @@ async function run() {
       check(saved);
       console.log('PASS '+rootId+' (mobile, offline fixtures and draft retention)');
     }
+    const card = page.locator('.hounigo-ds-cat-tappa').filter({ has: page.getByRole('heading', { name: spot.titolo }) });
+    const badge = card.getByTestId('confirm-card-time');
+    const before = await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
+    // Actual touch events: a long hold with a later release must not also confirm the time.
+    await badge.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+    const box = await badge.boundingBox();
+    assert.ok(box);
+    const cdp = await ctx.newCDPSession(page);
+    const touchPoint = { x: Math.round(box.x + box.width/2), y: Math.round(box.y + box.height/2) };
+    await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[touchPoint] });
+    const dialog = page.getByRole('dialog',{ name:'Cambia orario' });
+    await dialog.waitFor();
+    await page.waitForTimeout(1100);
+    await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+    assert.equal((await readCardFromDb(page, DB_NAME, 'tappe', spot.id)).timeStatus, 'indicativo');
+    const input = dialog.getByLabel('Orario previsto');
+    assert.equal(await input.inputValue(), '10:15');
+    await input.fill('15:40');
+    await dialog.getByRole('button',{name:'Annulla'}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(await readCardFromDb(page, DB_NAME, 'tappe', spot.id), before);
+    await badge.press('Shift+Enter');
+    await input.fill('11:40');
+    await ctx.setOffline(true);
+    await dialog.getByRole('button',{name:'Salva orario'}).click();
+    await dialog.waitFor({state:'hidden'});
+    await badge.filter({hasText:'11:40'}).waitFor();
+    const after = await readCardFromDb(page, DB_NAME, 'tappe', spot.id);
+    const {orario,time,timeStatus,updatedAt,baseUpdatedAt,...unchanged} = after;
+    assert.equal(orario,'11:40');
+    assert.equal(time,'11:40');
+    assert.equal(timeStatus,'indicativo');
+    assert.ok(updatedAt>before.updatedAt);
+    assert.equal(baseUpdatedAt,before.updatedAt);
+    const original=Object.fromEntries(Object.entries(before).filter(([key])=>!['orario','time','timeStatus','updatedAt','baseUpdatedAt'].includes(key)));
+    assert.deepEqual(unchanged,original);
+    // A competing edit published while the picker was open must not get overwritten.
+    await badge.press('Shift+Enter');
+    await input.fill('13:00');
+    await page.evaluate(async ({name,id})=>new Promise((resolve,reject)=>{
+      const req=indexedDB.open(name,8);
+      req.onsuccess=()=>{
+        const db=req.result;
+        const tx=db.transaction('tappe','readwrite');
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onerror=()=>reject(tx.error);
+        const store=tx.objectStore('tappe');
+        const read=store.get(id);
+        read.onsuccess=()=>store.put({...read.result,orario:'11:41',time:'11:41',updatedAt:read.result.updatedAt+1});
+      };
+      req.onerror=()=>reject(req.error);
+    }),{name:DB_NAME,id:spot.id});
+    await dialog.getByRole('button',{name:'Salva orario'}).click();
+    await dialog.getByRole('alert').filter({hasText:'cambiato'}).waitFor();
+    assert.equal((await readCardFromDb(page, DB_NAME, 'tappe', spot.id)).orario,'11:41');
+    await dialog.getByRole('button',{name:'Annulla'}).click();
+    // Fresh read (following reload) then a normal touch still confirms rather than opening the editor.
+    await ctx.setOffline(false);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await badge.filter({hasText:'11:41'}).tap();
+    await card.locator('[data-time-status="confermato"]').waitFor();
+    assert.equal(await dialog.count(),0);
+    console.log('PASS cambio orario: pressione lunga, annulla, solo ora offline, conflitto e tap di conferma');
   }finally{if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});

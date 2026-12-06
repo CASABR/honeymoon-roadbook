@@ -10,9 +10,10 @@ interface ModalProps {
   footer?: React.ReactNode;
   accentVariant?: 'amber' | 'purple' | 'sky' | 'indigo' | 'rose' | 'emerald';
   centered?: boolean;
+  dismissOnBackdrop?: boolean;
 }
 
-export default function Modal({ isOpen, onClose, title, children, footer, accentVariant = 'amber', centered = false }: ModalProps) {
+export default function Modal({ isOpen, onClose, title, children, footer, accentVariant = 'amber', centered = false, dismissOnBackdrop = true }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const viewportBox = useVisualViewportBox(isOpen);
@@ -118,8 +119,8 @@ export default function Modal({ isOpen, onClose, title, children, footer, accent
     >
       {/* Click outside to close */}
       <div 
-        style={{ position: 'fixed', inset: 0, cursor: 'pointer' }} 
-        onClick={onClose} 
+        style={{ position: 'fixed', inset: 0, cursor: dismissOnBackdrop ? 'pointer' : undefined }}
+        onClick={dismissOnBackdrop ? onClose : undefined}
         aria-hidden="true" 
       />
 

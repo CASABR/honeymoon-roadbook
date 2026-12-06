@@ -14,6 +14,9 @@ import { processFileForAttachment } from '../../utils/fileAttachment';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
+import Modal from '../common/Modal';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { auth } from '../../firebase';
 import { TripPhotoShareActions } from '../common/ShareTripPhotoButton';
 
 interface TappaCardProps {
@@ -34,6 +37,10 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const initialCopilot = (tappa as any).noteCopilota || (tappa as any).nota || (tappa as any).notes || '';
   const [copilotNotes, setCopilotNotes] = useState<string>(initialCopilot);
+  const [quickTime, setQuickTime] = useState<{ displayed: Tappa; value: string; tripId: string; uid: string | undefined } | null>(null);
+  const [timeError, setTimeError] = useState('');
+  const [timeSaving, setTimeSaving] = useState(false);
+  const timeSavingRef = useRef(false);
   const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -107,7 +114,33 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
     ? `Ore ${orario}${isConfirmed ? ' · Confermato' : ' · indicativo'}`
     : (!isCompact && tappa.data ? formatDateIT(tappa.data) : '');
 
+  const closeQuickTime = () => {
+    if (!timeSavingRef.current) setQuickTime(null);
+  };
+  const saveQuickTime = async (event: React.FormEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canEdit || !quickTime || timeSavingRef.current) return;
+    timeSavingRef.current = true;
+    setTimeSaving(true);
+    setTimeError('');
+    try {
+      if (quickTime.tripId !== getActiveTripId() || quickTime.uid !== auth.currentUser?.uid) {
+        throw new Error('Sessione cambiata. Chiudi e riapri la card.');
+      }
+      const updated = await storageService.rescheduleTappaTime(quickTime.displayed, quickTime.value);
+      setQuickTime(null);
+      onUpdate?.(updated);
+    } catch (error) {
+      setTimeError(error instanceof Error ? error.message : 'Orario non salvato. Riprova.');
+    } finally {
+      timeSavingRef.current = false;
+      setTimeSaving(false);
+    }
+  };
+
   return (
+    <>
     <div
       onClick={canEdit ? onEdit : (isTask ? () => setIsTaskDetailOpen(true) : onDetail)}
       data-task-card={isTask ? tappa.id : undefined}
@@ -135,6 +168,10 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
           </div>
 
           <CardHeaderTimeBadge
+            onQuickEdit={canEdit && orario && !isConfirmed ? () => {
+              setTimeError('');
+              setQuickTime({ displayed: tappa, value: orario, tripId: getActiveTripId(), uid: auth.currentUser?.uid });
+            } : undefined}
               onConfirm={canEdit && Boolean(orario) && !isConfirmed ? async () => {
                 const updated = await confirmCardTime(tappa, () => storageService.getTappe(), item => storageService.saveTappa(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
                 onUpdate?.(updated);
@@ -357,5 +394,30 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
         }}
       />
     </div>
+    <Modal isOpen={canEdit && Boolean(quickTime)} onClose={closeQuickTime} title="Cambia orario" accentVariant="rose" dismissOnBackdrop={false}>
+      {quickTime && (
+        <form className="space-y-4 pb-2" onSubmit={saveQuickTime}>
+          <div>
+            <p className="font-semibold">{quickTime.displayed.titolo}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400">Cambia solo l’orario previsto. Il giorno resta lo stesso.</p>
+          </div>
+          <label className="block text-sm font-medium">
+            Orario previsto
+            <input type="time" required value={quickTime.value} disabled={timeSaving}
+              onChange={event => setQuickTime({ ...quickTime, value: event.target.value })}
+              className="mt-1 block min-h-11 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-base dark:border-slate-600" />
+          </label>
+          {timeError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{timeError}</p>}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={timeSaving} onClick={closeQuickTime} className="min-h-11 px-4 text-sm font-semibold">Annulla</button>
+            <button type="submit" disabled={timeSaving || !quickTime.value || quickTime.value === (quickTime.displayed.orario || quickTime.displayed.time)}
+              className="min-h-11 rounded-xl bg-rose-700 px-4 font-semibold text-white disabled:opacity-50">
+              {timeSaving ? 'Salvataggio…' : 'Salva orario'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+    </>
   );
 }
