@@ -227,12 +227,14 @@ async function run() {
     const finalSave=page.getByTestId('itinerary-form-save').first();
     assert.equal((await finalSave.textContent()).trim(),'Salva modifiche');
     if(await liveSection.isVisible()){
-      const toggle=liveSection.getByRole('switch',{name:'Pubblica anche nel LIVE'});
-      assert.equal(await toggle.isChecked(),false);
-      await toggle.check();
-      assert.equal(await liveSection.getByRole('button',{name:/^Pubblica con|^Pubblica senza|^Ripubblica$/}).count(),0);
-      assert.match((await finalSave.textContent())||'',/LIVE/);
-      await toggle.uncheck();
+      assert.equal(await liveSection.getByRole('switch').count(),0);
+      await liveSection.getByTestId('open-live-composer').click();
+      const popup=page.getByTestId('live-share-popup');
+      await popup.waitFor({state:'visible'});
+      assert.equal(await popup.getByTestId('confirm-live-composer').count(),1);
+      assert.equal((await finalSave.textContent()).trim(),'Salva modifiche');
+      await popup.getByRole('button',{name:'Annulla',exact:true}).click();
+      await popup.waitFor({state:'hidden'});
       assert.equal((await finalSave.textContent()).trim(),'Salva modifiche');
     }
 
