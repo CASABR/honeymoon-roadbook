@@ -1,0 +1,206 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+function resolvePlaywright() {
+  const candidates = [
+    'playwright',
+    path.resolve(__dirname, '../node_modules/playwright'),
+    path.resolve(__dirname, '../../node_modules/playwright'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {
+      // try next
+    }
+  }
+  throw new Error('Playwright module not found');
+}
+
+const { chromium } = resolvePlaywright();
+const projectRoot = path.resolve(__dirname, '..');
+
+async function seedIndexedDB(page, dbName, fixtures) {
+  await page.evaluate(
+    ({ name, data }) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, 8);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          for (const [storeName, indexes] of [
+            ['giorni', ['date']],
+            ['attivita', ['dayId', 'status']],
+            ['alloggi', ['checkIn']],
+            ['trasporti', ['date']],
+            ['documenti', ['category']],
+            ['routes', []],
+            ['tappe', ['data']],
+            ['ristoranti', ['data']],
+            ['shopping', ['data']],
+            ['spese', ['date', 'category', 'status']],
+            ['note', ['updatedAt']],
+            ['bagagli', ['updatedAt']],
+            ['settings', []],
+          ]) {
+            if (!db.objectStoreNames.contains(storeName)) {
+              const st = db.createObjectStore(storeName, { keyPath: 'id' });
+              for (const idx of indexes) st.createIndex(idx, idx, { unique: false });
+            }
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const keys = Object.keys(data);
+          const tx = db.transaction(keys, 'readwrite');
+          for (const k of keys) {
+            const store = tx.objectStore(k);
+            for (const row of data[k]) store.put(row);
+          }
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    { name: dbName, data: fixtures }
+  );
+}
+
+async function readActivityFromDb(page, dbName, transportId) {
+  return page.evaluate(
+    ({ name, trId }) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, 8);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction(['attivita'], 'readonly');
+          const getReq = tx.objectStore('attivita').get(trId);
+          getReq.onsuccess = () => {
+            db.close();
+            resolve(getReq.result);
+          };
+          getReq.onerror = () => reject(getReq.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    { name: dbName, trId: transportId }
+  );
+}
+
+async function run() {
+  const { createServer } = await import(pathToFileURL(path.join(projectRoot, 'node_modules/vite/dist/node/index.js')).href);
+  const server = await createServer({
+    root: projectRoot,
+    define: {
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify('demo-hounigo-test'),
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify('demo-key'),
+    },
+    server: { host: '127.0.0.1', port: 5219, strictPort: true },
+  });
+  await server.listen();
+
+  let browser;
+  try {
+    browser = await chromium.launch({
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}),
+      headless: true,
+      timeout: 15000,
+      args: ['--no-sandbox'],
+    });
+
+    const TRIP_ID='synth-compact-activity';
+    const DB_NAME=`ViaggiodiNozzeDB_${encodeURIComponent(TRIP_ID)}`;
+    const common={dayId:'day_2026-12-01',date:'2026-12-01',endDate:'2026-12-02',time:'09:00',orarioInizio:'09:00',orarioRitrovo:'08:30',timeStatus:'confermato',timeZone:'Europe/Rome',location:'Roma',address:'Roma',coordinate:{lat:41.9,lng:12.5},cost:'120 EUR',acconto:'40 EUR',depositPaid:'40 EUR',paymentStatus:'da_saldare',status:'non_bloccato',duration:'2h',noteCopilota:'Nota privata',notes:'Nota privata',mostraNoteInCard:true,completed:false,createdAt:1,updatedAt:2,legacyMetadata:{keep:'synthetic'},attachments:[{id:'synthetic-ticket',name:'test.pdf',type:'pdf',purpose:'document',dataUrl:'data:application/pdf;base64,JVBERi0xLjQK',size:9,createdAt:'2026-12-01T00:00:00Z'}]};
+    const tour={...common,id:'synthetic-tour',title:'Tour sintetico',sottocategoria:'Tour Guidato',category:'visita',platform:'GetYourGuide',link:'https://example.com/voucher',qrCode:'TEST-QR'};
+    const trek={...common,id:'synthetic-trek',title:'Trekking sintetico',sottocategoria:'Trekking',category:'natura',distanceKm:19.4,elevationGainM:765,hikingDurationMinutes:450,difficulty:'Impegnativo',routeType:'lineare',routePreview:{verified:true,coordinates:[{lat:41.9,lng:12.5},{lat:41.91,lng:12.51}],sourceLabel:'Percorso sintetico'},link:'https://example.com/route'};
+    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[tour,trek],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
+    await ctx.addInitScript(({ tripId }) => {
+      sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
+      sessionStorage.setItem('houni_dev_simulated_role', 'owner');
+      localStorage.setItem('houni_authenticated', 'true');
+      localStorage.setItem('houni_trip_id', tripId);
+      localStorage.setItem('houni_device_role', 'guida');
+      localStorage.setItem('houni_onboarding_completed_v1', 'true');
+      localStorage.setItem('walkthrough_seen', 'true');
+      localStorage.setItem('ios_install_prompt_dismissed', 'true');
+      localStorage.setItem('hounigo_predeparture_dismissed_v1', 'true');
+      localStorage.setItem('roadbook_trip_config', JSON.stringify({ id: tripId, title: 'Test Trasporti', startDate: '2026-12-01', endDate: '2026-12-10' }));
+      localStorage.setItem('houni_verified_trip_auth', JSON.stringify({ tripId, role: 'owner', verifiedAt: Date.now() }));
+    }, { tripId: TRIP_ID });
+
+    const page = await ctx.newPage();
+    // Keep OggiView aligned with the synthetic itinerary regardless of CI execution date.
+    await page.clock.setFixedTime(new Date('2026-12-01T10:00:00Z'));
+    await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
+    page.setDefaultTimeout(8000);
+    await page.goto('http://127.0.0.1:5219/honeymoon-roadbook/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
+    await seedIndexedDB(page, DB_NAME, FIXTURES);
+    await page.goto('http://127.0.0.1:5219/honeymoon-roadbook/', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(500);
+
+
+
+    const open=async title=>{
+      await page.locator('h3:visible').filter({hasText:title}).first().click();
+      const form=page.getByTestId('activity-back-layout');
+      await form.waitFor({state:'visible'});
+      return form;
+    };
+    let form=await open(tour.title);
+    assert.equal(await form.getByTestId('activity-program').isVisible(),true);
+    assert.equal(await form.getByTestId('activity-finance').isVisible(),true);
+    for(const id of ['activity-booking','activity-attachments','activity-details','activity-notes'])assert.equal(await form.getByTestId(id).getAttribute('open'),null);
+    const category=form.getByRole('combobox',{name:'Sottocategoria attività'});
+    for(const sub of ['Museo','Adrenalina','Passeggiata','Tour Guidato']){
+      await category.selectOption(sub);
+      assert.equal(await form.getByTestId('activity-program').isVisible(),true);
+      if(sub==='Passeggiata')assert.equal(await form.getByTestId('activity-walk').isVisible(),true);
+    }
+    const notes=form.getByTestId('activity-notes');
+    await notes.locator('summary').click();
+    await notes.locator('textarea').fill('Nota aggiornata');
+    await notes.locator('summary').click();
+    await notes.locator('summary').click();
+    assert.equal(await notes.locator('textarea').inputValue(),'Nota aggiornata');
+    await notes.locator('summary').click();
+    const share=form.getByTestId('share-itinerary-card');
+    await share.getByTestId('open-live-composer').click();
+    const popup=page.getByTestId('live-share-popup');
+    await popup.waitFor({state:'visible'});
+    assert.equal(await popup.getByTestId('confirm-live-composer').count(),1);
+    assert.equal(await share.getByRole('switch').count(),0);
+    await popup.locator('textarea').fill('Bozza pubblica sintetica');
+    await popup.getByRole('button',{name:'Annulla',exact:true}).click();
+    await popup.waitFor({state:'hidden'});
+    assert.equal((await form.getByTestId('itinerary-form-save').textContent()).trim(),'Salva modifiche');
+    await share.getByTestId('open-live-composer').click();
+    assert.equal(await popup.locator('textarea').inputValue(),'Bozza pubblica sintetica');
+    await popup.getByRole('button',{name:'Annulla',exact:true}).click();
+    await form.getByTestId('itinerary-form-save').click();
+    await form.waitFor({state:'hidden',timeout:20000});
+    let saved=await readActivityFromDb(page,DB_NAME,tour.id);
+    for(const key of ['id','title','date','endDate','orarioRitrovo','orarioInizio','timeZone','timeStatus','address','duration','qrCode','link','platform','status','mostraNoteInCard','createdAt'])assert.equal(saved[key],tour[key],key+' preserved');
+    assert.deepEqual(saved.attachments,tour.attachments);
+    assert.deepEqual(saved.legacyMetadata,tour.legacyMetadata);
+    assert.equal(saved.noteCopilota,'Nota aggiornata');
+    form=await open(trek.title);
+    assert.equal(await form.getByTestId('activity-trekking').isVisible(),true);
+    assert.equal(await form.getByTestId('activity-trekking-finance').isVisible(),true);
+    await form.getByTestId('activity-attachments').locator('summary').click();
+    assert.equal(await form.getByTestId('activity-attachments').getByText('test.pdf',{exact:true}).isVisible(),true);
+    await form.getByTestId('activity-attachments').locator('summary').click();
+    await form.getByTestId('itinerary-form-save').click();
+    await form.waitFor({state:'hidden',timeout:20000});
+    saved=await readActivityFromDb(page,DB_NAME,trek.id);
+    for(const key of ['id','endDate','distanceKm','elevationGainM','hikingDurationMinutes','difficulty','routeType','link','status','createdAt'])assert.equal(saved[key],trek[key],key+' preserved');
+    assert.deepEqual(saved.routePreview,trek.routePreview);
+    assert.deepEqual(saved.attachments,trek.attachments);
+    assert.deepEqual(saved.legacyMetadata,trek.legacyMetadata);
+    console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');
+  }finally{if(browser)await browser.close();await server.close();}
+}
+run().catch(err=>{console.error(err);process.exit(1)});
