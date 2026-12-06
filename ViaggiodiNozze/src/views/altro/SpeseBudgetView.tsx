@@ -1,3 +1,5 @@
+import ExpenseCategoryChip from '../../components/budget/ExpenseCategoryChip';
+import { manualExpenseCategoryChoice, manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 import DailyPaidTimeline from '../../components/budget/DailyPaidTimeline';
 import type { DailyPaidRow } from '../../utils/dailyPaidTimeline';
 import CurrencyAmountInput from '../../components/common/CurrencyAmountInput';
@@ -23,7 +25,7 @@ import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRa
 export interface UnifiedExpense {
   id: string;
   category: 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping' | 'altro';
-  source?: 'standalone';
+  source?: 'standalone' | 'shopping';
   subcategory?: string;
   subcategoryIcon?: string;
   title: string;
@@ -138,7 +140,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [newExpenseTitle, setNewExpenseTitle] = useState("");
   const [newExpenseAmount, setNewExpenseAmount] = useState("");
   const [newExpenseDate, setNewExpenseDate] = useState("");
-  const [newExpenseCategory, setNewExpenseCategory] = useState<CategoriaSpesa | "shopping">("altro");
+  const [newExpenseCategory, setNewExpenseCategory] = useState<ManualExpenseCategory | null>(null);
+  const resolvedNewExpenseCategory = resolveManualExpenseCategory(newExpenseTitle, newExpenseCategory);
   const [newExpensePaid, setNewExpensePaid] = useState(true);
   const [isSavingExpense, setIsSavingExpense] = useState(false);
 
@@ -147,6 +150,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [editingItemCost, setEditingItemCost] = useState("");
   const [editingItemPaidAmount, setEditingItemPaidAmount] = useState("");
   const [editingItemStatus, setEditingItemStatus] = useState<StatoSpesa>("saldato");
+  const [editingExpenseCategory, setEditingExpenseCategory] = useState<ManualExpenseCategory | null>(null);
   const [savingItemId, setSavingItemId] = useState<string | null>(null);
   const inlineInputRef = useRef<HTMLInputElement>(null);
 
@@ -321,13 +325,22 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           return { name: entity.category || 'Spese Varie', icon: '📦' };
         };
 
-        const subInfo = getSubcategoryInfo(item, cat);
+        const source = cat === 'altro' ? 'standalone' as const : cat === 'shopping' ? 'shopping' as const : undefined;
+        const isFuel = source === 'standalone'
+          ? item.category === 'trasporti' && item.subcategory === 'carburante'
+          : source === 'shopping' && item.sottocategoria?.trim().toLowerCase() === 'carburante';
+        const explicitCategory = typeof item.category === 'string' && Object.hasOwn(CATEGORY_CONFIG, item.category)
+          ? item.category as CategoriaSpesa : 'altro';
+        const group = isFuel ? 'trasporti' : (source === 'standalone' ? explicitCategory : cat as CategoriaSpesa);
+        const subInfo = isFuel
+          ? { name: 'Carburante', icon: '⛽' }
+          : source === 'standalone' ? { name: '', icon: '' } : getSubcategoryInfo(item, cat);
 
         if (paymentInfo.isCurrencyUnresolved) {
           list.push({
             id: item.id,
-            category: cat as any,
-            source: cat === 'altro' ? 'standalone' : undefined,
+            category: group,
+            source,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -349,8 +362,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         if (paymentInfo.isFree || paymentInfo.isPackageIncluded) {
           list.push({
             id: item.id,
-            category: cat as any,
-            source: cat === 'altro' ? 'standalone' : undefined,
+            category: group,
+            source,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -372,8 +385,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
 
           list.push({
             id: item.id,
-            category: cat as any,
-            source: cat === 'altro' ? 'standalone' : undefined,
+            category: group,
+            source,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -576,9 +589,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           typeof rawOriginalPaid === 'number' && Number.isFinite(rawOriginalPaid) && rawOriginalPaid > 0) {
         originalAmountLabel = new Intl.NumberFormat('it-IT', { style: 'currency', currency: originalCurrency }).format(rawOriginalPaid);
       }
-      const categoryLabel = item.source === 'standalone'
-        ? CATEGORY_CONFIG[(raw?.category || item.category) as CategoriaSpesa]?.label ?? CATEGORY_CONFIG[item.category].label
-        : CATEGORY_CONFIG[item.category].label;
+      const categoryLabel = item.subcategory === 'Carburante'
+        ? 'Carburante' : CATEGORY_CONFIG[item.category].label;
       return [{
         id: item.id, title: item.title, paidAmount, paymentDay,
         estimated: item.isEstimatedConversion, originalAmountLabel, categoryLabel
@@ -656,10 +668,14 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     setEditingItemCost(e.cost > 0 ? e.cost.toFixed(2) : "");
     setEditingItemPaidAmount(e.paidAmount > 0 ? e.paidAmount.toFixed(2) : (e.paid ? e.cost.toFixed(2) : "0"));
     setEditingItemStatus(e.paid ? "saldato" : "da_saldare");
+    setEditingExpenseCategory(e.source === 'standalone' ? manualExpenseCategoryChoice(e.rawItem) : null);
     setTimeout(() => inlineInputRef.current?.focus(), 80);
   };
 
-  const handleUpdateExpense = async (e: UnifiedExpense, newCostStr: string, newPaidStr: string, newStatus: StatoSpesa) => {
+  const expenseStorageCategory = (e: UnifiedExpense): CategoriaSpesa =>
+    e.source === 'standalone' ? 'altro' : e.source === 'shopping' ? 'shopping' : e.category;
+
+  const handleUpdateExpense = async (e: UnifiedExpense, newCostStr: string, newPaidStr: string, newStatus: StatoSpesa, newCategory?: ManualExpenseCategory | null) => {
     setSavingItemId(e.id);
     try {
       const raw = e.rawItem;
@@ -682,7 +698,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         updatedAt: Date.now()
       };
 
-      switch (e.category) {
+      const storageCategory = expenseStorageCategory(e);
+      switch (storageCategory) {
         case 'trasporti':
           updated.cost = formattedCost;
           await storageService.saveTransport(updated);
@@ -710,6 +727,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           break;
         case 'altro':
         default:
+          if (newCategory) Object.assign(updated, { subcategory: undefined, ...manualExpenseCategoryFields(newCategory) });
           updated.status = newStatus;
           updated.paymentStatus = newStatus;
           updated.cost = normCost;
@@ -718,7 +736,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           notifyDataChanged('spese', 'save', updated);
           break;
       }
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'save', entityType: e.category, data: updated } }));
+      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'save', entityType: e.source === 'standalone' ? 'spese' : storageCategory, data: updated } }));
       await loadAllData();
       setEditingItemId(null);
     } finally {
@@ -743,14 +761,17 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
 
   const handleDeleteExpense = async (e: UnifiedExpense, ev: React.MouseEvent) => {
     ev.stopPropagation(); 
-    if (!confirm("Rimuovere questa spesa dal budget? L'elemento rimarrà nell'itinerario ma con importo a 0.")) return;
-    
-    if (e.category === 'altro') {
+    if (!canEdit) return;
+    const storageCategory = expenseStorageCategory(e);
+    if (!confirm(storageCategory === 'altro'
+      ? 'Eliminare questa spesa manuale? Nessuna card dell’itinerario verrà modificata.'
+      : "Rimuovere questa spesa dal budget? L’elemento rimarrà nell’itinerario ma con importo a 0.")) return;
+    if (storageCategory === 'altro') {
       await storageService.deleteSpesa(e.id);
     } else {
       const raw = e.rawItem;
       const updated = { ...raw, updatedAt: Date.now() };
-      switch (e.category) {
+      switch (storageCategory) {
         case 'trasporti':
           updated.cost = "0 €";
           await storageService.saveTransport(updated);
@@ -813,6 +834,11 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     }
   };
 
+  const openNewExpense = () => {
+    setNewExpenseCategory(null);
+    setIsNewExpenseModalOpen(true);
+  };
+
   const hasValidExpenseDate = /^\d{4}-\d{2}-\d{2}$/.test(newExpenseDate) && !Number.isNaN(Date.parse(newExpenseDate)) && new Date(newExpenseDate).toISOString().slice(0, 10) === newExpenseDate;
 
   const handleSaveNewExpense = async () => {
@@ -828,7 +854,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         title: newExpenseTitle.trim(),
           ...normalized,
           amount: normalized.currencyUncertain ? 0 : roundEur(isNaN(num) ? 0 : num),
-        category: (newExpenseCategory === 'shopping' ? 'altro' : newExpenseCategory) as CategoriaSpesa,
+        ...manualExpenseCategoryFields(resolvedNewExpenseCategory),
         date: newExpenseDate,
         status: newExpensePaid ? 'saldato' : 'da_saldare',
         createdAt: now,
@@ -837,6 +863,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       await storageService.saveSpesa(spesaItem);
       setIsNewExpenseModalOpen(false);
       setNewExpenseTitle("");
+      setNewExpenseCategory(null);
       setNewExpenseAmount("");
       setNewExpenseDate("");
       await loadAllData();
@@ -863,6 +890,9 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     return (
       <div 
         key={keyPrefix ? `${keyPrefix}_${item.id}` : `${item.category}_${item.id}`}
+        data-expense-id={item.id}
+        data-expense-source={item.source === 'standalone' ? 'manual' : expenseStorageCategory(item)}
+        data-expense-category={item.category}
         onClick={() => {
           if (canEdit && !isEditingThis) {
             openItemEdit(item);
@@ -897,7 +927,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             
             {/* Visualizzazione Parziale o Badge Stato */}
             <div className="mt-2">
-              {item.cost === 0 && item.category === 'trasporti' ? (
+              {item.cost === 0 && expenseStorageCategory(item) === 'trasporti' ? (
                 <span className="cursor-default text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 shadow-xs bg-sky-50 text-sky-700 border border-sky-200">
                   Incluso nel pacchetto
                 </span>
@@ -947,7 +977,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                   type="button" 
                   onClick={(ev) => handleDeleteExpense(item, ev)} 
                   className="w-7 h-7 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center text-xs transition-colors cursor-pointer" 
-                  title={item.category === 'altro' ? "Elimina Spesa" : "Azzera Costo (Mantieni Tappa)"}
+                  aria-label={item.source === 'standalone' ? "Elimina Spesa" : "Azzera Costo (Mantieni Tappa)"}
+                  title={item.source === 'standalone' ? "Elimina Spesa" : "Azzera Costo (Mantieni Tappa)"}
                 >
                   🗑️
                 </button>
@@ -979,9 +1010,12 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                 </select>
               </div>
             </div>
+            {item.source === 'standalone' && editingExpenseCategory && (
+              <ExpenseCategoryChip value={editingExpenseCategory} onChange={setEditingExpenseCategory} />
+            )}
             <div className="flex justify-end gap-2 mt-2">
               <button type="button" onClick={() => setEditingItemId(null)} className="px-4 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Annulla</button>
-              <button type="button" onClick={() => handleUpdateExpense(item, editingItemCost, editingItemPaidAmount, editingItemStatus)} disabled={savingItemId === item.id} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60">{savingItemId === item.id ? 'Salvo...' : 'Salva'}</button>
+              <button type="button" onClick={() => handleUpdateExpense(item, editingItemCost, editingItemPaidAmount, editingItemStatus, editingExpenseCategory)} disabled={savingItemId === item.id} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60">{savingItemId === item.id ? 'Salvo...' : 'Salva'}</button>
             </div>
           </div>
         )}
@@ -1018,7 +1052,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           {canEdit && (
             <button
               type="button"
-              onClick={() => setIsNewExpenseModalOpen(true)}
+              onClick={openNewExpense}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#172033] hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
             >
               <span>+</span>
@@ -1346,7 +1380,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                 {canEdit && (
                   <button
                     type="button"
-                    onClick={() => setIsNewExpenseModalOpen(true)}
+                    onClick={openNewExpense}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#172033] hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
                   >
                     <span>+</span>
@@ -1578,6 +1612,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
               onValueChange={(value) => setNewExpenseAmount(value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B5F] bg-slate-50"
             currencyLabel="Valuta nuova spesa" />
+            <ExpenseCategoryChip value={resolvedNewExpenseCategory} onChange={setNewExpenseCategory}
+              className="mt-1.5" disabled={isSavingExpense} />
           </div>
           <div>
             <label htmlFor="new-expense-date" className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">Data della spesa *</label>
@@ -1599,22 +1635,6 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                 className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-600 hover:bg-slate-100"
               >Oggi</button>
             </div>
-          </div>
-          <div>
-            <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-              Categoria
-            </label>
-            <select
-              value={newExpenseCategory}
-              onChange={(e) => setNewExpenseCategory(e.target.value as any)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#FF6B5F] bg-slate-50"
-            >
-              {(Object.entries(CATEGORY_CONFIG) as [CategoriaSpesa | "shopping", any][]).map(([k, c]) => (
-                <option key={k} value={k}>
-                  {c.icon} {c.label}
-                </option>
-              ))}
-            </select>
           </div>
           <div>
             <label className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
