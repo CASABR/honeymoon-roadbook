@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "41824f41af874e85f255c5158afca04b6bcbcc31",
+  "ref": "ac1afacdb303287ad2f4015683f463d87aeca233",
   "confirm": "CONFERMA",
-  "requestId": "quick-tappa-time-41824f41-20261206",
+  "requestId": "spot-back-ac1afacd-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 76, CI 47600224234 passed and exact tree verified. Synthetic touch and offline tests passed. User authorized automatic deploy."
+  "note": "PR 77; CI 47600872267 passed and exact tree verified. Synthetic 360px and 393px checks include photo selection, preservation and save guard. User authorized automatic deploy."
 }
