@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0e8ae0ed0ed7e4b533d68972295ef93609687926",
+  "ref": "5349e6a35e521cda0e7f698b1a41bf1de88ff4ed",
   "confirm": "CONFERMA",
-  "requestId": "live-iphone-viewport-0e8ae0ed-20261206",
+  "requestId": "tomorrow-offline-ready-5349e6a3-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 74; CI 47597445962 passed and exact tree verified. Portrait phone layout tests for organizer and guest; no data or backend changes."
+  "note": "PR 75; CI 47598340021 passed and exact tree verified. Synthetic next-day inventory, missing-only downloads and account isolation. User authorized continuation and automatic release."
 }
