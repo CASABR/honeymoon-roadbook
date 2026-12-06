@@ -1,7 +1,8 @@
 import LiveCaptionField from './LiveCaptionField';
 import { isShareableTripPhoto } from './ShareTripPhotoButton';
 import type { TransportAttachment } from '../../types';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { LiveFormIntent, LiveSavedFields } from '../../hooks/useLiveFormSubmission';
 import { auth } from '../../firebase';
 import { getTripConfig } from '../../utils/tripConfig';
@@ -11,9 +12,17 @@ import { sharedCardText, sharedCardPhotoText, sharedItineraryPostId, MAX_SHARED_
 const MAX_SELECTED_PHOTOS = 10;
 const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified, file.type]);
 
-export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void }) {
+export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, onConfirmForm, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void; onConfirmForm?: () => boolean }) {
   const { canEdit } = useDeviceRole();
   const [open, setOpen] = useState(false);
+  const confirmedRef = useRef(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogTitleId = useId();
+  useLayoutEffect(()=>{
+    const dialog=dialogRef.current;
+    if(open && dialog && !dialog.open) dialog.showModal();
+    return ()=>{if(dialog?.open)dialog.close();};
+  },[open]);
   const [caption, setCaption] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [selectedSavedIds,setSelectedSavedIds]=useState<string[]>([]);
@@ -101,7 +110,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
       }
       if (mounted.current) {
         setCheck({key:scope,state:existing.deleted?'removed':'shared',postId,photoUrl:existing.photoUrl});
-        if (!existing.deleted && !missing) { setFiles([]); setSelectedSavedIds([]); setCaption(''); setOpen(false); }
+        if (!existing.deleted && !missing) { confirmedRef.current=false; setFiles([]); setSelectedSavedIds([]); setCaption(''); setOpen(false); }
         setSuccess(!existing.deleted && !missing);
         setFeedback(existing.deleted?'La card è stata rimossa durante la pubblicazione. Riapri e riprova.':missing?'Card presente nel LIVE. '+missing+' foto non confermate: controllale dal diario LIVE.':republish?'Ripubblicata in cima al Diario LIVE (ordine più recenti).':result.created?'Pubblicata nel Diario LIVE.':'Card già condivisa nel LIVE.');
       }
@@ -114,35 +123,50 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
   };
   const formMode = Boolean(onFormIntent);
   const ready = Boolean(canEdit && !external && publicTitle && status?.postId && (status.state==='ready' || republish));
-  // Publish through the saved form only when the user explicitly enables the toggle.
-  useLayoutEffect(() => {
+  const makeIntent=(enabled:boolean):LiveFormIntent=>{
     const uid=auth.currentUser?.uid;
-    onFormIntent?.({enabled:open && canEdit && !external && !!publicTitle,ready:ready&&!!uid,label:status?.state==='shared'?'Salva e aggiorna nel LIVE':status?.state==='removed'?'Salva e ripubblica nel LIVE':'Salva e pubblica nel LIVE',run:fields=>publish(fields,uid)});
+    return {enabled:enabled && canEdit && !external && !!publicTitle,ready:ready&&!!uid,label:status?.state==='shared'?'Salva e aggiorna nel LIVE':status?.state==='removed'?'Salva e ripubblica nel LIVE':'Salva e pubblica nel LIVE',run:fields=>publish(fields,uid)};
+  };
+  // Opening the composer never opts into publication. Only the explicit
+  // confirmation arms the private-save gate; closing disarms it.
+  useLayoutEffect(() => {
+    onFormIntent?.(makeIntent(open && confirmedRef.current));
   });
+  const closeComposer=()=>{
+    if(busy||disabled)return;
+    confirmedRef.current=false;
+    onFormIntent?.(makeIntent(false));
+    setOpen(false);
+  };
+  const confirmComposer=()=>{
+    if(!formMode){void publish();return;}
+    if(!ready||!auth.currentUser?.uid||busy||disabled)return;
+    confirmedRef.current=true;
+    onFormIntent?.(makeIntent(true));
+    if(!onConfirmForm?.()){
+      confirmedRef.current=false;
+      onFormIntent?.(makeIntent(false));
+      setFeedback('Completa i campi obbligatori della card. Chiudi il popup per correggerli: la bozza LIVE resta disponibile.');
+    }
+  };
   if (!canEdit || external || !publicTitle) return null;
   return (
-    <div className="mt-3 rounded-2xl border border-slate-200 p-3 dark:border-slate-700" data-testid="share-itinerary-card">
-      {formMode && <div className="mb-2 flex items-center justify-between gap-3">
-        <div className="min-w-0"><h3 className="text-sm font-bold">Condivisione LIVE</h3><p className="text-xs text-slate-500">Facoltativa · visibile agli ospiti</p></div>
-        <label className="flex items-center gap-2 text-xs font-semibold">
-          <input type="checkbox" role="switch" aria-label="Pubblica anche nel LIVE" checked={open} disabled={disabled||busy} onChange={event=>{setOpen(event.target.checked);setFeedback('');setSuccess(false);}} className="h-5 w-5 accent-[#C83E31]"/>
-          {open?'Attiva':'Disattiva'}
-        </label>
-      </div>}
-      {formMode && !open ? (
-        <p className="text-xs text-slate-500">{status?.state==='shared'?'Già condivisa nel LIVE. Attiva per aggiornarla.':status?.state==='removed'?'Rimossa dal LIVE. Attiva per ripubblicarla.':'Salva la card senza pubblicarla.'}</p>
-      ) : republish && !open ? (
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 p-2.5 text-xs font-bold dark:bg-slate-800" role="status">
-          <div className="min-w-0"><span className={status?.state==='shared'?'text-emerald-700 dark:text-emerald-300':'text-slate-500'}>{status?.state==='shared'?'✓ Già condivisa nel LIVE':'Rimossa dal LIVE'}</span>
-          {status?.legacy && <span className="block text-[10px] font-normal text-slate-500">Condivisione precedente</span>}</div>
-          <button type="button" disabled={disabled||busy} onClick={()=>{setOpen(true);setSuccess(false);setFeedback('');}} className="min-h-11 shrink-0 rounded-lg border border-[#FF6B5F] px-3 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50">{status?.state==='shared'?'Aggiorna nel LIVE':'Ripubblica'}</button>
-        </div>
-      ) : status?.state === 'error' && !open ? (
-        <div className="flex items-center justify-between gap-2 text-xs"><span>Stato LIVE non disponibile.</span><button type="button" onClick={()=>setRetryCheck(n=>n+1)} className="min-h-10 font-bold text-[#C83E31]">Riprova</button></div>
-      ) : !open ? <button type="button" disabled={disabled || busy} onClick={() => { setOpen(true); setSuccess(false); setFeedback(''); }} className="min-h-11 w-full rounded-xl border border-[#FF6B5F] px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82]">Condividi card in LIVE</button> : (
-        <div className="space-y-3">
+    <div className="mt-2" data-testid="share-itinerary-card">
+      <button type="button" disabled={disabled||busy} data-testid="open-live-composer" onClick={()=>{confirmedRef.current=false;setOpen(true);setSuccess(false);setFeedback('');}} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[#FF6B5F]/70 px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50">
+        <span>{status?.state==='shared'?'Aggiorna nel LIVE':status?.state==='removed'?'Ripubblica nel LIVE':'Condividi nel LIVE'}</span>
+        {status?.state==='shared'&&<span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Già condivisa</span>}
+        {status?.state==='removed'&&<span className="text-[11px] font-semibold">Rimossa</span>}
+      </button>
+      {open && createPortal(
+        <dialog ref={dialogRef} aria-labelledby={dialogTitleId} data-testid="live-share-popup" onCancel={event=>{event.preventDefault();closeComposer();}} className="hounigo-live-share-popup m-auto w-[calc(100%-24px)] max-w-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+          <div className="flex flex-col max-h-[85dvh]">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+              <h3 id={dialogTitleId} className="text-base font-bold">{republish?'Aggiorna condivisione LIVE':'Condividi nel LIVE'}</h3>
+              <button type="button" aria-label="Chiudi condivisione LIVE" disabled={busy||disabled} onClick={closeComposer} className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-slate-500 disabled:opacity-50">×</button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-3 px-4 py-3">
           {(!status || status.state==='error') && <div role="status" className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs dark:bg-slate-800"><span>{status?.state==='error'?'Verifica LIVE non riuscita. La bozza resta qui.':'Verifica della condivisione in corso… Puoi intanto preparare il testo.'}</span>{status?.state==='error' && <button type="button" disabled={busy||disabled} onClick={()=>setRetryCheck(n=>n+1)} className="min-h-11 shrink-0 font-bold text-[#C83E31]">Riprova</button>}</div>}
-          <h3 className="text-sm font-bold">{republish?'Ripubblica nel Diario LIVE':'Anteprima pubblica'}</h3>
+          <p className="text-xs font-semibold text-slate-500">Anteprima pubblica · foto e didascalia facoltative</p>
           {republish && <p className="text-xs text-slate-500">{status?.state==='shared'?'Riporta la card in cima senza duplicarla. Didascalia vuota: conserva quella già pubblicata.':'Crea una nuova pubblicazione senza ripristinare foto o commenti eliminati.'}</p>}
           <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
             <p className="font-bold break-words">{publicTitle}</p>
@@ -178,13 +202,16 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
               setFiles(next.slice(0,Math.max(0,MAX_SELECTED_PHOTOS-selectedSaved.length))); setFeedback(next.length+selectedSaved.length>MAX_SELECTED_PHOTOS?'Massimo 10 foto per invio; puoi aggiungerne altre dal diario LIVE.':'');
             }} />
           </label>
-          {formMode ? <p className="rounded-lg bg-slate-50 p-2 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{busy ? progress || 'Pubblicazione in corso…' : selectedCount+' foto selezionate · pubblicazione al salvataggio'}</p> : <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => { setOpen(false); setFiles([]); setSelectedSavedIds([]); setCaption(''); setFeedback(''); }} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
-            <button type="button" disabled={busy || disabled || (!republish && status?.state !== 'ready')} onClick={() => void publish()} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">{busy ? progress || 'Pubblicazione…' : !status ? 'Verifica condivisione…' : republish ? 'Ripubblica'+(selectedCount?' con '+selectedCount+' foto':'') : selectedCount ? 'Pubblica con '+selectedCount+' foto' : 'Pubblica senza foto'}</button>
-          </div>}
-        </div>
+          {feedback && <p role="status" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{feedback}</p>}
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2 border-t border-slate-200 p-3 dark:border-slate-700">
+              <button type="button" disabled={busy||disabled} onClick={closeComposer} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold disabled:opacity-50">Annulla</button>
+              <button type="button" data-testid="confirm-live-composer" disabled={busy||disabled||!ready||(formMode&&!auth.currentUser?.uid)} onClick={confirmComposer} className="min-h-11 flex-[2] rounded-xl bg-[#C83E31] px-3 text-sm font-bold text-white disabled:opacity-50">{busy||disabled ? progress || 'Salvataggio…' : !ready?'Verifica LIVE…':formMode ? (republish?'Salva e aggiorna nel LIVE':'Salva e pubblica nel LIVE') : republish?'Ripubblica nel LIVE':'Pubblica nel LIVE'}</button>
+            </div>
+          </div>
+        </dialog>,document.body
       )}
-      {feedback && <p role="status" className={`mt-2 text-xs font-semibold ${success ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>{feedback}</p>}
+      {!open && feedback && <p role="status" className={`mt-2 text-xs font-semibold ${success?'text-emerald-700 dark:text-emerald-300':'text-rose-600 dark:text-rose-300'}`}>{feedback}</p>}
     </div>
   );
 }
