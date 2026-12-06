@@ -10,7 +10,7 @@ const variants = [
   '?view=live&tripId=guest-startup-test',
   '?tripId=guest-startup-test#LIVE',
 ];
-const deferred = /\/(?:AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
+const deferred = /\/(?:MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
 
 async function isolatedContext(browser, origin) {
   const context = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
