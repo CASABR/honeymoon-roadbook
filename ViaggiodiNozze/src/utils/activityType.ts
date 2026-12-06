@@ -14,7 +14,40 @@ export const PHOTO_LIGHT_LABELS: Record<FasciaLuceFotografica, string> = {
   qualsiasi: 'Qualsiasi luce'
 };
 
+export const EXPERIENCE_ACTIVITY_PROFILES = {
+  'Terme / Spa': {
+    section: 'Ingresso e fascia prenotata',
+    meetingTime: 'Ora di arrivo / check-in',
+    startTime: 'Inizio fascia prenotata',
+    addressLabel: 'Struttura / Ingresso',
+    addressPlaceholder: 'es. Ingresso principale o indirizzo delle terme',
+    notesPlaceholder: 'es. Costume, asciugamano, armadietti e cosa è incluso.',
+    defaultCategory: 'relax',
+  },
+  'Escursione in barca': {
+    section: 'Ritrovo e imbarco',
+    meetingTime: 'Ora di ritrovo',
+    startTime: 'Ora di partenza',
+    addressLabel: 'Molo / Punto di imbarco',
+    addressPlaceholder: 'es. Molo 4, terminal crociere o indirizzo',
+    notesPlaceholder: 'es. Presentarsi 30 min prima, portare giacca e voucher.',
+    defaultCategory: 'natura',
+  },
+} as const;
+
+export type ExperienceActivitySubcategory = keyof typeof EXPERIENCE_ACTIVITY_PROFILES;
+export const EXPERIENCE_ACTIVITY_SUBCATEGORIES = Object.keys(EXPERIENCE_ACTIVITY_PROFILES) as ExperienceActivitySubcategory[];
+
+export function isExperienceActivitySubcategory(value: unknown): value is ExperienceActivitySubcategory {
+  return typeof value === 'string' && Object.hasOwn(EXPERIENCE_ACTIVITY_PROFILES, value);
+}
+
+export function getExperienceActivityProfile(value: unknown) {
+  return isExperienceActivitySubcategory(value) ? EXPERIENCE_ACTIVITY_PROFILES[value] : undefined;
+}
+
 export function isTrekkingActivity(activity: Pick<Attivita, 'title' | 'sottocategoria'>): boolean {
+  if (isExperienceActivitySubcategory(activity.sottocategoria)) return false;
   return activity.sottocategoria === 'Trekking' || activity.sottocategoria === 'Escursione' || /\btrekking\b/i.test(activity.title || '');
 }
 
@@ -27,6 +60,7 @@ export function isPhotoSpotTappa(tappa: { sottocategoria?: string }): boolean {
 }
 
 export function isPasseggiataActivity(activity: Pick<Attivita, 'title' | 'sottocategoria'>): boolean {
+  if (isExperienceActivitySubcategory(activity.sottocategoria)) return false;
   return activity.sottocategoria === 'Passeggiata' || /\bpasseggiat[ae]\b/i.test(activity.title || '');
 }
 

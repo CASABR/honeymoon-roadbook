@@ -55,7 +55,7 @@ export interface Attivita {
   location: string;
   cost?: string; // Costo in €
   category: CategoriaAttivita;
-  sottocategoria?: 'Passeggiata' | 'Trekking' | 'Spot fotografico' | 'Escursione' | 'Tour Guidato' | 'Museo' | 'Adrenalina' | 'Altro';
+  sottocategoria?: 'Passeggiata' | 'Trekking' | 'Spot fotografico' | 'Escursione' | 'Tour Guidato' | 'Museo' | 'Adrenalina' | 'Terme / Spa' | 'Escursione in barca' | 'Altro';
   duration?: string;
   distanceKm?: number;
   elevationGainM?: number;
