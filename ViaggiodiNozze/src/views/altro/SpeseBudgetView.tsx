@@ -13,6 +13,7 @@ import { formatDate } from '../../utils/tripDates';
 import { resolvePaymentInfo, resolveCauzioneInfo } from '../../utils/priceHelper';
 import { buildEurSavePatch, normalizeFinancialFieldsToEur, roundEur } from '../../services/currencyService';
 import { prepareBudgetCurrencySnapshot } from '../../utils/budgetCurrency';
+import { restaurantPaidAmount, restaurantRecordedCost } from '../../utils/restaurantMoney';
 import { canHideFreePhotoSpot } from '../../utils/budgetPhotoSpot';
 import { getActiveTripId } from '../../storage/indexedDB';
 import { SUPPORTED_CURRENCIES, type ExchangeRateQuote } from '../../services/currencyService';
@@ -275,11 +276,13 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
 
     const addToList = (items: any[], cat: string, titleField1: string, titleField2: string, dateField: string, costField: string, altCostField: string) => {
       items.forEach((item) => {
-        const rawCost = item.currencyUncertain
+        const rawCost = cat === 'ristoranti' ? restaurantRecordedCost(item) : item.currencyUncertain
           ? (item.cost ?? (item.originalCost !== undefined
             ? `${item.originalCost} ${item.originalCurrency || ''}` : item[costField]))
           : (item[costField] ?? item[altCostField]);
-        const paymentInfo = resolvePaymentInfo(buildPaymentInput(item, rawCost));
+        const paymentInput = buildPaymentInput(item, rawCost);
+        if (cat === 'ristoranti') paymentInput.depositPaid = restaurantPaidAmount(item);
+        const paymentInfo = resolvePaymentInfo(paymentInput);
 
         const getSubcategoryInfo = (entity: any, category: string): { name: string; icon: string } => {
           if (category === 'trasporti') {

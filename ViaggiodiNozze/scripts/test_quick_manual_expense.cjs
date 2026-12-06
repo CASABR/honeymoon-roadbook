@@ -116,7 +116,11 @@ async function run() {
     const TRIP_ID='synth-quick-expense';
     const DB_NAME=`ViaggiodiNozzeDB_${encodeURIComponent(TRIP_ID)}`;
     const date='2026-12-01';
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}]};
+    const FIXTURES={
+      giorni:[{id:'day_'+date,date,title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}],
+      spese:[{id:'uncertain-day-expense',title:'Importo da controllare',amount:0,originalCost:35,originalCurrency:'NZD',
+        currencyUncertain:true,category:'altro',status:'da_saldare',date:'2026-12-02'}]
+    };
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -202,6 +206,33 @@ async function run() {
     assert.equal(expense.amount,19.25);
     assert.equal(expense.date,'2026-12-04');
     console.log('PASS browser: suggerimento, selezione manuale, reset e salvataggio rapido per categoria, importo e data.');
+
+    const dayExpenses=page.getByTestId('itinerary-day-expenses');
+    assert.equal(await dayExpenses.count(),0,'no expenses displayed on December 1');
+    const calendar=page.getByLabel('Scegli data dal calendario');
+    await calendar.fill('2026-12-04');
+    await dayExpenses.waitFor();
+    assert.equal(await dayExpenses.getAttribute('open'),null);
+    assert.match(await dayExpenses.locator('summary').innerText(),/19,25/);
+    await dayExpenses.locator('summary').click();
+    assert.equal(await dayExpenses.getByText('Spesa per il 4',{exact:true}).isVisible(),true);
+    assert.equal(await dayExpenses.getByText('Benzina a Nelson',{exact:true}).count(),0);
+    await calendar.fill('2026-12-02');
+    await dayExpenses.locator('summary').filter({hasText:'28,50'}).waitFor();
+    assert.equal(await dayExpenses.getAttribute('open'),null,'selecting a new day closes the details');
+    await dayExpenses.locator('summary').click();
+    assert.equal(await dayExpenses.getByText('Benzina a Nelson',{exact:true}).isVisible(),true);
+    assert.equal(await dayExpenses.getByText('Importo da controllare',{exact:true}).isVisible(),true);
+    assert.equal(await dayExpenses.getByText('Da verificare',{exact:true}).isVisible(),true);
+    assert.equal(await dayExpenses.getByText('0,00 €',{exact:true}).count(),0);
+    assert.match(await dayExpenses.locator('summary').innerText(),/≈.*28,50/);
+    assert.equal(await dayExpenses.getByText('Spesa per il 4',{exact:true}).count(),0);
+    await page.evaluate(()=>{
+      sessionStorage.setItem('houni_dev_simulated_role','viewer');
+      window.dispatchEvent(new CustomEvent('houni_simulated_role_changed',{detail:{role:'viewer'}}));
+    });
+    await dayExpenses.waitFor({state:'hidden'});
+    console.log('PASS itinerary: dated expenses for selected days only, hidden from guest even with cached records.');
   } finally {
     if (browser) await browser.close();
     await server.close();

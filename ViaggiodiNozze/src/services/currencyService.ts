@@ -26,6 +26,11 @@ export function roundEur(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
 }
 
+/** Numeric part of a monetary field without reformatting the user's draft. */
+export function getRawMoneyLexeme(value: string): string | undefined {
+  return value.match(/[-−]?(?:\d[\d.,\s]*|[.,]\d[\d.,\s]*)/)?.[0].trim();
+}
+
 /**
  * Estrae numero e valuta da una stringa/numero di costo senza scartare silenziosamente
  * i codici valuta esteri o i simboli ambigui (come "$" non qualificato).
@@ -34,11 +39,11 @@ export function parseRawNumericAmount(val: unknown): number {
   if (val === undefined || val === null || val === '') return 0;
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
 
-  let str = String(val).trim();
-  // Estrae la prima espressione numerica valida per evitare concatenazioni spurie
-  const numMatch = str.match(/-?\d[\d.,\s]*/);
-  if (!numMatch) return 0;
-  str = numMatch[0].replace(/\s+/g, '');
+  // The lexical pass also handles amounts such as ',50 EUR' and leaves
+  // thousands separators for the locale-aware logic below.
+  const lexeme = getRawMoneyLexeme(String(val));
+  if (!lexeme) return 0;
+  let str = lexeme.replace(/^−/, '-').replace(/\s+/g, '');
 
   if (str.includes(',') && str.includes('.')) {
     const lastComma = str.lastIndexOf(',');

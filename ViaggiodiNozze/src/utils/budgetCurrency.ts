@@ -6,6 +6,7 @@ import {
   roundEur,
   type ExchangeRateQuote,
 } from '../services/currencyService';
+import { restaurantPaidAmount, restaurantRecordedCost } from './restaurantMoney';
 
 export type BudgetCurrencyCollections = Record<'spese' | 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping', any[]>;
 const CACHE_TTL = 12 * 60 * 60 * 1000;
@@ -58,8 +59,8 @@ export async function prepareBudgetCurrencySnapshot(
   await Promise.all((Object.keys(collections) as Array<keyof BudgetCurrencyCollections>).map(async category => {
     result[category] = await Promise.all(collections[category].map(async item => {
       const costField = category === 'spese' ? 'amount' : category === 'ristoranti' || category === 'shopping' ? 'budget' : 'cost';
-      const costRaw = item[costField] ?? item.cost;
-      const depositRaw = item.depositPaid || item.acconto || item.amountPaid;
+      const costRaw = category === 'ristoranti' ? restaurantRecordedCost(item) : item[costField] ?? item.cost;
+      const depositRaw = category === 'ristoranti' ? restaurantPaidAmount(item) : item.depositPaid || item.acconto || item.amountPaid;
       const cost = detectCurrencyFromValue(costRaw);
       if (item.packageIncluded || /^incluso(?: nel pacchetto)?$/i.test(cost.rawText)) return item;
       if (!item.currencyUncertain && cost.hasValue && cost.amount === 0 && !cost.isAmbiguous && detectCurrencyFromValue(depositRaw).amount === 0) return item;
