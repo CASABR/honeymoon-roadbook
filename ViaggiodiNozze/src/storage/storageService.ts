@@ -534,8 +534,19 @@ class StorageService {
     }
   }
 
-  async saveActivity(activity: Attivita): Promise<void> {
+  async saveActivity(activity: Attivita, editExisting = false): Promise<void> {
     assertCanMutate('attivita');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('attivita'); return true; } catch { return false; }
+    };
+    const previous = editExisting ? await idbGetForTrip<Attivita>(tripId, STORES.ATTIVITA, activity.id) : undefined;
+    if (editExisting) {
+      if (!previous || !mayContinue()) throw new Error('Attività non disponibile o sessione cambiata. Nessun dato modificato.');
+      activity = { ...previous, ...activity, id: previous.id, createdAt: previous.createdAt, updatedAt: previous.updatedAt };
+    }
     const now = Date.now();
     let finalDayId = activity.dayId;
     let finalDate = activity.date;
@@ -574,11 +585,18 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     if (!await this.validateSaveAgainstTombstone('attivita', item.id, item.createdAt)) {
+      if (editExisting) throw new Error('Attività rimossa. Nessun dato modificato.');
       return;
     }
+    if (editExisting && previous) {
+      await idbPutExistingAtRevision(tripId, STORES.ATTIVITA, previous, item, mayContinue);
+      if (!mayContinue()) throw new Error('Attività salvata nel viaggio originale; sessione cambiata. Riapri la card.');
+    } else {
+      await idbPut(STORES.ATTIVITA, item);
+    }
     this.memoryCache.delete(STORES.ATTIVITA);
-    await idbPut(STORES.ATTIVITA, item);
     notifyDataChanged('attivita', 'save', item);
+    if (editExisting) return;
     try {
       await this.removeTombstoneIfRecreated('attivita', item.id, item.createdAt);
     } catch (err) {
