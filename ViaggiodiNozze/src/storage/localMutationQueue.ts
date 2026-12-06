@@ -22,6 +22,7 @@ export interface PendingMutation {
   notifyCollaborators?: boolean;
   mutationId?: string;
   timestamp: number;
+  baseUpdatedAt?: number; // Original cloud revision when multiple local edits are coalesced.
 }
 
 const QUEUE_DB_NAME = 'HounigoLocalQueueDB';
@@ -105,9 +106,18 @@ export async function savePendingMutation(mutation: Omit<PendingMutation, 'id' |
   const id = mutationQueueKey(mutation.tripId, entityType, dataId);
   const normAction: 'save' | 'delete' = mutation.action === 'delete' ? 'delete' : 'save';
   const record: PendingMutation = { ...mutation, id, entityType, action: normAction, timestamp: mutation.timestamp ?? Date.now() };
-  if (!hasIndexedDB()) { memoryQueue.set(id, structuredClone(record)); return; }
+  const preserveBase = (previous?: PendingMutation): PendingMutation => {
+    if (previous?.action !== 'save' || record.action !== 'save' || previous.ownerUid !== record.ownerUid) return record;
+    if (record.data.baseUpdatedAt !== previous.data.updatedAt) return record;
+    const baseUpdatedAt = previous.baseUpdatedAt ?? previous.data.baseUpdatedAt ?? 0;
+    return typeof baseUpdatedAt === 'number' && baseUpdatedAt >= 0 ? { ...record, baseUpdatedAt } : record;
+  };
+  if (!hasIndexedDB()) { memoryQueue.set(id, structuredClone(preserveBase(memoryQueue.get(id)))); return; }
   // Browser storage errors propagate: volatile memory cannot replace durable writes.
-  await transaction<void>('readwrite', store => { store.put(record); });
+  await transaction<void>('readwrite', store => {
+    const read = store.get(id);
+    read.onsuccess = () => { store.put(preserveBase(read.result)); };
+  });
 }
 export async function removePendingMutation(tripId: string, entityType: string, dataId: string,
   expected?: Pick<PendingMutation, 'action' | 'data' | 'mutationId'>): Promise<void> {

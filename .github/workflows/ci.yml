@@ -115,6 +115,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs
 
+      - name: Test - Synchronization replay on two offline and online clients
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_offline_sync_two_clients.cjs
+
       - name: Test - PDF traghetto e documenti dopo riavvio PWA offline
         working-directory: ViaggiodiNozze
         run: node scripts/test_transport_tickets_offline.cjs
