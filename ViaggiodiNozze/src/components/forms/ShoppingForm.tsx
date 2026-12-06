@@ -1,3 +1,4 @@
+import { MapPin, MessageSquare, ShoppingBag, Wallet } from 'lucide-react';
 import CurrencyAmountInput from '../common/CurrencyAmountInput';
 import React, { useState, useEffect, useRef, useMemo, useCallback, useImperativeHandle } from 'react';
 import { usePresence } from '../../hooks/usePresence';
@@ -8,6 +9,7 @@ import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import type { PlaceSuggestion } from '../../services/photonService';
 import { getCoordinatesFromAddress } from '../../utils/mapsHelper';
 import FormActionButtons from './FormActionButtons';
+import CardBackSection from './CardBackSection';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import { auth } from '../../firebase';
 import { getActiveTripId } from '../../storage/indexedDB';
@@ -501,7 +503,7 @@ export default function ShoppingForm({
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-3 card-back-compact" data-testid="shopping-back-layout">
         {isLockedByOther && (
           <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
             <span className="text-base animate-pulse">⚠️</span>
@@ -570,30 +572,7 @@ export default function ShoppingForm({
           </div>
         )}
 
-        {/* Categoria */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Sottocategoria
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {SOTTOCATEGORIE.map(cat => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => updateDraftFields({ sottocategoria: cat })}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
-                  sottocategoria === cat 
-                    ? 'bg-slate-800 text-white border-slate-800 shadow-md' 
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Nome Negozio / Luogo Shopping */}
+        <CardBackSection title="Negozio e acquisti" icon={ShoppingBag} tone="itinerary" testId="shopping-purpose-section">
         <div>
           <PlaceAutocompleteInput
             value={nome}
@@ -626,8 +605,29 @@ export default function ShoppingForm({
             className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
           />
         </div>
-
-        {/* Data e Orario */}
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            Sottocategoria
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {SOTTOCATEGORIE.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => updateDraftFields({ sottocategoria: cat })}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border ${
+                  sottocategoria === cat
+                    ? 'bg-slate-800 text-white border-slate-800 shadow-md'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+        </CardBackSection>
+        <CardBackSection title="Quando e dove" icon={MapPin} tone="itinerary" testId="shopping-visit-section">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -690,8 +690,8 @@ export default function ShoppingForm({
             className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-rose-500 transition-colors placeholder:text-slate-400"
           />
         </div>
-
-        {/* Budget stimato e Sito / Link */}
+        </CardBackSection>
+        <CardBackSection title="Budget e sito" icon={Wallet} tone="finance" collapsible status={budget.trim() || link.trim() ? "Presenti" : undefined} testId="shopping-finance-section">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -718,13 +718,9 @@ export default function ShoppingForm({
             />
           </div>
         </div>
-
-        {/* Note Copilota / Dettagli shopping */}
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <span>🧭</span> Note per il Copilota (Lista acquisti & Consigli)
-          </label>
-          <textarea
+        </CardBackSection>
+        <CardBackSection title="Lista acquisti e note" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim() ? "Presenti" : undefined} testId="shopping-notes-section">
+          <textarea aria-label="Note Copilota"
             rows={3}
             placeholder="es. Miele di Manuka, maglione in lana merino, artigianato locale Maori, souvenir per famiglia..."
             value={noteCopilota}
@@ -734,7 +730,7 @@ export default function ShoppingForm({
             }}
             className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-slate-100 focus:border-rose-500 placeholder:text-slate-400 resize-none"
           />
-        </div>
+        </CardBackSection>
 
         {SHOPPING_SAVE_LABELS[saveStatus] && (
           <div
