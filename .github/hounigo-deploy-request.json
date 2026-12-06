@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3ae26c5ddf65697cfa97c388bc6809095c5a2a64",
+  "ref": "142d4c8aa31ff6130ce74ca4d2629d4dbececc01",
   "confirm": "CONFERMA",
-  "requestId": "street-food-back-3ae26c5d-20261206",
+  "requestId": "fuel-back-142d4c8a-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 78; CI 47602306883 passed and exact tree verified. Synthetic tests at 360 and 393 px. User authorized automatic deploy."
+  "note": "PR 79; CI 47602964378 passed and exact tree verified. Synthetic layout and existing attachment-preservation tests. User authorized automatic deploy."
 }
