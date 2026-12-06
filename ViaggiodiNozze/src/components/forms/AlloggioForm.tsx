@@ -361,7 +361,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         </div>
       </CardBackSection>
 
-      <CardBackSection title={['Appartamento','Guesthouse','Lodge/Cabin','B&B'].includes(sottocategoria)?'Accesso e host':['Campeggio/Piazzola','Area camper'].includes(sottocategoria)?'Accesso e campeggio':'Accesso e contatti'} icon={KeyRound} collapsible status={pinCode||phone?'Presenti':'Facoltativo'} testId="accommodation-access">
+      <CardBackSection title={['Appartamento','Guesthouse','Lodge/Cabin','B&B'].includes(sottocategoria || '')?'Accesso e host':['Campeggio/Piazzola','Area camper'].includes(sottocategoria || '')?'Accesso e campeggio':'Accesso e contatti'} icon={KeyRound} collapsible status={pinCode||phone?'Presenti':'Facoltativo'} testId="accommodation-access">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
