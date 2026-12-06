@@ -139,6 +139,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
     setOpen(false);
   };
   const confirmComposer=()=>{
+    if(!navigator.onLine){setFeedback('Serve una connessione per pubblicare nel LIVE. La bozza resta disponibile.');return;}
     if(!formMode){void publish();return;}
     if(!ready||!auth.currentUser?.uid||busy||disabled)return;
     confirmedRef.current=true;
@@ -158,7 +159,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
         {status?.state==='removed'&&<span className="text-[11px] font-semibold">Rimossa</span>}
       </button>
       {open && createPortal(
-        <dialog ref={dialogRef} aria-labelledby={dialogTitleId} data-testid="live-share-popup" onCancel={event=>{event.preventDefault();closeComposer();}} className="hounigo-live-share-popup m-auto w-[calc(100%-24px)] max-w-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+        <dialog ref={dialogRef} aria-labelledby={dialogTitleId} data-testid="live-share-popup" onCancel={event=>{event.preventDefault();closeComposer();}} className="hounigo-live-share-popup m-auto w-[calc(100%_-_24px)] max-w-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
           <div className="flex flex-col max-h-[85dvh]">
             <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
               <h3 id={dialogTitleId} className="text-base font-bold">{republish?'Aggiorna condivisione LIVE':'Condividi nel LIVE'}</h3>
