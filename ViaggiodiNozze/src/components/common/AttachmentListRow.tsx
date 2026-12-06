@@ -1,6 +1,6 @@
 import { Eye, ExternalLink, FileText, Trash2 } from 'lucide-react';
 import type { TransportAttachment } from '../../types';
-import { formatFileSize } from '../../utils/fileAttachment';
+import { attachmentAvailability, formatFileSize } from '../../utils/fileAttachment';
 
 interface AttachmentListRowProps {
   attachment: TransportAttachment;
@@ -20,6 +20,7 @@ export default function AttachmentListRow({
   onDelete,
   accentClassName = 'text-sky-700 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60',
 }: AttachmentListRowProps) {
+  const availability = attachmentAvailability(attachment.dataUrl);
   const isPdf =
     attachment.type === 'pdf' ||
     attachment.name?.toLowerCase().endsWith('.pdf') ||
@@ -29,12 +30,13 @@ export default function AttachmentListRow({
     <div className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl bg-white dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 shadow-2xs hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
       <button
         type="button"
-        onClick={isPdf && onOpenExternal ? onOpenExternal : onView}
+        onClick={availability === 'online' && onOpenExternal ? onOpenExternal : onView}
+        disabled={availability === 'missing'}
         className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer group"
         title={isPdf && onOpenExternal ? `Apri ${attachment.name}` : `Visualizza ${attachment.name}`}
       >
         <div className="w-11 h-11 rounded-lg shrink-0 overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-center">
-          {!isPdf && attachment.dataUrl ? (
+          {!isPdf && availability === 'offline' ? (
             <img
               src={attachment.dataUrl}
               alt={attachment.name}
@@ -58,8 +60,8 @@ export default function AttachmentListRow({
             <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
               {formatFileSize(attachment.size)}
             </span>
-            <span className="inline-flex items-center px-1.5 py-0.2 rounded-md text-[10px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/50">
-              Offline
+            <span className={`inline-flex items-center px-1.5 py-0.2 rounded-md text-[10px] font-medium ${availability === 'offline' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'}`}>
+              {availability === 'offline' ? 'Offline' : availability === 'online' ? 'Richiede Internet' : 'Non salvato qui'}
             </span>
           </div>
         </div>
@@ -69,6 +71,7 @@ export default function AttachmentListRow({
         <button
           type="button"
           onClick={onView}
+          disabled={availability !== 'offline'}
           className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${accentClassName}`}
           title="Visualizza a schermo intero"
           aria-label={`Visualizza ${attachment.name}`}
@@ -77,7 +80,7 @@ export default function AttachmentListRow({
           <span className="hidden xs:inline sm:inline">Visualizza</span>
         </button>
 
-        {onOpenExternal && (
+        {onOpenExternal && availability !== 'missing' && (
           <button
             type="button"
             onClick={onOpenExternal}

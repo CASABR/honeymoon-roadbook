@@ -1,5 +1,19 @@
 import type { TransportAttachment } from '../types';
 
+export function remoteAttachmentUrl(source?: string): string | undefined {
+  if (!source) return;
+  try {
+    const url = new URL(source.trim());
+    if ((url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password) return url.href;
+  } catch { /* not an absolute provider link */ }
+}
+
+export function attachmentAvailability(source?: string): 'offline' | 'online' | 'missing' {
+  if (!source) return 'missing';
+  if (/^data:(?:application\/(?:pdf|octet-stream)|image\/(?:jpeg|png|gif|webp|heic|heif|avif|bmp|tiff));base64,[A-Za-z0-9+/]{4}/i.test(source)) return 'offline';
+  return remoteAttachmentUrl(source) ? 'online' : 'missing';
+}
+
 export const IMAGE_FILE_ACCEPT = 'image/*,.heic,.heif';
 export const IMAGE_OR_PDF_FILE_ACCEPT = `${IMAGE_FILE_ACCEPT},application/pdf`;
 

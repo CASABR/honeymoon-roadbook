@@ -1,0 +1,177 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { createServer } = require('node:http');
+
+function resolvePlaywright() {
+  const candidates = [
+    'playwright',
+    path.resolve(__dirname, '../node_modules/playwright'),
+    path.resolve(__dirname, '../../node_modules/playwright'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {
+      // try next
+    }
+  }
+  throw new Error('Playwright module not found');
+}
+
+const { chromium } = resolvePlaywright();
+const projectRoot = path.resolve(__dirname, '..');
+
+async function seedIndexedDB(page, dbName, fixtures) {
+  await page.evaluate(
+    ({ name, data }) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, 8);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          for (const [storeName, indexes] of [
+            ['giorni', ['date']],
+            ['attivita', ['dayId', 'status']],
+            ['alloggi', ['checkIn']],
+            ['trasporti', ['date']],
+            ['documenti', ['category']],
+            ['routes', []],
+            ['tappe', ['data']],
+            ['ristoranti', ['data']],
+            ['shopping', ['data']],
+            ['spese', ['date', 'category', 'status']],
+            ['note', ['updatedAt']],
+            ['bagagli', ['updatedAt']],
+            ['settings', []],
+          ]) {
+            if (!db.objectStoreNames.contains(storeName)) {
+              const st = db.createObjectStore(storeName, { keyPath: 'id' });
+              for (const idx of indexes) st.createIndex(idx, idx, { unique: false });
+            }
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const keys = Object.keys(data);
+          const tx = db.transaction(keys, 'readwrite');
+          for (const k of keys) {
+            const store = tx.objectStore(k);
+            for (const row of data[k]) store.put(row);
+          }
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    { name: dbName, data: fixtures }
+  );
+}
+
+const { jsPDF } = require('jspdf');
+
+async function run() {
+  const prefix='/honeymoon-roadbook/';
+  const dist=path.resolve(projectRoot,'dist');
+  const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.jpeg':'image/jpeg','.jpg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon'};
+  const server=createServer(async (req,res)=>{
+    const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+    if(pathname===prefix+'test-bootstrap'){ res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Fixture</title>'); return; }
+    if(!pathname.startsWith(prefix)){res.writeHead(404).end();return;}
+    const file=path.resolve(dist,pathname.slice(prefix.length)||'index.html');
+    if(!file.startsWith(dist+path.sep)){res.writeHead(404).end();return;}
+    try {const bytes=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'}).end(bytes);}
+    catch {res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
+    const origin='http://127.0.0.1:'+server.address().port;
+    const base=origin+prefix;
+    const date='2026-12-06';
+    const ID='synth-offline-ferry';
+    const doc=new jsPDF();
+    doc.text('SYNTHETIC FERRY TICKET',20,30);
+    doc.addPage();
+    doc.text('SYNTHETIC EMBARKATION DETAILS',20,30);
+    const pdf='data:application/pdf;base64,'+Buffer.from(doc.output('arraybuffer')).toString('base64');
+    const transport={
+      id:'test-ferry',type:'traghetto',carrier:'Traghetto sintetico',date, data:date,dayId:'day_'+date,
+      departureLocation:'Porto A',arrivalLocation:'Porto B',departureTime:'13:30',arrivalTime:'17:00',
+      ticketUrl:'https://example.test/ticket-online',status:'prenotato',createdAt:1,updatedAt:1,
+      attachments:[
+        {id:'test-real-pdf',name:'Biglietto fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf},
+        {id:'test-no-bytes',name:'Riferimento senza file.pdf',type:'pdf',purpose:'document',size:250,createdAt:date,dataUrl:''}
+      ],
+    };
+    const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
+    const context=await browser.newContext({viewport:{width:393,height:852},serviceWorkers:'allow'});
+    await context.addInitScript(({tripId})=>{
+      sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
+      localStorage.setItem('houni_authenticated','true');
+      localStorage.setItem('houni_trip_id',tripId);
+      localStorage.setItem('houni_device_role','guida');
+      localStorage.setItem('houni_onboarding_completed_v1','true');
+      localStorage.setItem('walkthrough_seen','true');
+      localStorage.setItem('ios_install_prompt_dismissed_v1','true');
+      localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
+      localStorage.setItem('roadbook_trip_config',JSON.stringify({id:tripId,title:'Collaudo offline',startDate:'2026-12-05',endDate:'2026-12-08'}));
+      localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
+    },{tripId:ID});
+    await context.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+    const install=await context.newPage();
+    install.setDefaultTimeout(16000);
+    await install.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+    await install.goto(base+'test-bootstrap');
+    await seedIndexedDB(install,'ViaggiodiNozzeDB_'+encodeURIComponent(ID),fixtures);
+    install.on('pageerror', error => console.error('app:',error.message));
+    await install.goto(base);
+    // This simulates the installed PWA. Use the actual emitted service worker
+    // and wait for it to populate its production precache before disconnecting.
+    await install.evaluate(async () => {
+      await navigator.serviceWorker.register('./sw.js');
+    });
+    try {
+      await install.waitForFunction(()=>navigator.serviceWorker.controller!==null, null, {timeout:16000});
+    } catch (error) {
+      console.error(await install.evaluate(async ()=>({body:document.body.innerText.slice(0,400),registrations:(await navigator.serviceWorker.getRegistrations()).map(reg=>({scope:reg.scope,active:reg.active?.state,installing:reg.installing?.state})),caches: await caches.keys()})));
+      throw error;
+    }
+    const before = await install.evaluate(async ()=>(await caches.keys()).length);
+    assert.ok(before>0,'precache installed before going offline');
+    await install.close();
+    await context.setOffline(true);
+
+    const page=await context.newPage();
+    page.setDefaultTimeout(16000);
+    await page.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+    await page.goto(base);
+    assert.equal(await page.evaluate(()=>navigator.onLine),false,'new page is offline');
+    await page.getByRole('button',{name:'Biglietto / QR',exact:true}).click();
+    assert.equal(await page.getByTestId('transport-offline-ticket-count').textContent(),'1 file salvato offline');
+    assert.equal(await page.getByText('Riferimento senza file.pdf',{exact:true}).isVisible(),true);
+    assert.equal(await page.getByText('Non salvato qui',{exact:true}).isVisible(),true);
+    assert.equal(await page.getByText('Richiede Internet: ora sei offline.',{exact:true}).isVisible(),true);
+    assert.equal(await page.getByRole('link',{name:'Biglietto sul sito del fornitore'}).count(),0);
+    await page.getByText('Biglietto fittizio.pdf',{exact:true}).click();
+    await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="1"]').waitFor();
+    assert.ok(await page.getByTestId('offline-pdf-canvas').evaluate(canvas=>canvas.width>300));
+    await page.getByRole('button',{name:'Pagina successiva',exact:true}).click();
+    await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="2"]').waitFor();
+    assert.equal(await page.getByRole('link',{name:'Scarica',exact:true}).getAttribute('download'),'Biglietto fittizio.pdf');
+    await page.getByRole('button',{name:'Chiudi',exact:true}).last().click();
+    await page.getByTestId('offline-pdf-canvas').waitFor({state:'hidden'});
+    const ticketModalTitle = page.getByText('Biglietti, Pass & QR Code',{exact:true});
+    if (await ticketModalTitle.isVisible()) await page.getByRole('button',{name:'Chiudi',exact:true}).last().click();
+    await page.getByRole('button',{name:'Altro',exact:true}).click();
+    await page.getByText('Documenti & Drive',{exact:true}).click();
+    await page.getByText('Voucher fittizio.pdf',{exact:true}).click();
+    await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="1"]').waitFor();
+    console.log('PASS ferry and Documents PDFs rendered after offline PWA restart; links and missing bytes clearly marked.');
+  } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
+}
+
+run().catch(error=>{console.error(error);process.exit(1)});

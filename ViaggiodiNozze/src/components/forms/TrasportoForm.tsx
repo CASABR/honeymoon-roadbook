@@ -2208,6 +2208,7 @@ export default function TrasportoForm({ initialData, defaultDate, defaultTime, o
           isOpen={isTicketsModalOpen}
           onClose={() => setIsTicketsModalOpen(false)}
           transport={draftTransport}
+          showPrivateTicketUrl
           onUpdateTransport={(updated) => {
             setAttachments(updated.attachments || []);
             if (updated.ticketUrl !== undefined) setTicketUrl(updated.ticketUrl || '');

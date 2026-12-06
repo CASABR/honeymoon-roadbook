@@ -827,6 +827,7 @@ export default function TrasportoCard({
         isOpen={isTicketsOpen}
         onClose={() => setIsTicketsOpen(false)}
         transport={transport}
+        showPrivateTicketUrl={canSeePrivateInfo}
         onUpdateTransport={(updated) => { if (onUpdate) onUpdate(updated); }}
       />
 
