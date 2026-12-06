@@ -1,6 +1,6 @@
 import { Camera, CalendarDays, MapPin, MessageSquare } from 'lucide-react';
 import { isTaskTappa, getTaskLink } from '../../utils/taskTappa';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { usePresence } from '../../hooks/usePresence';
 import { getCoordinatesFromAddress, extractMapsUrlFromText } from '../../utils/mapsHelper';
 import { storageService } from '../../storage/storageService';
@@ -39,6 +39,8 @@ export const SOTTOCATEGORIE_TAPPA: { value: string; label: string; icon: string 
 
 export default function TappaForm({ liveCardType = 'tappa', initialData, defaultDate, defaultTime, onSave, onCancel, onDelete }: TappaFormProps) {
   const { isLockedByOther, lockedBy } = usePresence(initialData?.id);
+  const spotLightId = useId();
+  const spotSubjectId = useId();
 
   const [data, setData] = useState(() => initialData?.data || (initialData as any)?.date || defaultDate || new Date().toISOString().split('T')[0]);
   const [sottocategoria, setSottocategoria] = useState(() => initialData?.sottocategoria || 'Tappa');
@@ -133,17 +135,22 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
   
   const isPhotoSpot = sottocategoria === 'Spot fotografico' || sottocategoria === 'Sosta fotografica';
 
+  const spotAttachmentStatus = attachments.length > 0
+    ? `${attachments.length} ${attachments.every(attachment => attachment.type === 'image')
+      ? 'foto' : attachments.length === 1 ? 'allegato' : 'allegati'}`
+    : undefined;
+
   const handlePhotoFilesBatch = async (filesArray: File[]) => {
     if (!filesArray || filesArray.length === 0) return;
     setIsUploadingPhoto(true);
     try {
-      const newAttachments: TransportAttachment[] = [...attachments];
+      const newAttachments: TransportAttachment[] = [];
       for (let i = 0; i < filesArray.length; i++) {
         const file = filesArray[i];
         const processed = await processFileForAttachment(file);
         newAttachments.push({ ...processed, purpose: 'photo' });
       }
-      setAttachments(newAttachments);
+      setAttachments(current => [...current, ...newAttachments]);
     } catch (err: any) {
       console.error('Errore caricamento foto tappa:', err);
     } finally {
@@ -408,68 +415,72 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       </div>
       </CardBackSection>
         {isPhotoSpot && (
-          <CardBackSection title="Foto e luce" icon={Camera} tone="technical" testId="spot-photo-details">
+          <>
+            <CardBackSection title="Luce e inquadratura" icon={Camera} tone="technical" testId="spot-photo-details">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor={spotLightId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    🌅 Fascia di luce consigliata
+                  </label>
+                  <select
+                    id={spotLightId}
+                    value={lightWindow}
+                    onChange={(e) => setLightWindow(e.target.value as FasciaLuceFotografica)}
+                    className="w-full h-10 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
+                  >
+                    {Object.entries(PHOTO_LIGHT_LABELS).map(([k, label]) => (
+                      <option key={k} value={k}>{label}</option>
+                    ))}
+                  </select>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  🌅 Fascia di luce consigliata
-                </label>
-                <select
-                  value={lightWindow}
-                  onChange={(e) => setLightWindow(e.target.value as FasciaLuceFotografica)}
-                  className="w-full h-10 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
-                >
-                  {Object.entries(PHOTO_LIGHT_LABELS).map(([k, label]) => (
-                    <option key={k} value={k}>{label}</option>
-                  ))}
-                </select>
+                <div>
+                  <label htmlFor={spotSubjectId} className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    🎯 Soggetto / Inquadratura
+                  </label>
+                  <input
+                    type="text"
+                    id={spotSubjectId}
+                    value={photoSubject}
+                    onChange={(e) => setPhotoSubject(e.target.value)}
+                    placeholder="Es. Scorcio al tramonto, reflex su cavalletto"
+                    className="w-full h-10 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
+                  />
+                </div>
               </div>
+            </CardBackSection>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  🎯 Soggetto / Inquadratura
-                </label>
-                <input
-                  type="text"
-                  value={photoSubject}
-                  onChange={(e) => setPhotoSubject(e.target.value)}
-                  placeholder="Es. Scorcio al tramonto, reflex su cavalletto"
-                  className="w-full h-10 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                🖼️ Foto dello spot / Ispirazione
-              </label>
+            <CardBackSection title="Aggiungi foto" icon={Camera} tone="technical" collapsible status={spotAttachmentStatus} testId="spot-attachments">
               <DropZone
-                variant={attachments.length > 0 ? 'compact' : 'hero'}
+                variant="compact"
                 onFilesSelected={handlePhotoFilesBatch}
                 accept="image/*"
                 multiple
                 isUploading={isUploadingPhoto}
-                title="Foto dello spot fotografico"
-                subtitle="Trascina qui l'immagine o clicca per sfogliare"
+                title="Scegli foto"
                 disabled={isUploadingPhoto}
               />
               {isUploadingPhoto && (
-                <p className="text-xs text-rose-600 dark:text-rose-400 mt-1 animate-pulse">
-                  Elaborazione immagine in corso...
+                <p role="status" className="text-xs text-rose-600 dark:text-rose-400">
+                  Elaborazione immagini…
                 </p>
               )}
 
-              {attachments.filter(a => a.type === 'image' || a.purpose === 'photo' || a.dataUrl).length > 0 && (
-                <div className="mt-2 grid grid-cols-3 gap-2">
+              {attachments.length > 0 && (
+                <div className="grid grid-cols-3 gap-2">
                   {attachments.map((att, idx) => (
-                    <div key={idx} className="relative group rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800">
-                      <img src={att.dataUrl} alt={att.name || 'Foto spot'} className="w-full h-full object-cover" />
+                    <div key={att.id || idx} className="relative overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 aspect-video bg-slate-100 dark:bg-slate-800">
+                      {att.type === 'image' ? (
+                        <img src={att.dataUrl} alt={att.name || 'Foto spot'} loading="lazy" className="w-full h-full object-cover" />
+                      ) : (
+                        <p title={att.name} className="truncate px-1.5 pb-1 pt-6 text-[10px]">{att.name}</p>
+                      )}
                       <button
                         type="button"
                         onClick={() => removePhotoAttachment(idx)}
-                        className="absolute top-1 right-1 p-1 bg-black/60 hover:bg-black/80 text-white rounded-full text-[10px]"
-                        title="Rimuovi foto"
+                        className="absolute top-0 right-0 min-w-8 min-h-8 rounded-bl-lg bg-black/70 text-white text-xs"
+                        aria-label={`Rimuovi ${att.name || 'foto'}`}
+                        title={att.type === 'image' ? 'Rimuovi foto' : 'Rimuovi allegato'}
                       >
                         ✕
                       </button>
@@ -477,8 +488,8 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
                   ))}
                 </div>
               )}
-            </div>
-          </CardBackSection>
+            </CardBackSection>
+          </>
         )}
 
       {/* Collegamento a Passeggiata contenitore (opzionale) */}
