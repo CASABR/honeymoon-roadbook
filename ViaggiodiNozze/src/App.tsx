@@ -530,6 +530,7 @@ export default function App() {
   const [activeCategoria, setActiveCategoria] = useState<CategoriaTab | null>(null);
   const [altroSubView, setAltroSubView] = useState<'live' | 'assicurazione' | 'documenti' | 'emergenza' | 'info' | 'spese' | 'bagagli' | 'note' | 'scadenze' | 'galleria' | null>(null);
   const [isCategorieOpen, setIsCategorieOpen] = useState(false);
+  const [livePushOpenCount, setLivePushOpenCount] = useState(0);
 
   const [isSmartInsertOpen, setIsSmartInsertOpen] = useState(false);
   const [smartInsertMode, setSmartInsertMode] = useState<'gmail' | 'manual'>('manual');
@@ -577,7 +578,8 @@ export default function App() {
     window.addEventListener('open_smart_insert', handleOpenSmartInsert);
     window.addEventListener('navigate_to', handleNavigateTo);
     const consumePushLink = (url: string) => {
-    const target = new URL(url, window.location.href);
+    let target: URL;
+    try { target = new URL(url, window.location.href); } catch { return; }
     if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return;
     const pushParams = target.searchParams;
     const pushView = pushParams.get('pushView');
@@ -591,6 +593,9 @@ export default function App() {
       pushView === 'shopping' || pushView === 'scadenze' || pushView === 'live'
     ) {
       if (pushView === 'live') {
+        handleTabChange('altro', undefined, 'live');
+        // Altro can close LIVE internally while its initialSubView prop still says LIVE.
+        setLivePushOpenCount(count => count + 1);
         try {
           sessionStorage.setItem('hounigo_live_deeplink', JSON.stringify({
             liveTab: pushLiveTab || 'mappa',
@@ -603,7 +608,6 @@ export default function App() {
         window.dispatchEvent(new CustomEvent('hounigo_live_deeplink', {
           detail: { liveTab: pushLiveTab || 'mappa', photoId: pushPhotoId || '', messageId: pushMessageId || '', commentId: pushCommentId || '' },
         }));
-        handleTabChange('altro', undefined, 'live');
       } else if (pushView === 'scadenze') {
         handleTabChange('altro', undefined, 'scadenze');
       } else {
@@ -615,7 +619,7 @@ export default function App() {
       pushParams.delete('messageId');
       pushParams.delete('commentId');
       const cleanQuery = pushParams.toString();
-      if (target.href === window.location.href) window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`);
+      if (target.href === window.location.href) window.history.replaceState(window.history.state, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`);
     }
     };
     consumePushLink(window.location.href);
@@ -1125,7 +1129,7 @@ export default function App() {
               </>
             )}
 
-            {activeTab === 'altro' && <AltroView initialSubView={altroSubView} />}
+            {activeTab === 'altro' && <AltroView initialSubView={altroSubView} livePushOpenCount={livePushOpenCount} />}
           </div>
         </main>
       </div>
