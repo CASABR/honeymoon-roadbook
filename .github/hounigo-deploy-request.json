@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "085311d4cf7a362ede6be877726da55fd69d9509",
+  "ref": "0e134a93031323d1a67ab99d3fa0ccfc41747dce",
   "confirm": "CONFERMA",
-  "requestId": "restaurant-day-expenses-085311d4-20261206",
+  "requestId": "restaurant-simple-0e134a93-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 86; CI 47607891576 passed; exact tree, restaurant EUR/NZD and private dated expense views verified. User authorized automatic deploy."
+  "note": "PR 87; CI 47715748866 passed; two simulated iPhone sizes and legacy Budget behavior verified. User authorized automatic deploy."
 }
