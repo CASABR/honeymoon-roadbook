@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "142d4c8aa31ff6130ce74ca4d2629d4dbececc01",
+  "ref": "57ad9f7f65738bd92145f89fe1f3b22ea7d62a79",
   "confirm": "CONFERMA",
-  "requestId": "fuel-back-142d4c8a-20261206",
+  "requestId": "reverse-card-time-57ad9f7f-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 79; CI 47602964378 passed and exact tree verified. Synthetic layout and existing attachment-preservation tests. User authorized automatic deploy."
+  "note": "PR 80; CI 47603412408 passed and exact tree verified. Touch and offline confirmation reversal tested. User authorized automatic deploy."
 }
