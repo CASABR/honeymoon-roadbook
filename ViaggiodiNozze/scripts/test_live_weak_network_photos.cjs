@@ -94,9 +94,11 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
       const ctx=await browser.newContext({...devices['iPhone 15'], serviceWorkers:'block'});
       await ctx.addInitScript(({role,trip})=>{
         window.name=role;
-        localStorage.setItem('houni_device_role',role==='guest'?'viewer':'guida');
-        localStorage.setItem('is_sposi_admin',role==='owner'?'true':'false');
-        localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'Viaggio fittizio',startDate:'2026-12-01',endDate:'2026-12-20'}));
+        if (role !== 'guest') {
+          localStorage.setItem('houni_device_role','guida');
+          localStorage.setItem('is_sposi_admin','true');
+          localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'Viaggio fittizio',startDate:'2026-12-01',endDate:'2026-12-20'}));
+        }
       },{role,trip});
       const page=await ctx.newPage();
       pages.push(page);
@@ -139,7 +141,10 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
         if(method==='GET' && item?.public)return r.fulfill({status:200,headers,contentType:'image/jpeg',body:item.bytes});
         return respond(404,{error:'Pending'});
       });
-      await page.goto(origin+'/'+path.basename(fixtures)+'/');
+      // Keep publisher fixtures isolated, but open the real public URL as a fresh guest.
+      await page.goto(role === 'guest'
+        ? origin + '/?live=1&tripId=' + encodeURIComponent(trip)
+        : origin + '/' + path.basename(fixtures) + '/');
       await page.getByTestId('live-tab-foto').click();
       return {page,ctx};
     }

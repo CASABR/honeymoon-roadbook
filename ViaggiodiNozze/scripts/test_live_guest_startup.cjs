@@ -10,7 +10,7 @@ const variants = [
   '?view=live&tripId=guest-startup-test',
   '?tripId=guest-startup-test#LIVE',
 ];
-const deferred = /\/(?:MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
+const deferred = /\/(?:OrganizerAppEntry|MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
 
 async function isolatedContext(browser, origin) {
   const context = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
@@ -47,13 +47,71 @@ async function isolatedContext(browser, origin) {
       await map.waitFor({ timeout: 15000 });
       assert.equal(await map.getAttribute('aria-selected'), 'true', 'Map stays the opening tab');
       assert.equal(await page.evaluate(() => window.startupSawLogo), false, 'Guest never sees an intro');
-      assert.equal(requests.filter(url => deferred.test(url)).length, 0, 'No private tools on the guest entry path');
+      assert.equal(requests.filter(url => deferred.test(url)).length, 0, 'No organizer entry or private tools on the guest entry path');
+      assert.ok(requests.some(url => /\/ExternalLiveEntry-/.test(url)), 'The lightweight entry actually loaded');
       await page.getByTestId('live-tab-diario').click();
       await page.getByTestId('live-section-diary').waitFor();
       await map.click();
       await page.getByTestId('live-section-position').waitFor();
       await guest.close();
     }
+
+    const env = await fs.readFile(path.join(root, '.env.production'), 'utf8');
+    const workerOrigin = new URL(env.match(/^VITE_HOUNIAI_WORKER_URL=(.+)$/m)[1].trim()).origin;
+    const interactions = await isolatedContext(browser, origin);
+    const calls = [];
+    const trip = 'guest-interactions-test';
+    const row = { id: 'd1_' + '1'.repeat(32), authorName: 'Ospite fittizio', message: 'Dal registro pubblico', createdAt: Date.now() - 3000 };
+    const messages = [row];
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
+    await interactions.route(workerOrigin + '/**', async route => {
+      const url = new URL(route.request().url());
+      const method = route.request().method();
+      const base = '/v1/live-photos/' + trip;
+      if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const json = body => route.fulfill({ status: 200, json: body, headers });
+      if (url.pathname === base + '/guest-messages' && method === 'GET') return json({ messages });
+      if (url.pathname === base + '/guest-messages' && method === 'POST') {
+        const input = route.request().postDataJSON();
+        calls.push({ kind: 'message', input, authorization: route.request().headers().authorization });
+        const message = { id: 'd1_' + '2'.repeat(32), authorName: input.authorName, message: input.message, createdAt: Date.now() };
+        messages.push(message);
+        return json({ id: message.id });
+      }
+      if (url.pathname === base + '/reactions' && method === 'POST') {
+        const input = route.request().postDataJSON();
+        calls.push({ kind: 'reaction', input, authorization: route.request().headers().authorization });
+        row.reactionCounts = { [input.type]: 1 };
+        return json({ selected: input.type, reactionCounts: row.reactionCounts });
+      }
+      return route.fulfill({ status: 404, json: {}, headers });
+    });
+    await interactions.addInitScript(() => {
+      localStorage.setItem('hounigo_live_gallery', JSON.stringify([{
+        id: 'private-draft', caption: 'Bozza da non mostrare', tripId: 'guest-interactions-test',
+        url: 'https://example.test/never-request-this.png', pendingSync: true,
+      }]));
+    });
+    const interactiveGuest = await interactions.newPage();
+    await interactiveGuest.goto(home + '?live=1&tripId=' + trip, {waitUntil:'domcontentloaded'});
+    await interactiveGuest.getByTestId('live-tab-foto').click();
+    await interactiveGuest.getByTestId('live-section-photos').waitFor();
+    assert.equal(await interactiveGuest.getByText('Bozza da non mostrare').count(), 0);
+    assert.equal(await interactiveGuest.getByTestId('live-open-gallery-btn').count(), 0, 'Private draft cannot populate the gallery');
+    await interactiveGuest.getByTestId('live-tab-messaggi').click();
+    await interactiveGuest.getByText(row.message).waitFor();
+    await interactiveGuest.locator('#live-guest-name').fill('Visitatore sintetico');
+    await interactiveGuest.locator('#live-guest-message').fill('Messaggio di collaudo');
+    await interactiveGuest.getByRole('button',{name:'Invia',exact:true}).click();
+    await interactiveGuest.getByText('Messaggio di collaudo',{exact:true}).waitFor();
+    const publicThread = interactiveGuest.getByTestId('live-message-thread').filter({ hasText: row.message });
+    await publicThread.getByRole('button',{name:/^Reazione /}).first().click();
+    await publicThread.locator('button[aria-label^="Reazione "][aria-pressed="true"]').waitFor();
+    assert.deepEqual(calls.map(call => call.kind), ['message','reaction']);
+    assert.equal(calls[0].input.authorName,'Visitatore sintetico');
+    assert.equal(calls[1].input.updateId,row.id);
+    assert.ok(calls.every(call => !call.authorization), 'Public actions are sent without private credentials');
+    await interactions.close();
 
     const normal = await isolatedContext(browser, origin);
     const fresh = await normal.newPage();
@@ -88,13 +146,18 @@ async function isolatedContext(browser, origin) {
     await ownerPage.getByRole('dialog', { name: 'Ricerca globale nel viaggio' }).waitFor();
     await ownerPage.keyboard.press('Escape');
     await ownerPage.getByRole('dialog', { name: 'Ricerca globale nel viaggio' }).waitFor({ state: 'hidden' });
+    assert.ok(ownerRequests.some(url => /\/OrganizerAppEntry-/.test(url)), 'The organizer still loads the full entry');
+    await ownerPage.goto(home + '?live=1&trip=guest-startup-test',{waitUntil:'domcontentloaded'});
+    await ownerPage.getByTestId('live-tab-mappa').waitFor();
+    assert.equal(await ownerPage.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');
+    assert.equal(await ownerPage.evaluate(() => window.startupSawLogo),false,'External link still skips the logo on an organizer device');
     await owner.close();
 
     const sw = await fs.readFile(path.join(root, 'dist', 'sw.js'), 'utf8');
-    for (const section of ['AltroView','OnboardingView','PrenotazioniWorkspaceView','GlobalSearchModal','SmartInsertModal','WalkthroughModal']) {
+    for (const section of ['OrganizerAppEntry','AltroView','OnboardingView','PrenotazioniWorkspaceView','GlobalSearchModal','SmartInsertModal','WalkthroughModal']) {
       assert.match(sw, new RegExp(`assets/${section}-[^"]+\\.js`), `${section} must still be precached for offline use`);
     }
-    console.log('PASS: all guest link formats go directly to Map; ordinary intro and on-demand search still work; tools remain precached.');
+    console.log('PASS: same public links, guest messages/reactions and photo-draft privacy; full organizer entry, intro, search and offline modules preserved.');
   } finally {
     await browser?.close();
     server.httpServer.closeAllConnections?.();
