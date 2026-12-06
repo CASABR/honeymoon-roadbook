@@ -124,7 +124,13 @@ async function run() {
     const fuel={...shopping,id:'test-fuel',nome:'Distributore sintetico',sottocategoria:'Carburante',scopo:'Rifornimento sintetico',orario:'14:45',link:'https://example.com/distributore',attachments:[attachment]};
     const legacySpot={...common,id:'legacy-test-spot',title:'Punto foto storico sintetico',sottocategoria:'Sosta fotografica',category:'natura',status:'gratuito',cost:'Gratuito',time:'16:30',location:'Piazza sintetica',notes:'Nota dello Spot storico',attachments:[attachment],linkedDocumentId:'synthetic-linked-photo-document',lightWindow:'tramonto',photoSubject:'Inquadratura storica'};
     const freeWalk={...common,id:'test-walk',title:'Sentiero sintetico',sottocategoria:'Trekking',category:'natura',status:'gratuito',cost:'Gratuito',time:'17:35',location:'Sentiero sintetico'};
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[legacySpot,freeWalk],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
+    const standaloneSpese=[
+      {id:'dated-fuel-expense',title:'Rifornimento pagato test',amount:12.02,status:'saldato',category:'trasporti',date:'2026-12-03'},
+      {id:'dated-grocery-expense',title:'Spesa di ieri test',amount:30,status:'saldato',category:'shopping',date:'2026-12-02'},
+      {id:'unpaid-test-expense',title:'Spesa non pagata test',amount:90,status:'da_saldare',category:'altro',date:'2026-12-03'}
+    ];
+    const undatedPayment={...common,id:'paid-booking-no-payment-day',title:'Prenotazione pagata test',date:'2026-12-05',dayId:'day_2026-12-05',category:'natura',status:'prenotato',paymentStatus:'saldato',cost:'24 EUR'};
+    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[legacySpot,freeWalk,undatedPayment],spese:standaloneSpese,tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -428,6 +434,25 @@ async function run() {
     await page.getByRole('heading',{name:freeWalk.title,exact:true}).waitFor();
     assert.equal(await spotHeading.count(),0);
     console.log('PASS Spot storici: solo in Tappe, modifica sull’ID originale e allegati e documenti conservati');
+
+    await ctx.setOffline(false); // Restore local dev server access for the lazily loaded Budget module.
+    await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
+    await page.getByRole('button',{name:/Spese & Budget/}).click();
+    await page.getByRole('button',{name:'Per giorno',exact:true}).click();
+    const paidByDay=page.getByRole('region',{name:'Pagamenti per giorno'});
+    await paidByDay.waitFor();
+    const cumulative=paidByDay.getByTestId('daily-paid-progress-amount');
+    await cumulative.waitFor();
+    assert.match(await cumulative.innerText(),/42,02/);
+    assert.equal(await paidByDay.getByText('Rifornimento pagato test',{exact:true}).count(),1);
+    assert.equal(await paidByDay.getByText('Spesa non pagata test',{exact:true}).count(),0);
+    const undated=paidByDay.getByTestId('daily-paid-undated');
+    assert.equal(await undated.getByText('Prenotazione pagata test',{exact:true}).count(),1);
+    assert.equal(await paidByDay.getByText('5 dicembre',{exact:true}).count(),0,'booking date is not payment date');
+    await page.getByRole('button',{name:'Riepilogo',exact:true}).click();
+    await page.getByTestId('budget-summary').waitFor();
+    assert.equal(await paidByDay.count(),0);
+    console.log('PASS Budget per giorno: pagato cumulato, prenotazioni senza data separate, riepilogo intatto');
   }finally{if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});

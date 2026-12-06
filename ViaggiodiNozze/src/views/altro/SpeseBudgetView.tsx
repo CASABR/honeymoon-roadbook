@@ -1,3 +1,5 @@
+import DailyPaidTimeline from '../../components/budget/DailyPaidTimeline';
+import type { DailyPaidRow } from '../../utils/dailyPaidTimeline';
 import CurrencyAmountInput from '../../components/common/CurrencyAmountInput';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { storageService, notifyDataChanged, type TripBudgetGoal } from "../../storage/storageService";
@@ -21,6 +23,7 @@ import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRa
 export interface UnifiedExpense {
   id: string;
   category: 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping' | 'altro';
+  source?: 'standalone';
   subcategory?: string;
   subcategoryIcon?: string;
   title: string;
@@ -116,6 +119,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [shoppingItemsList, setShoppingItemsList] = useState<any[]>([]);
 
   // Filtri e Modali
+  const [budgetView, setBudgetView] = useState<'categories' | 'daily'>('categories');
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoriaSpesa | "tutte" | "shopping" | "da_saldare" | "saldato">("tutte");
   const [drillDownCategory, setDrillDownCategory] = useState<CategoriaSpesa | "shopping" | null>(null);
@@ -323,6 +327,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           list.push({
             id: item.id,
             category: cat as any,
+            source: cat === 'altro' ? 'standalone' : undefined,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -345,6 +350,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           list.push({
             id: item.id,
             category: cat as any,
+            source: cat === 'altro' ? 'standalone' : undefined,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -367,6 +373,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           list.push({
             id: item.id,
             category: cat as any,
+            source: cat === 'altro' ? 'standalone' : undefined,
             subcategory: subInfo.name,
             subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
@@ -553,6 +560,31 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     scan(attivita, (a) => a.title || a.name || 'Attività', 'Attività');
     return items;
   }, [trasporti, alloggi, attivita]);
+
+  const dailyPaidRows = useMemo<DailyPaidRow[]>(() => {
+    return resolvedEurExpenses.flatMap((item) => {
+      const paidAmount = roundEur(item.paidAmount || (item.paid ? item.cost : 0));
+      if (paidAmount <= 0 || !Number.isFinite(paidAmount)) return [];
+      const raw = item.rawItem;
+      // Spesa.date is the entered date of a standalone expense. Booking/event dates
+      // are not payment dates; undocumented payments stay outside the cumulative total.
+      const paymentDay = item.source === 'standalone' && raw?.status === 'saldato' ? raw.date : undefined;
+      const rawOriginalPaid = raw?.originalDepositPaid ?? (item.paid ? raw?.originalCost : undefined);
+      const originalCurrency = typeof raw?.originalCurrency === 'string' ? raw.originalCurrency.toUpperCase() : '';
+      let originalAmountLabel: string | undefined;
+      if (/^[A-Z]{3}$/.test(originalCurrency) && originalCurrency !== 'EUR' &&
+          typeof rawOriginalPaid === 'number' && Number.isFinite(rawOriginalPaid) && rawOriginalPaid > 0) {
+        originalAmountLabel = new Intl.NumberFormat('it-IT', { style: 'currency', currency: originalCurrency }).format(rawOriginalPaid);
+      }
+      const categoryLabel = item.source === 'standalone'
+        ? CATEGORY_CONFIG[(raw?.category || item.category) as CategoriaSpesa]?.label ?? CATEGORY_CONFIG[item.category].label
+        : CATEGORY_CONFIG[item.category].label;
+      return [{
+        id: item.id, title: item.title, paidAmount, paymentDay,
+        estimated: item.isEstimatedConversion, originalAmountLabel, categoryLabel
+      }];
+    });
+  }, [resolvedEurExpenses]);
 
   // Filtro (solo spese EUR risolte nella lista principale)
   const filteredUnifiedExpenses = useMemo(() => {
@@ -1006,6 +1038,30 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                   : 'Totali dei dati locali disponibili. Si aggiornano con la sincronizzazione.'}
         </p>
 
+        <div role="group" aria-label="Vista Spese e Budget" className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+          {([['categories', 'Riepilogo'], ['daily', 'Per giorno']] as const).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={budgetView === id} onClick={() => setBudgetView(id)}
+              className={`min-h-10 flex-1 rounded-lg px-3 text-xs font-bold ${budgetView === id ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {budgetView === 'daily' ? (
+          <>
+            {isLoadingExpenses && !hasLoadedExpenses ? (
+              <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Caricamento pagamenti…</p>
+            ) : !hasLoadedExpenses && expenseLoadFailed ? (
+              <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Pagamenti non disponibili: caricamento non completato.</p>
+            ) : (
+              <DailyPaidTimeline rows={dailyPaidRows} />
+            )}
+            {unresolvedExpenses.length > 0 && (
+              <p className="text-xs text-amber-800 dark:text-amber-200">Fuori dal totale: {unresolvedExpenses.length} {unresolvedExpenses.length === 1 ? 'voce con valuta da verificare' : 'voci con valuta da verificare'}.</p>
+            )}
+          </>
+        ) : (
+          <>
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
           <label htmlFor="budget-display-currency" className="text-xs font-bold">Mostra riepilogo in</label>
           <select id="budget-display-currency" value={displayCurrency} onChange={event => setDisplayCurrency(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold dark:border-slate-600 dark:bg-slate-900">
@@ -1312,6 +1368,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           </div>
         </div>
 
+          </>
+        )}
       </div>
 
       {/* Modale Drill-Down Categoria */}
