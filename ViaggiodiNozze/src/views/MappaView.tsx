@@ -1,3 +1,4 @@
+import { isPhotoSpotActivity } from '../utils/activityType';
 import { isTaskTappa } from '../utils/taskTappa';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
@@ -342,7 +343,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
             newMarkers.push({
               id: `attivita_${act.id}`,
               title: act.title,
-              type: 'attivita',
+              type: isPhotoSpotActivity(act) ? 'tappa' : 'attivita',
               coord,
               date: act.date,
               time: act.time || act.orarioInizio,

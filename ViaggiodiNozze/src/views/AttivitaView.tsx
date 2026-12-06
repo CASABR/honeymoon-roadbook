@@ -1,3 +1,4 @@
+import { isPhotoSpotActivity } from '../utils/activityType';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Attivita, CategoriaAttivita } from '../types';
 import { storageService } from '../storage/storageService';
@@ -64,7 +65,7 @@ export default function AttivitaView() {
 
       const [loadedActivities, range] = await Promise.race([dataPromise, timeoutPromise]) as [Attivita[], any];
 
-      setActivities(loadedActivities || []);
+      setActivities((loadedActivities || []).filter(activity => !isPhotoSpotActivity(activity)));
       if (range) setTripDays(range.tripDays);
 
       // Manteniamo la data selezionata se ancora valida, altrimenti 'tutte'
@@ -85,7 +86,7 @@ export default function AttivitaView() {
       const customEvent = e as CustomEvent;
       if (customEvent.detail?.entityType === 'attivita' && customEvent.detail?.action === 'update' && customEvent.detail?.data) {
         const updated = customEvent.detail.data as Attivita;
-        setActivities(prev => prev.map(item => item.id === updated.id ? updated : item));
+        setActivities(prev => prev.map(item => item.id === updated.id ? updated : item).filter(activity => !isPhotoSpotActivity(activity)));
         return;
       }
       loadData(true);

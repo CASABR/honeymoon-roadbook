@@ -119,6 +119,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_remaining_card_backs.cjs
 
+      - name: Test - Spot fotografici gratuiti esclusi dal Budget
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_budget_free_photo_spots.cjs
+
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs

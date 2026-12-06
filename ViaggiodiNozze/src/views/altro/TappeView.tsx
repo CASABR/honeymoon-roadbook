@@ -1,8 +1,11 @@
 import { isTaskTappa } from '../../utils/taskTappa';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import type { Tappa } from '../../types';
+import type { Attivita, Tappa } from '../../types';
 import { storageService } from '../../storage/storageService';
 import TappaForm from '../../components/forms/TappaForm';
+import AttivitaForm from '../../components/forms/AttivitaForm';
+import AttivitaCard from '../../components/cards/AttivitaCard';
+import { isPhotoSpotActivity, legacyPhotoSpotToTappa } from '../../utils/activityType';
 import Modal from '../../components/common/Modal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
@@ -33,6 +36,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
   const { canEdit } = useDeviceRole();
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [tappe, setTappe] = useState<Tappa[]>([]);
+  const [legacySpots, setLegacySpots] = useState<Attivita[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | 'tutte'>('tutte');
   const [totalKm, setTotalKm] = useState<number>(0);
   const [loading, setLoading] = useState(true);
@@ -40,6 +44,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
   // Modali Form
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTappa, setEditingTappa] = useState<Tappa | null>(null);
+  const [editingLegacySpot, setEditingLegacySpot] = useState<Attivita | null>(null);
 
   // Dialog eliminazione
   const [deleteTarget, setDeleteTarget] = useState<Tappa | null>(null);
@@ -57,12 +62,14 @@ export default function TappeView({ onBack }: TappeViewProps) {
 
       const dataPromise = Promise.all([
         storageService.getTappe(),
-        getTripDateRange()
+        getTripDateRange(),
+        storageService.getActivities()
       ]);
 
-      const [loadedTappe, range] = await Promise.race([dataPromise, timeoutPromise]) as [Tappa[], any];
+      const [loadedTappe, range, activities] = await Promise.race([dataPromise, timeoutPromise]) as [Tappa[], any, Attivita[]];
 
       setTappe(loadedTappe || []);
+      setLegacySpots(activities.filter(isPhotoSpotActivity));
       if (range) setTripDays(range.tripDays);
       setSelectedDate('tutte');
 
@@ -161,16 +168,20 @@ export default function TappeView({ onBack }: TappeViewProps) {
   }, [tappe]);
 
   const handleOpenAdd = () => {
+    setEditingLegacySpot(null);
     setEditingTappa(null);
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (tappa: Tappa) => {
-    setEditingTappa(tappa);
+    const legacy = legacySpotByViewId.get(tappa.id) || null;
+    setEditingLegacySpot(legacy);
+    setEditingTappa(legacy ? null : tappa);
     setIsModalOpen(true);
   };
 
   const handleDuplicateTappa = (tappa: Tappa) => {
+    setEditingLegacySpot(null);
     const pseudoItem: TimelineItem = {
       id: tappa.id,
       type: 'tappa',
@@ -199,15 +210,30 @@ export default function TappeView({ onBack }: TappeViewProps) {
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
-    await storageService.deleteTappa(deleteTarget.id);
+    const legacy = legacySpotByViewId.get(deleteTarget.id);
+    if (legacy) await storageService.deleteActivity(legacy.id);
+    else await storageService.deleteTappa(deleteTarget.id);
     setDeleteTarget(null);
     await loadData();
   };
 
+  const legacySpotByViewId = useMemo(() => {
+    const usedIds = new Set(tappe.map(tappa => tappa.id));
+    const result = new Map<string, Attivita>();
+    for (const legacy of legacySpots) {
+      let id = `legacy-spot:${legacy.id}`;
+      while (usedIds.has(id)) id = `legacy-spot:${id}`;
+      usedIds.add(id);
+      result.set(id, legacy);
+    }
+    return result;
+  }, [legacySpots, tappe]);
+
   const filteredTappe = useMemo(() => {
-    if (selectedDate === 'tutte') return tappe;
-    return tappe.filter(t => t.data === selectedDate);
-  }, [tappe, selectedDate]);
+    const combined = [...tappe, ...Array.from(legacySpotByViewId, ([id, source]) =>
+      ({ ...legacyPhotoSpotToTappa(source), id }))];
+    return selectedDate === 'tutte' ? combined : combined.filter(t => t.data === selectedDate);
+  }, [tappe, selectedDate, legacySpotByViewId]);
 
   const detectTappaCountry = (t: Tappa): string => {
     const text = `${t.titolo || ''} ${t.indirizzo || ''} ${t.nota || ''} ${t.noteCopilota || ''}`.toLowerCase();
@@ -386,17 +412,27 @@ export default function TappeView({ onBack }: TappeViewProps) {
 
                     <div className="space-y-2.5">
                       {tappeGroup.map((tappa, idx) => {
+                        const legacy = legacySpotByViewId.get(tappa.id);
                         const nextTappa = isTaskTappa(tappa) ? undefined : tappeGroup.slice(idx + 1).find(t => !isTaskTappa(t));
 
                         return (
                           <React.Fragment key={tappa.id}>
                             <SwipeToDelete disabled={!canEdit} onDelete={() => setDeleteTarget(tappa)}>
-                              <TappaCard
-                                tappa={tappa}
-                                onEdit={() => handleOpenEdit(tappa)}
-                                onDelete={() => setDeleteTarget(tappa)}
-                                onDuplicate={canEdit ? () => handleDuplicateTappa(tappa) : undefined}
-                              />
+                              {legacy ? (
+                                <AttivitaCard
+                                  activity={legacy}
+                                  onEdit={() => handleOpenEdit(tappa)}
+                                  onDelete={() => setDeleteTarget(tappa)}
+                                  onUpdate={() => loadData(true)}
+                                />
+                              ) : (
+                                <TappaCard
+                                  tappa={tappa}
+                                  onEdit={() => handleOpenEdit(tappa)}
+                                  onDelete={() => setDeleteTarget(tappa)}
+                                  onDuplicate={canEdit ? () => handleDuplicateTappa(tappa) : undefined}
+                                />
+                              )}
                             </SwipeToDelete>
 
                             {/* RouteBadge tra questa tappa e la successiva con percorso tratteggiato */}
@@ -434,14 +470,33 @@ export default function TappeView({ onBack }: TappeViewProps) {
       <Modal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={editingTappa ? 'Modifica Tappa' : 'Nuova Tappa'}
+        title={editingLegacySpot ? 'Modifica Spot fotografico' : editingTappa ? 'Modifica Tappa' : 'Nuova Tappa'}
         accentVariant="rose"
       >
-        <TappaForm
-          initialData={editingTappa}
-          onSave={handleSave}
-          onCancel={() => setIsModalOpen(false)}
-        />
+        {editingLegacySpot ? (
+          <AttivitaForm
+            initialData={editingLegacySpot}
+            onSave={async (patch, afterSave) => {
+              const current = editingLegacySpot;
+              const date = patch.date || current.date;
+              await storageService.saveActivity({
+                ...current, ...patch, id: current.id,
+                dayId: date === current.date ? current.dayId : `day_${date}`
+              }, true);
+              if (afterSave && !await afterSave()) return;
+              setIsModalOpen(false);
+              setEditingLegacySpot(null);
+              await loadData(true);
+            }}
+            onCancel={() => setIsModalOpen(false)}
+          />
+        ) : (
+          <TappaForm
+            initialData={editingTappa}
+            onSave={handleSave}
+            onCancel={() => setIsModalOpen(false)}
+          />
+        )}
       </Modal>
 
       {/* Dialog Conferma Eliminazione */}
