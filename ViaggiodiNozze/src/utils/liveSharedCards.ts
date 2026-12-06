@@ -53,11 +53,12 @@ export function isDiaryUpdate(update: LiveUpdate): boolean {
 }
 /** All diary post types use actual publication time; uncaptioned photos stay in Foto. */
 export type DiaryOrder = 'newest' | 'oldest';
+const compareDiaryId = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 export function unifiedDiaryUpdates(updates: LiveUpdate[], order: DiaryOrder = 'newest'): LiveUpdate[] {
   const timestamp = (u: LiveUpdate) => Number.isFinite(u.timestamp) ? u.timestamp : 0;
   const direction = order === 'oldest' ? 1 : -1;
   return updates.filter(isDiaryUpdate)
-    .sort((a,b) => direction * (timestamp(a) - timestamp(b)) || a.id.localeCompare(b.id));
+    .sort((a,b) => direction * (timestamp(a) - timestamp(b)) || direction * compareDiaryId(a.id, b.id));
 }
 
 export type DiaryEntry = {kind:'update'; timestamp:number; key:string; update:LiveUpdate} | {kind:'status'; timestamp:number; key:string};
@@ -67,7 +68,7 @@ export function unifiedDiaryEntries(updates: LiveUpdate[], order: DiaryOrder, st
   }));
   if (status?.message.trim()) entries.push({kind:'status',key:'status',timestamp:Number.isFinite(status.timestamp) ? status.timestamp! : 0});
   const direction = order === 'oldest' ? 1 : -1;
-  return entries.sort((a,b) => direction * (a.timestamp - b.timestamp) || a.key.localeCompare(b.key));
+  return entries.sort((a,b) => direction * (a.timestamp - b.timestamp) || direction * compareDiaryId(a.key, b.key));
 }
 
 /** A stable opaque public ID, independent of title, date, photo or device. */

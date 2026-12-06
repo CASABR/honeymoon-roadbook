@@ -104,7 +104,7 @@ async function run() {
   assert.deepEqual(sentIds, [q1.id, q2.id], 'Nessuna duplicazione durante flush concorrenti');
   assert.equal(loadLiveOfflineQueue('trip_synth').length, 0);
 
-  // 5. Revoked permissions must drop queued items without sending
+  // 5. Denied permissions block replay without deleting unpublished text
   enqueueLiveOfflineItem({
     kind: 'guest_message',
     tripId: 'trip_synth',
@@ -122,7 +122,8 @@ async function run() {
   });
   assert.equal(cRevoked, 0);
   assert.equal(revokedSent.length, 0);
-  assert.equal(loadLiveOfflineQueue('trip_synth').length, 0);
+  assert.equal(loadLiveOfflineQueue('trip_synth').length, 1, 'A denied check never silently deletes a draft');
+  assert.equal(loadLiveOfflineQueue('trip_synth')[0].text, 'Non deve partire');
 
   console.log('✓ [PASS] Coda offline Owner/Copilota: persistenza, annullamento, verifica permessi e anti-duplicazione');
 }

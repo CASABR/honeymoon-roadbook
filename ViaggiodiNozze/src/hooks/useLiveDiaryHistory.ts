@@ -1,0 +1,72 @@
+import { useMemo, useRef, useState } from 'react';
+import { liveService, type LiveDiaryWindow, type LiveUpdate } from '../services/liveService';
+import { isDiaryUpdate, type DiaryOrder } from '../utils/liveSharedCards';
+
+type Archive = LiveDiaryWindow & { key: string; updates: LiveUpdate[]; loading: boolean; error: string | null; scanOrder: DiaryOrder };
+const MAX_SCANS_PER_ACTION = 4;
+const PAGE_SIZE = 5;
+
+function mergeUpdates(archive: LiveUpdate[], recent: LiveUpdate[]): LiveUpdate[] {
+  return [...new Map([...archive, ...recent].map(update => [update.id, update])).values()];
+}
+
+export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, includeUnreviewed }: {
+  tripId?: string | null; enabled: boolean; order: DiaryOrder; head?: LiveDiaryWindow;
+  recent: LiveUpdate[]; includeUnreviewed: boolean;
+}) {
+  const key = JSON.stringify([tripId, includeUnreviewed, order]);
+  const scope = useRef(key);
+  scope.current = key;
+  const [stored, setStored] = useState<Archive | null>(null);
+  const request = useRef<{ key: string } | null>(null);
+  const archive = stored?.key === key ? stored : null;
+  const loading = Boolean(archive?.loading);
+  const findingOldest = order === 'oldest' && archive?.scanOrder === 'newest' && archive.hasMore;
+  const updates = useMemo(() => !enabled ? recent : order === 'newest'
+    ? mergeUpdates(archive?.updates ?? [], recent)
+    : findingOldest ? [] : archive?.updates ?? [], [archive?.updates, recent, order, enabled, findingOldest]);
+  const hasMore = enabled && Boolean(archive ? archive.hasMore : order === 'oldest' || head?.hasMore);
+  const boundary = archive?.boundary ?? (order === 'newest' ? head?.boundary : null);
+
+  async function load(minimumDiaryItems: number): Promise<number> {
+    if (!tripId || !enabled || request.current?.key === key || !hasMore) return 0;
+    const token = { key };
+    request.current = token;
+    const isCurrent = () => scope.current === key && request.current === token;
+    let next: Archive = {
+      key, updates: archive?.updates ?? (order === 'newest' ? recent : []),
+      cursor: archive?.cursor ?? (order === 'newest' ? head?.cursor ?? null : null),
+      boundary: boundary ?? null, hasMore, loading: true, error: null, scanOrder: archive?.scanOrder ?? order,
+    };
+    setStored(next);
+    let count = next.updates.filter(isDiaryUpdate).length;
+    try {
+      for (let i = 0; i < MAX_SCANS_PER_ACTION && next.hasMore; i++) {
+        let chunk;
+        try {
+          chunk = await liveService.fetchLiveDiaryChunk(tripId, next.scanOrder, next.cursor, includeUnreviewed);
+        } catch (error) {
+          // Existing deployments already have the descending public index. If the
+          // inverse index isn't installed, use that same safe query and reveal the
+          // oldest end only once reached, rather than mislabeling a recent slice.
+          if (order !== 'oldest' || next.scanOrder !== 'oldest' || next.cursor
+              || (error as { code?: string })?.code !== 'failed-precondition') throw error;
+          next = { ...next, scanOrder: 'newest' };
+          chunk = await liveService.fetchLiveDiaryChunk(tripId, 'newest', null, includeUnreviewed);
+        }
+        if (!isCurrent()) return 0;
+        const combined = mergeUpdates(next.updates, chunk.updates);
+        next = { ...next, ...chunk, boundary: chunk.boundary ?? next.boundary, updates: combined };
+        count = combined.filter(isDiaryUpdate).length;
+        if (count >= minimumDiaryItems && (order === next.scanOrder || !next.hasMore)) break;
+      }
+    } catch {
+      next = { ...next, error: 'Non riesco a caricare altri ricordi. Riprova quando torna la connessione.' };
+    } finally {
+      if (isCurrent()) setStored({ ...next, loading: false });
+      if (request.current === token) request.current = null;
+    }
+    return scope.current === key && (order === next.scanOrder || !next.hasMore) ? count : 0;
+  }
+  return { updates, hasMore, boundary, loading, error: archive?.error, findingOldest, load, started: Boolean(archive), pageSize: PAGE_SIZE };
+}

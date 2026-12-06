@@ -60,6 +60,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_p0_pre_departure.cjs
 
+      - name: Test - Bozze LIVE conservate e ripresa senza sovrascritture
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_offline_queue.cjs && node scripts/test_live_draft_reconnect.cjs
+
       - name: Test - Guestbook D1 pubblico (nessun account)
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_d1.cjs
@@ -114,6 +118,10 @@ jobs:
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs
+
+      - name: Test - Paginazione storica del Diario LIVE
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_diary_history.cjs
 
       - name: Test - Foto LIVE con interruzione e ripresa della rete
         working-directory: ViaggiodiNozze

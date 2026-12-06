@@ -83,7 +83,7 @@ export function enqueueLiveOfflineItem(
     createdAt: input.createdAt ?? Date.now(),
   };
   const all = readAllQueue(true);
-  if (!all.some(existing => existing.id === item.id)) {
+  if (!all.some(existing => existing.id === item.id && existing.tripId === item.tripId && existing.uid === item.uid)) {
     if (all.length >= 100) throw new Error('Coda offline piena. Nessun messaggio precedente è stato eliminato. Riprova quando sei online.');
     all.push(item);
     writeAllQueue(all, true);
@@ -91,12 +91,12 @@ export function enqueueLiveOfflineItem(
   return item;
 }
 
-export function removeLiveOfflineItem(id: string): void {
+export function removeLiveOfflineItem(id: string, scope?: { tripId: string; uid: string }): void {
   if (!id) return;
-  const all = readAllQueue();
-  const next = all.filter(item => item.id !== id);
+  const all = readAllQueue(true);
+  const next = all.filter(item => item.id !== id || (scope && (item.tripId !== scope.tripId || item.uid !== scope.uid)));
   if (next.length !== all.length) {
-    writeAllQueue(next);
+    writeAllQueue(next, true);
   }
 }
 
@@ -105,51 +105,47 @@ export async function flushLiveOfflineQueue(params: {
   currentUid: string | null | undefined;
   isOnline: boolean;
   verifyPermission: (tripId: string, uid: string) => Promise<boolean>;
+  maySend?: () => boolean;
   sendItem: (item: LiveOfflineQueueItem) => Promise<void>;
 }): Promise<number> {
-  const { tripId, currentUid, isOnline, verifyPermission, sendItem } = params;
-  if (!tripId || !currentUid || !isOnline) return 0;
+  const { tripId, currentUid, isOnline, verifyPermission, maySend = () => true, sendItem } = params;
+  if (!tripId || !currentUid || !isOnline || !maySend()) return 0;
 
-  const existingFlush = inFlightFlushes.get(tripId);
+  const key = JSON.stringify([tripId, currentUid]);
+  const existingFlush = inFlightFlushes.get(key);
   if (existingFlush) return existingFlush;
 
   const run = (async () => {
     const pending = loadLiveOfflineQueue(tripId).filter(item => item.uid === currentUid);
     if (pending.length === 0) return 0;
 
-    let allowed = false;
+    // Unavailable and denied both block replay, but neither deletes the writer's only copy.
+    // The calling view shows drafts only to the same verified account and trip.
     try {
-      allowed = await verifyPermission(tripId, currentUid);
+      if (!await verifyPermission(tripId, currentUid)) return 0;
     } catch {
-      return 0;
-    }
-
-    if (!allowed) {
-      // Permessi revocati: rimuovi elementi dell'utente non più autorizzato senza inviarli
-      const remaining = readAllQueue().filter(item => !(item.tripId === tripId && item.uid === currentUid));
-      writeAllQueue(remaining);
       return 0;
     }
 
     let sentCount = 0;
     for (const item of pending) {
-      // Verifica che l'elemento non sia stato annullato nel frattempo
-      const stillPresent = readAllQueue().some(q => q.id === item.id);
-      if (!stillPresent) continue;
+      if (!maySend()) break;
       try {
+        const stillPresent = readAllQueue(true).some(q => q.id === item.id && q.tripId === tripId && q.uid === currentUid);
+        if (!stillPresent) continue;
         await sendItem(item);
-        removeLiveOfflineItem(item.id);
+        removeLiveOfflineItem(item.id, { tripId, uid: currentUid });
         sentCount += 1;
       } catch {
-        // Conserva l'elemento in coda per il prossimo tentativo online
+        // Keep the draft if a request or its acknowledgement failed. Replay the same mutation ID.
         break;
       }
     }
     return sentCount;
   })().finally(() => {
-    inFlightFlushes.delete(tripId);
+    inFlightFlushes.delete(key);
   });
 
-  inFlightFlushes.set(tripId, run);
+  inFlightFlushes.set(key, run);
   return run;
 }
