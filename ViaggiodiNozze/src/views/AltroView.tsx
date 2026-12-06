@@ -43,14 +43,13 @@ type SubViewType = 'live' | 'assicurazione' | 'documenti' | 'emergenza' | 'info'
 
 interface AltroViewProps {
   initialSubView?: SubViewType;
+  livePushOpenCount?: number;
 }
 
-export default function AltroView({ initialSubView = null }: AltroViewProps) {
+export default function AltroView({ initialSubView = null, livePushOpenCount = 0 }: AltroViewProps) {
   const [activeSubView, setActiveSubView] = useState<SubViewType>(initialSubView);
 
-  useEffect(() => {
-    setActiveSubView(initialSubView);
-  }, [initialSubView]);
+
 
   const [deviceRole, setDeviceRole] = useState<DeviceRole>(() => storageService.getDeviceRole());
   const [showRoleModal, setShowRoleModal] = useState(false);
@@ -115,7 +114,7 @@ export default function AltroView({ initialSubView = null }: AltroViewProps) {
 
   useEffect(() => {
     setActiveSubView(initialSubView);
-  }, [initialSubView]);
+  }, [initialSubView, livePushOpenCount]);
 
   useEffect(() => {
     const handleResetRoot = () => {

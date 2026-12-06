@@ -1,5 +1,5 @@
 import LiveCaptionField from '../../components/common/LiveCaptionField';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
 import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, X } from 'lucide-react';
@@ -351,7 +351,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     [sortedUpdates]
   );
 
-  const [activeLightboxIndex, setActiveLightboxIndex] = useState<number | null>(null);
+  // The feed can insert a newer photo while a comment is loading. Pin the
+  // open photo by identity so its thread never changes with the sort order.
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  const openPhotoIndex = displayPhotos.findIndex(photo => photo.id === openPhotoId);
+  const activeLightboxIndex = openPhotoIndex < 0 ? null : openPhotoIndex;
+  const setActiveLightboxIndex = useCallback((next: number | null | ((index: number | null) => number | null)) => {
+    setOpenPhotoId(current => {
+      const currentIndex = displayPhotos.findIndex(photo => photo.id === current);
+      const nextIndex = typeof next === 'function' ? next(currentIndex < 0 ? null : currentIndex) : next;
+      return nextIndex === null ? null : (displayPhotos[nextIndex]?.id || null);
+    });
+  }, [displayPhotos]);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const deletePhotoBusy = useRef(false);
   const removePhoto = async (photo: LiveGalleryPhotoItem, closeLightbox = false) => {
@@ -418,7 +429,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
   const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
-  const [pendingCommentTarget, setPendingCommentTarget] = useState<string | null>(null);
+  const [pendingCommentTarget, setPendingCommentTarget] = useState<{photoId: string; commentId: string} | null>(null);
   const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const seenStorageKey = 'hounigo_live_seen_tabs_v1';
   const [seenSignals, setSeenSignals] = useState<Partial<Record<LiveSectionTab, string>>>(() => {
@@ -557,7 +568,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         document.body.style.overflow = prevOverflow;
       }
     };
-  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length]);
+  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex]);
 
   // Start warming the next photo in the photo tab, before the gallery opens.
   // Depend on its URL, not the live array: unrelated updates must not restart the request.
@@ -597,10 +608,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string } | null) => {
       if (!detail) return;
       setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
-      setPendingCommentTarget(detail.photoId ? (detail.commentId || 'latest') : null);
+      setPendingCommentTarget(detail.photoId ? {photoId: detail.photoId, commentId: detail.commentId || 'latest'} : null);
       setHighlightedTarget(null);
       setPendingDeepLinkPhotoId(null);
-      setActiveLightboxIndex(null);
+      setOpenPhotoId(null);
       if (detail.liveTab === 'messaggi' || detail.liveTab === 'foto' || detail.liveTab === 'diario' || detail.liveTab === 'mappa') {
         setActiveTab(detail.liveTab);
       }
@@ -620,6 +631,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       }
     } catch {}
     const onDeepLink = (e: Event) => {
+      // A warm delivery has already reached its consumer; do not replay it on remount.
+      try { sessionStorage.removeItem('hounigo_live_deeplink'); } catch {}
       applyDeepLink((e as CustomEvent)?.detail);
     };
     window.addEventListener('hounigo_live_deeplink', onDeepLink);
@@ -634,7 +647,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setActiveLightboxIndex(idx);
       setPendingDeepLinkPhotoId(null);
     }
-  }, [pendingDeepLinkPhotoId, displayPhotos]);
+  }, [pendingDeepLinkPhotoId, displayPhotos, setActiveLightboxIndex]);
 
   useEffect(() => {
     if (!pendingMessageTarget || activeTab !== 'messaggi') return;
@@ -650,15 +663,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   useEffect(() => {
     if (!pendingCommentTarget || pendingDeepLinkPhotoId || !activeLightboxPhotoId) return;
+    if (pendingCommentTarget.photoId !== activeLightboxPhotoId && pendingCommentTarget.photoId !== activeLightboxPhoto?.liveUpdateId) return;
     const comments = props.photoComments?.[activeLightboxPhotoId] || [];
-    const target = pendingCommentTarget === 'latest' ? [...comments].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingCommentTarget;
+    const target = pendingCommentTarget.commentId === 'latest' ? [...comments].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingCommentTarget.commentId;
     if (!target || !comments.some(c => c.id === target)) return;
     const el = document.getElementById(`live-comment-${target}`);
     if (!el) return;
     el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     setHighlightedTarget(`comment-${target}`);
     setPendingCommentTarget(null);
-  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, props.photoComments]);
+  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, props.photoComments]);
 
   const handlePhotoCommentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
