@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "6faf033dd39ee71ffcbeaa6fb957a2968d6aadf0",
+  "ref": "b547306b783837a0630590bd099f4de15267421c",
   "confirm": "CONFERMA",
-  "requestId": "live-photo-reconnect-6faf033d-20261206",
+  "requestId": "live-diary-drafts-card-photos-b547306b-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 72; CI 47595727777 passed and exact tested tree verified. Owner/guest simulated offline photo batch, interrupted activation, reopen and quota tests. Automatic publication approved."
+  "note": "PR 73; CI 47596800831 passed, exact tree verified. Synthetic permission-loss/replay, card photo recovery and historical diary pagination checks. Automatic publication approved."
 }
