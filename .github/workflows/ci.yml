@@ -103,6 +103,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_accommodation_back.cjs
 
+      - name: Test - Retro attività e popup LIVE
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_activity_back.cjs
+
       - name: Test - Retro Aereo compatto e note scalo
         working-directory: ViaggiodiNozze
         run: node scripts/test_flight_back_1729.cjs

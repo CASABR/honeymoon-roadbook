@@ -155,6 +155,22 @@ async function run() {
     const form=page.getByTestId('accommodation-back-layout');
     await form.waitFor({state:'visible'});
     assert.equal(await form.getByTestId('accommodation-stay').isVisible(),true);
+    const typeSelect=form.getByRole('combobox',{name:'Sottocategoria alloggio'});
+    const categories=await typeSelect.locator('option').evaluateAll(options=>options.map(o=>o.value));
+    for(const category of ['Hotel','B&B','Appartamento','Ostello','Resort','Motel','Guesthouse','Lodge/Cabin','Campeggio/Piazzola','Area camper','Altro'])assert.ok(categories.includes(category),category);
+    await typeSelect.selectOption('Area camper');
+    await typeSelect.selectOption(original.sottocategoria);
+    const geometry=await form.getByTestId('accommodation-schedule').evaluate(section=>{
+      const inside=section.getBoundingClientRect();
+      return Array.from(section.querySelectorAll('input[type=date]')).every(input=>{
+        const r=input.getBoundingClientRect(),parent=input.parentElement.getBoundingClientRect();
+        return r.left>=inside.left-1&&r.right<=inside.right+1&&r.right<=parent.right+1;
+      });
+    });
+    assert.equal(geometry,true,'date controls must remain inside their own tracks');
+    const nameBox=await form.getByPlaceholder('es. Grand Hotel, Hilton, Airbnb...').boundingBox();
+    const typeBox=await typeSelect.boundingBox();
+    assert.ok(nameBox.y+nameBox.height<=typeBox.y+1,'name and type must not share a narrow row');
     assert.equal(await form.getByTestId('accommodation-finance').isVisible(),true);
     assert.equal(await form.getByTestId('accommodation-access').getAttribute('open'),null);
     assert.equal(await form.getByTestId('accommodation-details').getAttribute('open'),null);

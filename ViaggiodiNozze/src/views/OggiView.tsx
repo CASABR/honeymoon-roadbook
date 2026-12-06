@@ -814,7 +814,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingActivityItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave);
+    await storageService.saveActivity(activityToSave, Boolean(data.id));
     if (afterSave && !await afterSave()) return;
     setEditingActivityItem(null);
     setCreatingCategory(null);

@@ -50,7 +50,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
   const [error, setError] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
 
-  const SOTTOCATEGORIE: Alloggio['sottocategoria'][] = ['Hotel', 'B&B', 'Appartamento', 'Campeggio/Piazzola', 'Altro'];
+  const SOTTOCATEGORIE: Alloggio['sottocategoria'][] = ['Hotel', 'B&B', 'Appartamento', 'Ostello', 'Resort', 'Motel', 'Guesthouse', 'Lodge/Cabin', 'Campeggio/Piazzola', 'Area camper', 'Altro'];
 
   const initializedIdRef = useRef<string | null | undefined>(undefined);
 
@@ -236,9 +236,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
 
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Cerca o digita nome
-          </span>
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Struttura</span>
           <button
             type="button"
             onClick={() => setIsSearchModalOpen(true)}
@@ -248,7 +246,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
             <span>Ricerca Avanzata &amp; Confronto</span>
           </button>
         </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,0.65fr)] items-end gap-2">
+        <div className="grid grid-cols-1 gap-2">
         <div className="min-w-0"><PlaceAutocompleteInput
           value={name}
           onChange={setName}
@@ -268,56 +266,30 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
       </div>
 
       <CardBackSection title="Soggiorno" icon={CalendarDays} tone="itinerary" testId="accommodation-stay">
-      <div className="grid grid-cols-2 gap-2 [&>div]:min-w-0">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Data Check-in *
-          </label>
-          <input
-            type="date"
-            value={checkIn}
-            onChange={(e) => setCheckIn(e.target.value)}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F]"
-            required
-          />
+      <div className="space-y-2" data-testid="accommodation-schedule">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 [&>div]:min-w-0">
+          <div>
+            <label htmlFor="accommodation-checkin-date" className="block text-xs font-bold mb-1">Data check-in *</label>
+            <input id="accommodation-checkin-date" type="date" value={checkIn} onChange={e=>setCheckIn(e.target.value)} required className="card-back-date w-full h-11 px-2 rounded-xl border text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">Dalle ore</label>
+            <TimePickerInput value={checkInTime} onChange={setCheckInTime} ariaLabel="Check-in struttura" />
+          </div>
         </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Data Check-out *
-          </label>
-          <input
-            type="date"
-            value={checkOut}
-            onChange={(e) => setCheckOut(e.target.value)}
-            className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F]"
-            required
-          />
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-end gap-2 [&>div]:min-w-0 border-t border-slate-200/70 pt-2">
+          <div>
+            <label htmlFor="accommodation-checkout-date" className="block text-xs font-bold mb-1">Data check-out *</label>
+            <input id="accommodation-checkout-date" type="date" value={checkOut} onChange={e=>setCheckOut(e.target.value)} required className="card-back-date w-full h-11 px-2 rounded-xl border text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-bold mb-1">Entro le ore</label>
+            <TimePickerInput value={checkOutTime} onChange={setCheckOutTime} ariaLabel="Check-out struttura" />
+          </div>
         </div>
-      </div>
-
-      {/* Griglia Orari: Check-in struttura, Mio arrivo previsto, Check-out struttura */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 [&>div]:min-w-0">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Check-in struttura
-          </label>
-          <TimePickerInput value={checkInTime} onChange={setCheckInTime} ariaLabel="Check-in struttura" />
-          <span className="text-[10px] text-slate-400 mt-0.5 block">Es. dalle 15:00</span>
-        </div>
-        <div>
-          <label className="block text-xs font-bold text-indigo-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
-            <span>🧳</span>
-            <span>Arrivo previsto</span>
-          </label>
-          <TimePickerInput value={arrivalTime} onChange={setArrivalTime} ariaLabel="Arrivo previsto" className="border-indigo-200 bg-indigo-50/60" />
-          <span className="text-[10px] text-indigo-600 font-semibold mt-0.5 block">Mio orario (es. 18:30)</span>
-        </div>
-        <div>
-          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            Check-out struttura
-          </label>
-          <TimePickerInput value={checkOutTime} onChange={setCheckOutTime} ariaLabel="Check-out struttura" />
-          <span className="text-[10px] text-slate-400 mt-0.5 block">Es. entro le 10:00</span>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 border-t border-slate-200/70 pt-2">
+          <div className="min-w-0"><span className="block text-xs font-bold">Arrivo previsto</span><span className="text-[11px]">Il tuo orario di arrivo</span></div>
+          <div className="min-w-0"><TimePickerInput value={arrivalTime} onChange={setArrivalTime} ariaLabel="Arrivo previsto" className="border-indigo-200 bg-indigo-50/60" /></div>
         </div>
       </div>
 
@@ -389,7 +361,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
         </div>
       </CardBackSection>
 
-      <CardBackSection title={sottocategoria==='Appartamento'?'Accesso e host':sottocategoria==='Campeggio/Piazzola'?'Accesso e campeggio':'Accesso e contatti'} icon={KeyRound} collapsible status={pinCode||phone?'Presenti':'Facoltativo'} testId="accommodation-access">
+      <CardBackSection title={['Appartamento','Guesthouse','Lodge/Cabin','B&B'].includes(sottocategoria || '')?'Accesso e host':['Campeggio/Piazzola','Area camper'].includes(sottocategoria || '')?'Accesso e campeggio':'Accesso e contatti'} icon={KeyRound} collapsible status={pinCode||phone?'Presenti':'Facoltativo'} testId="accommodation-access">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -452,7 +424,7 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
 
       <FormActionButtons
         isEditing={Boolean(initialData)}
-          liveShare={initialData?.id ? { cardType: 'alloggio', cardId: String(initialData.id), title: initialData.name, date: initialData.checkIn } : undefined}
+          liveShare={initialData?.id ? { cardType: 'alloggio', cardId: String(initialData.id), title: initialData.name, date: initialData.checkIn, savedPhotos: initialData.attachments } : undefined}
         isSubmitting={isGeocoding || isLiveSaving}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Alloggio'}

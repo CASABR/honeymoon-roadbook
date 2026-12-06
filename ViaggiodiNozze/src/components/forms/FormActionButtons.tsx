@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { TransportAttachment } from '../../types';
 import type { LiveFormIntent } from '../../hooks/useLiveFormSubmission';
 import ConfirmDialog from '../common/ConfirmDialog';
@@ -36,6 +36,14 @@ export default function FormActionButtons({
   onDelete
 }: FormActionButtonsProps) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmLiveForm = useCallback(() => {
+    const button = submitButtonRef.current;
+    const form = button?.form;
+    if (!form || !button || !form.checkValidity()) return false;
+    form.requestSubmit(button);
+    return true;
+  }, []);
   const [liveLabel,setLiveLabel] = useState('');
   const [liveBlocked,setLiveBlocked] = useState(false);
   const registerLiveIntent = useCallback((intent: LiveFormIntent) => {
@@ -54,10 +62,11 @@ export default function FormActionButtons({
 
   return (
     <>
-      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} />}
+      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef ? confirmLiveForm : undefined} />}
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"
+          ref={submitButtonRef}
           data-testid="itinerary-form-save"
           disabled={isSubmitting || liveBlocked}
           className="flex-1 sm:flex-none sm:min-w-[140px] min-h-[44px] px-4 sm:px-6 rounded-xl text-sm font-bold bg-[#FF6B5F] hover:bg-[#e85c50] active:scale-95 text-white shadow-md shadow-rose-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-normal leading-snug"
