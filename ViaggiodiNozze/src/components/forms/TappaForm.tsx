@@ -1,3 +1,4 @@
+import { Camera, CalendarDays, MapPin, MessageSquare } from 'lucide-react';
 import { isTaskTappa, getTaskLink } from '../../utils/taskTappa';
 import React, { useState, useEffect, useRef } from 'react';
 import { usePresence } from '../../hooks/usePresence';
@@ -14,6 +15,7 @@ import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import type { PlaceSuggestion } from '../../services/photonService';
 import TimePickerInput from '../common/TimePickerInput';
 import FormActionButtons from './FormActionButtons';
+import CardBackSection from './CardBackSection';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 import OpeningHoursFields from '../common/OpeningHoursFields';
 
@@ -210,6 +212,15 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       openingHours: isTask ? undefined : openingHours,
       lightWindow: isPhotoSpot ? lightWindow : undefined,
       photoSubject: isPhotoSpot ? (photoSubject.trim() || undefined) : undefined,
+      order: initialData?.order,
+      bookingCode: initialData?.bookingCode,
+      qrCode: initialData?.qrCode,
+      ticketUrl: initialData?.ticketUrl,
+      linkedBookingId: initialData?.linkedBookingId,
+      linkedDocumentId: initialData?.linkedDocumentId,
+      linkedDocumentIds: initialData?.linkedDocumentIds,
+      publicDocumentIds: initialData?.publicDocumentIds,
+      mostraNoteInCard: initialData?.mostraNoteInCard,
       attachments: attachments.length > 0 ? attachments : undefined,
     });
   };
@@ -230,7 +241,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-3 card-back-compact" data-testid={isPhotoSpot ? "spot-back-layout" : "tappa-back-layout"}>
 
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
@@ -245,7 +256,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
         </div>
       )}
 
-      {/* 1. Data, Sottocategoria & Orario */}
+      <CardBackSection title={isTask ? "Programma task" : "Quando"} icon={CalendarDays} tone="itinerary" testId="tappa-schedule">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="min-w-0">
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
@@ -278,12 +289,122 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           </select>
         </div>
 
-        {isPhotoSpot && (
-          <div className="sm:col-span-2 p-3.5 bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/40 rounded-xl space-y-3">
-            <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-semibold text-xs tracking-wide">
-              <span>📸</span>
-              <span>Dettagli Spot Fotografico</span>
+
+        <div className="sm:col-span-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+              {sottocategoria === 'Passeggiata' ? '⏰ Ora inizio' : '⏰ Orario (HH:mm)'}
+            </label>
+            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => setTimeStatus('confermato')}
+                className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                  timeStatus === 'confermato'
+                    ? 'bg-white dark:bg-slate-900 text-[#E11D48] dark:text-[#FF6B5F] shadow-xs font-extrabold'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                ✓ Confermato
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimeStatus('indicativo')}
+                className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
+                  timeStatus === 'indicativo'
+                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                ~ Indicativo
+              </button>
             </div>
+          </div>
+          <TimePickerInput value={orario} onChange={setOrario} required={isTask} ariaLabel={isTask ? "Orario Task" : "Orario tappa"} />
+        </div>
+      </div>
+      </CardBackSection>
+
+      {isTask && (
+        <div className="space-y-3">
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Nome Task *
+            <input value={titolo} onChange={e => setTitolo(e.target.value)} required placeholder="es. Check-in online" className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
+          </label>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Link URL (facoltativo)
+            <input type="url" value={taskLink} onChange={e => setTaskLink(e.target.value)} placeholder="https://..." className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
+          </label>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Stato
+            <select value={completed ? 'completed' : 'todo'} onChange={e => setCompleted(e.target.value === 'completed')} className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm"><option value="todo">Da fare</option><option value="completed">Completato</option></select>
+          </label>
+        </div>
+      )}
+      {!isTask && <>
+      <CardBackSection title={isPhotoSpot ? "Dove scattare" : "Luogo"} icon={MapPin} tone="itinerary" testId="tappa-location">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            Cerca o digita luogo
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsSearchModalOpen(true)}
+            className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
+          >
+            <span>🔍</span>
+            <span>Ricerca Avanzata &amp; Confronto</span>
+          </button>
+        </div>
+        <PlaceAutocompleteInput
+          value={titolo}
+          onChange={setTitolo}
+          onSelectPlace={handleSelectPlace}
+          biasDate={data}
+          label="Nome / Punto di Interesse"
+          placeholder="es. Lake Pukaki Viewpoint, Cape Reinga..."
+          required
+        />
+      </div>
+
+      {/* 3. Indirizzo e Link Maps separati */}
+      <div className="space-y-3">
+        <div>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+            Indirizzo / Luogo leggibile
+          </label>
+          <input
+            type="text"
+            placeholder="es. Bridge of Remembrance, Oxford Terrace"
+            value={indirizzo}
+            onChange={(e) => {
+              const extracted = extractMapsUrlFromText(e.target.value);
+              setCoordinate(undefined);
+              if (extracted.mapsUrl) {
+                setIndirizzo(extracted.cleanText);
+                setMapsUrl(extracted.mapsUrl);
+              } else {
+                setIndirizzo(e.target.value);
+              }
+            }}
+            className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-750 focus:border-[#FF6B5F] transition-colors"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
+            Link Google Maps (separato)
+          </label>
+          <input
+            type="url"
+            placeholder="es. https://maps.app.goo.gl/... o https://www.google.com/maps/..."
+            value={mapsUrl}
+            onChange={(e) => setMapsUrl(e.target.value)}
+            className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-750 focus:border-[#FF6B5F] transition-colors"
+          />
+        </div>
+      </div>
+      </CardBackSection>
+        {isPhotoSpot && (
+          <CardBackSection title="Foto e luce" icon={Camera} tone="technical" testId="spot-photo-details">
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -353,121 +474,8 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
                 </div>
               )}
             </div>
-          </div>
+          </CardBackSection>
         )}
-
-
-        <div className="sm:col-span-2 min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-              {sottocategoria === 'Passeggiata' ? '⏰ Ora inizio' : '⏰ Orario (HH:mm)'}
-            </label>
-            <div className="inline-flex shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800 text-[10px] font-bold">
-              <button
-                type="button"
-                onClick={() => setTimeStatus('confermato')}
-                className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
-                  timeStatus === 'confermato'
-                    ? 'bg-white dark:bg-slate-900 text-[#E11D48] dark:text-[#FF6B5F] shadow-xs font-extrabold'
-                    : 'text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                ✓ Confermato
-              </button>
-              <button
-                type="button"
-                onClick={() => setTimeStatus('indicativo')}
-                className={`px-2 py-0.5 rounded-md whitespace-nowrap transition-colors cursor-pointer ${
-                  timeStatus === 'indicativo'
-                    ? 'bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                ~ Indicativo
-              </button>
-            </div>
-          </div>
-          <TimePickerInput value={orario} onChange={setOrario} required={isTask} ariaLabel={isTask ? "Orario Task" : "Orario tappa"} />
-        </div>
-      </div>
-
-      {isTask && (
-        <div className="space-y-3">
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Nome Task *
-            <input value={titolo} onChange={e => setTitolo(e.target.value)} required placeholder="es. Check-in online" className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
-          </label>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Link URL (facoltativo)
-            <input type="url" value={taskLink} onChange={e => setTaskLink(e.target.value)} placeholder="https://..." className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
-          </label>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Stato
-            <select value={completed ? 'completed' : 'todo'} onChange={e => setCompleted(e.target.value === 'completed')} className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm"><option value="todo">Da fare</option><option value="completed">Completato</option></select>
-          </label>
-        </div>
-      )}
-      {!isTask && <>
-      {/* 2. Nome / Titolo con Autocomplete Integrato */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-            Cerca o digita luogo
-          </span>
-          <button
-            type="button"
-            onClick={() => setIsSearchModalOpen(true)}
-            className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
-          >
-            <span>🔍</span>
-            <span>Ricerca Avanzata &amp; Confronto</span>
-          </button>
-        </div>
-        <PlaceAutocompleteInput
-          value={titolo}
-          onChange={setTitolo}
-          onSelectPlace={handleSelectPlace}
-          biasDate={data}
-          label="Nome / Punto di Interesse"
-          placeholder="es. Lake Pukaki Viewpoint, Cape Reinga..."
-          required
-        />
-      </div>
-
-      {/* 3. Indirizzo e Link Maps separati */}
-      <div className="space-y-3">
-        <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-            Indirizzo / Luogo leggibile
-          </label>
-          <input
-            type="text"
-            placeholder="es. Bridge of Remembrance, Oxford Terrace"
-            value={indirizzo}
-            onChange={(e) => {
-              const extracted = extractMapsUrlFromText(e.target.value);
-              setCoordinate(undefined);
-              if (extracted.mapsUrl) {
-                setIndirizzo(extracted.cleanText);
-                setMapsUrl(extracted.mapsUrl);
-              } else {
-                setIndirizzo(e.target.value);
-              }
-            }}
-            className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-750 focus:border-[#FF6B5F] transition-colors"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1.5">
-            Link Google Maps (separato)
-          </label>
-          <input
-            type="url"
-            placeholder="es. https://maps.app.goo.gl/... o https://www.google.com/maps/..."
-            value={mapsUrl}
-            onChange={(e) => setMapsUrl(e.target.value)}
-            className="w-full h-11 px-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-750 focus:border-[#FF6B5F] transition-colors"
-          />
-        </div>
-      </div>
 
       {/* Collegamento a Passeggiata contenitore (opzionale) */}
       {availablePasseggiate.length > 0 && (
@@ -493,20 +501,15 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
 
       <OpeningHoursFields value={openingHours} onChange={setOpeningHours} date={data} time={orario} />
       </>}
-
-      {/* 4. Note Copilota */}
-      <div className="p-3 bg-[#F0FAF9] dark:bg-slate-800/80 border border-[#DDF4F5] dark:border-slate-700 rounded-2xl">
-        <label className="flex items-center gap-1.5 text-xs font-extrabold text-[#172033] dark:text-slate-200 uppercase tracking-wider mb-1.5">
-          <span>🧭</span> {isTask ? 'Descrizione / Note operative' : 'Note per il Copilota (Guida & Dettagli)'}
-        </label>
-        <textarea
+      <CardBackSection title={isTask ? "Note operative" : "Note Copilota"} icon={MessageSquare} tone="notes" collapsible={!isTask} status={noteCopilota.trim() ? "Presenti" : undefined} testId="tappa-notes">
+        <textarea aria-label={isTask ? "Note operative" : "Note Copilota"}
           rows={3}
           placeholder={isTask ? "es. Aprire il sito della compagnia e completare il check-in." : "es. Parcheggio gratuito a sinistra dopo il ponte. Attenzione al fondo sterrato."}
           value={isTask ? taskNotes : noteCopilota}
           onChange={(e) => isTask ? setTaskNotes(e.target.value) : setNoteCopilota(e.target.value)}
           className="w-full p-3 bg-white dark:bg-slate-900 border border-[#DDF4F5] dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F] resize-none"
         />
-      </div>
+      </CardBackSection>
 
       {/* Azioni finali */}
       <FormActionButtons

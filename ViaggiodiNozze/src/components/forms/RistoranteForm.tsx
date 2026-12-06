@@ -1,4 +1,4 @@
-import { Wallet } from 'lucide-react';
+import { CalendarDays, MapPin, MessageSquare, Phone, Wallet } from 'lucide-react';
 import CurrencyAmountInput from '../common/CurrencyAmountInput';
 import React, { useState, useEffect, useRef } from 'react';
 import { usePresence } from '../../hooks/usePresence';
@@ -10,6 +10,7 @@ import type { PlaceSuggestion } from '../../services/photonService';
 import TimePickerInput from '../common/TimePickerInput';
 import { buildEurSavePatch, detectCurrencyFromValue, parseRawNumericAmount } from '../../services/currencyService';
 import FormActionButtons from './FormActionButtons';
+import CardBackSection from './CardBackSection';
 import { useLiveFormSubmission, type LiveAfterSave } from '../../hooks/useLiveFormSubmission';
 
 interface RistoranteFormProps {
@@ -159,7 +160,18 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
        } catch(e) {}
     }
 
-    let moneyPatch: Partial<Ristorante> = {};
+    // A non-financial edit must carry the original values and conversion evidence unchanged.
+    const moneyKeys = [
+      'budget', 'costo', 'depositPaid', 'acconto', 'amountPaid', 'paymentStatus', 'status', 'completed',
+      'originalCurrency', 'originalCost', 'originalRemaining', 'exchangeRate', 'exchangeRateDate',
+      'exchangeRateSource', 'convertedAt', 'conversionType', 'originalDepositCurrency',
+      'originalDepositPaid', 'depositExchangeRate', 'depositExchangeRateDate',
+      'depositExchangeRateSource', 'depositConversionType', 'currencyUncertain',
+    ] as const;
+    const previous = initialData as (Ristorante & Partial<Record<(typeof moneyKeys)[number], unknown>>) | null | undefined;
+    let moneyPatch: Partial<Ristorante> = previous && !updateMoney
+      ? Object.fromEntries(moneyKeys.filter(key => Object.hasOwn(previous, key)).map(key => [key, previous[key]]))
+      : {};
     if (updateMoney) {
       let costRaw = budget.trim();
       let paidRaw = paidAmount.trim();
@@ -225,6 +237,9 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       nota: noteCopilota.trim() || undefined,
       notes: noteCopilota.trim() || undefined,
       copilota: Boolean(noteCopilota.trim()) || initialData?.copilota || undefined,
+      attachments: initialData?.attachments,
+      mostraNoteInCard: initialData?.mostraNoteInCard,
+      _enriched: initialData?._enriched,
       coordinate: finalCoord,
     });
   };
@@ -249,7 +264,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 pb-4">
+    <form onSubmit={handleSubmit} className="space-y-3 pb-4 card-back-compact" data-testid="ristorante-back-layout">
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -270,6 +285,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         </div>
       )}
 
+      <CardBackSection title="Prenotazione" icon={CalendarDays} tone="itinerary" testId="restaurant-booking-section">
       <PlaceAutocompleteInput
         value={nome}
         onChange={setNome}
@@ -348,9 +364,25 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           <TimePickerInput value={orario} onChange={setOrario} ariaLabel="Ora prenotazione ristorante" />
         </div>
       </div>
-
-      <section data-testid="restaurant-economic-section" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 space-y-3 dark:border-slate-700 dark:bg-slate-800/60">
-        <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-800 dark:text-slate-100"><Wallet size={16} aria-hidden="true" /> Quadro economico</h3>
+      </CardBackSection>
+      <CardBackSection title="Indirizzo" icon={MapPin} tone="itinerary" testId="restaurant-location-section">
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Indirizzo / Posizione Maps
+        </label>
+        <input
+          type="text"
+          placeholder="Via Roma 1, Milano"
+          value={indirizzo}
+          onChange={(e) => {
+            setIndirizzo(e.target.value);
+            setCoordinate(undefined);
+          }}
+          className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] transition-colors placeholder:text-slate-400"
+        />
+      </div>
+      </CardBackSection>
+      <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="restaurant-economic-section">
         <div>
           <label htmlFor="restaurant-paid-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Quanto hai pagato</label>
           <CurrencyAmountInput id="restaurant-paid-amount" value={paidAmount} onValueChange={value => {
@@ -376,24 +408,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           }} className="h-4 w-4 accent-emerald-600" />
           Saldato interamente
         </label>
-      </section>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-          Indirizzo / Posizione Maps
-        </label>
-        <input
-          type="text"
-          placeholder="Via Roma 1, Milano"
-          value={indirizzo}
-          onChange={(e) => {
-            setIndirizzo(e.target.value);
-            setCoordinate(undefined);
-          }}
-          className="w-full h-11 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] transition-colors placeholder:text-slate-400"
-        />
-      </div>
-
+      </CardBackSection>
+      <CardBackSection title="Contatti e menu" icon={Phone} collapsible status={telefono.trim() || linkPrenotazione.trim() ? "Presenti" : undefined} testId="restaurant-contacts-section">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -420,19 +436,16 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
           />
         </div>
       </div>
-
-      <div>
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-          <span>🧭</span> Note per il Copilota (Piatti consigliati & Istruzioni)
-        </label>
-        <textarea
+      </CardBackSection>
+      <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim() ? "Presenti" : undefined} testId="restaurant-notes-section">
+        <textarea aria-label="Note Copilota"
           rows={3}
           placeholder="es. Da assaggiare assolutamente, prenotazione a nome nostro, orario limite tavolo..."
           value={noteCopilota}
           onChange={(e) => setNoteCopilota(e.target.value)}
           className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#172033] placeholder:text-slate-400 resize-none transition-colors"
         />
-      </div>
+      </CardBackSection>
 
       <FormActionButtons
         isEditing={Boolean(initialData)}

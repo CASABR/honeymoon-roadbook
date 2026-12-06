@@ -107,6 +107,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_activity_back.cjs
 
+      - name: Test - Retro tappe, spot, ristoranti e shopping
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_remaining_card_backs.cjs
+
       - name: Test - Retro Aereo compatto e note scalo
         working-directory: ViaggiodiNozze
         run: node scripts/test_flight_back_1729.cjs
