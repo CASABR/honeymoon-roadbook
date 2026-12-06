@@ -2246,3 +2246,23 @@ html.dark .card-back-compact {
   .card-back-compact input:not([type=checkbox]),.card-back-compact select,.card-back-compact textarea {font-size:16px;max-width:100%;min-width:0}
   .card-back-compact input[type=date] {padding-inline:.4rem}
 }
+
+
+/* Mobile Safari date inputs have intrinsic sizes larger than their grid tracks. */
+.card-back-compact .card-back-section,.card-back-compact .card-back-content {box-sizing:border-box;max-width:100%}
+.card-back-compact .grid > * {min-width:0}
+.card-back-compact input[type=date],.card-back-compact input[type=time] {
+  box-sizing:border-box;display:block;width:100%;min-width:0;max-width:100%;
+  -webkit-appearance:none;appearance:none;
+}
+.card-back-compact input[type=date]::-webkit-date-and-time-value,.card-back-compact input[type=time]::-webkit-date-and-time-value {min-width:0;margin:0;text-align:left}
+.card-back-compact input[type=date]::-webkit-datetime-edit {padding:0;min-width:0}
+.card-back-compact select {box-sizing:border-box;max-width:100%;min-width:0}
+@media (max-width:639px) {
+  .card-back-compact .card-back-identity {grid-template-columns:minmax(0,1fr)}
+  .card-back-compact .card-back-date-pair {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:360px) {
+  [data-testid="accommodation-schedule"] > div {grid-template-columns:minmax(0,1fr)}
+}
+.hounigo-live-share-popup::backdrop {background:rgba(15,23,42,.58)}
