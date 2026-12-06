@@ -180,11 +180,12 @@ async function run() {
         await stage(offline,'Prima tappa modificata offline').waitFor();
         await offline.getByRole('button',{name:/Vedi giornata/}).click();
         await stage(offline,'Tappa di domani sintetica').waitFor();
-        await offline.locator('button').filter({hasText:/Dom\s*6\s*Dic/i}).click();
-        await stage(offline,'Prima tappa modificata offline').waitFor();
-        await offline.reload();
-        await stage(offline,'Prima tappa modificata offline').waitFor();
-        assert.equal(await stage(offline,'Prima tappa sintetica').count(),0);
+        await offline.close();
+        const reopened = await context.newPage();
+        await reopened.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+        await reopened.goto(base);
+        await stage(reopened,'Prima tappa modificata offline').waitFor();
+        assert.equal(await stage(reopened,'Prima tappa sintetica').count(),0);
       }
       await context.close();
     }
