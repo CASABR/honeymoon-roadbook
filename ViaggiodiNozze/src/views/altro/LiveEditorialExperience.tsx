@@ -19,6 +19,7 @@ import {
 import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
+import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
@@ -446,6 +447,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   type LiveSectionTab = 'mappa' | 'foto' | 'diario' | 'messaggi';
   const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
+  const phoneFrame = useRef<HTMLDivElement>(null);
+  const tabPanel = useRef<HTMLDivElement>(null);
+  const [liveDetailsOpen, setLiveDetailsOpen] = useState(false);
+  useLivePhoneViewport(phoneFrame);
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
   const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
   const [pendingCommentTarget, setPendingCommentTarget] = useState<{photoId: string; commentId: string} | null>(null);
@@ -666,6 +671,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     if (typeof window === 'undefined') return;
     const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string } | null) => {
       if (!detail) return;
+      if (tabPanel.current) tabPanel.current.scrollTop = 0;
       setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
       setPendingCommentTarget(detail.photoId ? {photoId: detail.photoId, commentId: detail.commentId || 'latest'} : null);
       setHighlightedTarget(null);
@@ -872,8 +878,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setPendingCommentTarget(null);
     setPendingDeepLinkPhotoId(null);
     setHighlightedTarget(null);
-    if (props.isExternal && tab !== activeTab && typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'instant' });
+    if (tab !== activeTab) {
+      if (tabPanel.current) tabPanel.current.scrollTop = 0;
+      if (props.isExternal && typeof window !== 'undefined'
+          && getComputedStyle(tabPanel.current ?? document.body).overflowY !== 'auto') {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
     }
     setActiveTab(tab);
     markTabSeen(tab);
@@ -1038,7 +1048,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
 
   return (
-    <div className={`hounigo-live-entry mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
+    <div ref={phoneFrame} className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
       {/* A. INTESTAZIONE ESSENZIALE + ORARI ITALIA / LOCALE */}
       <header
         data-testid="live-section-header"
@@ -1241,6 +1251,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </div>
       )}
 
+      <div ref={tabPanel} data-testid="live-tab-panel" className="live-tab-panel">
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
       {activeTab === 'mappa' && (
         <div className="mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4">
@@ -1248,7 +1259,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <section id="live-position" data-testid="live-section-position" aria-labelledby="live-position-title" className="scroll-mt-20 md:scroll-mt-4">
               <div className="mb-2 flex items-end justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold text-[#FF6B5F]">Posizione</p>
+                  <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Posizione</p>
                   <h2 id="live-position-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Dove siamo</h2>
                 </div>
               </div>
@@ -1280,7 +1291,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               )}
 
               {props.mapCenterMode === 'both' && !hasPlannedLocation && (
-                <p role="status" className="mb-2 text-xs text-slate-500 dark:text-slate-400">Programma non ancora disponibile. Mostriamo il GPS, se condiviso.</p>
+                <p role="status" className={`mb-2 text-xs text-slate-500 dark:text-slate-400 ${hasRealLocation ? 'live-map-has-gps-notice' : ''}`}>Programma non ancora disponibile. Mostriamo il GPS, se condiviso.</p>
               )}
               {props.mapCenterMode === 'planned' && !hasPlannedLocation ? (
                 <div role="status" data-testid="live-planned-unavailable" className="rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
@@ -1288,7 +1299,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">In attesa di una posizione indicativa condivisa dall'organizzatore. Il GPS non sostituisce il programma.</p>
                 </div>
               ) : props.tileGrid && !props.tileLoadFailed && (hasRealLocation || hasPlannedLocation) ? (
-                <div className="relative min-h-[260px] overflow-hidden rounded-3xl border border-slate-200 bg-slate-200 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
+                <div className="live-phone-map relative min-h-[260px] overflow-hidden rounded-3xl border border-slate-200 bg-slate-200 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
                   <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
                     <div
                       className="absolute left-1/2 top-1/2 grid h-[768px] w-[768px] -translate-x-1/2 -translate-y-1/2 grid-cols-3 grid-rows-3 opacity-95 dark:opacity-60"
@@ -1483,7 +1494,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <section data-testid="live-section-photos" aria-labelledby="live-photos-title" className="mt-3 flex-1 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-bold text-[#FF6B5F]">Fotografie</p>
+              <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Fotografie</p>
               <h2 id="live-photos-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">
                 {displayPhotos.length ? `Ultimo scatto (${displayPhotos.length} totali)` : 'Galleria del viaggio'}
               </h2>
@@ -1520,7 +1531,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               key={`latest-photo-${photoRevealVersion}`}
               className={`mx-auto max-w-3xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 ${photoRevealVersion > 0 ? 'hounigo-photo-saved-reveal' : ''}`}
             >
-              <div className="relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
+              <div className="live-phone-gallery-hero relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
                 <button
                   type="button"
                   data-testid="live-latest-photo-trigger"
@@ -1591,7 +1602,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <section id="live-diary" data-testid="live-section-diary" aria-labelledby="live-diary-title">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-[#FF6B5F]">Diario</p>
+                <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Diario</p>
                 <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
                 <p className="mt-1 text-xs text-slate-500">Per data e ora di pubblicazione.</p>
               </div>
@@ -1937,7 +1948,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           aria-label="Informazioni secondarie e controlli LIVE"
           className="mt-3 space-y-2.5 border-t border-slate-200 pt-3 dark:border-slate-800"
         >
-
+          <button type="button" className="live-phone-details-toggle min-h-11 w-full rounded-xl border border-slate-200 px-3 text-left text-xs font-bold dark:border-slate-700"
+            aria-expanded={liveDetailsOpen} aria-controls="live-secondary-content" onClick={() => setLiveDetailsOpen(open => !open)}>
+            {props.isExternal ? 'Dettagli del LIVE' : 'Controlli GPS e dettagli'} <span aria-hidden="true">{liveDetailsOpen ? '−' : '+'}</span>
+          </button>
+          <div id="live-secondary-content" className="live-secondary-content space-y-2.5" data-live-open={liveDetailsOpen}>
 
           {!props.isExternal && (props.isOwner || props.isCopilota) && (
             <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-3.5 dark:border-slate-800 dark:bg-slate-900/65">
@@ -2142,8 +2157,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </div>
 
           </div>
+          </div>
         </section>
       )}
+
+      </div>
 
       {canSeeInteractionReport && reactionDetail && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={closeReactionDetail}>

@@ -1,0 +1,114 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, devices } = require('playwright');
+const root = path.resolve(__dirname, '..');
+
+(async () => {
+  const {createServer}=await import('vite');
+  const dir=fs.mkdtempSync(path.join(root,'qa-live-phone-'));
+  let browser,server;
+  try {
+    fs.writeFileSync(path.join(dir,'index.html'),'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><div id="root"></div><script type="module" src="./entry.tsx"></script>');
+    fs.writeFileSync(path.join(dir,'entry.tsx'),`
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
+import '../src/index.css';
+const guest=location.search.includes('guest');
+const noop=()=>{};
+const now=Date.now();
+const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
+const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
+  remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
+  lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[],pixelOffset:{x:0,y:0}}} tileLoadFailed={false}
+  onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
+  statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
+  onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
+  updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
+  isOwner={!guest} isGpsHolder={!guest}
+  guestMessages={updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp}))}
+  nextImportantTransport={{id:'ferry',type:'traghetto',typeLabel:'Traghetto',icon:'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+8*3600000}} />;
+createRoot(document.getElementById('root')!).render(guest
+  ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">{shell}</main></div>
+  : <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip"><div className="flex-1 min-h-screen flex flex-col"><div data-main-scroll-container="true" className="flex-1 flex flex-col min-h-[100svh]"><header className="app-mobile-header sticky top-0 pb-1.5"><button className="min-h-11">HouniGo</button></header><main className="app-workspace flex-1 py-3 pb-24"><div>{shell}</div></main><nav className="app-bottom-nav fixed bottom-0 flex min-h-14 pt-2 pb-[max(0.75rem,var(--app-safe-bottom))]"><button className="min-h-12">Oggi</button></nav></div></div></div>);
+`);
+    server=await createServer({root,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-phone-layout'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:0}});
+    await server.listen();
+    const origin='http://127.0.0.1:'+server.httpServer.address().port;
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
+    for(const [w,h,guest] of [[393,852,true],[375,667,true],[320,568,true],[393,852,false],[375,667,false]]){
+      const ctx=await browser.newContext({...devices['iPhone 15'],viewport:{width:w,height:h},serviceWorkers:'block'});
+      await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+      await ctx.addInitScript(()=>{
+        const vv=new EventTarget();
+        vv.height=window.innerHeight;vv.scale=1;vv.offsetTop=0;
+        Object.defineProperty(window,'visualViewport',{configurable:true,value:vv});
+        window.fakeKeyboard=height=>{vv.height=height;vv.dispatchEvent(new Event('resize'));};
+      });
+      const p=await ctx.newPage();p.setDefaultTimeout(7500);
+      await p.goto(origin+'/'+path.basename(dir)+'/'+(guest?'?guest':'')); 
+      await p.getByTestId('live-tab-mappa').waitFor();
+      await p.addStyleTag({content:':root {--app-safe-top: '+(h>=800?54:20)+'px; --app-safe-bottom: '+(h>=800?34:0)+'px;}'});
+      await p.getByTestId('live-next-transport-card').waitFor();
+      await p.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="live-tab-panel"]')).overflowY==='auto');
+      if(!guest) await p.waitForFunction(()=>{
+        const footer=document.querySelector('.app-bottom-nav');
+        const shell=document.querySelector('.app-safe-shell');
+        return Number.parseInt(shell.style.getPropertyValue('--live-app-nav-height'))===Math.ceil(footer.getBoundingClientRect().height);
+      });
+      const fit=await p.evaluate(()=>{
+        const box=s=>document.querySelector(s)?.getBoundingClientRect();
+        const panel=box('[data-testid="live-tab-panel"]');
+        const tabs=box('[role="tablist"]');
+        const map=box('.live-phone-map');
+        const next=box('[data-testid="live-next-transport-card"]');
+        const bottom=box('.app-bottom-nav');
+        const workspace=document.querySelector('.app-workspace');
+        const rootShell=document.querySelector('.app-safe-shell');
+        return {panel:panel.bottom,tabs:tabs.top,tabsBottom:tabs.bottom,map:map?.bottom,next:next.bottom,viewport:innerHeight,
+          bodyHeight:document.documentElement.scrollHeight,scrollWidth:document.documentElement.scrollWidth,bottom:bottom?.top,
+          workspaceBottom:workspace&&workspace.getBoundingClientRect().bottom,workspacePad:workspace&&getComputedStyle(workspace).paddingBottom,
+          navVar:rootShell.style.getPropertyValue('--live-app-nav-height'),
+          onlyPanel:document.querySelector('[data-testid="live-tab-panel"]').scrollHeight,
+          guestTitle:document.querySelector('.live-guest-brand')&&getComputedStyle(document.querySelector('.live-guest-brand')).display};
+      });
+      assert.ok(fit.map<=fit.panel+1,JSON.stringify({w,h,guest,fit}));
+      assert.ok(fit.next<=fit.panel+1,JSON.stringify({w,h,guest,fit}));
+      assert.ok(fit.panel<=(fit.bottom??h)+1,JSON.stringify({w,h,guest,fit}));
+      assert.equal(fit.bodyHeight,h);
+      assert.ok(fit.scrollWidth<=w);
+      if(guest)assert.equal(fit.guestTitle,'none');
+      const detail=p.getByRole('button',{name:guest?/Dettagli del LIVE/:/Controlli GPS e dettagli/});
+      await detail.click();
+      assert.equal(await detail.getAttribute('aria-expanded'),'true');
+      await p.getByTestId('live-tab-diario').click();
+      const pane=p.getByTestId('live-tab-panel');
+      await pane.evaluate(el=>el.scrollTop=10000);
+      assert.ok(await pane.evaluate(el=>el.scrollTop)>0);
+      const tabs=await p.getByRole('tablist').boundingBox();
+      assert.ok(Math.abs(tabs.y-fit.tabs)<1,'Tab strip stays fixed when diary content scrolls');
+      assert.equal(await p.evaluate(()=>window.scrollY),0);
+      await p.getByTestId('live-tab-messaggi').click();
+      assert.equal(await pane.evaluate(el=>el.scrollTop),0,'New tab starts at its first content');
+      if(!guest && h>=800){
+        await p.getByTestId('live-tab-diario').click();
+        await p.getByRole('button',{name:'Nuovo ricordo'}).click();
+        await p.getByPlaceholder('Racconta un momento…').focus();
+        await p.evaluate(()=>window.fakeKeyboard(500));
+        await p.waitForFunction(()=>document.querySelector('.app-safe-shell').getBoundingClientRect().height<=500);
+        assert.equal(await p.locator('.app-bottom-nav').evaluate(x=>getComputedStyle(x).visibility),'hidden');
+        await p.getByPlaceholder('Racconta un momento…').blur();
+        await p.waitForFunction(()=>document.querySelector('.app-safe-shell').getBoundingClientRect().height>500);
+      }
+      await ctx.close();
+    }
+    const tablet=await browser.newPage({viewport:{width:1133,height:744}});
+    await tablet.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    await tablet.goto(origin+'/'+path.basename(dir)+'/?guest');
+    await tablet.getByTestId('live-tab-mappa').waitFor();
+    assert.equal(await tablet.getByTestId('live-tab-panel').evaluate(x=>getComputedStyle(x).display),'contents');
+    assert.equal(await tablet.getByRole('button',{name:'Dettagli del LIVE'}).isVisible(),false);
+    console.log('PASS iPhone portrait Owner and Guest: map and transport visible above fold, fixed tabs, inner scrolling, safe insets, keyboard and unchanged tablet layout');
+  } finally {if(browser)await browser.close();if(server)await server.close();fs.rmSync(dir,{recursive:true,force:true});}
+})().catch(err=>{console.error(err);process.exitCode=1;});

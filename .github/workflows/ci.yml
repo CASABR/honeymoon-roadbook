@@ -96,6 +96,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_modal_visual_viewport.cjs
 
+      - name: Test - Schermata LIVE e area di scorrimento su iPhone
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_phone_viewport.cjs
+
       - name: Test - Retro trasporti su iPhone 15 Pro simulato
         working-directory: ViaggiodiNozze
         env:
