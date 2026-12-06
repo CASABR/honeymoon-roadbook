@@ -276,10 +276,14 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
             Categoria Sosta
           </label>
           <select
+            aria-label="Categoria tappa"
             value={sottocategoria === 'Sosta fotografica' ? 'Spot fotografico' : (sottocategoria || 'Tappa')}
             onChange={(e) => setSottocategoria(e.target.value)}
             className="w-full h-11 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
           >
+            {sottocategoria && !['Sosta fotografica', 'Passeggiata'].includes(sottocategoria)
+              && !SOTTOCATEGORIE_TAPPA.some(({value}) => value === sottocategoria)
+              && <option value={sottocategoria}>{sottocategoria}</option>}
             <option value="Task">Task</option>
             <option value="Tappa">📍 Tappa</option>
             <option value="Passeggiata">🚶 Passeggiata</option>

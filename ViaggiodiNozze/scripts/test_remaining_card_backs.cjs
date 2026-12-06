@@ -152,6 +152,7 @@ async function run() {
       [tappa,'tappe','tappa-back-layout',['tappa-schedule','tappa-location'],'tappa-notes', saved=>{
         assert.deepEqual(saved.openingHours,tappa.openingHours);
         assert.equal(saved.indirizzo,tappa.indirizzo);
+        assert.equal(saved.sottocategoria,tappa.sottocategoria);
         assert.equal(saved.linkedDocumentId,tappa.linkedDocumentId);
         assert.equal(saved.bookingCode,tappa.bookingCode);
       }],
@@ -178,6 +179,9 @@ async function run() {
       await page.locator('h3:visible').filter({hasText:title}).first().click();
       const form=page.getByTestId(rootId);
       await form.waitFor({state:'visible'});
+      if (rootId === 'tappa-back-layout') {
+        assert.equal(await form.getByRole('combobox',{name:'Categoria tappa'}).inputValue(),fixture.sottocategoria);
+      }
       for(const id of primaryIds) assert.equal(await form.getByTestId(id).isVisible(),true,id);
       const overflow=await form.evaluate(el=>el.scrollWidth-el.clientWidth);
       assert.ok(overflow<=1,'horizontal overflow '+title+': '+overflow);
