@@ -1450,8 +1450,24 @@ class StorageService {
     }
   }
 
-  async saveShopping(s: Shopping): Promise<void> {
+  async saveShopping(s: Shopping, editExisting = false): Promise<void> {
     assertCanMutate('shopping');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+          this.isTombstoneActiveSync('shopping', s.id)) return false;
+      try { assertCanMutate('shopping'); return true; } catch { return false; }
+    };
+    const previous = editExisting ? await idbGetForTrip<Shopping>(tripId, STORES.SHOPPING, s.id) : undefined;
+    if (editExisting) {
+      if (!previous || !mayContinue()) throw new Error('Card non disponibile o sessione cambiata. Nessun dato modificato.');
+      // The form has no controls for attachments or legacy metadata. Keep the
+      // current local values instead of dropping them whenever the form saves.
+      const dateUnchanged = (previous.data || previous.date) === (s.data || s.date);
+      s = { ...previous, ...s, id: previous.id, createdAt: previous.createdAt, updatedAt: previous.updatedAt,
+        dayId: s.dayId ?? (dateUnchanged ? previous.dayId : undefined) };
+    }
     const now = Date.now();
     const cleanDate = s.data || s.date || '';
     const dayId = s.dayId || (cleanDate ? `day_${cleanDate}` : undefined);
@@ -1482,10 +1498,16 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     if (!await this.validateSaveAgainstTombstone('shopping', item.id, item.createdAt)) {
+      if (editExisting) throw new Error('Card rimossa. Nessun dato modificato.');
       return;
     }
+    if (editExisting && previous) {
+      await idbPutExistingAtRevision(tripId, STORES.SHOPPING, previous, item, mayContinue);
+      if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    } else {
+      await idbPut(STORES.SHOPPING, item);
+    }
     this.memoryCache.delete(STORES.SHOPPING);
-    await idbPut(STORES.SHOPPING, item);
     notifyDataChanged('shopping', 'save', item);
     try {
       await this.removeTombstoneIfRecreated('shopping', item.id, item.createdAt);

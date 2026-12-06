@@ -208,7 +208,7 @@ export default function PrenotazioniWorkspaceView({
       createdAt: editingShoppingItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveShopping(shoppingToSave);
+    await storageService.saveShopping(shoppingToSave, Boolean(editingShoppingItem));
     if (afterSave && !await afterSave()) return;
     setEditingShoppingItem(null);
     await loadBookings();
