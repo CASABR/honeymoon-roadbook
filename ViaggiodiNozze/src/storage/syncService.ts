@@ -1,6 +1,6 @@
-import { collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, query, where, getDocFromServer, runTransaction, snapshotEqual, type DocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { STORES, idbPut, idbDelete, idbGetAll, idbGet, type StoreName } from './indexedDB';
+import { STORES, idbPut, idbPutExistingAtRevision, idbDelete, idbGetAll, idbGet, type StoreName } from './indexedDB';
 import { notifyDataChanged } from './storageService';
 import { normalizeTimestamp } from '../utils/tripDates';
 import { isCloudAuthorized, isTripAuthRevoked, getAuthoritativeCloudRole } from '../utils/useAuthIdentity';
@@ -284,7 +284,7 @@ export function compareCandidateWithRemote(
     : { publicDoc: localData };
 
   const differences: Array<{ field: string; localVal: any; remoteVal: any }> = [];
-  const ignoredKeys = new Set(['updatedAt', 'lastSanitizedAt', 'lastMigratedAt', 'createdAt', 'publicSchemaVersion', 'pending']);
+  const ignoredKeys = new Set(['updatedAt', 'lastSanitizedAt', 'lastMigratedAt', 'createdAt', 'publicSchemaVersion', 'pending', 'baseUpdatedAt', 'updatedBy']);
 
   let localPayload: any = candidatePublic;
   let remotePayload: any = remoteData;
@@ -1149,7 +1149,9 @@ export class SyncService {
   private requestInitialSync(reason: string): void {
     if (this.isDestroyed || this.initialSyncRequested || this.isInQuotaBackoff()) return;
     this.initialSyncRequested = true;
-    this.syncBidirectional({ force: true, reason }).catch(err => console.warn(`[SyncService] Errore sync iniziale (${reason}):`, err));
+    this.syncBidirectional({ force: true, reason }).then(() => {
+      if (this.canWriteToCloud()) return this.flushPendingPushes();
+    }).catch(err => console.warn(`[SyncService] Errore sync iniziale (${reason}):`, err));
   }
 
   public triggerAutomaticSync(reason: string, options: { force?: boolean } = {}): void {
@@ -1777,25 +1779,26 @@ export class SyncService {
               continue;
             }
 
+            // La coda conserva la revisione originale e l'identità della modifica.
+            // Non re-inviare il record come nuova mutazione quando una scansione non lo vede sul server.
+            const hasExplicitMutation = await hasPendingMutation(this.tripId, fb, localItem.id) ||
+                                        await hasPendingMutation(this.tripId, this.mapCollectionToEntity(fb) || fb, localItem.id);
+            if (hasExplicitMutation) continue;
+
             // SICUREZZA 0000: NESSUN push automatico di elementi locali non presenti su Firestore!
-            // I record solo locali storici non devono inquinare il Cloud né rischiare di sovrascrivere dati.
             if (this.tripId === '0000') {
-              const hasExplicitMutation = await hasPendingMutation(this.tripId, fb, localItem.id) ||
-                                          await hasPendingMutation(this.tripId, this.mapCollectionToEntity(fb) || fb, localItem.id);
-              if (!hasExplicitMutation) {
-                console.warn(`[SyncService] Record solo locale ${fb}/${localItem.id} su 0000: preservato localmente, NESSUN push automatico a Firestore.`);
-                await saveConflictBackup({
-                  tripId: this.tripId,
-                  entityType: normalizeEntityType(fb),
-                  dataId: localItem.id,
-                  localData: localItem,
-                  serverData: null,
-                  conflictType: 'local_only_record',
-                  localUpdated: normalizeTimestamp(localItem.updatedAt || localItem.createdAt),
-                  status: 'archived_local_only'
-                });
-                continue;
-              }
+              console.warn(`[SyncService] Record solo locale ${fb}/${localItem.id} su 0000: preservato localmente, NESSUN push automatico a Firestore.`);
+              await saveConflictBackup({
+                tripId: this.tripId,
+                entityType: normalizeEntityType(fb),
+                dataId: localItem.id,
+                localData: localItem,
+                serverData: null,
+                conflictType: 'local_only_record',
+                localUpdated: normalizeTimestamp(localItem.updatedAt || localItem.createdAt),
+                status: 'archived_local_only'
+              });
+              continue;
             }
 
             try {
@@ -2201,6 +2204,7 @@ export class SyncService {
               notifyCollaborators: item.notifyCollaborators,
               mutationId: item.mutationId,
               fromQueue: true,
+              baseUpdatedAt: item.baseUpdatedAt,
             });
           } catch (err: any) {
             const errMsg = `${item.entityType}/${item.data?.id}: ${err?.message || String(err)}`;
@@ -2230,7 +2234,7 @@ export class SyncService {
     entityType: string,
     action: 'save' | 'delete',
     data: any,
-    options: { notifyCollaborators?: boolean; mutationId?: string; fromQueue?: boolean } = {}
+    options: { notifyCollaborators?: boolean; mutationId?: string; fromQueue?: boolean; baseUpdatedAt?: number } = {}
   ) {
     if (!data || !data.id || this.isDestroyed) return;
     if (action === 'save' && !data.updatedAt) {
@@ -2261,7 +2265,34 @@ export class SyncService {
         throw new Error('Cloud authorization changed; pending edit retained');
       }
     };
-    const safeSet: typeof setDoc = ((...args: Parameters<typeof setDoc>) => { assertAuthorized(); return setDoc(...args); }) as typeof setDoc;
+    const guardedReplay = options.fromQueue && action === 'save' && collectionName !== 'settings';
+    const originalLocalRevision = data.updatedAt;
+    let verifiedRemote: DocumentSnapshot | undefined;
+    const commitVerifiedReplay = (writes: { ref: typeof docRef; value: any }[]) =>
+      runTransaction(db, async tx => {
+        assertAuthorized();
+        const latest = await tx.get(docRef);
+        if (!verifiedRemote || !snapshotEqual(latest, verifiedRemote)) {
+          throw new Error('Remote changed during replay; pending edit retained');
+        }
+        assertAuthorized();
+        for (const { ref, value } of writes) tx.set(ref, value, { merge: true });
+      });
+    const alignLocalRevision = async (replacement: any) => {
+      const store = this.getStoreForEntity(collectionName);
+      if (!store) return;
+      const previous = await idbGet<any>(store, data.id);
+      if (previous?.updatedAt !== originalLocalRevision || previous?.createdAt !== data.createdAt) return;
+      await idbPutExistingAtRevision(this.tripId, store, previous, replacement, () => {
+        assertAuthorized();
+        return true;
+      });
+    };
+    const safeSet: typeof setDoc = ((...args: Parameters<typeof setDoc>) => {
+      assertAuthorized();
+      if (guardedReplay && args[0] === docRef) return commitVerifiedReplay([{ ref: docRef, value: args[1] }]);
+      return setDoc(...args);
+    }) as typeof setDoc;
     const safeDelete = (ref: Parameters<typeof deleteDoc>[0]) => { assertAuthorized(); return deleteDoc(ref); };
     try {
 
@@ -2360,8 +2391,12 @@ export class SyncService {
       if (this.canWriteToCloud()) {
         try {
           const { getDoc } = await import('firebase/firestore');
-          const serverSnap = await getDoc(docRef);
-          if (!serverSnap.metadata.fromCache) {
+          const serverSnap = await (guardedReplay ? getDocFromServer(docRef) : getDoc(docRef));
+          if (guardedReplay) {
+            if (serverSnap.metadata.hasPendingWrites) throw new Error('Pending cloud write; local replay retained');
+            verifiedRemote = serverSnap;
+          }
+          if (!serverSnap.metadata?.fromCache) {
             changeKind = serverSnap.exists() ? 'updated' : 'created';
             if (serverSnap.exists()) changedFields = describeCollaborationFields(serverSnap.data(), data);
           }
@@ -2400,7 +2435,7 @@ export class SyncService {
                 try {
                   const vaultId = getVaultDocId(normType, data.id);
                   const privDocRef = doc(db, 'trips', this.tripId, 'private_credentials', vaultId);
-                  const privSnap = await getDoc(privDocRef);
+                  const privSnap = await (guardedReplay ? getDocFromServer(privDocRef) : getDoc(privDocRef));
                   if (privSnap.exists()) {
                     const privData = privSnap.data();
                     const cleanPriv = this.cleanUndefinedValues(candidatePriv);
@@ -2426,6 +2461,9 @@ export class SyncService {
             if (isAlreadySynchronized) {
               console.log(`[SyncService] Documento remoto ${collectionName}/${data.id} contiene già esattamente la modifica pendente: rimuovo dalla coda senza riscritture.`);
               assertAuthorized();
+              if (guardedReplay && serverUpdated > 0) {
+                await alignLocalRevision({ ...data, updatedAt: serverUpdated, updatedBy: serverData.updatedBy }).catch(() => {});
+              }
               await this.removePendingPushFromStore(collectionName, data.id, { action, data, mutationId: options.mutationId });
               const activeConflicts = await getConflictBackups(this.tripId).catch(() => []);
               for (const c of activeConflicts) {
@@ -2446,7 +2484,9 @@ export class SyncService {
             const isServerReliable = serverUpdated > 0;
             const isLocalReliable = localUpdated > 0;
 
-            const isServerNewer = (isServerReliable && isLocalReliable && serverUpdated > localUpdated);
+            const baseUpdated = guardedReplay ? normalizeTimestamp(options.baseUpdatedAt ?? data.baseUpdatedAt) : 0;
+            const isServerNewer = isServerReliable && isLocalReliable
+              && (serverUpdated > localUpdated || (baseUpdated > 0 && serverUpdated > baseUpdated));
             const isSameTimeDifferent = (isServerReliable && isLocalReliable && serverUpdated === localUpdated && !isEquivalent);
             const isUnreliable = (!isServerReliable || !isLocalReliable) && !isEquivalent;
 
@@ -2471,7 +2511,8 @@ export class SyncService {
                 const store = this.getStoreForEntity(collectionName);
                 if (store) {
                   const merged = mergeEntitySecurityData({ ...serverData, id: data.id }, data);
-                  await idbPut(store, merged);
+                  if (guardedReplay) await alignLocalRevision(merged).catch(() => {});
+                  else await idbPut(store, merged);
                 }
                 // Rimuovi la mutazione pendente dalla coda poiché il dato locale è archiviato in sicurezza
                 await this.removePendingPushFromStore(collectionName, data.id, { action, data, mutationId: options.mutationId });
@@ -2500,12 +2541,12 @@ export class SyncService {
               data.updatedBy = initiatingUid;
             }
             const localStore = this.getStoreForEntity(collectionName);
-            if (localStore) {
+            if (localStore && !guardedReplay) {
               await idbPut(localStore, data).catch(() => {});
             }
           }
         } catch (conflictCheckErr: any) {
-          if (conflictCheckErr?.message?.includes('Cloud authorization changed') || isFirestoreQuotaError(conflictCheckErr)) {
+          if (guardedReplay || conflictCheckErr?.message?.includes('Cloud authorization changed') || isFirestoreQuotaError(conflictCheckErr)) {
             if (isFirestoreQuotaError(conflictCheckErr)) {
               this.recordQuotaBackoff(conflictCheckErr);
             }
@@ -2595,7 +2636,11 @@ export class SyncService {
             batch.set(privDocRef, cleanPrivate, { merge: true });
             batch.set(docRef, cleanPublic, { merge: true });
             try {
-              await batch.commit();
+              if (guardedReplay) {
+                await commitVerifiedReplay([{ ref: privDocRef, value: cleanPrivate }, { ref: docRef, value: cleanPublic }]);
+              } else {
+                await batch.commit();
+              }
             } catch (batchErr: any) {
               const isPerm = batchErr?.code === 'permission-denied' || batchErr?.message?.includes('Missing or insufficient permissions');
               setLastSyncFailure(this.tripId, {
@@ -2693,6 +2738,9 @@ export class SyncService {
       console.log(`[Cloud Sync] Salvato ${entityType} ${data.id}`);
     }
       assertAuthorized();
+      if (guardedReplay && data.updatedAt !== originalLocalRevision) {
+        await alignLocalRevision(data).catch(() => {});
+      }
       await this.removePendingPushFromStore(collectionName, data.id, { action, data, mutationId: options.mutationId });
       setLastSyncTimestamp(this.tripId, Date.now());
       setLastSyncError(this.tripId, null);
