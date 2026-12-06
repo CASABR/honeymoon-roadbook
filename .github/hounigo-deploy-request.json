@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "55590904723f7ff94b480a3bbb047cd393160576",
+  "ref": "ea74715b5c3ae02840440f73748c33329375c232",
   "confirm": "CONFERMA",
-  "requestId": "manual-categories-55590904-20261206",
+  "requestId": "grocery-label-ea74715b-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 83; CI 47605077063 passed and exact tree verified. Synthetic quick add, corrected budget grouping and source-safe changes tested. Automatic deploy authorized."
+  "note": "PR 84; CI 47606800052 passed; exact tree and synthetic Budget totals verified. Display only."
 }
