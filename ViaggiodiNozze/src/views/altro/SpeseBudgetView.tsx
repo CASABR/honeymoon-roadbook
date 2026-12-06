@@ -320,6 +320,10 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           }
           if (category === 'shopping') {
             const sub = entity.sottocategoria || entity.scopo || 'Souvenir & Regali';
+            // Keep persisted legacy category values unchanged. Both labels describe groceries.
+            if (typeof sub === 'string' && ['cambusa', 'alimentari', 'spesa alimentare'].includes(sub.trim().toLowerCase())) {
+              return { name: 'Spesa alimentare', icon: '🛒' };
+            }
             return { name: sub, icon: '🛍️' };
           }
           return { name: entity.category || 'Spese Varie', icon: '📦' };
@@ -1224,7 +1228,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
               return (
                 <div 
                   key={catKey} 
-                  onClick={() => setDrillDownCategory(catKey)} 
+                  onClick={() => setDrillDownCategory(catKey)}
+                  data-testid={`budget-category-${catKey}`}
                   className={`bg-white dark:bg-slate-800 px-3 py-3 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer hover:shadow-md transition-all active:scale-95 flex items-center gap-3`}
                 >
                   <div className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-lg ${config.bg}`}>

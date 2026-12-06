@@ -130,7 +130,9 @@ async function run() {
       {id:'unpaid-test-expense',title:'Spesa non pagata test',amount:90,status:'da_saldare',category:'altro',date:'2026-12-03'}
     ];
     const undatedPayment={...common,id:'paid-booking-no-payment-day',title:'Prenotazione pagata test',date:'2026-12-05',dayId:'day_2026-12-05',category:'natura',status:'prenotato',paymentStatus:'saldato',cost:'24 EUR'};
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[legacySpot,freeWalk,undatedPayment],spese:standaloneSpese,tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
+    const grocery={...shopping,id:'legacy-grocery',nome:'Provviste storiche',sottocategoria:' Cambusa ',orario:'18:05',budget:'17 EUR'};
+    const groceryNew={...shopping,id:'current-grocery',nome:'Supermercato di prova',sottocategoria:'Alimentari',orario:'18:20',budget:'8 EUR'};
+    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[legacySpot,freeWalk,undatedPayment],spese:standaloneSpese,tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel,grocery,groceryNew],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -482,6 +484,21 @@ async function run() {
     assert.equal(await readCardFromDb(page,DB_NAME,'spese','dated-fuel-expense'),undefined);
     assert.deepEqual(await readCardFromDb(page,DB_NAME,'shopping',fuel.id),cardFuelBefore);
     console.log('PASS spese manuali: Trasporti/Carburante, ricategorizzazione ed eliminazione nella sola origine corretta');
+
+    await page.getByTestId('budget-category-shopping').click();
+    const shoppingBudget=page.getByRole('dialog',{name:'Dettaglio Shopping'});
+    await shoppingBudget.waitFor();
+    const groceryGroup=shoppingBudget.getByText('🛒 Spesa alimentare',{exact:true}).first().locator('..').locator('..');
+    assert.match(await groceryGroup.innerText(),/25,00/);
+    assert.equal(await shoppingBudget.getByText(/cambusa/i).count(),0);
+    for(const entry of [grocery,groceryNew]) {
+      const row=shoppingBudget.locator(`[data-expense-id="${entry.id}"]`);
+      assert.match(await row.innerText(),/Spesa alimentare/);
+      const unchanged=await readCardFromDb(page,DB_NAME,'shopping',entry.id);
+      assert.equal(unchanged.sottocategoria,entry.sottocategoria);
+      assert.equal(unchanged.budget,entry.budget);
+    }
+    console.log('PASS Spesa alimentare: Cambusa e Alimentari insieme, subtotale e dati originali invariati');
   }finally{if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});
