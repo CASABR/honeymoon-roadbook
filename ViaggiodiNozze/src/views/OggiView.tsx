@@ -10,6 +10,7 @@ import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita
 import { storageService } from '../storage/storageService';
 import TimelineItemDetailModal from '../components/modals/TimelineItemDetailModal';
 import { prepareDuplicateItem } from '../utils/cardDuplication';
+import { isPhotoSpotActivity, legacyPhotoSpotToTappa } from '../utils/activityType';
 import { findPossibleTimelineDuplicates } from '../utils/timelineDuplicateReview';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
@@ -764,7 +765,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const handleDuplicateItem = (item: TimelineItem) => {
     setDetailItem(null);
     try {
-      const prepared = prepareDuplicateItem(item);
+      // Any copy of a legacy photo stop should be a real new Tappa, not a new legacy Activity.
+      const source = item.type === 'attivita' && isPhotoSpotActivity(item.originalData as Attivita)
+        ? { ...item, type: 'tappa' as const, categoryOrType: 'Spot fotografico', originalData: legacyPhotoSpotToTappa(item.originalData as Attivita) }
+        : item;
+      const prepared = prepareDuplicateItem(source);
       if (prepared.type === 'tappa') {
         setEditingTappaItem(prepared.data as Tappa);
       } else if (prepared.type === 'attivita') {

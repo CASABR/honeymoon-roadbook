@@ -10,7 +10,7 @@ import { processFileForAttachment, formatFileSize, openAttachmentInNewTab, check
 import PlaceAutocompleteInput from '../common/PlaceAutocompleteInput';
 import DropZone from '../common/DropZone';
 import type { PlaceSuggestion } from '../../services/photonService';
-import { isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_LIGHT_LABELS, TREKKING_ROUTE_LABELS, EXPERIENCE_ACTIVITY_SUBCATEGORIES, getExperienceActivityProfile } from '../../utils/activityType';
+import { legacyPhotoSpotToTappa, isPhotoSpotActivity, isTrekkingActivity, isPasseggiataActivity, PHOTO_LIGHT_LABELS, TREKKING_ROUTE_LABELS, EXPERIENCE_ACTIVITY_SUBCATEGORIES, getExperienceActivityProfile } from '../../utils/activityType';
 import TimeZoneInput from '../common/TimeZoneInput';
 import TappaForm from './TappaForm';
 import FormActionButtons from './FormActionButtons';
@@ -34,35 +34,12 @@ interface AttivitaFormProps {
 
 function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDelete }: AttivitaFormProps) {
   const activity = initialData as Attivita;
-  const legacyTappa: Tappa = {
-    id: activity.id,
-    titolo: activity.title,
-    sottocategoria: 'Spot fotografico',
-    data: activity.date,
-    date: activity.date,
-    dayId: activity.dayId,
-    orario: activity.time || activity.orarioInizio || activity.orarioRitrovo || (activity as any).orario,
-    time: activity.time || activity.orarioInizio || activity.orarioRitrovo || (activity as any).orario,
-    timeStatus: activity.timeStatus,
-    coordinate: activity.coordinate,
-    indirizzo: activity.address || activity.location,
-    mapsUrl: activity.link || activity.address || activity.location,
-    nota: activity.notes,
-    noteCopilota: activity.noteCopilota,
-    copilota: activity.copilota,
-    completed: activity.completed,
-    openingHours: activity.openingHours,
-    attachments: activity.attachments,
-    lightWindow: activity.lightWindow,
-    photoSubject: activity.photoSubject,
-    createdAt: activity.createdAt,
-    updatedAt: activity.updatedAt
-  };
+  const legacyTappa = legacyPhotoSpotToTappa(activity);
 
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-        Spot fotografico: viene modificato con il formato Tappa/Spot senza duplicare o alterare il record.
+        Questo Spot è in Tappe. Foto, note e collegamenti LIVE esistenti restano associati.
       </div>
       <TappaForm
         initialData={legacyTappa}
@@ -70,38 +47,44 @@ function LegacyPhotoStopForm({ initialData, defaultTime, onSave, onCancel, onDel
         defaultTime={defaultTime}
         onCancel={onCancel}
         onDelete={onDelete}
-        onSave={(tappa,afterSave) => onSave({
-          ...activity,
-          id: activity.id,
-          dayId: tappa.dayId || activity.dayId,
-          date: tappa.data || tappa.date || activity.date,
-          title: tappa.titolo,
-          time: tappa.orario || tappa.time,
-          orarioInizio: tappa.orario || tappa.time,
-          orarioRitrovo: tappa.orario || tappa.time,
-          timeStatus: (tappa.orario || tappa.time) ? (tappa.timeStatus || activity.timeStatus || 'indicativo') : undefined,
-          location: tappa.indirizzo || tappa.mapsUrl || tappa.titolo,
-          address: tappa.indirizzo,
-          coordinate: tappa.coordinate,
-          notes: tappa.nota,
-          noteCopilota: tappa.noteCopilota,
-          copilota: tappa.copilota,
-          completed: tappa.completed,
-          openingHours: tappa.openingHours ?? activity.openingHours,
-          attachments: tappa.attachments ?? activity.attachments,
-          lightWindow: (tappa as any).lightWindow ?? activity.lightWindow,
-          photoSubject: (tappa as any).photoSubject ?? activity.photoSubject,
-          sottocategoria: 'Spot fotografico',
-          category: activity.category || 'natura',
-          status: activity.status || 'da_valutare'
-        },afterSave)}
+        onSave={(tappa,afterSave) => {
+          const nextTime = tappa.orario || tappa.time;
+          const timeChanged = (nextTime || '') !== (legacyTappa.orario || '');
+          const locationChanged = (tappa.indirizzo || '') !== (legacyTappa.indirizzo || '');
+          return onSave({
+            ...activity,
+            id: activity.id,
+            dayId: tappa.dayId || activity.dayId,
+            date: tappa.data || tappa.date || activity.date,
+            title: tappa.titolo,
+            time: timeChanged ? nextTime : activity.time,
+            orarioInizio: timeChanged ? nextTime : activity.orarioInizio,
+            orarioRitrovo: timeChanged ? nextTime : activity.orarioRitrovo,
+            timeStatus: (tappa.orario || tappa.time) ? (tappa.timeStatus || activity.timeStatus || 'indicativo') : undefined,
+            location: locationChanged ? tappa.indirizzo || tappa.mapsUrl || tappa.titolo : activity.location,
+            address: locationChanged ? tappa.indirizzo : activity.address,
+            coordinate: tappa.coordinate,
+            // The old Activity notes are not a separate field in the Spot editor.
+            notes: activity.notes,
+            noteCopilota: tappa.noteCopilota,
+            copilota: tappa.copilota,
+            completed: tappa.completed,
+            openingHours: tappa.openingHours ?? activity.openingHours,
+            attachments: tappa.attachments ?? activity.attachments,
+            lightWindow: (tappa as any).lightWindow ?? activity.lightWindow,
+            photoSubject: (tappa as any).photoSubject ?? activity.photoSubject,
+            sottocategoria: 'Spot fotografico',
+            category: activity.category || 'natura',
+            status: activity.status || 'da_valutare'
+          },afterSave);
+        }}
       />
     </div>
   );
 }
 
 const ACTIVITY_FORM_SUBCATEGORIES: NonNullable<Attivita['sottocategoria']>[] = [
-  'Trekking', 'Spot fotografico', 'Tour Guidato', 'Museo', 'Adrenalina', 'Passeggiata',
+  'Trekking', 'Tour Guidato', 'Museo', 'Adrenalina', 'Passeggiata',
   ...EXPERIENCE_ACTIVITY_SUBCATEGORIES, 'Altro',
 ];
 
@@ -359,6 +342,10 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     e.preventDefault();
 
     const photoSpot = isPhotoSpot;
+    if (photoSpot) {
+      setError('Gli Spot fotografici si aggiungono da Tappe → Spot fotografico.');
+      return;
+    }
     if (!customDate || !title.trim() || (photoSpot && (!address.trim() || !photoSubject.trim()))) {
       setError(photoSpot ? 'Titolo, luogo, data e soggetto sono obbligatori.' : 'Titolo e data sono obbligatori.');
       return;

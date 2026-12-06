@@ -1,4 +1,4 @@
-import type { Attivita, FasciaLuceFotografica, TipologiaPercorsoTrekking } from '../types';
+import type { Attivita, Tappa, FasciaLuceFotografica, TipologiaPercorsoTrekking } from '../types';
 
 export const TREKKING_ROUTE_LABELS: Record<TipologiaPercorsoTrekking, string> = {
   anello: 'Ad anello',
@@ -53,6 +53,41 @@ export function isTrekkingActivity(activity: Pick<Attivita, 'title' | 'sottocate
 
 export function isPhotoSpotActivity(activity: Pick<Attivita, 'sottocategoria'>): boolean {
   return (activity.sottocategoria as string) === 'Spot fotografico' || (activity.sottocategoria as string) === 'Sosta fotografica';
+}
+
+/** Display/edit projection only. The legacy Activity remains the source for
+ * existing LIVE posts, documents, and attachments until an explicit migration. */
+export function legacyPhotoSpotToTappa(activity: Attivita): Tappa {
+  // Legacy Activities sometimes stored a plain-text place in the same fields
+  // as transfer/map links; never put that text in the editor's URL input.
+  const mapsUrl = [activity.link, activity.address, activity.location].find((value) => {
+    if (!value) return false;
+    try { return ['https:', 'http:'].includes(new URL(value).protocol); } catch { return false; }
+  });
+  return {
+    id: activity.id,
+    titolo: activity.title,
+    sottocategoria: 'Spot fotografico',
+    data: activity.date,
+    date: activity.date,
+    dayId: activity.dayId,
+    orario: activity.time || activity.orarioInizio || activity.orarioRitrovo || (activity as any).orario,
+    time: activity.time || activity.orarioInizio || activity.orarioRitrovo || (activity as any).orario,
+    timeStatus: activity.timeStatus,
+    coordinate: activity.coordinate,
+    indirizzo: activity.address || activity.location,
+    mapsUrl,
+    nota: activity.notes,
+    noteCopilota: activity.noteCopilota,
+    copilota: activity.copilota,
+    completed: activity.completed,
+    openingHours: activity.openingHours,
+    attachments: activity.attachments,
+    lightWindow: activity.lightWindow,
+    photoSubject: activity.photoSubject,
+    createdAt: activity.createdAt,
+    updatedAt: activity.updatedAt
+  };
 }
 
 export function isPhotoSpotTappa(tappa: { sottocategoria?: string }): boolean {

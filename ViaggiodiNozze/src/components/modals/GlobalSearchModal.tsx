@@ -1,3 +1,4 @@
+import { isPhotoSpotActivity } from '../../utils/activityType';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { SectionTab, CategoriaTab, Tappa, Attivita, Alloggio, Trasporto, Ristorante, Shopping, TravelDocument, NotaViaggio, Scadenza, Spesa } from '../../types';
@@ -101,17 +102,18 @@ export default function GlobalSearchModal({ isOpen, onClose, onNavigate }: Globa
 
       // 2. Attività
       activities.forEach((a) => {
+        const isLegacySpot = isPhotoSpotActivity(a);
         const privPart = canSeePrivateInfo ? `${a.noteCopilota || ''} ${a.cost ? `€${a.cost}` : ''}` : '';
         indexed.push({
           id: `attivita_${a.id}`,
           entityType: 'attivita',
           badgeLabel: a.sottocategoria || a.category || 'Attività',
-          icon: '🥾',
+          icon: isLegacySpot ? '📍' : '🥾',
           title: a.title || 'Attività',
           subtitle: [a.location, a.address, a.notes, privPart].filter(Boolean).join(' · '),
           date: a.date,
           targetTab: 'categorie',
-          targetCategoria: 'attivita',
+          targetCategoria: isLegacySpot ? 'tappe' : 'attivita',
           rawEntity: a
         });
       });

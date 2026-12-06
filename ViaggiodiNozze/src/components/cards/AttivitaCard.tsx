@@ -232,14 +232,14 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
       <div
         onClick={canEdit ? onEdit : onDetail}
         data-trekking-card={isTrekking ? 'true' : undefined}
-        className="hounigo-ds-card hounigo-ds-cat-attivita cursor-pointer"
+        className={`hounigo-ds-card ${isPhotoSpot ? "hounigo-ds-cat-tappa" : "hounigo-ds-cat-attivita"} cursor-pointer`}
       >
         {/* 1. HEADER: TARGA CATEGORIA OTTANIO/TURCHESE E CARTELLINO ORARIO */}
-        <div className="hounigo-ds-card-header hounigo-ds-header-attivita">
+        <div className={`hounigo-ds-card-header ${isPhotoSpot ? "hounigo-ds-header-tappa" : "hounigo-ds-header-attivita"}`}>
           <div className="hounigo-ds-header-top">
             <div className="hounigo-ds-header-cat">
               <span aria-hidden="true" className="text-xs">{headerIcon}</span>
-              <span>Attività</span>
+              <span>{isPhotoSpot ? "Tappa" : "Attività"}</span>
               {subcategoryLabel && (
                 <>
                   <span className="opacity-45">·</span>

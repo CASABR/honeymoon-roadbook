@@ -9,7 +9,7 @@ import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { openAttachmentInNewTab } from '../../utils/fileAttachment';
 import { formatDateIT } from '../../utils/tripDates';
-import { PHOTO_LIGHT_LABELS, formatHikingDuration } from '../../utils/activityType';
+import { PHOTO_LIGHT_LABELS, formatHikingDuration, isPhotoSpotActivity } from '../../utils/activityType';
 import { resolvePaymentInfo } from '../../utils/priceHelper';
 import { TripPhotoShareActions } from '../common/ShareTripPhotoButton';
 
@@ -74,7 +74,7 @@ export default function TimelineItemDetailModal({
 
   // Header meta & accent
   const modalTitle = isAttivita
-    ? 'Dettagli Attività'
+    ? (isPhotoSpotActivity(data) ? 'Dettagli Tappa' : 'Dettagli Attività')
     : isTrasporto
     ? 'Dettagli Trasporto'
     : isTappa

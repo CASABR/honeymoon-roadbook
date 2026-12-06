@@ -122,7 +122,9 @@ async function run() {
     const street={...restaurant,id:'test-street',nome:'Street Food sintetico',sottocategoria:'Street Food',orario:'12:15',timeStatus:'indicativo'};
     const shopping={...common,id:'test-shopping',nome:'Shopping sintetico',sottocategoria:'Shopping',orario:'14:15',scopo:'Lista sintetica',budget:'50 EUR',link:'https://example.com/negozio'};
     const fuel={...shopping,id:'test-fuel',nome:'Distributore sintetico',sottocategoria:'Carburante',scopo:'Rifornimento sintetico',orario:'14:45',link:'https://example.com/distributore',attachments:[attachment]};
-    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
+    const legacySpot={...common,id:'legacy-test-spot',title:'Punto foto storico sintetico',sottocategoria:'Sosta fotografica',category:'natura',status:'gratuito',cost:'Gratuito',time:'16:30',location:'Piazza sintetica',notes:'Nota dello Spot storico',attachments:[attachment],linkedDocumentId:'synthetic-linked-photo-document',lightWindow:'tramonto',photoSubject:'Inquadratura storica'};
+    const freeWalk={...common,id:'test-walk',title:'Sentiero sintetico',sottocategoria:'Trekking',category:'natura',status:'gratuito',cost:'Gratuito',time:'17:35',location:'Sentiero sintetico'};
+    const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[legacySpot,freeWalk],tappe:[tappa,spot],ristoranti:[restaurant,street],shopping:[shopping,fuel],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: Number(process.env.CARD_TEST_WIDTH || 393), height: 852 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -393,6 +395,39 @@ async function run() {
     assert.equal(await dialog.count(),0);
     console.log('PASS orario reversibile: semplice ora rossa da confermato; secondo tap offline senza perdere dati');
     console.log('PASS cambio orario: pressione lunga, annulla, solo ora offline, conflitto e tap di conferma');
+
+    const categories=page.locator('.app-bottom-nav').getByRole('button',{name:'Aggiungi',exact:true});
+    await categories.click();
+    await page.getByRole('button',{name:'Tappe',exact:true}).click();
+    const spotHeading=page.getByRole('heading',{name:legacySpot.title,exact:true});
+    await spotHeading.waitFor();
+    assert.equal(await spotHeading.count(),1,'only one legacy spot shown');
+    assert.equal(await page.getByRole('heading',{name:freeWalk.title,exact:true}).count(),0);
+    await spotHeading.click();
+    const legacyForm=page.getByTestId('spot-back-layout');
+    await legacyForm.waitFor();
+    assert.equal(await legacyForm.getByLabel(/Fascia di luce consigliata/).inputValue(),'tramonto');
+    const legacyPhotos=legacyForm.getByTestId('spot-attachments');
+    await legacyPhotos.locator('summary').click();
+    assert.equal(await legacyPhotos.getByAltText(attachment.name).isVisible(),true);
+    const notes=legacyForm.getByTestId('tappa-notes');
+    await notes.locator('summary').click();
+    await notes.getByRole('textbox',{name:'Note Copilota'}).fill('Nota ritoccata da Tappe');
+    await legacyForm.getByTestId('itinerary-form-save').click();
+    await legacyForm.waitFor({state:'hidden',timeout:20000});
+    const afterLegacy=await readCardFromDb(page,DB_NAME,'attivita',legacySpot.id);
+    assert.equal(afterLegacy.id,legacySpot.id);
+    assert.equal(afterLegacy.noteCopilota,'Nota ritoccata da Tappe');
+    assert.equal(afterLegacy.notes,legacySpot.notes);
+    assert.deepEqual(afterLegacy.attachments,legacySpot.attachments);
+    assert.equal(afterLegacy.linkedDocumentId,legacySpot.linkedDocumentId);
+    assert.equal(afterLegacy.photoSubject,legacySpot.photoSubject);
+    assert.equal(await readCardFromDb(page,DB_NAME,'tappe',legacySpot.id),undefined);
+    await categories.click();
+    await page.getByRole('button',{name:'Attività',exact:true}).click();
+    await page.getByRole('heading',{name:freeWalk.title,exact:true}).waitFor();
+    assert.equal(await spotHeading.count(),0);
+    console.log('PASS Spot storici: solo in Tappe, modifica sull’ID originale e allegati e documenti conservati');
   }finally{if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});
