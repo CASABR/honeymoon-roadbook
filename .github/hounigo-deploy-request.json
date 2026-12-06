@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a16e58f3f5eb18ef685595eb0e4d0940c768e53b",
+  "ref": "062355a5f2b1b1cdc61200acd5aa5594d3e4eac6",
   "confirm": "CONFERMA",
-  "requestId": "activity-live-composer-a16e58f3-20261206",
+  "requestId": "remaining-card-backs-062355a5-20261206",
   "requestedBy": "CASABR",
-  "note": "PR #66 GitHub CI and isolated browser photo selection, removal, caption and cancellation checks passed. User authorized publication."
+  "note": "PR 67 CI run 47590569443 passed. Exact tested tree verified. User approved proceeding with publication."
 }
