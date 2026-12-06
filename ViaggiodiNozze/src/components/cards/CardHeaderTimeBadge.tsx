@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CardTimeStatus } from '../../utils/cardTimeConfirmation';
 
 interface CardHeaderTimeBadgeProps {
   label?: string;
-  status?: 'confermato' | 'indicativo';
+  status?: CardTimeStatus;
   title?: string;
   onQuickEdit?: () => void;
-  onConfirm?: () => Promise<void>;
+  onToggleStatus?: (status: CardTimeStatus) => Promise<void>;
 }
 
-/** Renders a date/time pill. Only an editable indicative hour is actionable. */
-export default function CardHeaderTimeBadge({ label, status, title, onConfirm, onQuickEdit }: CardHeaderTimeBadgeProps) {
+/** A second tap reverses confirmation; color is supplemented by an accessible pressed state. */
+export default function CardHeaderTimeBadge({ label, status, title, onToggleStatus, onQuickEdit }: CardHeaderTimeBadgeProps) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -31,19 +32,24 @@ export default function CardHeaderTimeBadge({ label, status, title, onConfirm, o
   if (!label) return null;
   const isConfirmed = status === 'confermato';
   const className = `hounigo-ds-time-stamp ${isConfirmed ? 'hounigo-ds-time-stamp-confirmed text-[#E11D48] dark:text-[#FF6B5F] font-black border-[#E11D48]/40 bg-rose-50 dark:bg-rose-950/40' : ''}`;
-  if (!isConfirmed && onConfirm) return (
+  const nextStatus = isConfirmed ? 'indicativo' : 'confermato';
+  const action = isConfirmed ? 'Tocca per tornare a Da confermare' : 'Tocca per confermare';
+  const description = onQuickEdit ? action + '. Tieni premuto o premi Maiusc e Invio per cambiare l’orario previsto.' : action;
+  const content = <><span>{label}</span>{status === 'indicativo' && <span aria-hidden={Boolean(onToggleStatus)}>· Da confermare</span>}</>;
+  if (status && onToggleStatus) return (
     <span className="flex min-w-0 flex-col items-end gap-0.5">
       <button type="button" data-time-status={status || 'indicativo'} data-testid="confirm-card-time"
-        aria-label={`Conferma orario: ${label}`} aria-busy={busy} aria-disabled={busy}
+        aria-label={`Orario: ${label}`} aria-pressed={isConfirmed} aria-busy={busy} aria-disabled={busy}
         className={className+' cursor-pointer active:scale-95'}
         style={onQuickEdit ? { touchAction: 'pan-y', WebkitTouchCallout: 'none', userSelect: 'none' } : undefined}
-        title={onQuickEdit ? 'Tocca per confermare · tieni premuto per cambiare' : 'Tocca per rendere effettivo questo orario'}
-        aria-description={onQuickEdit ? 'Tieni premuto o premi Maiusc e Invio per cambiare l’orario previsto.' : undefined}
+        title={description}
+        aria-description={description}
         aria-keyshortcuts={onQuickEdit ? 'Shift+Enter' : undefined}
         onPointerDown={event=>{
-          if (!onQuickEdit || pending.current || !event.isPrimary || event.button !== 0) return;
+          if (pending.current || !event.isPrimary || event.button !== 0) return;
           clearHold();
           skipPointerClick.current = false;
+          if (!onQuickEdit) return;
           hold.current = {
             timer: window.setTimeout(openQuickEdit, 500),
             pointer: event.pointerId,
@@ -78,19 +84,19 @@ export default function CardHeaderTimeBadge({ label, status, title, onConfirm, o
           event.stopPropagation();
           if (pending.current || (event.detail > 0 && skipPointerClick.current)) return;
           pending.current=true;setBusy(true);setError('');
-          try { await onConfirm(); }
-          catch (err) { setError(err instanceof Error ? err.message : 'Orario non confermato. Riprova.'); }
+          try { await onToggleStatus(nextStatus); }
+          catch (err) { setError(err instanceof Error ? err.message : 'Stato dell’orario non aggiornato. Riprova.'); }
           finally { pending.current=false;setBusy(false); }
         }}>
-        <span>{busy ? 'Conferma…' : label}</span><span aria-hidden="true" className="ml-1 font-bold">✓</span>
+        {content}
       </button>
       {error && <span role="alert" className="text-[10px] text-rose-700 dark:text-rose-300">{error}</span>}
     </span>
   );
   return (
     <span data-time-status={status} className={className} title={title}>
-      {isConfirmed && <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#E11D48] dark:bg-[#FF6B5F] shrink-0" aria-hidden="true" />}
-      <span>{label}</span>
+      {content}
+      {isConfirmed && <span className="sr-only">, orario confermato</span>}
     </span>
   );
 }

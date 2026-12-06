@@ -85,7 +85,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
 
   const isConfirmed = Boolean(time) && ristorante.timeStatus === 'confermato';
   const headerTimeSummary = time
-    ? `Ore ${time}${isConfirmed ? ' · Confermato' : ' · indicativo'}`
+    ? `Ore ${time}`
     : (!isCompact && (ristorante.data || ristorante.date) ? formatDateIT((ristorante.data || ristorante.date)!) : '');
 
   return (
@@ -110,8 +110,8 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
           </div>
 
           <CardHeaderTimeBadge
-              onConfirm={canEdit && Boolean(time) && !isConfirmed ? async () => {
-                const updated = await confirmCardTime(ristorante, () => storageService.getRistoranti(), item => storageService.saveRistorante(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'));
+              onToggleStatus={canEdit && Boolean(time) ? async target => {
+                const updated = await confirmCardTime(ristorante, () => storageService.getRistoranti(), item => storageService.saveRistorante(item), item => (item.orario || item.time || ''), item => [item.orario,item.time].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'ristoranti', data: updated } }));
               } : undefined}

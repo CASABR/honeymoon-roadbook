@@ -174,7 +174,7 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
     : copilotNotes.replace(/\b(PIN|codice|keybox|cassaforte|digita)\s*[:=-]?\s*([A-Z0-9#*]{3,12})/gi, '$1: [Riservato]');
 
   const headerTimeSummary = accommodation.arrivalTime
-    ? `Arrivo ore ${accommodation.arrivalTime}${accommodation.timeStatus === 'confermato' ? ' · Confermato' : ' · indicativo'}`
+    ? `Arrivo ore ${accommodation.arrivalTime}`
     : accommodation.checkInTime && accommodation.checkOutTime
     ? `IN ${accommodation.checkInTime} · OUT ${accommodation.checkOutTime}`
     : accommodation.checkInTime
@@ -221,8 +221,8 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
           </div>
 
           <CardHeaderTimeBadge
-              onConfirm={canEdit && Boolean(accommodation.arrivalTime || accommodation.checkInTime) && accommodation.timeStatus !== 'confermato' ? async () => {
-                const updated = await confirmCardTime(accommodation, () => storageService.getAlloggi(), item => storageService.saveAlloggio(item), item => (item.arrivalTime || item.checkInTime || ''), item => [item.arrivalTime,item.checkInTime,item.checkOutTime].join('|'));
+              onToggleStatus={canEdit && Boolean(accommodation.arrivalTime || accommodation.checkInTime) ? async target => {
+                const updated = await confirmCardTime(accommodation, () => storageService.getAlloggi(), item => storageService.saveAlloggio(item), item => (item.arrivalTime || item.checkInTime || ''), item => [item.arrivalTime,item.checkInTime,item.checkOutTime].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
               } : undefined}
