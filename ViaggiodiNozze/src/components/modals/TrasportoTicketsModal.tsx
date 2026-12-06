@@ -1,16 +1,17 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import type { Trasporto, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import LightboxCarousel from '../common/LightboxCarousel';
 import DropZone from '../common/DropZone';
 import AttachmentListRow from '../common/AttachmentListRow';
-import { processFileForAttachment, openAttachmentInNewTab } from '../../utils/fileAttachment';
+import { processFileForAttachment, openAttachmentInNewTab, attachmentAvailability, remoteAttachmentUrl } from '../../utils/fileAttachment';
 import { storageService } from '../../storage/storageService';
 
 interface TrasportoTicketsModalProps {
   isOpen: boolean;
   onClose: () => void;
   transport: Trasporto | null;
+  showPrivateTicketUrl?: boolean;
   onUpdateTransport: (updated: Trasporto) => void;
 }
 
@@ -18,6 +19,7 @@ export default function TrasportoTicketsModal({
   isOpen,
   onClose,
   transport,
+  showPrivateTicketUrl = false,
   onUpdateTransport
 }: TrasportoTicketsModalProps) {
   const [isUploading, setIsUploading] = useState(false);
@@ -25,10 +27,38 @@ export default function TrasportoTicketsModal({
   const [errorMessage, setErrorMessage] = useState('');
   const [zoomedIndex, setZoomedIndex] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const refresh = () => setOnline(navigator.onLine);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+    };
+  }, []);
+
 
   if (!transport) return null;
 
   const attachments = transport.attachments || [];
+  const privateTicket = showPrivateTicketUrl ? transport.ticketUrl?.trim() : undefined;
+  const legacyEmbedded = privateTicket && attachmentAvailability(privateTicket) === 'offline'
+    && !attachments.some(item => item.dataUrl === privateTicket)
+    ? { id: '__transport_ticket_preview__', name: privateTicket.startsWith('data:image/') ? 'Biglietto salvato' : 'Biglietto salvato.pdf', type: privateTicket.startsWith('data:image/') ? 'image' as const : 'pdf' as const, dataUrl: privateTicket, size: Math.floor((privateTicket.length - privateTicket.indexOf(',') - 1) * 0.75), createdAt: '' }
+    : undefined;
+  const rows = legacyEmbedded ? [...attachments, legacyEmbedded] : attachments;
+  const offlineFiles = rows.filter(item => attachmentAvailability(item.dataUrl) === 'offline');
+  const providerLink = remoteAttachmentUrl(privateTicket);
+  const localRows = rows.filter(item => attachmentAvailability(item.dataUrl) !== 'online');
+  const links = Array.from(new Map([
+    ...(providerLink ? [[providerLink, 'Biglietto sul sito del fornitore'] as const] : []),
+    ...attachments.flatMap(item => {
+      const url = remoteAttachmentUrl(item.dataUrl);
+      return url && url !== providerLink ? [[url, item.name] as const] : [];
+    }),
+  ]));
+
 
   const handleFilesBatch = async (filesArray: File[]) => {
     if (!filesArray || filesArray.length === 0) return;
@@ -114,9 +144,11 @@ export default function TrasportoTicketsModal({
                 {transport.carrier || `${transport.departureLocation} ➔ ${transport.arrivalLocation}`}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                {attachments.length === 0
-                  ? 'Nessun file salvato'
-                  : `${attachments.length} ${attachments.length === 1 ? 'file salvato offline' : 'file salvati offline'}`}
+                <span data-testid="transport-offline-ticket-count">
+                  {offlineFiles.length === 0
+                    ? 'Nessun file salvato offline'
+                    : offlineFiles.length === 1 ? '1 file salvato offline' : (offlineFiles.length + ' file salvati offline')}
+                </span>
               </div>
             </div>
 
@@ -152,8 +184,17 @@ export default function TrasportoTicketsModal({
             </div>
           )}
 
+          {links.length > 0 && (
+            <section aria-label="Biglietti online" className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+              {links.map(([href, label]) => online
+                ? <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="block font-bold underline">{label}</a>
+                : <p key={href} className="font-bold">{label}</p>)}
+              <p>{online ? 'Richiede Internet. Per averlo offline, aggiungi il PDF scaricato.' : 'Richiede Internet: ora sei offline.'}</p>
+            </section>
+          )}
+
           {/* Lista Biglietti / Allegati con Drag & Drop */}
-          {attachments.length === 0 ? (
+          {localRows.length === 0 ? (
             <DropZone
               variant="hero"
               onFilesSelected={handleFilesBatch}
@@ -164,20 +205,20 @@ export default function TrasportoTicketsModal({
             />
           ) : (
             <div className="space-y-2">
-              {attachments.map((att, attIdx) => (
+              {localRows.map((att) => (
                 <AttachmentListRow
                   key={att.id}
                   attachment={att}
-                  onView={() => setZoomedIndex(attIdx)}
+                  onView={() => { const index = offlineFiles.findIndex(item => item === att); if (index >= 0) setZoomedIndex(index); }}
                   onOpenExternal={() => handleOpenPdf(att.dataUrl, att.name)}
-                  onDelete={() => handleDeleteAttachment(att.id)}
+                  onDelete={att === legacyEmbedded ? undefined : () => handleDeleteAttachment(att.id)}
                 />
               ))}
             </div>
           )}
 
           {/* Se ci sono già allegati, mostra DropZone compatta per aggiungerne altri */}
-          {attachments.length > 0 && (
+          {localRows.length > 0 && (
             <DropZone
               variant="compact"
               onFilesSelected={handleFilesBatch}
@@ -205,7 +246,7 @@ export default function TrasportoTicketsModal({
       <LightboxCarousel
         isOpen={zoomedIndex !== null}
         onClose={() => setZoomedIndex(null)}
-        items={attachments}
+        items={offlineFiles}
         initialIndex={zoomedIndex ?? 0}
         title={transport.carrier || 'Pass & QR Code'}
       />

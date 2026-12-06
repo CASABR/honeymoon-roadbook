@@ -5,7 +5,7 @@ import LightboxCarousel from '../common/LightboxCarousel';
 import QRCodeModal from './QRCodeModal';
 import DropZone from '../common/DropZone';
 import AttachmentListRow from '../common/AttachmentListRow';
-import { processFileForAttachment, openAttachmentInNewTab } from '../../utils/fileAttachment';
+import { processFileForAttachment, openAttachmentInNewTab, attachmentAvailability } from '../../utils/fileAttachment';
 import { storageService } from '../../storage/storageService';
 
 interface AttivitaTicketsModalProps {
@@ -32,6 +32,7 @@ export default function AttivitaTicketsModal({
   if (!activity) return null;
 
   const attachments = activity.attachments || [];
+  const offlineCount = attachments.filter(item => attachmentAvailability(item.dataUrl) === 'offline').length;
 
   const handleFilesBatch = async (filesArray: File[]) => {
     if (!filesArray || filesArray.length === 0) return;
@@ -121,9 +122,9 @@ export default function AttivitaTicketsModal({
                 {activity.title}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                {attachments.length === 0
-                  ? 'Nessun file salvato'
-                  : `${attachments.length} ${attachments.length === 1 ? 'file salvato offline' : 'file salvati offline'}`}
+                {offlineCount === 0
+                  ? 'Nessun file salvato offline'
+                  : offlineCount === 1 ? '1 file salvato offline' : (offlineCount + ' file salvati offline')}
               </div>
             </div>
 

@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, X, ZoomIn, ZoomOut } from 'lucide-react';
 import type { TransportAttachment } from '../../types';
-import { dataUrlToBlob, openAttachmentInNewTab } from '../../utils/fileAttachment';
+import OfflinePdfPreview from './OfflinePdfPreview';
+import { attachmentAvailability, remoteAttachmentUrl, openAttachmentInNewTab } from '../../utils/fileAttachment';
 
 interface LightboxCarouselProps {
   isOpen: boolean;
@@ -146,34 +147,12 @@ export default function LightboxCarousel({
     }
   };
 
-  // Crea un Blob URL stabile per il visualizzatore PDF
-  const currentBlobUrl = useMemo(() => {
-    if (!isOpen || !currentItem || !currentItem.dataUrl) return '';
-    if (isPdf && currentItem.dataUrl.startsWith('data:')) {
-      try {
-        const blob = dataUrlToBlob(currentItem.dataUrl);
-        return URL.createObjectURL(blob);
-      } catch (e) {
-        console.warn('Errore conversione Blob PDF:', e);
-        return currentItem.dataUrl;
-      }
-    }
-    return currentItem.dataUrl;
-  }, [isOpen, currentItem, isPdf]);
-
-  // Rilascia i blob URL temporanei alla chiusura o cambio file
-  useEffect(() => {
-    return () => {
-      if (currentBlobUrl && currentBlobUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(currentBlobUrl);
-      }
-    };
-  }, [currentBlobUrl]);
-
   if (!isOpen || allItems.length === 0 || !currentItem) return null;
 
+  const availability = attachmentAvailability(currentItem.dataUrl);
+  const externalUrl = availability === 'offline' ? currentItem.dataUrl : remoteAttachmentUrl(currentItem.dataUrl);
   const handleOpenExternal = () => {
-    openAttachmentInNewTab(currentItem.dataUrl, currentItem.name);
+    if (externalUrl) openAttachmentInNewTab(externalUrl, currentItem.name);
   };
 
   const lightboxNode = (
@@ -213,11 +192,11 @@ export default function LightboxCarousel({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {isPdf ? (
+          {isPdf || availability !== 'offline' ? (
             <button
               type="button"
               onClick={handleOpenExternal}
-              disabled={!currentBlobUrl}
+              disabled={!externalUrl}
               className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
               title="Apri in nuova scheda"
               aria-label="Apri in nuova scheda"
@@ -235,7 +214,7 @@ export default function LightboxCarousel({
               {isZoomed ? <ZoomOut className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
             </button>
           )}
-          {currentBlobUrl && (
+          {availability === 'offline' && (
             <a
               href={currentItem.dataUrl}
               download={currentItem.name}
@@ -276,17 +255,14 @@ export default function LightboxCarousel({
         )}
 
         <div className="flex-1 min-w-0 h-full flex items-center justify-center overflow-hidden">
-          {isPdf && !currentBlobUrl ? (
-            <p role="alert" className="max-w-md px-6 text-center text-sm leading-6 text-white">
-              File non disponibile su questo dispositivo. Il riferimento non contiene un PDF apribile: verifica l’allegato originale sul dispositivo che lo conserva.
+          {availability !== 'offline' ? (
+            <p role="status" className="max-w-md px-6 text-center text-sm leading-6 text-white">
+              {availability === 'online'
+                ? 'Questo allegato è un link. Per aprirlo serve Internet.'
+                : 'File non salvato su questo dispositivo. Serve il documento originale.'}
             </p>
           ) : isPdf ? (
-            <iframe
-              key={currentItem.id}
-              src={`${currentBlobUrl}#toolbar=1&navpanes=0`}
-              title={currentItem.name}
-              className="w-full h-full rounded-lg border-0 bg-white"
-            />
+            <OfflinePdfPreview key={currentItem.id} dataUrl={currentItem.dataUrl} title={currentItem.name} />
           ) : (
             <img
               key={currentItem.id}

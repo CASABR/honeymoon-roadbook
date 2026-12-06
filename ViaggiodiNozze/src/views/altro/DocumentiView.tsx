@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import type { TravelDocument } from '../../types';
+import type { TravelDocument, TransportAttachment } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
 import GoogleDriveDocModal from '../../components/modals/GoogleDriveDocModal';
 import Modal from '../../components/common/Modal';
+import LightboxCarousel from '../../components/common/LightboxCarousel';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import SwipeToDelete from '../../components/common/SwipeToDelete';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { formatDateIT } from '../../utils/tripDates';
-import { openAttachmentInNewTab, processFileForAttachment, IMAGE_OR_PDF_FILE_ACCEPT } from '../../utils/fileAttachment';
+import { openAttachmentInNewTab, processFileForAttachment, IMAGE_OR_PDF_FILE_ACCEPT, attachmentAvailability, remoteAttachmentUrl } from '../../utils/fileAttachment';
 import { getActiveTripId } from '../../storage/indexedDB';
 import {
   openDriveUrlSafely,
@@ -109,6 +110,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const importBusyRef = useRef(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importResult, setImportResult] = useState('');
+  const [previewAttachment, setPreviewAttachment] = useState<{ file: TransportAttachment; tripId: string } | null>(null);
   const [selectedFilter, setSelectedFilter] = useState<DocCategory | 'tutti'>('tutti');
   
   // Cartella Preferita Google Drive
@@ -601,21 +603,31 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
                   {doc.attachments && doc.attachments.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      {doc.attachments.map((att) => (
-                        <button
+                      {doc.attachments.map((att) => {
+                        const availability = attachmentAvailability(att.dataUrl);
+                        return <button
                           key={att.id}
                           type="button"
+                          disabled={availability === 'missing'}
                           onClick={(e) => {
                             e.stopPropagation();
-                            openAttachmentInNewTab(att.dataUrl, att.name || 'documento.pdf');
+                            if (availability === 'offline') {
+                              setPreviewAttachment({file: att, tripId: activeTripId});
+                            } else if (navigator.onLine) {
+                              const url = remoteAttachmentUrl(att.dataUrl);
+                              if (url) openAttachmentInNewTab(url, att.name || 'documento.pdf');
+                            } else {
+                              setImportResult('Questo allegato richiede Internet. Non c’è una copia offline.');
+                            }
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold cursor-pointer transition-colors active:scale-95"
-                          title="Apri allegato"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold disabled:opacity-50 cursor-pointer transition-colors active:scale-95"
+                          title={availability === 'offline' ? 'Apri allegato' : availability === 'online' ? 'Richiede Internet' : 'File non salvato qui'}
                         >
                           <span>{att.type === 'pdf' ? '📄' : '🖼️'}</span>
                           <span className="truncate max-w-[160px]">{att.name || 'Apri allegato'}</span>
-                        </button>
-                      ))}
+                          {availability !== 'offline' && <span>{availability === 'online' ? '· Online' : '· Mancante'}</span>}
+                        </button>;
+                      })}
                     </div>
                   )}
 
@@ -679,6 +691,10 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
             );
           })}
         </div>
+      )}
+
+      {previewAttachment?.tripId === activeTripId && (
+        <LightboxCarousel isOpen onClose={() => setPreviewAttachment(null)} items={[previewAttachment.file]} title={previewAttachment.file.name} />
       )}
 
       {/* MODALE DI CREAZIONE DOCUMENTO CON PRESET CATEGORIE */}

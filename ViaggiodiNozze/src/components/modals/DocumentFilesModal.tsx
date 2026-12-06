@@ -3,7 +3,7 @@ import type { TravelDocument, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import LightboxCarousel from '../common/LightboxCarousel';
 import AttachmentListRow from '../common/AttachmentListRow';
-import { processFileForAttachment, openAttachmentInNewTab } from '../../utils/fileAttachment';
+import { processFileForAttachment, openAttachmentInNewTab, attachmentAvailability } from '../../utils/fileAttachment';
 import { storageService } from '../../storage/storageService';
 
 interface DocumentFilesModalProps {
@@ -28,6 +28,7 @@ export default function DocumentFilesModal({
   if (!document) return null;
 
   const attachments = document.attachments || [];
+  const offlineCount = attachments.filter(item => attachmentAvailability(item.dataUrl) === 'offline').length;
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -103,9 +104,9 @@ export default function DocumentFilesModal({
                 {document.title}
               </div>
               <div className="text-[11px] text-slate-500 font-medium">
-                {attachments.length === 0
-                  ? 'Nessun file salvato'
-                  : `${attachments.length} ${attachments.length === 1 ? 'file disponibile offline' : 'file disponibili offline'}`}
+                {offlineCount === 0
+                  ? 'Nessun file salvato offline'
+                  : offlineCount === 1 ? '1 file salvato offline' : (offlineCount + ' file salvati offline')}
               </div>
             </div>
 
