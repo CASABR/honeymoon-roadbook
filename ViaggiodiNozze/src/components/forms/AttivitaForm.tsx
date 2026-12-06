@@ -535,7 +535,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       
 
 
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,0.65fr)] items-end gap-2">
+      <div className="card-back-identity grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,0.65fr)] items-end gap-2">
         <div className="min-w-0"><PlaceAutocompleteInput
         value={title}
         onChange={setTitle}
@@ -673,7 +673,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
       {!isTrekking && !isPhotoSpot && <>
       <CardBackSection title={isPasseggiata?'Passeggiata':sottocategoria==='Museo'?'Visita al museo':sottocategoria==='Tour Guidato'?'Tour e ritrovo':sottocategoria==='Adrenalina'?'Avventura e ritrovo':'Programma'} icon={CalendarDays} tone="itinerary" testId="activity-program">
-      <div className="grid grid-cols-2 gap-2 [&>div]:min-w-0">
+      <div className="card-back-date-pair grid grid-cols-2 gap-2 [&>div]:min-w-0">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             Data Inizio *
