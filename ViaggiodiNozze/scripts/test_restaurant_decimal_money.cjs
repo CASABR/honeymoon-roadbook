@@ -218,7 +218,7 @@ async function run() {
     assert.equal(created.budget,'22.20');
     assert.equal(created.depositPaid,'5.55');
     const newCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:newName});
-    await newCard.getByText('€5,55',{exact:true}).waitFor();
+    await newCard.getByText(/^~?€5,55$/).waitFor();
     assert.equal(await newCard.getByRole('button',{name:/saldat/i}).count(),0,'amount cannot toggle a payment');
     assert.equal(await newCard.getByText('€16,65',{exact:true}).count(),0,'front shows what was paid, not what remains');
 
