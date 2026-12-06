@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "072f4c1b53ae2c25e6a3a26fbcd37df14582d8f1",
+  "ref": "76299a16b0e3c792119a0b147d09a8c67d8826b4",
   "confirm": "CONFERMA",
-  "requestId": "spa-boat-072f4c1b-20261206",
+  "requestId": "live-push-navigation-76299a16-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 68 CI run 47591317445 passed. Exact tested tree verified. User approved automatic publication."
+  "note": "PR 69 CI run 47592769148 passed; verified exact tested tree, warm/cold notification routing and stable photo target. User approved automatic publication."
 }
