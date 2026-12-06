@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "cc04adbd203e9a9c36692dd2330a0f54e543530f",
+  "ref": "ea52a1ebd001daeaa9f85deda3753c48338e47fd",
   "confirm": "CONFERMA",
-  "requestId": "live-fast-20261206-cc04adbd",
+  "requestId": "map-stage-trail-20261206-ea52a1eb",
   "requestedBy": "CASABR",
-  "note": "PR 88; CI 47716243312 passed; all guest links, regular logo, deferred search, and PWA offline ferry PDF verified. Approved by Nunzio."
+  "note": "PR 89; CI 47717012890 passed; iPhone tap and reduced-motion behavior verified, no guest startup asset added. Approved by Nunzio."
 }
