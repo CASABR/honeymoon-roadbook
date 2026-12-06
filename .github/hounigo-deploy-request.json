@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "57ad9f7f65738bd92145f89fe1f3b22ea7d62a79",
+  "ref": "23cc4f05c383069e597125858ddb13b6657edb74",
   "confirm": "CONFERMA",
-  "requestId": "reverse-card-time-57ad9f7f-20261206",
+  "requestId": "unified-spots-23cc4f05-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 80; CI 47603412408 passed and exact tree verified. Touch and offline confirmation reversal tested. User authorized automatic deploy."
+  "note": "PR 81; CI 47604164214 passed and exact tree verified. Legacy view grouping (no data migration) and budget filter tested with synthetic fixtures. User authorized automatic deploy."
 }
