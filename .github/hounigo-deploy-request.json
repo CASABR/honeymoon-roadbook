@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f5850efdc546b59d35cf9d5eef0884af9326042c",
+  "ref": "86a34b7738589e3f5e6e83c1ee22a63f71351386",
   "confirm": "CONFERMA",
-  "requestId": "offline-ferry-docs-f5850efd-20261206",
+  "requestId": "offline-sync-replay-86a34b77-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 70 CI run 47594241656 passed; verified exact tested tree and offline PWA restart from ferry and Documents. User approved automatic publication."
+  "note": "PR 71 CI run 47594971746 passed; exact tested tree verified. Six two-client scenarios and local Firestore SDK/rules check; automatic publish approved."
 }
