@@ -20,6 +20,7 @@ export interface JournalPhotoRecord {
   kind?: 'predeparture' | 'journal';
   liveUpdateId?: string;
   exifStripped?: boolean;
+  pendingSync?: boolean;
 }
 
 function readGallery(): JournalPhotoRecord[] {
@@ -33,7 +34,7 @@ function readGallery(): JournalPhotoRecord[] {
 }
 
 function writeGallery(photos: JournalPhotoRecord[]): void {
-  const sliced = photos.slice(0, 30);
+  const sliced = photos.filter((photo, index) => index < 30 || photo.pendingSync === true);
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(GALLERY_KEY, JSON.stringify(sliced));
   }

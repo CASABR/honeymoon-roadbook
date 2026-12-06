@@ -115,6 +115,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs
 
+      - name: Test - Foto LIVE con interruzione e ripresa della rete
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_weak_network_photos.cjs
+
       - name: Test - Synchronization replay on two offline and online clients
         working-directory: ViaggiodiNozze
         run: node scripts/test_offline_sync_two_clients.cjs
