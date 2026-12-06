@@ -6,7 +6,7 @@ import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import UniversalAttachmentModal from '../modals/UniversalAttachmentModal';
 import { storageService } from '../../storage/storageService';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
-import { resolvePaymentInfo, resolveCardPaymentBadge } from '../../utils/priceHelper';
+import { formatCompactEuro, resolvePaymentInfo } from '../../utils/priceHelper';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -49,37 +49,12 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
     exchangeRateSource: (ristorante as any).exchangeRateSource
   });
 
-  const { isFree, isPaid, costNum } = paymentInfo;
+  const { isFree, paidNum, costNum } = paymentInfo;
+  const displayAmount = paidNum > 0 ? paidNum : costNum;
+  const amountLabel = paidNum > 0 ? 'Conto pagato' : 'Costo previsto';
   const exactUnverified = paymentInfo.isCurrencyUnresolved
     ? restaurantUnverifiedPriceLabel(restaurantAmounts, recordedCost ?? recordedPaid)
     : undefined;
-
-  const handleTogglePayment = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!canEdit || isFree || paymentInfo.isCurrencyUnresolved) return;
-    try {
-      const newStatus = isPaid ? 'da_saldare' : 'saldato';
-      const nextPaid = isPaid ? '0 EUR' : String(recordedCost ?? '');
-      const updated: Ristorante = {
-        ...ristorante,
-        status: newStatus,
-        paymentStatus: newStatus,
-        // Once changing the paid portion, keep a paid-only legacy bill as
-        // the recorded cost even if its sole old paid field is now cleared.
-        budget: recordedCost === undefined ? undefined : String(recordedCost),
-        depositPaid: nextPaid,
-        acconto: nextPaid,
-        amountPaid: nextPaid,
-        completed: !isPaid,
-        updatedAt: Date.now()
-      };
-      await storageService.saveRistorante(updated);
-      if (typeof onUpdate === 'function') onUpdate(updated);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'ristoranti', data: updated } }));
-    } catch (e) {
-      console.error(e);
-    }
-  };
 
   const mapUrl = resolveEntityMapUrl({
     coordinate: ristorante.coordinate,
@@ -169,17 +144,14 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
               title="Valuta o cambio da verificare">
               {exactUnverified ? <>{exactUnverified}<span className="sr-only"> · Valuta o cambio da verificare</span></> : 'Valuta da verificare'}
             </span>
-          ) : costNum > 0 ? (
-            <button
-              type="button"
-              onClick={handleTogglePayment}
-              disabled={!canEdit}
-              className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`}
-              title="Clicca per invertire stato: Saldato / Da saldare"
-              aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}
+          ) : displayAmount > 0 ? (
+            <span
+              className="hounigo-ds-pay-badge font-mono border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              title={amountLabel}
             >
-              {resolveCardPaymentBadge(paymentInfo).text}
-            </button>
+              <span className="sr-only">{amountLabel}: </span>
+              <span>{paymentInfo.isEstimatedConversion ? '~' : ''}{formatCompactEuro(displayAmount)}</span>
+            </span>
           ) : null}
         </div>
 

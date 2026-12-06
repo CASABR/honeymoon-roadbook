@@ -262,7 +262,7 @@ async function run() {
     const food=page.getByTestId('ristorante-back-layout');
     const foodPlan=food.getByTestId('restaurant-booking-section');
     const foodMoney=food.getByTestId('restaurant-economic-section');
-    const foodDetails=food.getByTestId('street-food-cost-details');
+    const foodDetails=food.getByTestId('restaurant-cost-details');
     const foodContacts=food.getByTestId('restaurant-contacts-section');
     await food.getByText('Sosta Street Food',{exact:true}).waitFor();
     assert.equal(await food.getByLabel('Giorno Street Food').inputValue(),date);
@@ -276,7 +276,7 @@ async function run() {
     const compactHeight=await food.evaluate(el=>el.scrollHeight);
     await food.getByRole('button',{name:'Pranzo',exact:true}).click();
     assert.equal(await food.getByText('Data Prenotazione *',{exact:true}).isVisible(),true);
-    assert.equal(await foodMoney.getByLabel('Costo totale / previsto (facoltativo)').isVisible(),true);
+    assert.equal(await foodMoney.getByLabel('Costo totale / previsto (facoltativo)').isVisible(),false);
     assert.ok(await food.evaluate(el=>el.scrollHeight)>compactHeight,'retro Street Food più corto del retro Pranzo');
     await food.getByRole('button',{name:'Street Food',exact:true}).click();
     await foodContacts.locator('summary').click();

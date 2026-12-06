@@ -162,6 +162,8 @@ async function run() {
     await seedCard.getByRole('heading').click();
     const form=page.getByTestId('ristorante-back-layout');
     const paid=form.getByLabel('Quanto hai pagato');
+    assert.equal(await form.getByText('Saldato interamente',{exact:true}).count(),0);
+    assert.equal(await form.getByTestId('restaurant-cost-details').getAttribute('open'),null);
     await paid.fill('');
     await paid.pressSequentially('35,50');
     assert.equal(await paid.inputValue(),'35,50','preserve a decimal comma during real key input');
@@ -179,6 +181,7 @@ async function run() {
     await page.locator('.hounigo-ds-cat-ristorante').filter({hasText:'Ristorante valuta non verificata'}).getByText(/21,20 AUD/).waitFor();
 
     await seedCard.getByRole('heading').click();
+    await form.getByTestId('restaurant-cost-details').locator('summary').click();
     const planned=form.getByLabel('Costo totale / previsto (facoltativo)');
     await paid.fill('');
     await paid.pressSequentially('36.75');
@@ -196,6 +199,7 @@ async function run() {
     await page.getByRole('dialog',{name:/Aggiungi al giorno/}).getByRole('button',{name:/Ristorante/}).click();
     const newName='Ristorante nuovo sintetico';
     await form.getByPlaceholder('es. Da Mario, Pizzeria, Cafè...').fill(newName);
+    await form.getByTestId('restaurant-cost-details').locator('summary').click();
     await form.getByRole('combobox',{name:'Valuta costo ristorante'}).selectOption('NZD');
     await planned.pressSequentially('44,40');
     await form.getByRole('combobox',{name:'Valuta importo pagato'}).selectOption('NZD');
@@ -213,7 +217,10 @@ async function run() {
     assert.equal(created.originalDepositPaid,11.1);
     assert.equal(created.budget,'22.20');
     assert.equal(created.depositPaid,'5.55');
-    await page.locator('.hounigo-ds-cat-ristorante').filter({hasText:newName}).getByText(/€16,65/).waitFor();
+    const newCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:newName});
+    await newCard.getByText(/^~?€5,55$/).waitFor();
+    assert.equal(await newCard.getByRole('button',{name:/saldat/i}).count(),0,'amount cannot toggle a payment');
+    assert.equal(await newCard.getByText('€16,65',{exact:true}).count(),0,'front shows what was paid, not what remains');
 
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
     await page.getByRole('button',{name:/Spese & Budget/}).click();
