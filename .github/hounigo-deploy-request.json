@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ac1afacdb303287ad2f4015683f463d87aeca233",
+  "ref": "3ae26c5ddf65697cfa97c388bc6809095c5a2a64",
   "confirm": "CONFERMA",
-  "requestId": "spot-back-ac1afacd-20261206",
+  "requestId": "street-food-back-3ae26c5d-20261206",
   "requestedBy": "CASABR",
-  "note": "PR 77; CI 47600872267 passed and exact tree verified. Synthetic 360px and 393px checks include photo selection, preservation and save guard. User authorized automatic deploy."
+  "note": "PR 78; CI 47602306883 passed and exact tree verified. Synthetic tests at 360 and 393 px. User authorized automatic deploy."
 }
