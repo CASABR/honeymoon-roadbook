@@ -1,3 +1,4 @@
+import LivePhotoImage from '../../components/common/LivePhotoImage';
 import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -124,6 +125,9 @@ export interface LiveEditorialExperienceProps {
   offlineQueueItems?: LiveOfflineQueueItem[];
   onCancelOfflineItem?: (id: string) => void;
   galleryPhotos?: LiveGalleryPhotoItem[];
+  canStagePhotos?: boolean;
+  onRetryPhotoUploads?: () => void;
+  onPhotosStaged?: () => void;
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
@@ -734,24 +738,31 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setUploadError(null);
   };
 
+  const photoConfirmBusy = useRef(false);
   const handleConfirmPhotoUpload = async () => {
-    if (!pendingUploadItems.length || !props.onUploadPhoto) return;
+    if (photoConfirmBusy.current || !pendingUploadItems.length || !props.onUploadPhoto) return;
+    photoConfirmBusy.current = true;
     setIsUploadingPhoto(true);
     setUploadError(null);
+    const remaining = [];
+    let errorMessage = '';
     try {
       for (const item of pendingUploadItems) {
-        await props.onUploadPhoto(item.file, pendingCaptionInput.trim() || undefined);
+        try {
+          await props.onUploadPhoto(item.file, pendingCaptionInput.trim() || undefined);
+          releasePreview(item.preview);
+        } catch (error) {
+          remaining.push(item);
+          errorMessage ||= error instanceof Error ? error.message : 'Foto non salvata. Riprova.';
+        }
       }
-      clearPendingPhotos();
+      if (remaining.length < pendingUploadItems.length) props.onPhotosStaged?.();
+      setPendingUploadItems(remaining);
+      if (remaining.length === 0) setPendingCaptionInput('');
       setPhotoRevealVersion(version => version + 1);
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : 'Foto non salvata. Riprova.';
-      if (errMsg.includes('dispositivo') || errMsg.includes('galleria locale')) {
-        clearPendingPhotos();
-        setPhotoRevealVersion(version => version + 1);
-      }
-      setUploadError(errMsg);
+      setUploadError(errorMessage || null);
     } finally {
+      photoConfirmBusy.current = false;
       setIsUploadingPhoto(false);
     }
   };
@@ -914,7 +925,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <img src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" decoding="async" />
+          <LivePhotoImage src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" decoding="async" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -926,7 +937,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
                   if (index >= 0) setActiveLightboxIndex(index);
                 }}>
-                  <img src={photo.photoUrl} alt={update.title} loading="lazy" decoding="async" className="h-24 w-full object-cover sm:h-36" />
+                  <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} loading="lazy" decoding="async" className="h-24 w-full object-cover sm:h-36" />
                 </button>
               ))}
             </div>
@@ -1415,13 +1426,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   Apri galleria ({displayPhotos.length})
                 </button>
               )}
-              {props.canPublish && !props.isExternal && (
+              {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && (
                 <>
                   <input ref={fileUploadInputRef} type="file" accept={IMAGE_FILE_ACCEPT} multiple className="hidden" onChange={handlePhotoFileSelected} />
                   <button type="button" onClick={() => fileUploadInputRef.current?.click()} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">
                     Aggiungi foto
                   </button>
                 </>
+              )}
+              {isOnline && !props.isExternal && props.onRetryPhotoUploads && displayPhotos.some(photo => photo.pendingSync) && (
+                <button type="button" onClick={props.onRetryPhotoUploads} className="min-h-10 rounded-full border border-amber-400 px-3 text-xs font-bold">
+                  Riprova invio
+                </button>
               )}
             </div>
           </div>
@@ -1439,14 +1455,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   className="h-full w-full cursor-pointer"
                   aria-label="Apri galleria fotografica a schermo intero"
                 >
-                  <img
+                  <LivePhotoImage
                     src={latestPhoto.url}
                     loading="eager"
                     fetchPriority="high"
                     decoding="async"
                     alt={latestPhoto.caption || 'Ultima foto del viaggio'}
                     className="h-full w-full object-cover"
-                    onError={event => { event.currentTarget.style.display = 'none'; }}
                   />
                 </button>
                 {latestPhoto.inheritedFromTrip && !latestPhoto.pendingSync && (
@@ -1456,7 +1471,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 )}
                 {latestPhoto.pendingSync && !props.isExternal && (
                   <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                    Solo sul dispositivo
+                    Solo sul dispositivo · in attesa di invio
                   </span>
                 )}
                 {props.canPublish && !props.isExternal && props.onDeletePhoto && (
@@ -2070,14 +2085,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       {pendingUploadItems.length > 0 && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="Aggiungi fotografie">
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.75rem] bg-white p-5 text-[#172033] dark:bg-[#172033] dark:text-white">
-            <div className="flex items-center justify-between"><h3 className="text-lg font-black">Aggiungi {pendingUploadItems.length === 1 ? 'foto' : `${pendingUploadItems.length} foto`}</h3><button type="button" onClick={clearPendingPhotos} className="h-11 w-11 rounded-full text-xl" aria-label="Chiudi">×</button></div>
+            <div className="flex items-center justify-between"><h3 className="text-lg font-black">Aggiungi {pendingUploadItems.length === 1 ? 'foto' : `${pendingUploadItems.length} foto`}</h3><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="h-11 w-11 rounded-full text-xl" aria-label="Chiudi">×</button></div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
+              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" disabled={isUploadingPhoto} onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
             </div>
             <div className="mt-4"><LiveCaptionField value={pendingCaptionInput} onChange={setPendingCaptionInput} disabled={isUploadingPhoto} maxLength={MAX_LIVE_PHOTO_CAPTION}/></div>
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Le foto saranno visibili agli ospiti dopo la pubblicazione. Se manca la connessione, verranno conservate sul dispositivo in attesa di invio.</p>
             {uploadError && <p className="mt-2 text-xs font-semibold text-rose-600">{uploadError}</p>}
-            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Pubblicazione…' : 'Pubblica nel LIVE'}</button></div>
+            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Pubblica nel LIVE'}</button></div>
           </div>
         </div>,
         document.body
@@ -2146,7 +2161,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               ‹
             </button>
 
-            <img
+            <LivePhotoImage
               src={displayPhotos[activeLightboxIndex].url}
               loading="eager"
               fetchPriority="high"

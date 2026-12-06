@@ -25,7 +25,9 @@ async function mutate(url: string, method: string, body?: Blob): Promise<any> {
   const response = await fetch(url, { method, body, signal: AbortSignal.timeout(30000),
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'image/jpeg' } : {}) } });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'Foto non pubblicata. La foto resta sul dispositivo; riprova online.');
+  if (!response.ok) {
+    throw Object.assign(new Error(result.error || 'Foto non pubblicata. La foto resta sul dispositivo; riprova online.'), { status: response.status });
+  }
   return result;
 }
 /** Explicit publication intent only. Binary upload stays pending/private. */

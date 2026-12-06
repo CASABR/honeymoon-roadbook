@@ -21,6 +21,7 @@ import { resolveMapUrl, openMapLink } from '../../utils/mapsHelper';
 import { generateTripDays, getTripDateRange, formatDateTimeIT, formatDateIT } from '../../utils/tripDates';
 import { lookupKnownCoordinate } from '../../services/routingService';
 import { useAuthIdentity, getAuthorizedLocalEditorRole, isTripAuthRevoked } from '../../utils/useAuthIdentity';
+import { LIVE_PHOTO_STAGED_EVENT, readLivePhotoGallery, stageLiveGalleryPhoto, sameLocalLivePhoto, confirmLiveGalleryPhoto } from '../../utils/livePhotoGallery';
 import { canReadLocalLivePhoto } from '../../utils/livePhotoPrivacy';
 import { publicPhotoCaption, isTripPhotoOrigin, readHiddenLocalPhotos, hideLocalPhotos } from '../../utils/livePhotoOrigin';
 import { persistDeviceSession } from '../../utils/deviceSession';
@@ -899,10 +900,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   // Unione e sincronizzazione di tutte le foto live (aggiornamenti pubblici + foto caricate)
   const allLiveGalleryPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
     const map = new Map<string, LiveGalleryPhotoItem>();
+    const publicUrlsById = new Map<string, string>();
 
     // 1. Dagli aggiornamenti di viaggio sincronizzati
     (liveUpdates || []).forEach(update => {
       if (update.photoUrl && typeof update.photoUrl === 'string' && update.photoUrl.trim()) {
+        publicUrlsById.set(update.id, update.photoUrl);
         map.set(update.photoUrl, {
           id: update.id,
           url: update.photoUrl,
@@ -920,7 +923,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     localGallery.forEach(p => {
       // A previously linked local copy must never reappear after its LIVE post is removed.
       if (p.liveUpdateId || hiddenPhotoIds.has(p.id) || !p.isCustom && !p.pendingSync) return;
-      if (canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, isStandaloneExternal) && !map.has(p.url)) map.set(p.url, { ...p, inheritedFromTrip: isTripPhotoOrigin(p) });
+      if (canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, isStandaloneExternal)) {
+        const remoteUrl = p.pendingSync ? publicUrlsById.get(p.id) : undefined;
+        if (remoteUrl) map.delete(remoteUrl);
+        if (!map.has(p.url)) map.set(p.url, { ...p, inheritedFromTrip: isTripPhotoOrigin(p) });
+      }
     });
 
     // Legacy single-photo cache: never show a second copy of an archived/linked photo.
@@ -1010,108 +1017,101 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     }
   };
 
-  // Persist the private copy BEFORE any network operation. A failed upload is never success.
+  // The explicitly confirmed selection is persisted before any upload, one file at a time.
+  const syncingOfflinePhotoIdsRef = useRef<Set<string>>(new Set());
   const handleUploadPhoto = async (file: File, caption?: string) => {
-    if (!file) return;
-    if (!hasPrivateGalleryAccess || !activeTripId || !currentUid) throw new Error('Accedi come Owner o Copilota per caricare foto.');
-    const compressedDataUrl = await compressImage(file);
-    if (compressedDataUrl.length > 700_000) {
-      throw new Error('Foto troppo grande per la cache locale del dispositivo. Conserva l’originale nel rullino del telefono.');
+    if (!hasPrivateGalleryAccess || !file || !activeTripId || !currentUid) throw new Error('Accedi come Owner o Copilota per caricare foto.');
+    const url = await compressImage(file);
+    const id = await stableLivePhotoId(url);
+    if (auth.currentUser?.uid !== currentUid || getTripConfig()?.id !== activeTripId || isTripAuthRevoked(activeTripId)) {
+      throw new Error('Sessione o viaggio cambiato. La selezione non è stata inviata.');
     }
-    const photoId = await stableLivePhotoId(compressedDataUrl);
-    if (syncingOfflinePhotoIdsRef.current.has(photoId)) throw new Error('Questa foto è già in pubblicazione.');
-    const localPhoto: LiveGalleryPhotoItem = {
-      id: photoId, tripId: activeTripId, userId: currentUid, url: compressedDataUrl,
-      caption: caption?.trim() || 'Foto dal viaggio',
-      explicitCaption: caption?.trim() || '',
-      location: currentLocation?.city || 'In viaggio', timestamp: Date.now(), isCustom: true, pendingSync: true
+    const explicitCaption = caption?.trim() || '';
+    const photo: LiveGalleryPhotoItem = {
+      id, tripId: activeTripId, userId: currentUid, url, explicitCaption,
+      caption: explicitCaption || 'Foto dal viaggio', location: currentLocation?.city || 'In viaggio',
+      timestamp: Date.now(), isCustom: true, pendingSync: true
     };
-    syncingOfflinePhotoIdsRef.current.add(photoId);
-    try {
-      const stored = JSON.parse(localStorage.getItem('hounigo_live_gallery') || '[]');
-      const MAX_GALLERY_CHARS = 1_800_000;
-      const candidateList = [localPhoto, ...(Array.isArray(stored) ? stored.filter(p => !(p.id === photoId && p.tripId === activeTripId && p.userId === currentUid)) : [])].slice(0, 12);
-      const saved: LiveGalleryPhotoItem[] = [];
-      let totalChars = 2;
-      for (const item of candidateList) {
-        const itemJsonLen = JSON.stringify(item).length + 1;
-        if (saved.length > 0 && totalChars + itemJsonLen > MAX_GALLERY_CHARS) break;
-        saved.push(item);
-        totalChars += itemJsonLen;
-      }
-      try {
-        localStorage.setItem('hounigo_live_gallery', JSON.stringify(saved));
-
-      } catch { throw new Error('Foto non pubblicata: spazio sul dispositivo esaurito. Conserva l’originale nel rullino e libera spazio.'); }
-      setGalleryCustomPhotos(saved);
-      if (!isOnline || (cloudRole !== 'owner' && cloudRole !== 'copilota')) {
-        throw new Error('Foto salvata sul dispositivo. Sarà pubblicata al ritorno online con una sessione autorizzata.');
-      }
-      const stillQueued = () => auth.currentUser?.uid === currentUid && !isTripAuthRevoked(activeTripId)
-        && JSON.parse(localStorage.getItem('hounigo_live_gallery') || '[]').some((p: LiveGalleryPhotoItem) => p.id === photoId && p.tripId === activeTripId && p.userId === currentUid);
-      const uploadRes = await publishLivePhotoOnce(activeTripId, compressedDataUrl, {
-        title: localPhoto.explicitCaption ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(localPhoto.explicitCaption), locationName: currentLocation?.city || undefined
-      }, currentUid, stillQueued, true);
-      if (!stillQueued()) throw new Error('Sessione o foto locale cambiata.');
-      setGalleryCustomPhotos(prev => {
-        const updated = prev.map(p => p.id === photoId && p.tripId === activeTripId && p.userId === currentUid ? { ...p, url: uploadRes.downloadUrl, liveUpdateId: uploadRes.postId, isCustom: false, pendingSync: false } : p);
-        localStorage.setItem('hounigo_live_gallery', JSON.stringify(updated.slice(0, 30)));
-        return updated;
-      });
-    } finally { syncingOfflinePhotoIdsRef.current.delete(photoId); }
+    setGalleryCustomPhotos(stageLiveGalleryPhoto(photo));
   };
 
-  // Sincronizzazione automatica al ritorno online per le sole foto scattate offline (pendingSync === true)
-  const syncingOfflinePhotoIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!isOnline || isStandaloneExternal || !activeTripId || !currentUid) return;
+    if (!isOnline || isStandaloneExternal || !activeTripId || !currentUid || !hasPrivateGalleryAccess) return;
     if (cloudRole !== 'owner' && cloudRole !== 'copilota') return;
-    if (isTripAuthRevoked(activeTripId)) return;
-
-    const pendingPhotos = galleryCustomPhotos.filter(p =>
-      p.pendingSync === true && !hiddenPhotoIds.has(p.id) &&
-      typeof p.url === 'string' &&
-      p.url.startsWith('data:image/') &&
-      canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, isStandaloneExternal) &&
-      !syncingOfflinePhotoIdsRef.current.has(p.id)
-    );
-    if (pendingPhotos.length === 0) return;
-
     let cancelled = false;
-    (async () => {
-      for (const p of pendingPhotos) {
-        if (cancelled || isTripAuthRevoked(activeTripId)) break;
-        if (syncingOfflinePhotoIdsRef.current.has(p.id)) continue;
-        syncingOfflinePhotoIdsRef.current.add(p.id);
-        try {
-          const stillQueued = () => auth.currentUser?.uid === currentUid && !isTripAuthRevoked(activeTripId)
-            && JSON.parse(localStorage.getItem('hounigo_live_gallery') || '[]').some((item: LiveGalleryPhotoItem) =>
-              item.id === p.id && item.tripId === activeTripId && item.userId === currentUid && item.pendingSync === true);
-          const uploadRes = await publishLivePhotoOnce(activeTripId, p.url, {
-            title: (p.explicitCaption ?? legacyLivePhotoCaption(p.caption)) ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(p.explicitCaption ?? legacyLivePhotoCaption(p.caption)), locationName: p.location || undefined
-          }, currentUid, stillQueued);
-          if (!stillQueued()) continue;
-          setGalleryCustomPhotos(prev => {
-            const updated = prev.map(item =>
-              item.id === p.id && item.tripId === activeTripId && item.userId === currentUid
-                ? { ...item, url: uploadRes.downloadUrl, liveUpdateId: uploadRes.postId, isCustom: false, pendingSync: false }
-                : item
-            );
-            try {
-              localStorage.setItem('hounigo_live_gallery', JSON.stringify(updated.slice(0, 30)));
-            } catch {}
-            return updated;
-          });
-        } catch (err) {
-          console.warn('[LiveView] Rinvio sincronizzazione foto offline al prossimo collegamento:', err);
-        } finally {
-          syncingOfflinePhotoIdsRef.current.delete(p.id);
+    let busy = false;
+    let attempt = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const skipped = new Set<string>();
+    const allowed = () => navigator.onLine && auth.currentUser?.uid === currentUid
+      && getTripConfig()?.id === activeTripId && !isTripAuthRevoked(activeTripId);
+    const flush = async () => {
+      if (busy || cancelled || !allowed()) return;
+      busy = true;
+      try {
+        while (!cancelled && allowed()) {
+          const photo = readLivePhotoGallery().filter(p => p.pendingSync === true &&
+            !skipped.has(p.id) && !hiddenPhotoIds.has(p.id) && !syncingOfflinePhotoIdsRef.current.has(p.id) &&
+            p.url?.startsWith('data:image/') && canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, false))
+            .sort((a, b) => a.timestamp - b.timestamp)[0];
+          if (!photo) return;
+          syncingOfflinePhotoIdsRef.current.add(photo.id);
+          try {
+            const stillQueued = () => allowed() && readLivePhotoGallery().some(item =>
+              sameLocalLivePhoto(photo, item) && item.pendingSync === true && item.explicitCaption === photo.explicitCaption);
+            const caption = photo.explicitCaption ?? legacyLivePhotoCaption(photo.caption);
+            const result = await publishLivePhotoOnce(activeTripId, photo.url, {
+              title: caption ? 'Ricordo fotografico' : 'Foto dal viaggio',
+              text: livePhotoCaptionText(caption), locationName: photo.location
+            }, currentUid, stillQueued, photo.explicitCaption !== undefined);
+            if (stillQueued()) {
+              const next = confirmLiveGalleryPhoto(photo, result);
+              if (!cancelled) setGalleryCustomPhotos(next);
+            }
+            attempt = 0;
+          } catch (error) {
+            // A removed photo is never recreated and does not block the rest of the batch.
+            if (error instanceof Error && error.message === 'Foto già rimossa dal LIVE.') {
+              skipped.add(photo.id);
+              continue;
+            }
+            throw error;
+          } finally {
+            syncingOfflinePhotoIdsRef.current.delete(photo.id);
+            if (cancelled) window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT));
+          }
         }
+      } catch (error) {
+        // A dropped request may not fire an offline event. Bound retries, and let the minute quota reset.
+        const status = (error as { status?: number } | null)?.status;
+        if (!cancelled && allowed() && status !== 401 && status !== 403 && attempt < 3) {
+          const delay = status === 429 ? 61_000 : 1500 * 2 ** attempt;
+          attempt++;
+          retryTimer = setTimeout(() => void flush(), delay);
+        }
+      } finally {
+        busy = false;
       }
-    })();
-
-    return () => { cancelled = true; };
-  }, [isOnline, isStandaloneExternal, activeTripId, currentUid, cloudRole, localGalleryRole, galleryCustomPhotos, hiddenPhotoIds]);
+    };
+    const wake = () => {
+      if (busy) return;
+      clearTimeout(retryTimer);
+      attempt = 0;
+      void flush();
+    };
+    const resume = () => { if (document.visibilityState === 'visible') wake(); };
+    window.addEventListener(LIVE_PHOTO_STAGED_EVENT, wake);
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', resume);
+    wake();
+    return () => {
+      cancelled = true;
+      clearTimeout(retryTimer);
+      window.removeEventListener(LIVE_PHOTO_STAGED_EVENT, wake);
+      window.removeEventListener('focus', wake);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [isOnline, isStandaloneExternal, activeTripId, currentUid, cloudRole, localGalleryRole, hasPrivateGalleryAccess, hiddenPhotoIds]);
 
   // Eliminazione foto dalla galleria (FASE 1)
   const deletingPhotoIds = useRef(new Set<string>());
@@ -2249,6 +2249,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       offlineQueueItems={offlineQueueItems}
       onCancelOfflineItem={removeLiveOfflineItem}
       galleryPhotos={allLiveGalleryPhotos}
+      canStagePhotos={hasPrivateGalleryAccess && deviceRole !== 'viewer'}
+      onPhotosStaged={() => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT))}
+      onRetryPhotoUploads={hasPrivateGalleryAccess && (cloudRole === 'owner' || cloudRole === 'copilota')
+        ? () => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT)) : undefined}
       onUploadPhoto={hasPrivateGalleryAccess ? handleUploadPhoto : undefined}
       onDeletePhoto={hasPrivateGalleryAccess ? handleDeletePhoto : undefined}
       onEditSharedCardCaption={hasPrivateGalleryAccess ? async (update, caption) => {

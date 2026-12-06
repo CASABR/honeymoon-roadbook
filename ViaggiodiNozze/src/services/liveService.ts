@@ -225,7 +225,8 @@ export async function ensureStablePhotoVisible(tripId: string, url: string, post
   };
   if (await visible()) return;
   try { await confirmLivePhotoPublication(tripId, url, postId); }
-  catch (error) { if (!await visible()) throw error; }
+  catch (error) { if (!await visible()) throw error; return; }
+  if (!await visible()) throw new Error('Foto in attesa di conferma. Riprova tra poco.');
 }
 
 export interface SharedCardPublication { id: string; deleted: boolean; photoUrl: string; legacy?: boolean; nextId?: string }
