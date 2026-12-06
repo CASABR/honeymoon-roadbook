@@ -38,14 +38,15 @@ import { recordUserAccess, recordUserActivity } from './services/userAccessServi
 import { blocksMainNavigationSwipe, getAdjacentMainSection } from './utils/mainNavigation';
 import { decodeRoadbookDraft, mayOpenRoadbookDraft, ROADBOOK_DRAFT_PREFIX } from './utils/roadbookDraftHandoff';
 
-const LiveView = lazyWithRetry(() => import('./views/altro/LiveView'), 'LiveView');
+const ExternalLiveEntry = lazyWithRetry(() => import('./views/altro/ExternalLiveEntry'), 'ExternalLiveEntry');
 const AdminDashboardView = lazyWithRetry(() => import('./views/altro/AdminDashboardView'), 'AdminDashboardView');
 import { InstallPWA } from './components/InstallPWA';
 import DesktopNavigation, { type DesktopNavSection } from './components/common/DesktopNavigation';
 import { readViewMode, resolveViewMode, type ViewMode } from './utils/viewMode';
 import AppInfoModal, { AppInfoButton } from './components/common/AppInfo';
 
-import { isExternalLiveLocation } from './utils/externalLiveLocation';
+import { isAdminLocation, isExternalLiveLocation } from './utils/externalLiveLocation';
+import StartupStatus from './components/common/StartupStatus';
 
 const PrenotazioniWorkspaceView = lazyWithRetry(() => import('./views/desktop/PrenotazioniWorkspaceView'), 'PrenotazioniWorkspaceView');
 const AltroView = lazyWithRetry(() => import('./views/AltroView'), 'AltroView');
@@ -102,28 +103,11 @@ export default function App() {
   const [isExternalLive] = useState(() => typeof window !== 'undefined' && isExternalLiveLocation(window.location));
 
   // Rileva accesso diretto alla console Admin via URL dedicato autonomo (?admin=1 o #admin) o evento interno
-  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const urlParams = new URLSearchParams(window.location.search);
-    return (
-      urlParams.get('admin') === '1' ||
-      urlParams.get('admin') === 'true' ||
-      urlParams.get('view') === 'admin' ||
-      (window.location.hash || '').toLowerCase().includes('admin')
-    );
-  });
+  const [isAdminRoute, setIsAdminRoute] = useState(() =>
+    typeof window !== 'undefined' && isAdminLocation(window.location));
 
   useEffect(() => {
-    const checkAdmin = () => {
-      const urlParams = new URLSearchParams(window.location.search);
-      const isAdm = (
-        urlParams.get('admin') === '1' ||
-        urlParams.get('admin') === 'true' ||
-        urlParams.get('view') === 'admin' ||
-        (window.location.hash || '').toLowerCase().includes('admin')
-      );
-      setIsAdminRoute(isAdm);
-    };
+    const checkAdmin = () => setIsAdminRoute(isAdminLocation(window.location));
     window.addEventListener('popstate', checkAdmin);
     window.addEventListener('hashchange', checkAdmin);
     window.addEventListener('open_admin_console', () => setIsAdminRoute(true));
@@ -915,32 +899,9 @@ export default function App() {
   if (isExternalLive) {
     const activeTripId = tripConfig?.id || externalTripId || '';
     return (
-      <div className="app-safe-shell min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col items-center selection:bg-rose-500 selection:text-white font-sans antialiased live-guest-shell">
-        <div aria-hidden="true" className="live-guest-safe-mask" />
-        <header className="app-mobile-header live-guest-brand relative w-full pb-2">
-          <div className="w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex items-center justify-between lg:px-4">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-              <p className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-                Hounigo • Live
-              </p>
-            </div>
-          </div>
-        </header>
-
-        <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-10">
-          <Suspense fallback={
-            <div className="flex flex-col h-64 items-center justify-center rounded-3xl border border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/60 animate-pulse">
-              <div className="flex flex-col items-center gap-2">
-                <div className="w-8 h-8 border-3 border-rose-500 border-t-transparent rounded-full animate-spin" />
-                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Caricamento Live Feed...</span>
-              </div>
-            </div>
-          }>
-            <LiveView isStandaloneExternal={true} tripId={activeTripId} />
-          </Suspense>
-        </main>
-      </div>
+      <Suspense fallback={<StartupStatus label="Apertura LIVE…" />}>
+        <ExternalLiveEntry tripId={activeTripId} />
+      </Suspense>
     );
   }
 
