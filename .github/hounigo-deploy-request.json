@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "289628a96ca4760368b774e990ae897c92fa779f",
+  "ref": "a16e58f3f5eb18ef685595eb0e4d0940c768e53b",
   "confirm": "CONFERMA",
-  "requestId": "compact-accommodation-289628a9-20261206",
+  "requestId": "activity-live-composer-a16e58f3-20261206",
   "requestedBy": "CASABR",
-  "note": "PR #65 CI 47584168365 passed including native IndexedDB revision guards and accommodation retention. User authorized publication."
+  "note": "PR #66 GitHub CI and isolated browser photo selection, removal, caption and cancellation checks passed. User authorized publication."
 }
