@@ -127,6 +127,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_daily_paid_timeline.cjs --browser
 
+      - name: Test - Categorie delle spese manuali dall’itinerario
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_quick_manual_expense.cjs --browser
+
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs

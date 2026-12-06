@@ -13,6 +13,8 @@ import { prepareDuplicateItem } from '../utils/cardDuplication';
 import { isPhotoSpotActivity, legacyPhotoSpotToTappa } from '../utils/activityType';
 import { findPossibleTimelineDuplicates } from '../utils/timelineDuplicateReview';
 import Modal from '../components/common/Modal';
+import ExpenseCategoryChip from '../components/budget/ExpenseCategoryChip';
+import { manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../utils/manualExpenseCategory';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import AttivitaForm from '../components/forms/AttivitaForm';
 import TrasportoForm from '../components/forms/TrasportoForm';
@@ -296,6 +298,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   // Quick-expense modal (rapido da OggiView)
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
   const [quickExpenseTitle, setQuickExpenseTitle] = useState('');
+  const [quickExpenseCategoryChoice, setQuickExpenseCategoryChoice] = useState<ManualExpenseCategory | null>(null);
+  const quickExpenseCategory = resolveManualExpenseCategory(quickExpenseTitle, quickExpenseCategoryChoice);
   const [quickExpenseAmount, setQuickExpenseAmount] = useState('');
   const [quickExpenseDate, setQuickExpenseDate] = useState('');
   const [quickExpenseCurrency, setQuickExpenseCurrency] = useState<'EUR'|'NZD'|'AUD'|'PHP'>('EUR');
@@ -318,12 +322,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         id,
         title: quickExpenseTitle.trim(),
         amount: parseFloat(quickEur.toFixed(2)),
-        category: 'altro',
+        ...manualExpenseCategoryFields(quickExpenseCategory),
         status: 'saldato',
         date: quickExpenseDate,
         notes: quickExpenseCurrency !== 'EUR' ? `${quickAmountNum} ${quickExpenseCurrency}` : undefined
       });
       setQuickExpenseTitle('');
+      setQuickExpenseCategoryChoice(null);
       setQuickExpenseAmount('');
       setQuickExpenseDate('');
       setQuickExpenseCurrency('EUR');
@@ -3273,8 +3278,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Descrizione *</label>
+            <label htmlFor="quick-expense-title" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Descrizione *</label>
             <input
+              id="quick-expense-title"
               type="text"
               autoFocus
               value={quickExpenseTitle}
@@ -3285,7 +3291,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Importo *</label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor="quick-expense-amount" className="text-xs font-bold text-slate-700 dark:text-slate-300">Importo *</label>
+              <ExpenseCategoryChip value={quickExpenseCategory} onChange={setQuickExpenseCategoryChoice} disabled={quickExpenseSaving} />
+            </div>
             <div className="flex gap-2">
               <select
                 value={quickExpenseCurrency}
@@ -3298,6 +3307,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <option value="PHP">🇵🇭 PHP</option>
               </select>
               <input
+                id="quick-expense-amount"
                 type="number"
                 inputMode="decimal"
                 step="0.01"

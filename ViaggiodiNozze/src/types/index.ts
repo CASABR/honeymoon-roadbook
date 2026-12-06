@@ -415,6 +415,7 @@ export interface Spesa {
   title: string;
   amount: number;       // importo in Euro (€)
   category: CategoriaSpesa;
+  subcategory?: 'carburante';
   status: StatoSpesa;
   date: string;         // YYYY-MM-DD
   notes?: string;

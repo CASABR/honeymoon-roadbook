@@ -125,7 +125,7 @@ async function run() {
     const legacySpot={...common,id:'legacy-test-spot',title:'Punto foto storico sintetico',sottocategoria:'Sosta fotografica',category:'natura',status:'gratuito',cost:'Gratuito',time:'16:30',location:'Piazza sintetica',notes:'Nota dello Spot storico',attachments:[attachment],linkedDocumentId:'synthetic-linked-photo-document',lightWindow:'tramonto',photoSubject:'Inquadratura storica'};
     const freeWalk={...common,id:'test-walk',title:'Sentiero sintetico',sottocategoria:'Trekking',category:'natura',status:'gratuito',cost:'Gratuito',time:'17:35',location:'Sentiero sintetico'};
     const standaloneSpese=[
-      {id:'dated-fuel-expense',title:'Rifornimento pagato test',amount:12.02,status:'saldato',category:'trasporti',date:'2026-12-03'},
+      {id:'dated-fuel-expense',title:'Rifornimento pagato test',amount:12.02,status:'saldato',category:'trasporti',subcategory:'carburante',date:'2026-12-03'},
       {id:'dated-grocery-expense',title:'Spesa di ieri test',amount:30,status:'saldato',category:'shopping',date:'2026-12-02'},
       {id:'unpaid-test-expense',title:'Spesa non pagata test',amount:90,status:'da_saldare',category:'altro',date:'2026-12-03'}
     ];
@@ -453,6 +453,35 @@ async function run() {
     await page.getByTestId('budget-summary').waitFor();
     assert.equal(await paidByDay.count(),0);
     console.log('PASS Budget per giorno: pagato cumulato, prenotazioni senza data separate, riepilogo intatto');
+
+    const manualFuel=page.locator('[data-expense-id="dated-fuel-expense"]');
+    const shoppingFuel=page.locator('[data-expense-id="test-fuel"]');
+    await manualFuel.waitFor();
+    assert.equal(await manualFuel.count(),1,'manual fuel is counted just once');
+    assert.equal(await manualFuel.getAttribute('data-expense-category'),'trasporti');
+    assert.equal(await manualFuel.getAttribute('data-expense-source'),'manual');
+    assert.match(await manualFuel.innerText(),/Carburante/);
+    assert.equal(await shoppingFuel.getAttribute('data-expense-category'),'trasporti');
+    assert.equal(await shoppingFuel.getAttribute('data-expense-source'),'shopping');
+    const cardFuelBefore=await readCardFromDb(page,DB_NAME,'shopping',fuel.id);
+    await manualFuel.getByRole('heading').click();
+    const editChoice=manualFuel.getByRole('combobox',{name:'Categoria spesa'});
+    assert.equal(await editChoice.inputValue(),'carburante');
+    await editChoice.selectOption('shopping');
+    await manualFuel.getByRole('button',{name:'Salva',exact:true}).click();
+    await page.locator('[data-expense-id="dated-fuel-expense"][data-expense-category="shopping"]').waitFor();
+    const editedManual=await readCardFromDb(page,DB_NAME,'spese','dated-fuel-expense');
+    assert.equal(editedManual.category,'shopping');
+    assert.equal(editedManual.subcategory,undefined);
+    assert.equal(editedManual.date,'2026-12-03');
+    assert.equal(editedManual.amount,12.02);
+    assert.equal(await readCardFromDb(page,DB_NAME,'trasporti','dated-fuel-expense'),undefined);
+    page.once('dialog', dialogue => dialogue.accept());
+    await manualFuel.getByRole('button',{name:'Elimina Spesa'}).click();
+    await manualFuel.waitFor({state:'hidden'});
+    assert.equal(await readCardFromDb(page,DB_NAME,'spese','dated-fuel-expense'),undefined);
+    assert.deepEqual(await readCardFromDb(page,DB_NAME,'shopping',fuel.id),cardFuelBefore);
+    console.log('PASS spese manuali: Trasporti/Carburante, ricategorizzazione ed eliminazione nella sola origine corretta');
   }finally{if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});
