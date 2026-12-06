@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Suspense, type TouchEvent as ReactTouchEvent } from 'react';
+import { useState, useEffect, useRef, Suspense, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import type { SectionTab, CategoriaTab } from './types';
 import NavBar from './components/NavBar';
 import CategorieBar from './components/CategorieBar';
@@ -9,7 +9,6 @@ import RistorantiView from './views/altro/RistorantiView';
 import AlloggiView from './views/AlloggiView';
 import TrasportiView from './views/TrasportiView';
 import ShoppingView from './views/altro/ShoppingView';
-import AltroView from './views/AltroView';
 import SettingsMenu from './components/common/SettingsMenu';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import RouteErrorBoundary from './components/common/RouteErrorBoundary';
@@ -22,7 +21,6 @@ import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
 import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
-import OnboardingView from './views/OnboardingView';
 import { getTripConfig, saveTripConfig, normalizeTripConfig, type TripConfig } from './utils/tripConfig';
 import { getPersistedSession, registerDeviceOnFirestore } from './utils/deviceSession';
 import { withTimeout } from './utils/withTimeout';
@@ -42,14 +40,33 @@ import { decodeRoadbookDraft, mayOpenRoadbookDraft, ROADBOOK_DRAFT_PREFIX } from
 
 const LiveView = lazyWithRetry(() => import('./views/altro/LiveView'), 'LiveView');
 const AdminDashboardView = lazyWithRetry(() => import('./views/altro/AdminDashboardView'), 'AdminDashboardView');
-import WalkthroughModal from './components/modals/WalkthroughModal';
-import SmartInsertModal from './components/modals/SmartInsertModal';
-import GlobalSearchModal from './components/modals/GlobalSearchModal';
 import { InstallPWA } from './components/InstallPWA';
 import DesktopNavigation, { type DesktopNavSection } from './components/common/DesktopNavigation';
 import { readViewMode, resolveViewMode, type ViewMode } from './utils/viewMode';
-import PrenotazioniWorkspaceView from './views/desktop/PrenotazioniWorkspaceView';
 import AppInfoModal, { AppInfoButton } from './components/common/AppInfo';
+
+import { isExternalLiveLocation } from './utils/externalLiveLocation';
+
+const PrenotazioniWorkspaceView = lazyWithRetry(() => import('./views/desktop/PrenotazioniWorkspaceView'), 'PrenotazioniWorkspaceView');
+const AltroView = lazyWithRetry(() => import('./views/AltroView'), 'AltroView');
+const OnboardingView = lazyWithRetry(() => import('./views/OnboardingView'), 'OnboardingView');
+const WalkthroughModal = lazyWithRetry(() => import('./components/modals/WalkthroughModal'), 'WalkthroughModal');
+const SmartInsertModal = lazyWithRetry(() => import('./components/modals/SmartInsertModal'), 'SmartInsertModal');
+const GlobalSearchModal = lazyWithRetry(() => import('./components/modals/GlobalSearchModal'), 'GlobalSearchModal');
+
+function DeferredAppSection({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <RouteErrorBoundary fallbackTitle={`Impossibile caricare: ${label}`}>
+      <Suspense fallback={
+        <p role="status" className="mx-auto my-2 max-w-sm rounded-xl bg-slate-50 p-3 text-center text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          Caricamento {label}…
+        </p>
+      }>
+        {children}
+      </Suspense>
+    </RouteErrorBoundary>
+  );
+}
 
 /**
  * Config iniziale sincrona: localStorage, solo se il dispositivo è autenticato per un viaggio
@@ -82,16 +99,7 @@ export default function App() {
     return ()=>{window.removeEventListener(LIVE_FORM_PUBLISHED_EVENT,show);window.clearTimeout(timer);};
   },[]);
   // Rileva se il visitatore ha aperto il link condiviso esterno (es. ?live=1 oppure #live)
-  const [isExternalLive] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const urlParams = new URLSearchParams(window.location.search);
-    return (
-      urlParams.get('live') === '1' ||
-      urlParams.get('live') === 'true' ||
-      urlParams.get('view') === 'live' ||
-      (window.location.hash || '').toLowerCase().includes('live')
-    );
-  });
+  const [isExternalLive] = useState(() => typeof window !== 'undefined' && isExternalLiveLocation(window.location));
 
   // Rileva accesso diretto alla console Admin via URL dedicato autonomo (?admin=1 o #admin) o evento interno
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => {
@@ -892,13 +900,15 @@ export default function App() {
   // Se l'utente non è ancora autenticato e non siamo in vista ospite Live esterna
   if (!isAuthenticated && !(isExternalLive && externalTripId)) {
     return (
-      <OnboardingView
-        onComplete={(newCfg) => {
-          setIsAuthenticated(true);
-          const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
-          setTripConfig(finalCfg);
-        }}
-      />
+      <DeferredAppSection label="configurazione">
+        <OnboardingView
+          onComplete={(newCfg) => {
+            setIsAuthenticated(true);
+            const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
+            setTripConfig(finalCfg);
+          }}
+        />
+      </DeferredAppSection>
     );
   }
 
@@ -1074,13 +1084,15 @@ export default function App() {
           {/* Sezione Desktop Esclusiva Hub Prenotazioni (disponibile solo in modalità desktop piena) */}
           {!isCompactShell && desktopSection === 'prenotazioni' ? (
             <div className="hidden md:block">
-              <PrenotazioniWorkspaceView
-                onOpenSmartInsert={() => {
-                  setSmartInsertMode('manual');
-                  setIsSmartInsertOpen(true);
-                }}
-                onNavigateToTab={(tab, cat) => handleTabChange(tab as SectionTab, cat as CategoriaTab)}
-              />
+              <DeferredAppSection label="prenotazioni">
+                <PrenotazioniWorkspaceView
+                  onOpenSmartInsert={() => {
+                    setSmartInsertMode('manual');
+                    setIsSmartInsertOpen(true);
+                  }}
+                  onNavigateToTab={(tab, cat) => handleTabChange(tab as SectionTab, cat as CategoriaTab)}
+                />
+              </DeferredAppSection>
             </div>
           ) : null}
 
@@ -1129,7 +1141,7 @@ export default function App() {
               </>
             )}
 
-            {activeTab === 'altro' && <AltroView initialSubView={altroSubView} livePushOpenCount={livePushOpenCount} />}
+            {activeTab === 'altro' && <DeferredAppSection label="menu"><AltroView initialSubView={altroSubView} livePushOpenCount={livePushOpenCount} /></DeferredAppSection>}
           </div>
         </main>
       </div>
@@ -1162,22 +1174,34 @@ export default function App() {
       </div>
 
       {/* Onboarding / Guida */}
-      <WalkthroughModal isOpen={isWalkthroughOpen} onClose={handleCloseWalkthrough} />
+      {isWalkthroughOpen && (
+        <DeferredAppSection label="guida">
+          <WalkthroughModal isOpen={isWalkthroughOpen} onClose={handleCloseWalkthrough} />
+        </DeferredAppSection>
+      )}
 
       {/* Inserimento Smart AI */}
-      <SmartInsertModal
-        isOpen={isSmartInsertOpen}
-        onClose={() => { setIsSmartInsertOpen(false); setRoadbookDraftText(''); }}
-        mode={smartInsertMode}
-        initialDraftText={roadbookDraftText}
-      />
+      {isSmartInsertOpen && (
+        <DeferredAppSection label="inserimento">
+          <SmartInsertModal
+            isOpen={isSmartInsertOpen}
+            onClose={() => { setIsSmartInsertOpen(false); setRoadbookDraftText(''); }}
+            mode={smartInsertMode}
+            initialDraftText={roadbookDraftText}
+          />
+        </DeferredAppSection>
+      )}
 
       {/* Ricerca Globale */}
-      <GlobalSearchModal
-        isOpen={isGlobalSearchOpen}
-        onClose={() => setIsGlobalSearchOpen(false)}
-        onNavigate={(tab, cat, subView) => handleTabChange(tab, cat, subView)}
-      />
+      {isGlobalSearchOpen && (
+        <DeferredAppSection label="ricerca">
+          <GlobalSearchModal
+            isOpen={isGlobalSearchOpen}
+            onClose={() => setIsGlobalSearchOpen(false)}
+            onNavigate={(tab, cat, subView) => handleTabChange(tab, cat, subView)}
+          />
+        </DeferredAppSection>
+      )}
 
       {/* PWA Update Toast */}
       <UpdateToast />

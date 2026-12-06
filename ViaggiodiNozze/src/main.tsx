@@ -6,6 +6,7 @@ import "./index.css";
 import ErrorBoundary from "./components/ErrorBoundary";
 import LocalIdentityDiagnostics from "./components/dev/LocalIdentityDiagnostics";
 import HounigoAppSplash from "./components/common/HounigoAppSplash";
+import { isExternalLiveLocation } from "./utils/externalLiveLocation";
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "");
 const localDiagnostics = new URLSearchParams(window.location.search).get('identityDiagnostics') === '1'
@@ -22,7 +23,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <ErrorBoundary>
       {localDiagnostics ? <LocalIdentityDiagnostics /> : (
         <>
-          <HounigoAppSplash />
+          {!isExternalLiveLocation(window.location) && <HounigoAppSplash />}
           <BrowserRouter basename={basename}><App /></BrowserRouter>
         </>
       )}
