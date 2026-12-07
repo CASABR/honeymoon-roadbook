@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "548a4ea66b83d88f81ed2586572f2a0c7e43e29e",
+  "ref": "971d6914f7b5be79cdfaaaa691caaf7055207c23",
   "confirm": "CONFERMA",
-  "requestId": "diary-first-photo-20261207-548a4ea6",
+  "requestId": "pwa-startup-recovery-20261207-971d6914",
   "requestedBy": "CASABR",
-  "note": "PR 92; CI 47721490200 passed; actual high priority on simulated iPhone and original full-screen URL verified. Approved by Nunzio."
+  "note": "PR 93; CI 47723009971 passed; one automatic recovery on simulated iPhone and no storage reset verified. Approved by Nunzio."
 }
