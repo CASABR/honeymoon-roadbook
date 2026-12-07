@@ -1,6 +1,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { recoverGuestModuleFailure } from '../utils/guestModuleRecovery';
+import StartupReady from './common/StartupReady';
 
 interface Props {
   children: ReactNode;
@@ -34,6 +35,7 @@ export default class ErrorBoundary extends Component<Props, State> {
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 text-slate-900">
+          <StartupReady />
           <div className="max-w-md w-full bg-white rounded-3xl p-8 shadow-xl border border-rose-100 text-center space-y-4">
             <div className="w-16 h-16 mx-auto bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center text-3xl mb-2">
               ⚠️

@@ -4,6 +4,7 @@ import './index.css';
 import ErrorBoundary from './components/ErrorBoundary';
 import HounigoAppSplash from './components/common/HounigoAppSplash';
 import StartupStatus from './components/common/StartupStatus';
+import StartupReady from './components/common/StartupReady';
 import { getFastGuestTripId, isExternalLiveLocation } from './utils/externalLiveLocation';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
@@ -27,6 +28,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <ErrorBoundary>
       {localDiagnostics ? (
         <Suspense fallback={<StartupStatus label="Apertura diagnostica…" />}>
+          <StartupReady />
           <LocalIdentityDiagnostics />
         </Suspense>
       ) : guestTripId ? (

@@ -1,8 +1,10 @@
 import LiveView from './LiveView';
+import StartupReady from '../../components/common/StartupReady';
 
 export default function ExternalLiveEntry({ tripId }: { tripId: string }) {
   return (
     <div className="app-safe-shell min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col items-center selection:bg-rose-500 selection:text-white font-sans antialiased live-guest-shell">
+      <StartupReady />
       <div aria-hidden="true" className="live-guest-safe-mask" />
       <header className="app-mobile-header live-guest-brand relative w-full pb-2">
         <div className="w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex items-center justify-between lg:px-4">
