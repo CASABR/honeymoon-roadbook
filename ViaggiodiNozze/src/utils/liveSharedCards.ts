@@ -44,6 +44,12 @@ export function legacyLivePhotoCaption(title?: string): string {
   const clean = (title || '').trim();
   return clean && !DEFAULT_PHOTO_TITLES.has(clean) ? clean : '';
 }
+/** Link only already-public, uncaptioned gallery photos; never consume a diary post or private draft. */
+export function canAttachExistingLivePhoto(update: Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'|'publicSchemaVersion'> & {deleted?: boolean}): boolean {
+  return update.publicSchemaVersion === 2 && update.deleted !== true &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(update.id) && Boolean(update.photoUrl?.startsWith('https://')) &&
+    !update.text?.trim() && DEFAULT_PHOTO_TITLES.has(update.title);
+}
 export function diaryPhotoCaption(update: Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'>): string {
   if (!update.photoUrl?.trim() || isSharedItineraryCard(update) || sharedCardPhotoParent(update.text)) return '';
   return explicitLivePhotoCaption(update.text) || (/^photo_[a-f0-9]{64}$/.test(update.id) && !update.text?.trim() ? legacyLivePhotoCaption(update.title) : '');

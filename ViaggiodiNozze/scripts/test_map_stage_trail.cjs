@@ -98,7 +98,15 @@ async function run() {
     browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
     for (const reducedMotion of ['no-preference','reduce']) {
       const context = await browser.newContext({...devices['iPhone 15'],reducedMotion,serviceWorkers:'block'});
-      await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      const tileZoomLevels = new Set();
+      await context.route('**/*', route => {
+        const url = new URL(route.request().url());
+        if (url.hostname.endsWith('.tile.openstreetmap.org')) {
+          tileZoomLevels.add(url.pathname.split('/')[1]);
+          return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZcAAAAASUVORK5CYII=', 'base64') });
+        }
+        return url.origin === origin ? route.continue() : route.abort();
+      });
       await context.addInitScript(({tripId,date})=>{
         sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
         sessionStorage.setItem('houni_dev_simulated_role','owner');
@@ -113,6 +121,8 @@ async function run() {
         localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
       },{tripId,date});
       const page = await context.newPage();
+      const pageErrors = [];
+      page.on('pageerror', error => { pageErrors.push(error.message); });
       await page.goto(origin+'/manifest.webmanifest',{waitUntil:'domcontentloaded'});
       await seedIndexedDB(page,'ViaggiodiNozzeDB_'+encodeURIComponent(tripId),fixtures);
       await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
@@ -121,6 +131,8 @@ async function run() {
       await page.getByRole('heading',{name:'Mappa Interattiva'}).waitFor();
       const stage = name => page.locator('button').filter({hasText:name});
       await stage('Sentiero sintetico').waitFor();
+      await page.locator('.leaflet-tile-loaded').first().waitFor();
+      assert.equal(tileZoomLevels.size, 1, 'Initial map needs just one zoom level of tile images');
       const line = page.locator('.hounigo-stage-trail-guide');
       const reveal = page.locator('.hounigo-stage-trail-ink');
       assert.equal(await line.count(),0,'no trail from default selection');
@@ -148,6 +160,12 @@ async function run() {
       await page.locator('.leaflet-custom-poi-marker[title="Sentiero sintetico"]').click();
       await line.waitFor();
       await page.locator('.leaflet-popup').getByRole('heading',{name:'Sentiero sintetico'}).waitFor();
+      await nav.getByRole('button',{name:'Viaggio',exact:true}).click();
+      await page.locator('.leaflet-container').waitFor({state:'detached'});
+      await page.waitForTimeout(330); // catch delayed zoom cleanup on a detached map
+      await nav.getByRole('button',{name:'Mappa',exact:true}).click();
+      await stage('Sentiero sintetico').waitFor();
+      assert.deepEqual(pageErrors, [], 'No asynchronous map error when leaving and reopening');
       await context.close();
     }
     console.log('PASS: selected stops only, accurate same-day fallback, fit on iPhone, and reduced motion.');

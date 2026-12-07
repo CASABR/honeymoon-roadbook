@@ -2341,6 +2341,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         setLiveUpdates(prev => prev.map(item => item.id === update.id ? { ...item, text } : item));
       } : undefined}
       onAttachSharedCardPhoto={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? (update, file) => stagePhotoUpload(file, undefined, update) : undefined}
+      onAttachExistingLivePhoto={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? async (update, photo) => {
+        if (!activeTripId || !photo.photoUrl) throw new Error('Foto o viaggio non disponibili.');
+        const text = await liveService.attachExistingLivePhoto(activeTripId, update.id, photo.id, photo.photoUrl);
+        if (reactionTripRef.current !== activeTripId) throw new Error('Viaggio cambiato.');
+        setLiveUpdates(prev => prev.map(item => item.id === photo.id ? {...item,text} : item));
+        return text;
+      } : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
       guestMessages={guestMessages}
       onSendGuestMessage={async (authorName, message, replyTo) => {

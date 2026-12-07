@@ -20,6 +20,9 @@ import '../src/index.css';
 const noop = () => {};
 const image = id => location.origin + '/synthetic-diary-image/' + id + '.png';
 const now = Date.now();
+const organizer = location.search.includes('organizer');
+window.photoLinkRequests=[];
+
 const reactionCalls = [];
 window.reactionCalls = reactionCalls;
 const updates = [
@@ -27,20 +30,24 @@ const updates = [
   {id:'card',title:'Tappa con allegati',text:"Card condivisa dall'itinerario",timestamp:now-1000},
   {id:'photo-a',title:'Allegato A',text:'Foto collegata alla card: card',photoUrl:image('allegato-a'),timestamp:now-1100},
   {id:'photo-b',title:'Allegato B',text:'Foto collegata alla card: card',photoUrl:image('allegato-b'),timestamp:now-1200},
+  ...(organizer ? [{id:'existing',title:'Foto dalla tappa',text:'',photoUrl:'https://demo-photo.invalid/wellington.png',timestamp:now-1250,publicSchemaVersion:2},
+    {id:'private',title:'Foto dalla tappa',text:'',photoUrl:'https://demo-photo.invalid/private.png',timestamp:now-1300}] : []),
   {id:'single',title:'Foto autonoma',text:'Didascalia foto: Prova autonoma',photoUrl:image('autonoma'),timestamp:now-2000},
 ];
 createRoot(document.getElementById('root')!).render(
   <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center">
     <main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">
-      <LiveEditorialExperience isExternal activeTripId="qa-diary-photo" location={null} realLocation={null}
+      <LiveEditorialExperience isExternal={!organizer} activeTripId="qa-diary-photo" location={null} realLocation={null}
         remoteGpsLocation={null} lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map"
         tileGrid={{tiles:[],pixelOffset:{x:0,y:0}}} tileLoadFailed={false}
         onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Ospite" nowMs={now}
-        statusMessage="" statusTimestamp={0} statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus=""
+        statusMessage="" statusTimestamp={0} statusUpdatedAt="" canPublish={organizer} isEditingStatus={false} tempStatus=""
         onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop}
         onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
         updates={updates} reactions={{}} onReaction={(...args)=>{reactionCalls.push(args);}} onShare={noop} copiedLink={false} online
-        isOwner={false} isGpsHolder={false} guestMessages={[]} />
+        isOwner={organizer} isGpsHolder={false} guestMessages={[]}
+        onAttachSharedCardPhoto={async()=>{}}
+        onAttachExistingLivePhoto={async (parent,photo)=>{window.photoLinkRequests.push([parent.id,photo.id,photo.photoUrl]);return 'Foto collegata alla card: '+parent.id}} />
     </main>
   </div>
 );
@@ -56,6 +63,7 @@ createRoot(document.getElementById('root')!).render(
     const requested = [];
     await context.route('**/*',async route=>{
       const url = new URL(route.request().url());
+      if (url.hostname === 'demo-photo.invalid') return route.fulfill({contentType:'image/png',body:pixel});
       if (url.origin !== origin) return route.abort();
       if (!url.pathname.startsWith('/synthetic-diary-image/')) return route.continue();
       requested.push(url.pathname);
@@ -121,6 +129,20 @@ createRoot(document.getElementById('root')!).render(
     await diary.locator('img[src$="/autonoma.png"][fetchpriority="high"]').waitFor();
     assert.equal(await diary.locator('img[src$="/allegato-a.png"]').getAttribute('loading'),'lazy');
     assert.equal(await diary.locator('img[fetchpriority="high"]').count(),1);
+    assert.equal(await diary.getByRole('button',{name:'Scegli una foto già nel LIVE'}).count(),0);
+    const organizer = await context.newPage();
+    await organizer.goto(origin+'/'+path.basename(dir)+'/?organizer');
+    await organizer.getByTestId('live-tab-diario').click();
+    const card = organizer.getByTestId('live-section-diary').getByText('Tappa con allegati',{exact:true}).first();
+    await card.waitFor();
+    await organizer.getByRole('button',{name:'Scegli una foto già nel LIVE'}).first().click();
+    const selector = organizer.getByRole('button',{name:/^Foto [0-9]+,/});
+    assert.equal(await selector.count(),1,'Only public uncaptioned entries are selectable');
+    await selector.first().click();
+    await organizer.getByRole('button',{name:'Collega al Diario',exact:true}).click();
+    await organizer.locator('img[src="https://demo-photo.invalid/wellington.png"]').waitFor();
+    assert.deepEqual(await organizer.evaluate(()=>window.photoLinkRequests),[['card','existing','https://demo-photo.invalid/wellington.png']]);
+    assert.equal(await organizer.locator('img[src="https://demo-photo.invalid/private.png"]').count(),0);
     await context.close();
     console.log('PASS: no photo traffic on Map, one high priority diary image including shared-card attachments, order change and unchanged full-size URL.');
   }finally{
