@@ -591,6 +591,24 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const start = (currentDiaryPage - 1) * diaryPageSize;
     return diaryUpdates.slice(start, start + diaryPageSize);
   }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
+  // The actual first image on the current diary page may be attached to a
+  // shared card. Do not warm any diary images while the map is open.
+  const diaryPageMedia = useMemo(() => {
+    const attachments = new Map<string, LiveUpdate[]>();
+    let first: { entryId: string; attachmentId?: string } | undefined;
+    if (activeTab === 'diario') {
+      for (const entry of paginatedUpdates) {
+        if (entry.kind !== 'update') continue;
+        const update = entry.update;
+        const photos = isExplicitSharedCard(update) ? sharedCardPhotos(archivedMedia, update.id) : [];
+        if (photos.length) attachments.set(update.id, photos);
+        if (!first && update.photoUrl?.trim()) first = { entryId: update.id };
+        else if (!first && photos.length) first = { entryId: update.id, attachmentId: photos[0].id };
+      }
+    }
+    return { attachments, first };
+  }, [activeTab, paginatedUpdates, archivedMedia]);
+
   useEffect(() => { setDiaryPage(page => Math.min(page, totalDiaryPages)); }, [totalDiaryPages]);
   useEffect(() => { setDiaryPage(1); }, [props.activeTripId, props.diaryIncludesUnreviewed]);
   useEffect(() => {
@@ -944,7 +962,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   );
 
   const renderUpdateCard = (update: LiveUpdate) => {
-    const cardPhotos = isExplicitSharedCard(update) ? sharedCardPhotos(archivedMedia, update.id) : [];
+    const cardPhotos = diaryPageMedia.attachments.get(update.id) ?? [];
+    const imagePriority = (attachmentId?: string) =>
+      diaryPageMedia.first?.entryId === update.id && diaryPageMedia.first.attachmentId === attachmentId
+        ? { loading: 'eager', fetchPriority: 'high' } as const
+        : { loading: 'lazy', fetchPriority: 'low' } as const;
     const openArchivePhoto = (photo: LiveUpdate) => {
       const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
       if (index >= 0) setActiveLightboxIndex(index);
@@ -997,7 +1019,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <LivePhotoImage src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" loading="lazy" decoding="async" />
+          <LivePhotoImage src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" {...imagePriority()} decoding="async" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -1006,7 +1028,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="mt-2 grid grid-cols-2 gap-2">
               {cardPhotos.slice(0, 3).map(photo => (
                 <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => openArchivePhoto(photo)}>
-                  <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} loading="lazy" decoding="async" className="h-24 w-full object-cover sm:h-36" />
+                  <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} {...imagePriority(photo.id)} decoding="async" className="h-24 w-full object-cover sm:h-36" />
                 </button>
               ))}
               {cardPhotos.length > 3 && <button type="button" onClick={() => openArchivePhoto(cardPhotos[3])}

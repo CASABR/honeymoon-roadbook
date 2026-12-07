@@ -151,6 +151,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs
 
+      - name: Test - Priorità della prima foto del Diario su iPhone
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_diary_first_photo.cjs
+
       - name: Test - Paginazione storica del Diario LIVE
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_diary_history.cjs
