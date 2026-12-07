@@ -167,11 +167,18 @@ async function run() {
         const directions = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'}).getByRole('link',{name:/Indicazioni/i});
         const card = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'});
         assert.ok(await directions.count() || await card.getByText('Indicazioni',{exact:true}).count(),'Directions stay on the original card');
-        assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-programma').compareDocumentPosition(document.getElementById('oggi-calendario')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
-        await page.getByRole('button',{name:'Scegli giorno',exact:true}).click();
-        await page.locator('#oggi-calendario button[aria-current="date"]').evaluate(el=>{
-          if (el !== document.activeElement) throw new Error('Calendar shortcut did not focus the selected date');
-        });
+        const calendar = page.getByRole('region',{name:'Giorni del viaggio'});
+        assert.equal(await calendar.count(),1);
+        assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-calendario').compareDocumentPosition(document.getElementById('oggi-programma')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
+        assert.equal(await page.getByRole('button',{name:'Scegli giorno',exact:true}).count(),0,'Calendar is visible, not behind a shortcut');
+        assert.equal(await calendar.getByRole('button',{name:'Note Copilota di giornata'}).isVisible(),true);
+        const beforeSelecting = await page.evaluate(()=>window.scrollY);
+        await calendar.locator('button').filter({hasText:/07/}).click();
+        await stage(page,'Tappa di domani sintetica').waitFor();
+        assert.equal(await calendar.locator('[aria-current="date"]').innerText().then(s=>s.includes('07')),true);
+        assert.equal(await page.evaluate(()=>window.scrollY),beforeSelecting,'Choosing a day does not jump down to the itinerary');
+        await page.getByRole('button',{name:/Torna a Oggi/}).click();
+        await stage(page,'Prima tappa sintetica').waitFor();
         await page.getByLabel('Scegli data dal calendario').fill(tomorrow);
         await stage(page,'Tappa di domani sintetica').waitFor();
         await page.getByRole('button',{name:/Torna a Oggi/}).click();
