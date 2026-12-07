@@ -12,7 +12,7 @@ import { sharedCardText, sharedCardPhotoText, sharedItineraryPostId, MAX_SHARED_
 const MAX_SELECTED_PHOTOS = 10;
 const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified, file.type]);
 
-export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, onConfirmForm, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void; onConfirmForm?: () => boolean }) {
+export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, onConfirmForm, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void; onConfirmForm?: () => string | null }) {
   const { canEdit } = useDeviceRole();
   const [open, setOpen] = useState(false);
   const confirmedRef = useRef(false);
@@ -144,10 +144,11 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
     if(!ready||!auth.currentUser?.uid||busy||disabled)return;
     confirmedRef.current=true;
     onFormIntent?.(makeIntent(true));
-    if(!onConfirmForm?.()){
+    const issue = onConfirmForm ? onConfirmForm() : 'Non riesco a salvare la card.';
+    if(issue){
       confirmedRef.current=false;
       onFormIntent?.(makeIntent(false));
-      setFeedback('Completa i campi obbligatori della card. Chiudi il popup per correggerli: la bozza LIVE resta disponibile.');
+      setFeedback(issue + ' Chiudi il popup per correggere: la bozza LIVE resta disponibile.');
     }
   };
   if (!canEdit || external || !publicTitle) return null;

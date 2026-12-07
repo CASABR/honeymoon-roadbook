@@ -14,6 +14,8 @@ interface FormActionButtonsProps {
   itemName?: string;
   liveShare?: { title: string; date?: string; cardType: string; cardId: string; savedPhotos?: TransportAttachment[] };
   liveSubmissionRef?: MutableRefObject<LiveFormIntent | null>;
+  shareSavedDirectly?: boolean;
+  validateBeforeLiveSave?: () => string | null;
   onCancel?: () => void;
   onDelete?: () => void;
 }
@@ -32,6 +34,8 @@ export default function FormActionButtons({
   itemName,
   liveShare,
   liveSubmissionRef,
+  shareSavedDirectly = false,
+  validateBeforeLiveSave,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
@@ -40,10 +44,24 @@ export default function FormActionButtons({
   const confirmLiveForm = useCallback(() => {
     const button = submitButtonRef.current;
     const form = button?.form;
-    if (!form || !button || !form.checkValidity()) return false;
+    if (!form || !button) return 'Non riesco ad aprire il salvataggio della card.';
+    const problem = validateBeforeLiveSave?.();
+    if (problem) return problem;
+    const firstInvalid = Array.from(form.elements).find(
+      (control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
+        (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)
+        && control.willValidate && !control.validity.valid,
+    );
+    if (firstInvalid) {
+      const field = firstInvalid.getAttribute('aria-label')
+        || firstInvalid.labels?.[0]?.textContent?.trim()
+        || firstInvalid.parentElement?.querySelector('label')?.textContent?.trim();
+      const reason = firstInvalid.validity.valueMissing ? 'campo obbligatorio' : firstInvalid.validationMessage;
+      return [field, reason].filter(Boolean).join(': ') || 'Controlla i campi obbligatori della card.';
+    }
     form.requestSubmit(button);
-    return true;
-  }, []);
+    return null;
+  }, [validateBeforeLiveSave]);
   const [liveLabel,setLiveLabel] = useState('');
   const [liveBlocked,setLiveBlocked] = useState(false);
   const registerLiveIntent = useCallback((intent: LiveFormIntent) => {
@@ -62,7 +80,7 @@ export default function FormActionButtons({
 
   return (
     <>
-      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef ? confirmLiveForm : undefined} />}
+      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef && !shareSavedDirectly ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef && !shareSavedDirectly ? confirmLiveForm : undefined} />}
       <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
         <button
           type="submit"

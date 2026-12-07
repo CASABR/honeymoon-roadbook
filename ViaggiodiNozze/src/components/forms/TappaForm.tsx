@@ -37,6 +37,10 @@ export const SOTTOCATEGORIE_TAPPA: { value: string; label: string; icon: string 
   { value: 'Sosta tecnica', label: '☕ Sosta tecnica / Pausa', icon: '☕' }
 ];
 
+const savedTappaNotes = (tappa: Tappa) => isTaskTappa(tappa)
+  ? tappa.noteCopilota || ''
+  : [...new Set([tappa.noteCopilota, tappa.nota, tappa.notes].filter(Boolean))].join('\n\n');
+
 export default function TappaForm({ liveCardType = 'tappa', initialData, defaultDate, defaultTime, onSave, onCancel, onDelete }: TappaFormProps) {
   const { isLockedByOther, lockedBy } = usePresence(initialData?.id);
   const spotLightId = useId();
@@ -54,13 +58,13 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [passeggiataId, setPasseggiataId] = useState<string | undefined>(() => initialData?.passeggiataId);
   const [availablePasseggiate, setAvailablePasseggiate] = useState<Attivita[]>([]);
-  const [titolo, setTitolo] = useState('');
-  const [orario, setOrario] = useState('');
+  const [titolo, setTitolo] = useState(initialData?.titolo || '');
+  const [orario, setOrario] = useState(initialData?.orario || initialData?.time || defaultTime || '');
   const [timeStatus, setTimeStatus] = useState<TimeStatus>(initialData?.timeStatus || 'indicativo');
-  const [indirizzo, setIndirizzo] = useState('');
-  const [mapsUrl, setMapsUrl] = useState('');
+  const [indirizzo, setIndirizzo] = useState(initialData?.indirizzo || '');
+  const [mapsUrl, setMapsUrl] = useState(initialData?.mapsUrl || '');
   const [coordinate, setCoordinate] = useState<Coordinate | undefined>(() => initialData?.coordinate);
-  const [noteCopilota, setNoteCopilota] = useState('');
+  const [noteCopilota, setNoteCopilota] = useState(() => initialData ? savedTappaNotes(initialData) : '');
   const [openingHours, setOpeningHours] = useState<OpeningHoursInfo | undefined>(() => initialData?.openingHours);
   const [error, setError] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
@@ -97,8 +101,8 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       setTimeStatus(initialData.timeStatus || 'indicativo');
       setIndirizzo(initialData.indirizzo || '');
       setMapsUrl(initialData.mapsUrl || '');
-      const existingNotes = [initialData.noteCopilota, initialData.nota, (initialData as any).notes].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n\n');
-      setNoteCopilota(isTaskTappa(initialData) ? (initialData.noteCopilota || '') : existingNotes);
+      setNoteCopilota(savedTappaNotes(initialData));
+      setCoordinate(initialData.coordinate);
       setOpeningHours(initialData.openingHours);
       setAttachments(initialData.attachments || []);
       setLightWindow((initialData as any).lightWindow || 'qualsiasi');
@@ -114,6 +118,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       setMapsUrl('');
       setNoteCopilota('');
       setOpeningHours(undefined);
+      setCoordinate(undefined);
     }
   }, [defaultDate, defaultTime, initialData]);
 
@@ -232,21 +237,42 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
     });
   };
 
+  const validateTappa = () => {
+    if (!titolo.trim()) return 'Inserisci il nome della tappa.';
+    if (isTask && !/^([01]\d|2[0-3]):[0-5]\d$/.test(orario.trim())) return 'Inserisci un orario valido per il Task (HH:mm).';
+    if (isTask && taskLink.trim() && !getTaskLink(taskLink)) return 'Inserisci un link HTTP o HTTPS valido.';
+    return null;
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isUploadingPhoto) return;
-    if (!titolo.trim()) {
-      setError('Il titolo/nome della sosta è obbligatorio.');
-      return;
-    }
-    if (isTask && !/^([01]\d|2[0-3]):[0-5]\d$/.test(orario.trim())) {
-      setError('Inserisci un orario valido per il Task (HH:mm).'); return;
-    }
-    if (isTask && taskLink.trim() && !getTaskLink(taskLink)) {
-      setError('Inserisci un link HTTP o HTTPS valido.'); return;
-    }
-    processSave();
+    const problem = validateTappa();
+    if (problem) { setError(problem); return; }
+    void processSave();
   };
+
+  // Compare editable values to the same defaults used to load a saved card.
+  // Legacy values may be invalid in today's inputs without being user edits.
+  const shareSavedTappaDirectly = Boolean(initialData?.id
+    && titolo === (initialData.titolo || '')
+    && data === (initialData.data || initialData.date || defaultDate || new Date().toISOString().split('T')[0])
+    && orario === (initialData.orario || initialData.time || '')
+    && timeStatus === (initialData.timeStatus || 'indicativo')
+    && sottocategoria === (initialData.sottocategoria || 'Tappa')
+    && passeggiataId === initialData.passeggiataId
+    && taskLink === (initialData.link || '')
+    && taskNotes === (initialData.nota || initialData.notes || '')
+    && completed === Boolean(initialData.completed)
+    && indirizzo === (initialData.indirizzo || '')
+    && mapsUrl === (initialData.mapsUrl || '')
+    && coordinate === initialData.coordinate
+    && openingHours === initialData.openingHours
+    && noteCopilota === savedTappaNotes(initialData)
+    && lightWindow === (initialData.lightWindow || 'qualsiasi')
+    && photoSubject === (initialData.photoSubject || '')
+    && attachments.length === (initialData.attachments?.length ?? 0)
+    && attachments.every((attachment, index) => attachment === initialData.attachments?.[index]));
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3 card-back-compact" data-testid={isPhotoSpot ? "spot-back-layout" : "tappa-back-layout"}>
@@ -272,6 +298,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           </label>
           <input
             type="date"
+            aria-label="Data"
             value={data}
             onChange={(e) => setData(e.target.value)}
             className="w-full h-11 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:border-[#FF6B5F]"
@@ -340,7 +367,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
       {isTask && (
         <div className="space-y-3">
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Nome Task *
-            <input value={titolo} onChange={e => setTitolo(e.target.value)} required placeholder="es. Check-in online" className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
+            <input value={titolo} onChange={e => setTitolo(e.target.value)} aria-label="Nome del Task" required placeholder="es. Check-in online" className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
           </label>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">Link URL (facoltativo)
             <input type="url" value={taskLink} onChange={e => setTaskLink(e.target.value)} placeholder="https://..." className="w-full h-11 px-3 mt-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm" />
@@ -533,6 +560,8 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           liveShare={initialData?.id ? { cardType: liveCardType, savedPhotos: attachments, cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingPhoto}
         liveSubmissionRef={liveSubmissionRef}
+        shareSavedDirectly={shareSavedTappaDirectly}
+        validateBeforeLiveSave={validateTappa}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}
         submittingLabel={isUploadingPhoto ? 'Preparazione foto…' : 'Salvataggio...'}
         itemName={titolo.trim() || initialData?.titolo || 'questa tappa'}
