@@ -119,6 +119,18 @@ async function isolatedContext(browser, origin) {
     await fresh.waitForFunction(() => window.startupSawLogo);
     await fresh.getByTestId('hounigo-app-splash').waitFor({ state: 'hidden' });
     await fresh.getByRole('button', { name: /Crea il tuo viaggio/ }).waitFor();
+    const trySample = fresh.getByRole('button',{name:'Guarda un viaggio di esempio'});
+    await trySample.waitFor();
+    const beforeSample = await fresh.evaluate(() => [localStorage.getItem('roadbook_trip_config'),localStorage.getItem('houni_trip_id'),localStorage.getItem('houni_authenticated')]);
+    await trySample.click();
+    await fresh.getByTestId('onboarding-example').waitFor();
+    await fresh.getByRole('button',{name:'Sosta al lago Pukaki',exact:true}).click();
+    await fresh.getByText('11:30 · Sosta al lago Pukaki',{exact:true}).waitFor();
+    assert.deepEqual(await fresh.evaluate(() => [localStorage.getItem('roadbook_trip_config'),localStorage.getItem('houni_trip_id'),localStorage.getItem('houni_authenticated')]),beforeSample);
+    await fresh.getByRole('button',{name:/Indietro/}).click();
+    await fresh.getByRole('button',{name:'Ho già un viaggio',exact:true}).waitFor();
+    await fresh.getByRole('button',{name:'Crea il tuo viaggio',exact:true}).click();
+    await fresh.getByText('Accedi con Google per iniziare',{exact:true}).waitFor();
     const browserIconSize = await fresh.evaluate(async () => {
       const icon = document.querySelector('link[rel="icon"]');
       const image = new Image();

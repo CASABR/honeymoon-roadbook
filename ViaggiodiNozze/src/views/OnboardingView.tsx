@@ -21,6 +21,7 @@ import HounigoLogo from '../components/common/HounigoLogo';
 
 export type OnboardingMode =
   | 'select'
+  | 'sample'
   | 'create'
   | 'join'
   | 'role'
@@ -30,6 +31,7 @@ export type OnboardingMode =
 
 export default function OnboardingView({ onComplete }: { onComplete?: (config: any) => void }) {
   const [mode, setMode] = useState<OnboardingMode>('select');
+  const [sampleStop, setSampleStop] = useState<number | null>(null);
   const [tempConfig, setTempConfig] = useState<any>(null);
   const [savedLocalTrip] = useState<any>(() => (typeof localStorage !== 'undefined' ? getTripConfig() : null));
   const [tempRole, setTempRole] = useState<'guida' | 'copilota'>('guida');
@@ -743,171 +745,70 @@ export default function OnboardingView({ onComplete }: { onComplete?: (config: a
   // ─────────────────────────────────────────
   // 1. SELECT MODE (Schermata Principale Editoriale Light)
   // ─────────────────────────────────────────
+  if (mode === 'sample') {
+    // Read-only example: no trip config, network, account or browser data writes.
+    const stops = [
+      { name: 'Partenza da Tekapo', time: '09:00', lat: 73, lon: 14, detail: 'Ritrovo sul lungolago.' },
+      { name: 'Sosta al lago Pukaki', time: '11:30', lat: 52, lon: 48, detail: 'Dieci minuti per la foto. Sì, certo.' },
+      { name: 'Passeggiata ai piedi dell’Aoraki', time: '15:00', lat: 27, lon: 81, detail: 'Si parte dal parcheggio del sentiero.' },
+    ];
+    return renderLayout(
+      <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 text-[#172033]" data-testid="onboarding-example">
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" onClick={() => setMode('select')} className="min-h-11 rounded-lg px-2 text-sm font-bold hover:bg-slate-100">← Indietro</button>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">Solo un esempio</span>
+        </div>
+        <div>
+          <h1 className="text-xl font-black tracking-tight">Un giorno in Nuova Zelanda</h1>
+          <p className="mt-1 text-sm text-slate-600">Tocca una tappa.</p>
+        </div>
+        <div className="relative h-40 overflow-hidden rounded-xl border border-slate-200 bg-[#eaf0e9]" aria-label="Mappa illustrativa delle tappe">
+          <svg viewBox="0 0 300 160" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 h-full w-full">
+            <path d="M56-10 97 70 149 108 121 163 89 161 97 126 36 101 14 29Z" fill="#c6e2e4" />
+            <path d="M208-4 249 0 235 62 282 102 273 164 244 166 232 109 197 80Z" fill="#c6e2e4" />
+            <path d="M42 117 Q88 126 144 83 T243 43" fill="none" stroke="#b53f37" strokeWidth="3" strokeDasharray="5 6" />
+          </svg>
+          {stops.map((stop,index) => <button key={stop.name} type="button" aria-label={stop.name} aria-pressed={sampleStop === index}
+            className={'absolute grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-sm font-black text-white shadow ' + (sampleStop === index ? 'bg-[#a63830]' : 'bg-[#172033]')}
+            style={{top:stop.lat+'%',left:stop.lon+'%'}} onClick={() => setSampleStop(index)}>{index+1}</button>)}
+        </div>
+        {sampleStop !== null && <div role="status" className="rounded-xl border-l-4 border-[#FF6B5F] bg-slate-50 p-3">
+          <p className="text-sm font-extrabold">{stops[sampleStop].time} · {stops[sampleStop].name}</p>
+          <p className="mt-1 text-sm text-slate-700">{stops[sampleStop].detail}</p>
+        </div>}
+        <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
+          className="min-h-12 w-full rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">Crea il tuo viaggio</button>
+      </div>
+    );
+  }
+
   if (mode === 'select') {
     return renderLayout(
-      <div className="rounded-3xl border border-slate-200/90 bg-white shadow-2xl shadow-slate-900/10 p-6 sm:p-7 text-center space-y-6 relative overflow-hidden font-sans">
-        {/* Motivo grafico editoriale Waypoint & Route Path */}
-        <div className="relative pt-2 pb-1">
-          {/* Waypoint Coordinates & Expedition Tag */}
-          <div className="flex items-center justify-between text-[10px] font-bold tracking-widest uppercase text-slate-400 font-mono px-1 mb-3">
-            <span className="flex items-center gap-1.5 text-[#FF6B5F]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B5F] animate-pulse" />
-              Waypoint 01
-            </span>
-            <span className="text-slate-400">35°41′N • 139°46′E</span>
-          </div>
-
-          {/* SVG Trail Path Geometric Motif */}
-          <div className="w-full h-8 flex items-center justify-center my-1 pointer-events-none opacity-85">
-            <svg viewBox="0 0 280 28" fill="none" className="w-full max-w-[260px] h-7">
-              {/* Curved Trail Line */}
-              <path
-                d="M 10 14 Q 70 2, 140 14 T 270 14"
-                stroke="#172033"
-                strokeWidth="1.5"
-                strokeDasharray="3 4"
-                strokeOpacity="0.25"
-              />
-              <path
-                d="M 10 14 Q 70 2, 140 14"
-                stroke="#FF6B5F"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeOpacity="0.7"
-              />
-              {/* Waypoint Markers */}
-              <circle cx="10" cy="14" r="4" fill="#FF6B5F" />
-              <circle cx="10" cy="14" r="7" stroke="#FF6B5F" strokeWidth="1" strokeOpacity="0.3" />
-              <circle cx="140" cy="14" r="3.5" fill="#172033" stroke="#F8F7F3" strokeWidth="1.5" />
-              <circle cx="270" cy="14" r="4.5" fill="#172033" />
-              <circle cx="270" cy="14" r="8" stroke="#172033" strokeWidth="1" strokeOpacity="0.25" />
-            </svg>
-          </div>
-
-          {/* Logo Ufficiale Completo (Lettering Navy) */}
-          <div className="flex flex-col items-center gap-2 pt-1">
-            <HounigoLogo variant="onLight" size="md" className="mx-auto" />
-            <h1 className="font-brand-title font-extrabold text-xl sm:text-2xl text-[#172033] tracking-tight leading-snug mt-1">
-              Organizza il tuo viaggio
-            </h1>
-            <p className="font-brand-body text-xs text-slate-500 font-medium leading-relaxed max-w-xs mx-auto">
-              Il roadbook semplice e collaborativo per tappe, date, documenti e ricordi in tempo reale.
-            </p>
-          </div>
+      <div className="space-y-5 rounded-3xl border border-slate-200 bg-white p-5 text-[#172033] shadow-lg shadow-slate-900/5 sm:p-7">
+        <div className="space-y-3">
+          <HounigoLogo variant="onLight" size="md" />
+          <h1 className="text-2xl font-black leading-tight tracking-tight">Il biglietto era nella mail. O nella chat di famiglia?</h1>
+          <p className="text-base leading-snug text-slate-700">Tappe, orari e biglietti nello stesso posto.</p>
         </div>
-
-        {/* AZIONI PRINCIPALI MOBILE-FIRST */}
-        <div className="space-y-3 pt-0">
-          {/* Se l'utente ha già un viaggio locale attivo su questo dispositivo, mostra 'Continua il viaggio' */}
-          {savedLocalTrip && (
-            <button
-              type="button"
-              onClick={() => handleFinishOnboarding(undefined, savedLocalTrip, tempRole)}
-              className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98] hover:-translate-y-0.5 cursor-pointer shadow-lg shadow-[#FF6B5F]/20 flex items-center justify-between text-left group"
-              style={{ background: '#FF6B5F', color: '#ffffff' }}
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0 shadow-2xs text-lg">
-                  🧭
-                </div>
-                <div>
-                  <div className="font-extrabold text-base leading-tight font-brand-title">Continua il viaggio</div>
-                  <div className="text-xs text-white/90 font-normal mt-0.5 truncate max-w-[200px]">{savedLocalTrip.title || 'Apri roadbook in corso'}</div>
-                </div>
-              </div>
-              <span className="text-white text-base font-bold group-hover:translate-x-1 transition-transform">→</span>
-            </button>
-          )}
-
-          {/* Stato connesso se utente loggato con Google */}
-          {activeAuthUser && !activeAuthUser.isAnonymous && (
-            <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-slate-100 text-[11px] text-slate-700">
-              <div className="flex items-center gap-2 truncate">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                <span className="truncate">Connesso: <strong>{activeAuthUser.displayName || activeAuthUser.email}</strong></span>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setMode('account_login')}
-                  className="text-indigo-600 hover:text-indigo-800 font-bold underline cursor-pointer"
-                >
-                  I tuoi viaggi
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (auth) await auth.signOut();
-                    setActiveAuthUser(null);
-                  }}
-                  className="text-rose-500 hover:text-rose-700 font-bold underline cursor-pointer"
-                >
-                  Esci
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* CTA PRINCIPALE: CREA IL TUO VIAGGIO */}
-          <button
-            type="button"
-            onClick={handleStartCreateTrip}
-            disabled={loading}
-            className="w-full py-4 px-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98] hover:-translate-y-0.5 cursor-pointer bg-[#172033] hover:bg-[#222f4b] text-white shadow-xl shadow-slate-900/15 flex items-center justify-between text-left group disabled:opacity-75 disabled:pointer-events-none"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0 shadow-xs text-xl">
-                🗺️
-              </div>
-              <div>
-                <div className="font-extrabold text-base leading-tight font-brand-title">
-                  Crea il tuo viaggio
-                </div>
-                <div className="text-xs text-slate-300 font-normal mt-0.5">
-                  Inizia un nuovo itinerario da zero
-                </div>
-              </div>
-            </div>
-            <span className="text-slate-300 text-base font-bold group-hover:translate-x-1 transition-transform">→</span>
-          </button>
-
-          {/* CTA SECONDARIA: PARTECIPA CON INVITO */}
-          <button
-            type="button"
-            onClick={() => setMode('join')}
-            className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98] hover:-translate-y-0.5 cursor-pointer bg-white hover:bg-[#F8F7F3] text-[#172033] border border-slate-200/90 shadow-xs flex items-center justify-between text-left group"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center shrink-0 shadow-2xs text-lg">
-                🤝
-              </div>
-              <div>
-                <div className="font-extrabold text-sm leading-tight font-brand-title">
-                  Hai ricevuto un invito? Partecipa
-                </div>
-                <div className="text-xs text-slate-500 font-normal mt-0.5">
-                  Inserisci il codice o link del tuo compagno
-                </div>
-              </div>
-            </div>
-            <span className="text-slate-400 text-base font-bold group-hover:translate-x-1 transition-transform">→</span>
-          </button>
-
-          {/* ACCESSO DISCRETO PER CHI POSSIEDE GIÀ UN ACCOUNT */}
-          <div className="pt-2 text-center">
-            <button
-              type="button"
-              onClick={() => setMode('account_login')}
-              className="text-xs font-semibold text-slate-500 hover:text-[#172033] transition-colors underline cursor-pointer"
-            >
-              Hai già un account? Accedi
-            </button>
-          </div>
+        {savedLocalTrip ? <button type="button" onClick={() => handleFinishOnboarding(undefined, savedLocalTrip, tempRole)}
+          className="min-h-12 w-full rounded-xl bg-[#172033] px-4 text-base font-bold text-white">
+          Continua il viaggio
+        </button> : <button type="button" onClick={() => {setSampleStop(null);setMode('sample');}}
+          className="min-h-12 w-full rounded-xl bg-[#172033] px-4 text-base font-bold text-white">
+          Guarda un viaggio di esempio
+        </button>}
+        <div className="flex flex-wrap gap-x-3 border-t border-slate-200 pt-1.5">
+          <button type="button" onClick={() => setMode('account_login')}
+            className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Ho già un viaggio</button>
+          <button type="button" onClick={() => setMode('join')}
+            className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Ho un invito</button>
+          <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
+            className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Crea il tuo viaggio</button>
+          {activeAuthUser && !activeAuthUser.isAnonymous && <button type="button" onClick={async () => {
+            if (auth) await auth.signOut();
+            setActiveAuthUser(null);
+          }} className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Esci</button>}
         </div>
-
-        <p className="text-[11px] text-center text-slate-400 font-medium">
-          Dati protetti, sincronizzazione in tempo reale & backup offline
-        </p>
       </div>
     );
   }
