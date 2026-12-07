@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c33f89963529773c3f4d99417dd2550cc36cba4b",
+  "ref": "362282bedf1ae7fb6fd7911b0e78b7893f62ea26",
   "confirm": "CONFERMA",
-  "requestId": "20261207-day-strip-in-alto-pr99",
+  "requestId": "20261207-compact-today-photo-captions-pr100",
   "requestedBy": "CASABR",
-  "note": "Nunzio preferred days above schedule; tested exact PR99 tree and CI 47730947964 passed."
+  "note": "Nunzio requested compact Today and photo caption editing; exact PR100 tree verified, CI 47732296332 passed."
 }
