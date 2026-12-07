@@ -22,7 +22,7 @@ import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION, canAttachExistingLivePhoto } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION, canAttachExistingLivePhoto, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -140,6 +140,7 @@ export interface LiveEditorialExperienceProps {
   onPhotosStaged?: () => void;
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
+  onEditPhotoCaption?: (update: LiveUpdate, caption: string) => Promise<string>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
   onAttachSharedCardPhoto?: (update: LiveUpdate, file: File) => Promise<void>;
   onAttachExistingLivePhoto?: (update: LiveUpdate, photo: LiveUpdate) => Promise<string>;
@@ -348,22 +349,51 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     head: props.diaryHead, recent: props.updates, includeUnreviewed: Boolean(props.diaryIncludesUnreviewed),
   });
   const [existingPhotoPicker, setExistingPhotoPicker] = useState<{ parentId: string; selectedId?: string; busy?: boolean; error?: string } | null>(null);
-  const [photoAttachmentTexts, setPhotoAttachmentTexts] = useState<Record<string, string>>({});
+  const [photoAttachmentTexts, setPhotoAttachmentTexts] = useState<Record<string, { before: string[]; after: string }>>({});
+  const [photoCaptionEdit, setPhotoCaptionEdit] = useState<{id: string; draft: string; before: string; busy?: boolean; error?: string} | null>(null);
+  const photoCaptionBusy = useRef(false);
+  const applyPhotoEdit = useCallback((update: LiveUpdate) => {
+    const patch = photoAttachmentTexts[update.id];
+    return patch && patch.before.includes(update.text || '') ? {...update, text:patch.after} : update;
+  }, [photoAttachmentTexts]);
   const existingPhotoBusy = useRef(false);
+  const recordPhotoText = (id: string, before: string, after: string) => {
+    setPhotoAttachmentTexts(prev => ({
+      ...prev, [id]: {before: prev[id]?.after === before ? [...prev[id].before, before] : [before], after},
+    }));
+  };
+  useEffect(() => {
+    setPhotoAttachmentTexts(prev => {
+      const confirmed = props.updates.filter(update => prev[update.id]?.after === (update.text || ''));
+      if (!confirmed.length) return prev;
+      const next = {...prev};
+      for (const update of confirmed) delete next[update.id];
+      return next;
+    });
+  }, [props.updates, photoAttachmentTexts]);
   useEffect(() => {
     setExistingPhotoPicker(null);
     setPhotoAttachmentTexts({});
+    setPhotoCaptionEdit(null);
   }, [props.activeTripId]);
   const diaryTombstones = useMemo(() => props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>(), [props.activeTripId, props.updates, diaryHistory.updates]);
   const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()]
     .filter(update => !diaryTombstones.has(update.id))
-    .map(update => !update.text?.trim() && photoAttachmentTexts[update.id] ? {...update, text:photoAttachmentTexts[update.id]} : update),
-  [diaryHistory.updates, props.updates, diaryTombstones, photoAttachmentTexts]);
+    .map(applyPhotoEdit),
+  [diaryHistory.updates, props.updates, diaryTombstones, applyPhotoEdit]);
   const displayPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
     const photos = new Map((props.galleryPhotos ?? []).map(photo => [photo.id, photo]));
     const knownUrls = new Set([...photos.values()].map(photo => photo.url));
     for (const update of archivedMedia) {
-      if (!update.photoUrl || photos.has(update.id) || knownUrls.has(update.photoUrl)) continue;
+      if (!update.photoUrl) continue;
+      const existing = photos.get(update.id);
+      if (existing) {
+        if (!existing.isCustom && !existing.pendingSync) photos.set(update.id, {
+          ...existing, caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
+        });
+        continue;
+      }
+      if (knownUrls.has(update.photoUrl)) continue;
       photos.set(update.id, {
         id: update.id, url: update.photoUrl, caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
         location: update.locationName, timestamp: update.timestamp || Date.now(), isCustom: false,
@@ -573,10 +603,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const includeDiaryStatus = !props.enableDiaryHistory || !diaryHistory.hasMore || (!diaryHistory.findingOldest && diaryHistory.boundary != null
     && (diaryOrder === 'newest' ? effectiveStatusTimestamp >= diaryHistory.boundary : effectiveStatusTimestamp <= diaryHistory.boundary));
   const diaryUpdates = useMemo(() => unifiedDiaryEntries(diaryHistory.updates.filter(update => !diaryTombstones.has(update.id)).map(update => ({
-    ...update, text: props.olderDiaryCaptions?.[update.id] ?? update.text,
+    ...update, text: props.olderDiaryCaptions?.[update.id] ?? applyPhotoEdit(update).text,
     reactionCounts: props.olderReactionCounts?.[update.id] ?? update.reactionCounts,
   })), diaryOrder, includeDiaryStatus ? { message: props.statusMessage, timestamp: props.statusTimestamp } : undefined),
-  [diaryHistory.updates, diaryTombstones, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
+  [diaryHistory.updates, diaryTombstones, applyPhotoEdit, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
     includeDiaryStatus, props.statusMessage, props.statusTimestamp]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
@@ -686,12 +716,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
   const activeLightboxPhotoId = activeLightboxPhoto?.id || null;
   const activeLightboxIsPublic = Boolean(activeLightboxPhoto && !activeLightboxPhoto.isCustom && !activeLightboxPhoto.pendingSync);
+  const captionTarget = activeLightboxIsPublic && activeLightboxPhoto
+    ? archivedMedia.find(update => update.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhoto.id) && update.photoUrl === activeLightboxPhoto.url)
+    : undefined;
+  const mayEditPhotoCaption = Boolean(!props.isExternal && props.canPublish && props.onEditPhotoCaption && captionTarget && canEditLivePhotoCaption(captionTarget));
+
   const onSubscribePhotoCommentsRef = useRef(props.onSubscribePhotoComments);
   onSubscribePhotoCommentsRef.current = props.onSubscribePhotoComments;
 
   useEffect(() => {
     setPhotoCommentError(null);
     setReplyingToPhotoComment(null);
+    setPhotoCaptionEdit(null);
     if (!activeLightboxPhotoId || !activeLightboxIsPublic || !onSubscribePhotoCommentsRef.current) return;
     const unsub = onSubscribePhotoCommentsRef.current(activeLightboxPhotoId);
     return () => {
@@ -1080,8 +1116,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           {cardPhotos.length > 0 && (
             <div className="mt-2 grid grid-cols-2 gap-2">
               {cardPhotos.slice(0, 3).map(photo => (
-                <button key={photo.id} type="button" aria-label="Apri foto della card" className="overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => openArchivePhoto(photo)}>
+                <button key={photo.id} type="button" aria-label="Apri foto della card" className="self-start overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => openArchivePhoto(photo)}>
                   <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} {...imagePriority(photo.id)} decoding="async" className="h-24 w-full object-cover sm:h-36" />
+                  {editablePhotoCaption(photo.text) && <span className="block truncate px-2 py-1 text-left text-xs">{editablePhotoCaption(photo.text)}</span>}
                 </button>
               ))}
               {cardPhotos.length > 3 && <button type="button" onClick={() => openArchivePhoto(cardPhotos[3])}
@@ -1129,7 +1166,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         setExistingPhotoPicker({...picker,busy:true,error:undefined});
                         try {
                           const text = await props.onAttachExistingLivePhoto(update,selectedExistingPhoto);
-                          setPhotoAttachmentTexts(prev => ({...prev,[selectedExistingPhoto.id]:text}));
+                          recordPhotoText(selectedExistingPhoto.id,selectedExistingPhoto.text || '',text);
                           setExistingPhotoPicker(null);
                         } catch (error) {
                           setExistingPhotoPicker({...picker,busy:false,error:error instanceof Error ? error.message : 'Non sono riuscito a collegare la foto.'});
@@ -2404,6 +2441,41 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <p className="mt-0.5 text-xs text-white/65">{displayPhotos[activeLightboxIndex].location}</p>
               )}
             </div>
+
+            {mayEditPhotoCaption && captionTarget && (
+              photoCaptionEdit?.id === captionTarget.id ? (
+                <form className="mt-2 space-y-2 rounded-xl bg-white/10 p-2" onSubmit={async event => {
+                  event.preventDefault();
+                  const edit = photoCaptionEdit;
+                  if (!isOnline || !props.onEditPhotoCaption || photoCaptionBusy.current) return;
+                  photoCaptionBusy.current = true;
+                  setPhotoCaptionEdit({...edit,busy:true,error:undefined});
+                  try {
+                    const text = await props.onEditPhotoCaption({...captionTarget,text:edit.before},edit.draft);
+                    recordPhotoText(edit.id,edit.before,text);
+                    setPhotoCaptionEdit(prev => prev?.id === edit.id ? null : prev);
+                  } catch (error) {
+                    setPhotoCaptionEdit(prev => prev?.id === edit.id ? {...edit,busy:false,error:error instanceof Error ? error.message : 'Didascalia non salvata.'} : prev);
+                  } finally { photoCaptionBusy.current = false; }
+                }}>
+                  <label className="block text-xs font-semibold">Didascalia pubblica della foto
+                    <textarea rows={2} maxLength={photoCaptionLimit(captionTarget.text)} disabled={photoCaptionEdit.busy}
+                      value={photoCaptionEdit.draft} onChange={event => setPhotoCaptionEdit(prev => prev ? {...prev,draft:event.target.value} : prev)}
+                      className="mt-1 w-full resize-none rounded-lg border border-white/30 bg-transparent p-2 text-base text-white" />
+                  </label>
+                  {photoCaptionEdit.error && <p role="alert" className="text-xs text-rose-200">{photoCaptionEdit.error}</p>}
+                  <div className="flex justify-end gap-2">
+                    <button type="button" disabled={photoCaptionEdit.busy} className="min-h-11 px-2 text-sm" onClick={()=>setPhotoCaptionEdit(null)}>Annulla</button>
+                    <button type="submit" disabled={!isOnline || photoCaptionEdit.busy} className="min-h-11 rounded-lg bg-white px-3 text-sm font-bold text-slate-950 disabled:opacity-50">Salva didascalia</button>
+                  </div>
+                </form>
+              ) : (
+                <button type="button" disabled={!isOnline} onClick={() => setPhotoCaptionEdit({id:captionTarget.id,draft:editablePhotoCaption(captionTarget.text),before:captionTarget.text || ''})}
+                  className="min-h-11 px-2 text-xs font-bold text-[#FF9A90] disabled:opacity-50">
+                  Modifica didascalia foto
+                </button>
+              )
+            )}
 
             {activeLightboxIsPublic && (()=> {
               const update=sortedUpdates.find(u=>u.id===(activeLightboxPhoto?.liveUpdateId||activeLightboxPhotoId)||u.photoUrl===activeLightboxPhoto?.url);

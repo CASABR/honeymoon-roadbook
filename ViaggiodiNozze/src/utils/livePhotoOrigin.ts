@@ -1,10 +1,10 @@
-import { sharedCardCaption, explicitLivePhotoCaption } from './liveSharedCards';
+import { sharedCardCaption, editablePhotoCaption } from './liveSharedCards';
 
 /** Existing public title/text fields provide a deliberately non-sensitive origin marker. */
 export const TRIP_PHOTO_TITLE = 'Foto dalla tappa';
 export const PREDEPARTURE_PHOTO_TITLE = 'Foto ricordo pre-partenza';
 export function publicPhotoCaption(update: { title?: string; text?: string }, fallback: string): string {
-  const photoCaption = explicitLivePhotoCaption(update.text);
+  const photoCaption = editablePhotoCaption(update.text);
   if (photoCaption) return photoCaption;
   const caption = sharedCardCaption(update);
   if (caption) return [update.title, caption].filter(Boolean).join(' — ');

@@ -44,11 +44,20 @@ export function legacyLivePhotoCaption(title?: string): string {
   const clean = (title || '').trim();
   return clean && !DEFAULT_PHOTO_TITLES.has(clean) ? clean : '';
 }
-/** Link only already-public, uncaptioned gallery photos; never consume a diary post or private draft. */
-export function canAttachExistingLivePhoto(update: Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'|'publicSchemaVersion'> & {deleted?: boolean}): boolean {
+type EditableLivePhoto = Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'|'publicSchemaVersion'> & {deleted?: boolean};
+
+/** Public photo records only; never change a shared card or a local draft. */
+export function canEditLivePhotoCaption(update: EditableLivePhoto): boolean {
   return update.publicSchemaVersion === 2 && update.deleted !== true &&
     /^[A-Za-z0-9_-]{1,128}$/.test(update.id) && Boolean(update.photoUrl?.startsWith('https://')) &&
-    !update.text?.trim() && DEFAULT_PHOTO_TITLES.has(update.title);
+    !isSharedItineraryCard(update) && Boolean(
+      sharedCardPhotoParent(update.text) || explicitLivePhotoCaption(update.text) ||
+      (!update.text?.trim() && DEFAULT_PHOTO_TITLES.has(update.title))
+    );
+}
+
+export function canAttachExistingLivePhoto(update: EditableLivePhoto): boolean {
+  return canEditLivePhotoCaption(update) && !sharedCardPhotoParent(update.text);
 }
 export function diaryPhotoCaption(update: Pick<LiveUpdate,'id'|'title'|'text'|'photoUrl'>): string {
   if (!update.photoUrl?.trim() || isSharedItineraryCard(update) || sharedCardPhotoParent(update.text)) return '';
@@ -115,12 +124,24 @@ export function matchesLegacySharedCard(update: Pick<LiveUpdate,'id'|'title'|'te
 }
 
 /** Public attachment reference; only an already-public LIVE post ID, never a private source ID. */
-export function sharedCardPhotoText(parentId: string): string {
+const ATTACHED_PHOTO_PATTERN = /^Foto collegata alla card: ([A-Za-z0-9_-]{1,128})(?:\n\nDidascalia foto: ([\s\S]+))?$/;
+
+export function sharedCardPhotoText(parentId: string, caption?: string): string {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(parentId)) throw new Error('Card LIVE non valida.');
-  return 'Foto collegata alla card: ' + parentId;
+  const prefix = 'Foto collegata alla card: ' + parentId;
+  const suffix = caption?.trim() ? '\n\n' + livePhotoCaptionText(caption) : '';
+  if (prefix.length + suffix.length > 1000) throw new Error('Didascalia troppo lunga per una foto collegata.');
+  return prefix + suffix;
 }
 export function sharedCardPhotoParent(text?: string): string | null {
-  return (text || '').match(/^Foto collegata alla card: ([A-Za-z0-9_-]{1,128})$/)?.[1] || null;
+  return (text || '').match(ATTACHED_PHOTO_PATTERN)?.[1] || null;
+}
+export function editablePhotoCaption(text?: string): string {
+  return (text || '').match(ATTACHED_PHOTO_PATTERN)?.[2] || explicitLivePhotoCaption(text);
+}
+export function photoCaptionLimit(text?: string): number {
+  const parent = sharedCardPhotoParent(text);
+  return parent ? Math.min(MAX_LIVE_PHOTO_CAPTION, 1000 - sharedCardPhotoText(parent).length - '\n\nDidascalia foto: '.length) : MAX_LIVE_PHOTO_CAPTION;
 }
 export function sharedCardPhotos(updates: LiveUpdate[], parentId: string): LiveUpdate[] {
   return updates.filter(u => Boolean(u.photoUrl?.trim()) && sharedCardPhotoParent(u.text) === parentId);

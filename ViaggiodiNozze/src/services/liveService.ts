@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText } from '../utils/liveSharedCards';
+import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit, livePhotoCaptionText } from '../utils/liveSharedCards';
 import { getTripConfig } from '../utils/tripConfig';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
@@ -357,26 +357,55 @@ export const liveService = {
     const user = auth.currentUser;
     if (!user || user.isAnonymous || !tripId || parentId === photoId ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(photoId)) throw new Error('Foto LIVE non valida.');
-    const text = sharedCardPhotoText(parentId);
+    sharedCardPhotoText(parentId);
     const validSession = () => auth.currentUser?.uid === user.uid && getTripConfig()?.id === tripId;
     if (!navigator.onLine || !validSession()) throw new Error('Riapri il viaggio con una connessione.');
     const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
     if (!isMember || !validSession()) throw new Error('Sessione non autorizzata.');
     const parentRef = doc(db, 'live_feeds', tripId, 'updates', parentId);
     const photoRef = doc(db, 'live_feeds', tripId, 'updates', photoId);
-    await runTransaction(db, async tx => {
+    const text = await runTransaction(db, async tx => {
       const parent = (await tx.get(parentRef)).data();
       const photo = (await tx.get(photoRef)).data();
       if (!validSession() || !parent || parent.deleted || !isExplicitSharedCard({text:parent.text}) ||
           !photo || photo.deleted || photo.photoUrl !== expectedUrl) throw new Error('La foto o il ricordo non sono più disponibili.');
-      if (photo.text === text) return;
-      if (!canAttachExistingLivePhoto({id:photoId,...photo} as LiveUpdate)) throw new Error('La foto è già collegata o ha una didascalia.');
+      if (sharedCardPhotoParent(photo.text) === parentId) return String(photo.text);
+      if (!canAttachExistingLivePhoto({id:photoId,...photo} as LiveUpdate)) throw new Error('La foto è già collegata o non è disponibile per il Diario.');
       // Keep the post ID, URL, timestamp and all interaction records.
-      tx.update(photoRef, {text});
+      const next = sharedCardPhotoText(parentId, editablePhotoCaption(photo.text));
+      tx.update(photoRef, {text:next});
+      return next;
     });
     const data = (await getDocFromServer(photoRef)).data();
     if (!validSession() || !data || data.deleted || data.text !== text || data.photoUrl !== expectedUrl) {
       throw new Error('Collegamento non confermato. Riapri il Diario per riprovare.');
+    }
+    return text;
+  },
+  async editLivePhotoCaption(tripId: string, update: LiveUpdate, caption: string): Promise<string> {
+    const user = auth.currentUser;
+    if (!user || user.isAnonymous || !tripId || !canEditLivePhotoCaption(update)) throw new Error('Foto LIVE non disponibile.');
+    const validSession = () => auth.currentUser?.uid === user.uid && getTripConfig()?.id === tripId;
+    if (!navigator.onLine || !validSession()) throw new Error('Serve una connessione nel viaggio attivo.');
+    const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
+    if (!isMember || !validSession()) throw new Error('Sessione non autorizzata.');
+    const ref = doc(db, 'live_feeds', tripId, 'updates', update.id);
+    const text = await runTransaction(db, async tx => {
+      const current = (await tx.get(ref)).data();
+      if (!validSession() || !current || !canEditLivePhotoCaption({id:update.id,...current} as LiveUpdate) ||
+          current.photoUrl !== update.photoUrl || (current.text || '') !== (update.text || '')) {
+        throw new Error('La foto è cambiata. Riaprila prima di riprovare.');
+      }
+      const clean = caption.trim();
+      if (clean.length > photoCaptionLimit(current.text)) throw new Error('Didascalia troppo lunga.');
+      const parent = sharedCardPhotoParent(current.text);
+      const next = parent ? sharedCardPhotoText(parent, clean) : livePhotoCaptionText(clean);
+      tx.update(ref, {text:next});
+      return next;
+    });
+    const data = (await getDocFromServer(ref)).data();
+    if (!validSession() || !data || data.deleted || data.photoUrl !== update.photoUrl || data.text !== text) {
+      throw new Error('Salvataggio non confermato. Riapri la foto per riprovare.');
     }
     return text;
   },

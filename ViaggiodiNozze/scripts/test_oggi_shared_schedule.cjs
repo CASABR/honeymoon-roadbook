@@ -168,6 +168,9 @@ async function run() {
         const card = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'});
         assert.ok(await directions.count() || await card.getByText('Indicazioni',{exact:true}).count(),'Directions stay on the original card');
         const calendar = page.getByRole('region',{name:'Giorni del viaggio'});
+        const stripHeight = await calendar.evaluate(el => el.getBoundingClientRect().height);
+        assert.ok(stripHeight <= 105,'Compact day strip on phone: ' + stripHeight);
+        assert.equal(await page.getByRole('button',{name:'Vai alla prossima tappa',exact:true}).count(),0,'No separate shortcut row between dates and itinerary');
         assert.equal(await calendar.count(),1);
         assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-calendario').compareDocumentPosition(document.getElementById('oggi-programma')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
         assert.equal(await page.getByRole('button',{name:'Scegli giorno',exact:true}).count(),0,'Calendar is visible, not behind a shortcut');
