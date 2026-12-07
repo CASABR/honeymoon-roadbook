@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "59079b4e8743476419f377ef53f8d8cc8319f79e",
+  "ref": "974ca33756de1ffa925e811a8b87470ea7f5d06d",
   "confirm": "CONFERMA",
-  "requestId": "lightweight-favicon-20261207-59079b4e",
+  "requestId": "20261207-ux-iphone-oggi-diario-pr95",
   "requestedBy": "CASABR",
-  "note": "PR 94; CI 47723768030 passed; icon reduced to 26986 bytes, same design and precache. Approved by Nunzio."
+  "note": "Nunzio approved; PR 95 exact tree verified; CI 47726096719 succeeded."
 }
