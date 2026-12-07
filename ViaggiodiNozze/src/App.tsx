@@ -47,6 +47,7 @@ import AppInfoModal, { AppInfoButton } from './components/common/AppInfo';
 
 import { isAdminLocation, isExternalLiveLocation } from './utils/externalLiveLocation';
 import StartupStatus from './components/common/StartupStatus';
+import StartupReady from './components/common/StartupReady';
 
 const PrenotazioniWorkspaceView = lazyWithRetry(() => import('./views/desktop/PrenotazioniWorkspaceView'), 'PrenotazioniWorkspaceView');
 const AltroView = lazyWithRetry(() => import('./views/AltroView'), 'AltroView');
@@ -831,6 +832,7 @@ export default function App() {
   if (initError && !isAuthenticated) {
     return (
       <div className="min-h-screen bg-[#F8F7F3] dark:bg-[#172033] flex flex-col items-center justify-center p-6 text-center">
+        <StartupReady />
         <div className="w-12 h-12 rounded-full bg-rose-500/10 flex items-center justify-center text-rose-500 mb-4 text-xl font-bold">
           !
         </div>
@@ -868,6 +870,7 @@ export default function App() {
             </div>
           </div>
         }>
+          <StartupReady />
           <AdminDashboardView onBack={() => {
             const url = new URL(window.location.href);
             url.searchParams.delete('admin');
@@ -885,6 +888,7 @@ export default function App() {
   if (!isAuthenticated && !(isExternalLive && externalTripId)) {
     return (
       <DeferredAppSection label="configurazione">
+        <StartupReady />
         <OnboardingView
           onComplete={(newCfg) => {
             setIsAuthenticated(true);
@@ -969,6 +973,7 @@ export default function App() {
         </div>
       )}
 
+      <StartupReady />
       <div className={`flex-1 min-h-screen bg-[#F8F7F3] dark:bg-slate-950 text-[#172033] dark:text-slate-100 flex flex-col ${isForcedMobileView ? 'items-center justify-start bg-[#e9e5dd] dark:bg-slate-900/90' : isCompactShell ? 'w-full' : 'md:flex-row'} selection:bg-[#FF6B5F] selection:text-white font-sans antialiased`}>
       
       {/* ─── DESKTOP SIDEBAR NAVIGATION (Schermi md+ e solo se non in vista mobile forzata) ─── */}

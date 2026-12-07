@@ -96,6 +96,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_modal_visual_viewport.cjs
 
+      - name: Test - Recupero del primo avvio PWA su iPhone
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_startup_recovery.cjs
+
       - name: Test - Accesso LIVE diretto, logo e caricamento su richiesta
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_startup.cjs

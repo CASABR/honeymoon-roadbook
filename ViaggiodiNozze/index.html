@@ -41,7 +41,8 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
 
   <script>
     // Prevent Flash Of Unstyled Content for Dark Mode & sync iOS/Safari theme-color
@@ -59,19 +60,104 @@
       } catch (e) { }
     })();
   </script>
+  <style>
+    #hounigo-static-start { display:flex; flex-direction:column; align-items:center; justify-content:center;
+      min-height:100vh; min-height:100dvh; font-family:system-ui,-apple-system,sans-serif;
+      color:#172033; background:#F8F7F3; }
+    #hounigo-static-start p { color:#64748b; }
+    #hounigo-startup-recovery[hidden] { display:none !important; }
+    #hounigo-startup-recovery { position:fixed; inset:0; z-index:2147483647;
+      display:grid; place-items:center; padding:24px; box-sizing:border-box;
+      text-align:center; font-family:system-ui,-apple-system,sans-serif; color:#172033; background:#F8F7F3; }
+    #hounigo-startup-recovery > div { max-width:32rem; }
+    #hounigo-startup-recovery h1 { font-size:1.35rem; margin:0 0 .6rem; }
+    #hounigo-startup-recovery p { line-height:1.5; margin:0 0 1rem; }
+    #hounigo-startup-retry { min-height:44px; padding:.7rem 1.2rem; border:0;
+      border-radius:.85rem; background:#172033; color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+    .dark #hounigo-static-start, .dark #hounigo-startup-recovery { background:#172033; color:#f8f7f3; }
+    .dark #hounigo-static-start p { color:#cbd5e1; }
+    .dark #hounigo-startup-retry { background:#f8f7f3; color:#172033; }
+    @media (prefers-reduced-motion: reduce) { #hounigo-static-start svg { animation:none !important; } }
+  </style>
+
+  <script>
+    // Keep recovery outside the JS bundle: it must work even when that bundle
+    // cannot be loaded from a stale cache or an interrupted connection.
+    (function () {
+      var STARTUP_TIMEOUT_MS = 12000;
+      var startedAt = Date.now();
+      var ready = false;
+      var failed = false;
+      var retrying = false;
+      var suspendedRoot = false;
+
+      function checkStartup() {
+        if (ready || document.visibilityState === 'hidden') return;
+        if (!failed && Date.now() - startedAt < STARTUP_TIMEOUT_MS) return;
+        var panel = document.getElementById('hounigo-startup-recovery');
+        if (!panel) return;
+        panel.hidden = false;
+        var root = document.getElementById('root');
+        if (root && !root.hasAttribute('inert')) {
+          root.setAttribute('inert', '');
+          suspendedRoot = true;
+        }
+      }
+
+      function handleModuleError(event) {
+        var target = event.target;
+        if (!target || target.tagName !== 'SCRIPT' || target.type !== 'module') return;
+        failed = true;
+        checkStartup();
+      }
+
+      var timer = window.setTimeout(checkStartup, STARTUP_TIMEOUT_MS);
+      window.addEventListener('error', handleModuleError, true);
+      window.addEventListener('pageshow', checkStartup);
+      document.addEventListener('visibilitychange', checkStartup);
+      document.addEventListener('DOMContentLoaded', checkStartup, { once: true });
+      window.addEventListener('hounigo:startup-ready', function () {
+        ready = true;
+        window.clearTimeout(timer);
+        window.removeEventListener('error', handleModuleError, true);
+        window.removeEventListener('pageshow', checkStartup);
+        document.removeEventListener('visibilitychange', checkStartup);
+        var panel = document.getElementById('hounigo-startup-recovery');
+        if (panel) panel.hidden = true;
+        var root = document.getElementById('root');
+        if (root && suspendedRoot) root.removeAttribute('inert');
+      }, { once: true });
+
+      document.addEventListener('click', function (event) {
+        if (event.target.id !== 'hounigo-startup-retry' || retrying || ready) return;
+        retrying = true;
+        event.target.disabled = true;
+        event.target.textContent = 'Riapertura…';
+        // Never clear Cache Storage, IndexedDB, localStorage or the offline queue.
+        var reload = function () { window.location.reload(); };
+        if (!navigator.onLine || !navigator.serviceWorker) { reload(); return; }
+        var update = Promise.resolve().then(function () {
+          return navigator.serviceWorker.getRegistration();
+        }).then(function (registration) {
+          return registration && registration.update();
+        });
+        var deadline = new Promise(function (resolve) { window.setTimeout(resolve, 1200); });
+        Promise.race([update, deadline]).then(reload, reload);
+      });
+    })();
+  </script>
 </head>
 
 <body>
   <div id="root">
-    <div
-      style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: system-ui, -apple-system, sans-serif; color: #172033; background: #F8F7F3;">
+    <div id="hounigo-static-start" role="status">
       <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round"
         style="margin-bottom: 16px; color: #FF6B5F; animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;">
         <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
       </svg>
       <h1 style="font-size: 18px; font-weight: 600; margin: 0;">Caricamento Hounigo...</h1>
-      <p style="font-size: 14px; color: #64748b; margin-top: 8px;">Preparazione del tuo viaggio</p>
+      <p style="font-size: 14px; margin-top: 8px;">Preparazione del tuo viaggio</p>
       <style>
         @keyframes pulse {
 
@@ -87,6 +173,13 @@
       </style>
     </div>
   </div>
+  <section id="hounigo-startup-recovery" aria-labelledby="hounigo-startup-recovery-title" aria-live="polite" hidden>
+    <div>
+      <h1 id="hounigo-startup-recovery-title">HouniGo non si è ancora aperta</h1>
+      <p>Riprova da qui, senza chiudere l’app. I dati salvati restano sul dispositivo.</p>
+      <button id="hounigo-startup-retry" type="button">Riprova l’apertura</button>
+    </div>
+  </section>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 
