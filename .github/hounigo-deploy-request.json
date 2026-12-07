@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "129e267ff5cae76d03b272979d47008c05513716",
+  "ref": "a6d45718108243713b22ab82a1d5ed7a89b60e37",
   "confirm": "CONFERMA",
-  "requestId": "20261207-map-diary-photo-pr96",
+  "requestId": "20261207-onboarding-example-pr97",
   "requestedBy": "CASABR",
-  "note": "Nunzio approved continuing; exact tree PR 96 verified, CI 47727025926 passed."
+  "note": "Nunzio approved continuing; exact tested app tree PR 97 verified, CI 47727260209 passed."
 }
