@@ -17,7 +17,7 @@ import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience'
 import '../src/index.css';
 const guest=location.search.includes('guest');
 const noop=()=>{};
-window.moderationCalls=[];
+window.moderationCalls=[]; window.messageRequests=[];
 const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
@@ -28,7 +28,12 @@ const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen"
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
   updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
   isOwner={!guest} isGpsHolder={!guest} onModerateGuestMessage={(...args)=>{window.moderationCalls.push(args);}}
-  guestMessages={updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp}))}
+  onSendGuestMessage={async (...args)=>{window.messageRequests.push(args);}}
+  guestMessages={[
+    {id:'d1_'+ 'a'.repeat(32),authorName:'Amico',message:'Che bei posti!',createdAt:now+1000,reactionCounts:{'❤️':1}},
+    {id:'d1_'+ 'b'.repeat(32),authorName:'Organizzatore',message:'Grazie!',createdAt:now,replyToId:'d1_'+ 'a'.repeat(32)},
+    ...updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp})),
+  ]}
   nextImportantTransport={{id:'ferry',type:'traghetto',typeLabel:'Traghetto',icon:'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+8*3600000}} />;
 createRoot(document.getElementById('root')!).render(guest
   ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">{shell}</main></div>
@@ -96,14 +101,30 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(await pane.evaluate(el=>el.scrollTop),0,'New tab starts at its first content');
       const thread = p.getByTestId('live-message-thread').first();
       await thread.waitFor();
+      const reaction=thread.getByRole('button',{name:/^(Vedi chi ha reagito|Reazione) ❤️/}).first();
+      const reply=thread.getByRole('button',{name:'Rispondi',exact:true}).first();
+      if (!guest && w>=375) {
+        const [reactionBox,replyBox,threadBox]=await Promise.all([reaction.boundingBox(),reply.boundingBox(),thread.boundingBox()]);
+        console.log('Compact Messages',w,'two-message thread height =',threadBox.height);
+        assert.ok(Math.abs(reactionBox.y-replyBox.y)<1,'Reply and reactions fit on the same row');
+        assert.ok(threadBox.height<216,'Thread with one short reply takes under 216px');
+        await reply.click();
+        await p.getByTestId('live-guest-reply-preview').getByText('Risposta a Amico').waitFor();
+        await p.getByRole('textbox',{name:'Nome',exact:true}).fill('Organizzatore test');
+        await p.getByRole('textbox',{name:'Messaggio'}).fill('Risposta di prova');
+        await p.getByRole('button',{name:'Invia',exact:true}).click();
+        await p.waitForFunction(()=>window.messageRequests.length===1);
+        assert.deepEqual(await p.evaluate(()=>window.messageRequests),[['Organizzatore test','Risposta di prova',{id:'d1_'+'a'.repeat(32),authorName:'Amico',preview:'Che bei posti!'}]]);
+        await p.getByRole('textbox',{name:'Messaggio'}).blur();
+      }
       if (guest) assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
       else {
         const hide = thread.getByRole('button',{name:'Nascondi',exact:true});
         assert.equal(await hide.isVisible(),false,'Moderation does not occupy space beside the text');
-        await thread.getByLabel('Opzioni messaggio').click();
+        await thread.getByLabel('Opzioni messaggio').first().click();
         await hide.click();
         assert.equal(await hide.isVisible(),false);
-        assert.deepEqual(await p.evaluate(()=>window.moderationCalls),[['m0','hide']]);
+        assert.deepEqual(await p.evaluate(()=>window.moderationCalls),[['d1_'+'a'.repeat(32),'hide']]);
       }
       if(!guest && h>=800){
         await p.getByTestId('live-tab-diario').click();
