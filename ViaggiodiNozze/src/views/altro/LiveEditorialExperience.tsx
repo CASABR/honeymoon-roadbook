@@ -961,8 +961,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
-  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false, compactDiary=false) => (
-    <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
+  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false, compactDiary=false, inlineAction?: React.ReactNode) => (
+    <div className={inMessage?'mt-0.5 flex flex-wrap items-center gap-x-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-2 flex flex-wrap items-center gap-x-1 border-t border-slate-100 pt-1 dark:border-slate-800'} aria-label="Reazioni">
       {!compactDiary && !canSeeInteractionReport && <label className="w-full text-xs">Nome per reagire <input aria-required="true" aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {!compactDiary && !canSeeInteractionReport && !cleanGuestName(guestAuthorInput) && <p className="w-full text-[11px]" role="status">Inserisci il tuo nome per lasciare una reazione. Verrà ricordato per le prossime.</p>}
       {REACTIONS.map(emoji=>{
@@ -982,8 +982,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           setDiaryReactionIntent(null);
           setGuestAuthorInput(rememberGuestName(name));
           props.onReaction(update.id,emoji,name);
-        }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
+        }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
       })}
+      {inlineAction}
       {compactDiary && !canSeeInteractionReport && diaryReactionIntent?.updateId === update.id && (
         <form className="flex w-full flex-wrap items-end gap-2 pt-1" onSubmit={event => {
           event.preventDefault();
@@ -1060,7 +1061,38 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
       if (index >= 0) setActiveLightboxIndex(index);
     };
-    return <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
+    const canEditCaption = isExplicitSharedCard(update) && props.canPublish && !props.isExternal && Boolean(props.onEditSharedCardCaption);
+    const canAddPhoto = isExplicitSharedCard(update) && (props.canStagePhotos ?? props.canPublish) && !props.isExternal && Boolean(props.onAttachSharedCardPhoto);
+    const deleteAction = props.canPublish && !props.isExternal && props.onDeleteUpdate ? (
+      <button type="button" aria-label="Elimina ricordo"
+        onClick={() => window.confirm('Rimuovere questo ricordo dal diario pubblico?') && props.onDeleteUpdate?.(update.id)}
+        className="min-h-11 px-2 text-left text-xs font-bold text-rose-600 hover:text-rose-700">Elimina</button>
+    ) : null;
+    const editingCaption = captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id;
+    const actions = (canEditCaption || canAddPhoto || deleteAction) ? <details data-testid="live-diary-actions" className="group">
+      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-lg px-2 text-xs font-bold text-[#C83E31] hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:text-[#FF8C82] dark:hover:bg-slate-800">
+        Azioni <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
+      </summary>
+      <div className="flex flex-wrap gap-x-1 rounded-xl border border-slate-200 px-1 dark:border-slate-700">
+        {canEditCaption && !editingCaption && <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>}
+        {canAddPhoto && <>
+          <label className={`inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${attachmentUploadId || attachmentFailures[update.id] ? 'opacity-50' : 'cursor-pointer'}`}>
+            <Camera className="h-4 w-4" aria-hidden="true" />
+            {attachmentUploadId === update.id ? 'Salvataggio…' : 'Aggiungi foto'}
+            <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={Boolean(attachmentUploadId || attachmentFailures[update.id])} onChange={event => {
+              const files = Array.from(event.currentTarget.files || []);
+              event.currentTarget.value = '';
+              void attachPhotos(update, files);
+            }} />
+          </label>
+          {props.onAttachExistingLivePhoto && props.canPublish && isOnline && <button type="button" aria-expanded={Boolean(picker)}
+            onClick={() => setExistingPhotoPicker(picker ? null : {parentId:update.id})} disabled={Boolean(existingPhotoPicker?.busy)}
+            className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Scegli una foto già nel LIVE</button>}
+        </>}
+        {deleteAction}
+      </div>
+    </details> : null;
+    return <article key={update.id} data-testid="live-diary-entry" data-update-id={update.id} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900/70 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <time className="text-xs font-medium text-slate-500 dark:text-slate-400">{formatUpdateDate(update.timestamp, effectiveClockResolution.timeZone || undefined)}</time>
@@ -1068,23 +1100,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <h3 className="mt-0.5 text-base font-extrabold leading-snug text-[#172033] dark:text-white">{update.title}</h3>
           {update.locationName && <p className="mt-1 break-words text-xs font-semibold text-[#C83E31] dark:text-[#FF8C82]">⌖ {update.locationName}</p>}
         </div>
-        {props.canPublish && !props.isExternal && props.onDeleteUpdate && (
-          <button
-            type="button"
-            onClick={() => window.confirm('Rimuovere questo ricordo dal diario pubblico?') && props.onDeleteUpdate?.(update.id)}
-            className="min-h-10 shrink-0 px-2 text-xs font-bold text-rose-600 hover:text-rose-700"
-            aria-label="Elimina ricordo"
-          >
-            Elimina
-          </button>
-        )}
       </div>
       {isSharedItineraryCard(update) ? (
         <>
-          {sharedCardDate(update) && <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>}
-          {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={120} className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700 dark:text-slate-200" />}
-          {isExplicitSharedCard(update) && props.canPublish && !props.isExternal && props.onEditSharedCardCaption && (
-            captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id ? (
+          {sharedCardDate(update) && <p className="mt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>}
+          {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={120} className="mt-1 whitespace-pre-wrap text-sm leading-snug text-slate-700 dark:text-slate-200" />}
+          {canEditCaption && captionEdit && editingCaption && (
               <div className="mt-2 space-y-2">
                 <label className="block text-xs font-bold">Didascalia pubblica
                   <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={captionEdit.text} disabled={captionEdit.busy} onChange={event => setCaptionEdit(current => current ? {...current,text:event.target.value} : null)} className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-2 text-sm dark:border-slate-700" />
@@ -1095,7 +1116,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <button type="button" disabled={captionEdit.busy} onClick={() => void saveSharedCaption(update)} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] text-xs font-bold text-white disabled:opacity-50">{captionEdit.busy ? 'Salvataggio…' : 'Salva didascalia'}</button>
                 </div>
               </div>
-            ) : <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="mt-1 min-h-11 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>
+
           )}
         </>
       ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={120} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
@@ -1127,24 +1148,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               </button>}
             </div>
           )}
-          {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onAttachSharedCardPhoto && (
-            <div className="mt-1">
-              <label className={`inline-flex min-h-11 items-center gap-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${attachmentUploadId || attachmentFailures[update.id] ? 'opacity-50' : 'cursor-pointer'}`}>
-                <Camera className="h-4 w-4" aria-hidden="true" />
-                {attachmentUploadId === update.id ? 'Salvataggio…' : 'Aggiungi foto'}
-                <input type="file" accept={IMAGE_FILE_ACCEPT} multiple aria-label="Aggiungi foto alla card LIVE" className="sr-only" disabled={Boolean(attachmentUploadId || attachmentFailures[update.id])} onChange={event => {
-                  const files = Array.from(event.currentTarget.files || []);
-                  event.currentTarget.value = '';
-                  void attachPhotos(update, files);
-                }} />
-              </label>
-              {props.onAttachExistingLivePhoto && props.canPublish && isOnline && isExplicitSharedCard(update) && (
-                <div>
-                  <button type="button" aria-expanded={Boolean(picker)} onClick={() => setExistingPhotoPicker(picker ? null : {parentId:update.id})}
-                    disabled={Boolean(existingPhotoPicker?.busy)}
-                    className="min-h-11 rounded-lg text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">
-                    Scegli una foto già nel LIVE
-                  </button>
+          {canAddPhoto && (
+            <div className={picker || attachmentFailures[update.id] ? "mt-1" : undefined}>
+              {props.onAttachExistingLivePhoto && props.canPublish && isOnline && (
+                <>
                   {picker && (
                     <div className="space-y-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
                       <p className="text-xs text-slate-600 dark:text-slate-300">La foto resta in Foto e compare anche qui. Non viene caricata di nuovo.</p>
@@ -1177,7 +1184,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       {picker.error && <p role="alert" className="text-xs font-bold text-rose-600">{picker.error}</p>}
                     </div>
                   )}
-                </div>
+                </>
               )}
               {displayPhotos.some(photo => photo.sharedCardId === update.id && photo.pendingSync && !photo.syncBlockedReason) && (
                 <p role="status" className="text-xs text-slate-500">Foto in attesa di invio.{isOnline && props.onRetryPhotoUploads && (
@@ -1195,7 +1202,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           )}
         </>
       )}
-      {renderReactionButtons(update, false, false, true)}
+      {renderReactionButtons(update, false, false, true, actions ? <div className="ml-auto [&:has(details[open])]:w-full">{actions}</div> : null)}
 
     </article>;
   };
@@ -1753,14 +1760,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       {activeTab === 'diario' && (
         <div data-testid="live-section-diary-interactions" className="mt-2 flex-1 space-y-4">
           <section id="live-diary" data-testid="live-section-diary" aria-labelledby="live-diary-title">
-            <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <h2 id="live-diary-title" className="text-xl font-black tracking-tight text-[#172033] dark:text-white sm:text-2xl">Diario di viaggio</h2>
+            <div className="flex flex-wrap items-center gap-x-1">
+              <h2 id="live-diary-title" className="mr-auto text-base font-black tracking-tight text-[#172033] dark:text-white sm:text-2xl">Diario di viaggio</h2>
               <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryReactionIntent(null);setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}}
                 className="min-h-11 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
                 {diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}
               </button>
+              {(props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && <button type="button" aria-expanded={isComposerOpen} onClick={() => setIsComposerOpen(open => !open)} className="min-h-11 shrink-0 rounded-full bg-[#FF6B5F] px-2.5 text-xs font-bold text-[#172033] cursor-pointer">Nuovo ricordo</button>}
             </div>
-            {(props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-11 rounded-full bg-[#FF6B5F] px-3.5 text-sm font-bold text-[#172033] cursor-pointer">Nuovo ricordo</button>}
 
             {isComposerOpen && (props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && (
               <form onSubmit={props.onSendMessage} className="mt-3.5 rounded-2xl bg-white p-3.5 dark:bg-slate-900">
@@ -1831,12 +1838,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           </div>
 
           {/* Guestbook / Messaggi dagli Ospiti */}
-          <div className={props.isExternal ? "space-y-2.5" : "mt-4 space-y-3"}>
-            {!props.isExternal && (
-              <div><h3 className="text-base font-extrabold text-[#172033] dark:text-white">Pensieri dal pubblico</h3><p className="mt-0.5 text-xs text-slate-500">Auguri e messaggi del viaggio.</p></div>
-            )}
+          <div className="space-y-2">
             {props.onSendGuestMessage ? (
-              props.isExternal ? (
               <form onSubmit={handleGuestMessageSubmit} className="space-y-2 rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
                 {replyingToGuestMsg && (
                   <div
@@ -1872,7 +1875,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     className="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-[#F8F7F3] px-2.5 text-base sm:text-sm text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
                   />
                 </div>
-                <p className="text-[10px] text-slate-500">Il nome viene ricordato su questo browser. Puoi cambiarlo quando vuoi.</p>
+
                 <div className="flex items-center gap-2">
                   <label htmlFor="live-guest-message" className="sr-only">Messaggio</label>
                   <input
@@ -1898,73 +1901,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 {guestMsgError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{guestMsgError}</p>}
                 {guestMsgSuccess && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" role="status">{guestMsgSuccess}</p>}
               </form>
-              ) : (
-              <form onSubmit={handleGuestMessageSubmit} className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-                {replyingToGuestMsg && (
-                  <div
-                    data-testid="live-guest-reply-preview"
-                    className="flex items-start justify-between gap-2 rounded-xl border-l-3 border-[#FF6B5F] bg-slate-100/90 px-3 py-2 text-xs dark:bg-slate-800/80"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold text-[#FF6B5F]">Risposta a {replyingToGuestMsg.authorName}</p>
-                      <p className="truncate text-[11px] text-slate-600 dark:text-slate-300">{replyingToGuestMsg.preview}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setReplyingToGuestMsg(null)}
-                      aria-label="Annulla risposta"
-                      className="shrink-0 rounded-full p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">Nome</label>
-                    <input
-                      type="text"
-                      maxLength={40}
-                      required
-                      value={guestAuthorInput}
-                      onChange={(e) => setGuestAuthorInput(e.target.value)}
-                    onBlur={commitGuestName}
-                    autoComplete="nickname"
-                      placeholder="Es. Nunzio, Lucia..."
-                      className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
-                    />
-                  </div>
-                  <div className="sm:col-span-2 lg:col-span-1 xl:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">Messaggio</label>
-                      <span className="text-[10px] text-slate-400">{guestMessageInput.length}/280</span>
-                    </div>
-                    <input
-                      ref={guestMsgInputRef}
-                      type="text"
-                      maxLength={280}
-                      required
-                      value={guestMessageInput}
-                      onChange={(e) => setGuestMessageInput(e.target.value)}
-                      placeholder={replyingToGuestMsg ? `Rispondi a ${replyingToGuestMsg.authorName}…` : 'Scrivi un messaggio…'}
-                      className="mt-1 min-h-10 w-full rounded-xl border border-slate-200 bg-[#F8F7F3] px-3 text-xs text-[#172033] focus:border-[#FF6B5F] focus:outline-none dark:border-slate-700 dark:bg-[#172033] dark:text-white"
-                    />
-                  </div>
-                </div>
-                {guestMsgError && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{guestMsgError}</p>}
-                {guestMsgSuccess && <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400" role="status">{guestMsgSuccess}</p>}
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[10px] text-slate-400">Visibile nei messaggi</span>
-                  <button
-                    type="submit"
-                    disabled={isSendingGuestMsg || (!isOnline && !props.canWriteOffline) || !guestAuthorInput.trim() || !guestMessageInput.trim()}
-                    className="min-h-10 rounded-full bg-[#FF6B5F] px-4 text-xs font-bold text-white transition hover:bg-[#e85c50] disabled:opacity-40"
-                  >
-                    {isSendingGuestMsg ? 'Invio…' : 'Invia'}
-                  </button>
-                </div>
-              </form>
-              )
             ) : (
               <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
                 <div className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
@@ -2020,11 +1956,19 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <div className="space-y-2">
                 {groupLiveThreads(props.guestMessages).map(thread => (
                   <div key={thread[0].item.id} className="rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
-                  {thread.map(({ item: msg, depth }) => (
-                  <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
+                  {thread.map(({ item: msg, depth }) => {
+                    const replyAction = props.onSendGuestMessage && !msg.hidden ? (
+                      <button type="button" onClick={() => {
+                        setReplyingToGuestMsg({id:msg.id,authorName:msg.authorName,preview:msg.message.slice(0,100)});
+                        guestMsgInputRef.current?.focus();
+                      }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">
+                        <Reply className="h-3 w-3" aria-hidden="true" />Rispondi
+                      </button>
+                    ) : null;
+                    return <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="relative">
                       <div className="min-w-0">
-                        <div className={`flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-12' : '' }`}>
+                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-12' : '' }`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -2034,25 +1978,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <ExpandableLiveText text={msg.message} limit={120} className="break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200" />
-                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id) && renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true)}
-                        {props.onSendGuestMessage && !msg.hidden && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReplyingToGuestMsg({
-                                id: msg.id,
-                                authorName: msg.authorName,
-                                preview: msg.message.slice(0, 100),
-                              });
-                              guestMsgInputRef.current?.focus();
-                            }}
-                            className="mt-0.5 inline-flex min-h-11 items-center gap-1 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] hover:text-[#e85c50] cursor-pointer"
-                          >
-                            <Reply className="w-3 h-3" aria-hidden="true" />
-                            <span>Rispondi</span>
-                          </button>
-                        )}
+                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
+                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id)
+                          ? renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true,replyAction)
+                          : replyAction}
                       </div>
                       {!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage && (
                         <details className="absolute right-0 top-0 z-10">
@@ -2084,8 +2013,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         </details>
                       )}
                     </div>
-                  </div>
-                  ))}
+                  </div>;
+                  })}
                   </div>
                 ))}
               </div>

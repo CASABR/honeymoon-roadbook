@@ -27,6 +27,7 @@ const reactionCalls = [];
 window.reactionCalls = reactionCalls;
 const updates = [
   {id:'text',title:'Un ricordo senza foto',text:'Solo testo',timestamp:now},
+  ...(organizer ? [{id:'short',title:'Tappa senza foto',text:"Card condivisa dall'itinerario",locationName:'Luogo di prova',timestamp:now-950}] : []),
   {id:'card',title:'Tappa con allegati',text:"Card condivisa dall'itinerario",timestamp:now-1000},
   {id:'photo-a',title:'Allegato A',text:'Foto collegata alla card: card',photoUrl:image('allegato-a'),timestamp:now-1100},
   {id:'photo-b',title:'Allegato B',text:'Foto collegata alla card: card',photoUrl:image('allegato-b'),timestamp:now-1200},
@@ -47,6 +48,7 @@ createRoot(document.getElementById('root')!).render(
         updates={updates} reactions={{}} onReaction={(...args)=>{reactionCalls.push(args);}} onShare={noop} copiedLink={false} online
         isOwner={organizer} isGpsHolder={false} guestMessages={[]}
         onAttachSharedCardPhoto={async()=>{}}
+        onEditSharedCardCaption={async()=>{}} onDeleteUpdate={noop}
         onAttachExistingLivePhoto={async (parent,photo)=>{window.photoLinkRequests.push([parent.id,photo.id,photo.photoUrl]);return 'Foto collegata alla card: '+parent.id+'\\n\\n'+photo.text}}
         onEditPhotoCaption={async (photo,caption)=>{window.captionRequests.push([photo.id,photo.text,caption]);return photo.text.split('\\n\\n')[0]+'\\n\\nDidascalia foto: '+caption}} />
     </main>
@@ -136,7 +138,18 @@ createRoot(document.getElementById('root')!).render(
     await organizer.getByTestId('live-tab-diario').click();
     const card = organizer.getByTestId('live-section-diary').getByText('Tappa con allegati',{exact:true}).first();
     await card.waitFor();
-    await organizer.getByRole('button',{name:'Scegli una foto già nel LIVE'}).first().click();
+    const short = organizer.locator('[data-update-id="short"]');
+    const before = (await short.boundingBox()).height;
+    console.log('Compact Diary: closed short-card height =',before);
+    const chosenCard = organizer.locator('[data-update-id="card"]');
+    assert.ok(before < 185, 'The closed action group must not occupy separate rows');
+    assert.equal(await chosenCard.getByRole('button',{name:'Scegli una foto già nel LIVE'}).isVisible(),false);
+    await chosenCard.locator('summary').click();
+    await chosenCard.getByRole('button',{name:'Modifica didascalia',exact:true}).click();
+    await chosenCard.getByRole('textbox',{name:'Didascalia pubblica'}).waitFor();
+    await chosenCard.getByRole('button',{name:'Annulla',exact:true}).click();
+    assert.equal(await chosenCard.getByRole('button',{name:'Elimina ricordo'}).isVisible(),true);
+    await chosenCard.getByRole('button',{name:'Scegli una foto già nel LIVE'}).click();
     const selector = organizer.getByRole('button',{name:/^Foto [0-9]+,/});
     assert.equal(await selector.count(),1,'Only public photos, including previously captioned photos, are selectable');
     await selector.first().click();
