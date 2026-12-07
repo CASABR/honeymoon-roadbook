@@ -119,6 +119,14 @@ async function isolatedContext(browser, origin) {
     await fresh.waitForFunction(() => window.startupSawLogo);
     await fresh.getByTestId('hounigo-app-splash').waitFor({ state: 'hidden' });
     await fresh.getByRole('button', { name: /Crea il tuo viaggio/ }).waitFor();
+    const browserIconSize = await fresh.evaluate(async () => {
+      const icon = document.querySelector('link[rel="icon"]');
+      const image = new Image();
+      image.src = icon.href;
+      await image.decode();
+      return { width: image.naturalWidth, height: image.naturalHeight };
+    });
+    assert.deepEqual(browserIconSize, { width: 128, height: 128 }, 'Browser icon decodes at its new resolution');
     await normal.close();
 
     const owner = await isolatedContext(browser, origin);
@@ -154,6 +162,10 @@ async function isolatedContext(browser, origin) {
     await owner.close();
 
     const sw = await fs.readFile(path.join(root, 'dist', 'sw.js'), 'utf8');
+    const icon = await fs.readFile(path.join(root, 'dist', 'favicon.svg'));
+    assert.ok(icon.byteLength <= 32 * 1024, 'Keep the browser icon below 32 KiB');
+    assert.match(sw, /url:\s*["']favicon\.svg["']/, 'The icon remains part of the offline app');
+
     for (const section of ['OrganizerAppEntry','AltroView','OnboardingView','PrenotazioniWorkspaceView','GlobalSearchModal','SmartInsertModal','WalkthroughModal']) {
       assert.match(sw, new RegExp(`assets/${section}-[^"]+\\.js`), `${section} must still be precached for offline use`);
     }
