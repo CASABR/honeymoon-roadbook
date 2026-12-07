@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "974ca33756de1ffa925e811a8b87470ea7f5d06d",
+  "ref": "129e267ff5cae76d03b272979d47008c05513716",
   "confirm": "CONFERMA",
-  "requestId": "20261207-ux-iphone-oggi-diario-pr95",
+  "requestId": "20261207-map-diary-photo-pr96",
   "requestedBy": "CASABR",
-  "note": "Nunzio approved; PR 95 exact tree verified; CI 47726096719 succeeded."
+  "note": "Nunzio approved continuing; exact tree PR 96 verified, CI 47727025926 passed."
 }
