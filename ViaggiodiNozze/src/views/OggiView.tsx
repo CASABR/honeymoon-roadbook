@@ -1456,7 +1456,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px]" />
           )}
 
-          <div className="relative z-10 px-3.5 py-2.5 sm:px-5 sm:py-3 space-y-1.5">
+          <div className="relative z-10 px-3 py-2 sm:px-5 sm:py-3 space-y-1">
             {/* Riga 1: Kicker Giorno/Data e Countdown/Stato */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1580,9 +1580,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
         {/* 2. SELETTORE ORIZZONTALE DEI GIORNI (CALENDAR STRIP) */}
         <section id="oggi-calendario" aria-label="Giorni del viaggio">
-          <div className="flex items-center justify-between px-1 mb-2">
+          <div className="flex items-center justify-between px-1 mb-0.5">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
-              Calendario tappe
+              Giorni del viaggio
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -1651,7 +1651,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   type="button"
                   onClick={() => selectDateManually(item.dateStr)}
                   aria-current={isSelected ? 'date' : undefined}
-                  className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 py-2.5 rounded-2xl transition-all duration-200 cursor-pointer ${
+                  className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 min-h-11 py-1 rounded-2xl transition-all duration-200 cursor-pointer ${
                     isSelected
                       ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs scale-[1.03]'
                       : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
@@ -1661,11 +1661,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     {item.dayNameShort}
                   </span>
                   <span className="text-base font-extrabold my-0.5 leading-none">
-                    {item.dayOfMonth}
+                    {item.dayOfMonth} <span className="text-[10px] font-medium">{item.monthShort}</span>
                   </span>
-                  <span className={`text-[10px] font-medium ${isSelected ? 'text-[#FF6B5F]' : 'text-slate-500 dark:text-slate-400'}`}>
-                    {item.monthShort}
-                  </span>
+
                 </button>
               );
             })}
@@ -1681,18 +1679,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           const isPreTrip = !isViewingOtherDate && todayStr < startDateStr && !nextEventItem;
           const isPostTrip = !isViewingOtherDate && todayStr > endDateStr;
 
-          if (focalInTimeline && !isPostTrip && !focalResult.allCompleted) {
-            return (
-              <button
-                type="button"
-                onClick={() => scrollToTimelineCard(nextEventItem!.id)}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800"
-              >
-                {isViewingOtherDate ? 'Vai alla prima tappa' : 'Vai alla prossima tappa'}
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            );
-          }
+          if (focalInTimeline && !isPostTrip && !focalResult.allCompleted) return null;
 
           if (isViewingOtherDate) {
             if (!nextEventItem) return null;
@@ -2320,13 +2307,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               {/* TIMELINE CRONOLOGICA DEGLI EVENTI DI GIORNATA */}
               {visibleCards.length > 0 && (
                 <div className="space-y-2.5 hounigo-ipad-landscape-timeline">
-                  <div className="hounigo-ipad-landscape-span-full flex items-center justify-between gap-2 px-1 pt-1 pb-1">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#FF6B5F]" />
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-                        {selectedDate === todayStr ? 'Itinerario & Tappe di Giornata' : 'Itinerario del Giorno'}
-                      </span>
-                    </div>
+                  <div className="hounigo-ipad-landscape-span-full flex items-center justify-between gap-2 px-1">
+                    {focalInTimeline && !focalResult.allCompleted && nextEventItem ? (
+                      <button type="button" onClick={() => scrollToTimelineCard(nextEventItem.id)}
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">
+                        {selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa'}
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tappe del giorno</span>
+                    )}
                     {canEdit && (
                       <button
                         type="button"

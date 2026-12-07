@@ -21,7 +21,7 @@ const noop = () => {};
 const image = id => location.origin + '/synthetic-diary-image/' + id + '.png';
 const now = Date.now();
 const organizer = location.search.includes('organizer');
-window.photoLinkRequests=[];
+window.photoLinkRequests=[]; window.captionRequests=[];
 
 const reactionCalls = [];
 window.reactionCalls = reactionCalls;
@@ -30,7 +30,7 @@ const updates = [
   {id:'card',title:'Tappa con allegati',text:"Card condivisa dall'itinerario",timestamp:now-1000},
   {id:'photo-a',title:'Allegato A',text:'Foto collegata alla card: card',photoUrl:image('allegato-a'),timestamp:now-1100},
   {id:'photo-b',title:'Allegato B',text:'Foto collegata alla card: card',photoUrl:image('allegato-b'),timestamp:now-1200},
-  ...(organizer ? [{id:'existing',title:'Foto dalla tappa',text:'',photoUrl:'https://demo-photo.invalid/wellington.png',timestamp:now-1250,publicSchemaVersion:2},
+  ...(organizer ? [{id:'existing',title:'Foto dalla tappa',text:'Didascalia foto: Prima didascalia',photoUrl:'https://demo-photo.invalid/wellington.png',timestamp:now-1250,publicSchemaVersion:2},
     {id:'private',title:'Foto dalla tappa',text:'',photoUrl:'https://demo-photo.invalid/private.png',timestamp:now-1300}] : []),
   {id:'single',title:'Foto autonoma',text:'Didascalia foto: Prova autonoma',photoUrl:image('autonoma'),timestamp:now-2000},
 ];
@@ -47,7 +47,8 @@ createRoot(document.getElementById('root')!).render(
         updates={updates} reactions={{}} onReaction={(...args)=>{reactionCalls.push(args);}} onShare={noop} copiedLink={false} online
         isOwner={organizer} isGpsHolder={false} guestMessages={[]}
         onAttachSharedCardPhoto={async()=>{}}
-        onAttachExistingLivePhoto={async (parent,photo)=>{window.photoLinkRequests.push([parent.id,photo.id,photo.photoUrl]);return 'Foto collegata alla card: '+parent.id}} />
+        onAttachExistingLivePhoto={async (parent,photo)=>{window.photoLinkRequests.push([parent.id,photo.id,photo.photoUrl]);return 'Foto collegata alla card: '+parent.id+'\\n\\n'+photo.text}}
+        onEditPhotoCaption={async (photo,caption)=>{window.captionRequests.push([photo.id,photo.text,caption]);return photo.text.split('\\n\\n')[0]+'\\n\\nDidascalia foto: '+caption}} />
     </main>
   </div>
 );
@@ -137,12 +138,24 @@ createRoot(document.getElementById('root')!).render(
     await card.waitFor();
     await organizer.getByRole('button',{name:'Scegli una foto già nel LIVE'}).first().click();
     const selector = organizer.getByRole('button',{name:/^Foto [0-9]+,/});
-    assert.equal(await selector.count(),1,'Only public uncaptioned entries are selectable');
+    assert.equal(await selector.count(),1,'Only public photos, including previously captioned photos, are selectable');
     await selector.first().click();
     await organizer.getByRole('button',{name:'Collega al Diario',exact:true}).click();
     await organizer.locator('img[src="https://demo-photo.invalid/wellington.png"]').waitFor();
     assert.deepEqual(await organizer.evaluate(()=>window.photoLinkRequests),[['card','existing','https://demo-photo.invalid/wellington.png']]);
     assert.equal(await organizer.locator('img[src="https://demo-photo.invalid/private.png"]').count(),0);
+    const photo=organizer.getByTestId('live-section-diary').getByRole('button',{name:'Apri foto della card'}).filter({has:organizer.locator('img[src="https://demo-photo.invalid/wellington.png"]')});
+    await photo.click();
+    const photoDialog=organizer.locator('.app-lightbox-overlay');
+    await photoDialog.getByText('Prima didascalia',{exact:true}).waitFor();
+    await photoDialog.getByRole('button',{name:'Modifica didascalia foto',exact:true}).click();
+    await photoDialog.getByRole('textbox',{name:'Didascalia pubblica della foto'}).fill('Nuova didascalia Wellington');
+    await photoDialog.getByRole('button',{name:'Salva didascalia',exact:true}).click();
+    await photoDialog.getByText('Nuova didascalia Wellington',{exact:true}).waitFor();
+    assert.deepEqual(await organizer.evaluate(()=>window.captionRequests),[['existing','Foto collegata alla card: card\n\nDidascalia foto: Prima didascalia','Nuova didascalia Wellington']]);
+    await organizer.keyboard.press('Escape');
+    await organizer.getByTestId('live-section-diary').getByText('Nuova didascalia Wellington',{exact:true}).waitFor();
+    assert.equal(await organizer.getByTestId('live-section-diary').locator('img[src="https://demo-photo.invalid/wellington.png"]').count(),1);
     await context.close();
     console.log('PASS: no photo traffic on Map, one high priority diary image including shared-card attachments, order change and unchanged full-size URL.');
   }finally{

@@ -2333,6 +2333,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         ? () => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT)) : undefined}
       onUploadPhoto={hasPrivateGalleryAccess ? stagePhotoUpload : undefined}
       onDeletePhoto={hasPrivateGalleryAccess ? handleDeletePhoto : undefined}
+      onEditPhotoCaption={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? async (photo, caption) => {
+        if (!activeTripId) throw new Error('Viaggio non disponibile.');
+        const text = await liveService.editLivePhotoCaption(activeTripId,photo,caption);
+        if (reactionTripRef.current !== activeTripId) throw new Error('Viaggio cambiato.');
+        setLiveUpdates(prev => prev.map(item => item.id === photo.id ? {...item,text} : item));
+        return text;
+      } : undefined}
       onEditSharedCardCaption={hasPrivateGalleryAccess ? async (update, caption) => {
         if (!activeTripId || !hasPrivateGalleryAccess) throw new Error('Sessione non autorizzata.');
         const text = await liveService.editSharedCardCaption(activeTripId, update.id, update.text || '', caption);
