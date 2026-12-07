@@ -17,6 +17,7 @@ import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience'
 import '../src/index.css';
 const guest=location.search.includes('guest');
 const noop=()=>{};
+window.moderationCalls=[];
 const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
@@ -26,7 +27,7 @@ const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen"
   statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
   updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
-  isOwner={!guest} isGpsHolder={!guest}
+  isOwner={!guest} isGpsHolder={!guest} onModerateGuestMessage={(...args)=>{window.moderationCalls.push(args);}}
   guestMessages={updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp}))}
   nextImportantTransport={{id:'ferry',type:'traghetto',typeLabel:'Traghetto',icon:'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+8*3600000}} />;
 createRoot(document.getElementById('root')!).render(guest
@@ -83,14 +84,27 @@ createRoot(document.getElementById('root')!).render(guest
       await detail.click();
       assert.equal(await detail.getAttribute('aria-expanded'),'true');
       await p.getByTestId('live-tab-diario').click();
+      const atDiaryOpen=await p.getByRole('tablist').boundingBox();
+      assert.ok(atDiaryOpen.y < fit.tabs,'Diary uses its own shorter header');
       const pane=p.getByTestId('live-tab-panel');
       await pane.evaluate(el=>el.scrollTop=10000);
       assert.ok(await pane.evaluate(el=>el.scrollTop)>0);
       const tabs=await p.getByRole('tablist').boundingBox();
-      assert.ok(Math.abs(tabs.y-fit.tabs)<1,'Tab strip stays fixed when diary content scrolls');
+      assert.ok(Math.abs(tabs.y-atDiaryOpen.y)<1,'Tab strip stays fixed when diary content scrolls');
       assert.equal(await p.evaluate(()=>window.scrollY),0);
       await p.getByTestId('live-tab-messaggi').click();
       assert.equal(await pane.evaluate(el=>el.scrollTop),0,'New tab starts at its first content');
+      const thread = p.getByTestId('live-message-thread').first();
+      await thread.waitFor();
+      if (guest) assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
+      else {
+        const hide = thread.getByRole('button',{name:'Nascondi',exact:true});
+        assert.equal(await hide.isVisible(),false,'Moderation does not occupy space beside the text');
+        await thread.getByLabel('Opzioni messaggio').click();
+        await hide.click();
+        assert.equal(await hide.isVisible(),false);
+        assert.deepEqual(await p.evaluate(()=>window.moderationCalls),[['m0','hide']]);
+      }
       if(!guest && h>=800){
         await p.getByTestId('live-tab-diario').click();
         await p.getByRole('button',{name:'Nuovo ricordo'}).click();
