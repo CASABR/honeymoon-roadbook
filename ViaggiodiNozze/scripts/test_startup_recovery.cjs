@@ -43,7 +43,7 @@ async function readTripFixture(page) {
     const base=origin+prefix;
     const baseline=process.env.BOOT_BASELINE_AUDIT==='1';
     const context=await browser.newContext({...devices['iPhone 15'], serviceWorkers:'block'});
-    let blockedEntry=false, sawFont=false;
+    let blockedEntries=0, sawFont=false;
     let releaseFonts;
     const fontWait=new Promise(resolve=>{releaseFonts=resolve;});
     await context.route('**/*',async route=>{
@@ -54,8 +54,8 @@ async function readTripFixture(page) {
         return route.abort();
       }
       if(url.origin!==origin) return route.abort();
-      if(/\/assets\/index-[^/]+\.js$/.test(url.pathname)&&!blockedEntry){
-        blockedEntry=true;
+      if(/\/assets\/index-[^/]+\.js$/.test(url.pathname)&&blockedEntries<(baseline?1:2)){
+        blockedEntries++;
         return route.abort();
       }
       return route.continue();
@@ -82,18 +82,18 @@ async function readTripFixture(page) {
         });
       });
       const link=base+'?source=offline-fixture#home';
-      await page.goto(link,{waitUntil:'domcontentloaded'});
+      await page.goto(link,{waitUntil:'commit'});
       const retry=page.locator('#hounigo-startup-retry');
       if(baseline){
         await page.getByText('Caricamento Hounigo...',{exact:true}).waitFor();
         assert.equal(await retry.count(),0,'The old loading screen cannot recover from a failed entry script');
-        assert.equal(blockedEntry,true);
+        assert.equal(blockedEntries,1);
         console.log('Reproduced on baseline: the first JS request fails and HouniGo is stuck on its initial screen, without Retry.');
         return;
       }
 
       await retry.waitFor();
-      assert.equal(blockedEntry,true);
+      assert.equal(blockedEntries,2,'A persistent failure gets only one automatic retry');
       assert.equal(sawFont,true);
       assert.equal(await page.locator('#root').getAttribute('inert'),'');
       assert.deepEqual(await readTripFixture(page),{preference:'resta',draft:'bozza sintetica',storedFile:'PDF sintetico'});
@@ -105,6 +105,25 @@ async function readTripFixture(page) {
       assert.equal(await retry.isVisible(),false);
       assert.equal(await page.locator('#root').getAttribute('inert'),null);
     } finally {releaseFonts();await context.close();}
+
+    const transient=await browser.newContext({...devices['iPhone 15'], serviceWorkers:'block'});
+    try {
+      let entryRequests=0;
+      await transient.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        if (url.origin!==origin) return route.abort();
+        if (/\/assets\/index-[^/]+\.js$/.test(url.pathname) && ++entryRequests===1) return route.abort();
+        return route.continue();
+      });
+      const page=await transient.newPage();
+      page.setDefaultTimeout(15000);
+      const link=base+'?source=automatic-retry#home';
+      await page.goto(link,{waitUntil:'commit'});
+      await page.getByRole('button',{name:/Crea il tuo viaggio/}).waitFor();
+      assert.equal(entryRequests,2,'A transient entry failure repaired itself without a tap');
+      assert.equal(await page.locator('#hounigo-startup-retry').isVisible(),false);
+      assert.equal(page.url(),link);
+    } finally {await transient.close();}
 
     const slow=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
     let allowModule;
@@ -130,6 +149,6 @@ async function readTripFixture(page) {
       assert.equal(await page.locator('#root').getAttribute('inert'),null);
       assert.equal(await retry.isVisible(),false,'A genuinely slow launch recovers without a reload');
     } finally {allowModule();await slow.close();}
-    console.log('PASS: failed script, stalled font, delayed app, URL preservation and intact local data.');
+    console.log('PASS: one automatic recovery, manual fallback if still blocked, stalled font, delayed app, and intact local data.');
   }finally{await browser?.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});
