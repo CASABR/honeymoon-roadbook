@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "8c44797362317a15f212877d9a6a295aa76feeec",
+  "ref": "7b120c91e7753c2a38a7b591ef65d39ad4789902",
   "confirm": "CONFERMA",
-  "requestId": "split-guest-live-20261206-8c447973",
+  "requestId": "oggi-shared-schedule-20261207-7b120c91",
   "requestedBy": "CASABR",
-  "note": "PR 90; CI 47717815711 passed; guest entry and public interactions verified without changing data or link formats. Approved by Nunzio."
+  "note": "PR 91; CI 47719463710 passed; 18 to 7 local reads in simulated iPhone and offline PWA restart verified. Approved by Nunzio."
 }
