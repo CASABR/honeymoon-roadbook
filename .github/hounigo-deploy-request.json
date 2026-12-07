@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f6f7fe1ebbf3733a388832ff6bd61fb0e87bc0b5",
+  "ref": "c33f89963529773c3f4d99417dd2550cc36cba4b",
   "confirm": "CONFERMA",
-  "requestId": "20261207-activity-quick-actions-pr98",
+  "requestId": "20261207-day-strip-in-alto-pr99",
   "requestedBy": "CASABR",
-  "note": "Nunzio approved; exact PR98 app tree verified; CI 47729360145 green."
+  "note": "Nunzio preferred days above schedule; tested exact PR99 tree and CI 47730947964 passed."
 }
