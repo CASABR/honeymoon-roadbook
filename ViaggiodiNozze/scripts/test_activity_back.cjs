@@ -117,7 +117,7 @@ async function run() {
     const common={dayId:'day_2026-12-01',date:'2026-12-01',endDate:'2026-12-02',time:'09:00',orarioInizio:'09:00',orarioRitrovo:'08:30',timeStatus:'confermato',timeZone:'Europe/Rome',location:'Roma',address:'Roma',coordinate:{lat:41.9,lng:12.5},cost:'120 EUR',acconto:'40 EUR',depositPaid:'40 EUR',paymentStatus:'da_saldare',status:'non_bloccato',duration:'2h',noteCopilota:'Nota privata',notes:'Nota privata',mostraNoteInCard:true,completed:false,createdAt:1,updatedAt:2,legacyMetadata:{keep:'synthetic'},attachments:[{id:'synthetic-ticket',name:'test.pdf',type:'pdf',purpose:'document',dataUrl:'data:application/pdf;base64,JVBERi0xLjQK',size:9,createdAt:'2026-12-01T00:00:00Z'}]};
     const tour={...common,id:'synthetic-tour',title:'Tour sintetico',sottocategoria:'Tour Guidato',category:'visita',platform:'GetYourGuide',link:'https://example.com/voucher',qrCode:'TEST-QR'};
     const trek={...common,id:'synthetic-trek',title:'Trekking sintetico',time:'15:00',orarioInizio:'15:00',orarioRitrovo:'14:30',sottocategoria:'Trekking',category:'natura',distanceKm:19.4,elevationGainM:765,hikingDurationMinutes:450,difficulty:'Impegnativo',routeType:'lineare',routePreview:{verified:true,coordinates:[{lat:41.9,lng:12.5},{lat:41.91,lng:12.51}],sourceLabel:'Percorso sintetico'},link:'https://example.com/route'};
-    const empty={...common,id:'synthetic-empty',title:'Attività senza scorciatoie',sottocategoria:'Museo',address:'',location:'',coordinate:undefined,attachments:[]};
+    const empty={...common,id:'synthetic-empty',title:'Attività senza scorciatoie',sottocategoria:'Museo',time:'19:45',orarioInizio:'19:45',orarioRitrovo:undefined,endDate:undefined,duration:undefined,address:'',location:'',coordinate:undefined,attachments:[]};
     const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[tour,trek,empty],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
@@ -152,6 +152,7 @@ async function run() {
       await form.waitFor({state:'visible'});
       return form;
     };
+    await page.getByRole('button',{name:'Non ora',exact:true}).click({timeout:2200}).catch(()=>{});
     const externalQrRequests=[];
     page.on('request', req => { if (new URL(req.url()).hostname.includes('qrserver')) externalQrRequests.push(req.url()); });
     const front=page.locator('.hounigo-ds-cat-attivita').filter({hasText:tour.title});
