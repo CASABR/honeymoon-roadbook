@@ -23,6 +23,17 @@ import { compareTimelineItems } from '../utils/timelineOrdering';
 import { sortDeadlines } from '../utils/deadlines';
 import { lookupKnownCoordinate } from '../utils/geoCoordinatesHelper';
 
+/** Canonical local itinerary records for one read cycle. Never mutate them in a projection. */
+export interface TripScheduleSource {
+  days: Giorno[];
+  activities: Attivita[];
+  transports: Trasporto[];
+  tappe: Tappa[];
+  ristoranti: Ristorante[];
+  shopping: Shopping[];
+  accommodations: Alloggio[];
+}
+
 export interface TripBudgetGoal { amount: number; updatedAt: number; originalCurrency?: string; originalCost?: number; exchangeRate?: number; exchangeRateDate?: string; exchangeRateSource?: string; conversionType?: 'definitiva' | 'stimata'; syncScope?: 'device' | 'private' }
 const PRIVATE_TRIP_BUDGET_ID = '__hounigo_trip_budget_goal_v1';
 interface PrivateTripBudgetRecord extends Omit<TripBudgetGoal, 'amount' | 'syncScope'> {
@@ -1873,17 +1884,19 @@ class StorageService {
   }
 
   // --- TIMELINE OGGI ---
-  async getTimelineForDate(dateStr: string): Promise<import('../types').TimelineItem[]> {
+  async readTripScheduleSource(): Promise<TripScheduleSource> {
+    const [days, activities, transports, tappe, ristoranti, shopping, accommodations] = await Promise.all([
+      this.getDays(), this.getActivities(), this.getTransports(), this.getTappe(),
+      this.getRistoranti(), this.getShopping(), this.getAccommodations(),
+    ]);
+    return { days, activities, transports, tappe, ristoranti, shopping, accommodations };
+  }
+
+  async getTimelineForDate(dateStr: string, source?: Promise<TripScheduleSource>): Promise<import('../types').TimelineItem[]> {
     try {
-      const [days, allActivities, transports, tappe, ristoranti, shoppingList, accommodations] = await Promise.all([
-        this.getDays(),
-        this.getActivities(), // Prendi tutte le attività per filtraggio tollerante
-        this.getTransports(),
-        this.getTappe(),
-        this.getRistoranti(),
-        this.getShopping(),
-        this.getAccommodations()
-      ]);
+      const {
+        days, activities: allActivities, transports, tappe, ristoranti, shopping: shoppingList, accommodations,
+      } = await (source ?? this.readTripScheduleSource());
       const day = days.find(d => d.date === dateStr);
       
       // 1. Filtra le attività includendo tutti gli elementi che soddisfano:
@@ -2129,7 +2142,7 @@ class StorageService {
       });
 
       // Associa le tappe figlie ordinate cronologicamente all'attività genitore
-      childTappeMap.forEach((list, parentId) => {
+      childTappeMap.forEach(list => {
         list.sort((a, b) => {
           const timeA = a.orario || (a as any).time || '';
           const timeB = b.orario || (b as any).time || '';
@@ -2137,10 +2150,6 @@ class StorageService {
           if (a.order !== undefined && b.order !== undefined && a.order !== b.order) return a.order - b.order;
           return (a.titolo || '').localeCompare(b.titolo || '');
         });
-        const parentAct = activities.find(a => a.id === parentId);
-        if (parentAct) {
-          parentAct.childTappe = list;
-        }
       });
 
       // Tappe autonome di primo livello
@@ -2169,6 +2178,7 @@ class StorageService {
 
       // Attività
       activities.forEach(a => {
+        const childTappe = childTappeMap.get(a.id);
         const time = a.time || a.orarioInizio || a.orarioRitrovo || (a as any).orario || '';
         const timeStatus = a.timeStatus || (time ? 'indicativo' : 'non_specificato');
         timeline.push({
@@ -2184,7 +2194,7 @@ class StorageService {
           completed: a.completed,
           noteCopilota: a.noteCopilota,
           coordinate: a.coordinate,
-          originalData: a,
+          originalData: childTappe ? { ...a, childTappe } : a,
           effectiveDate: a.date || dateStr,
           physicalLocation: true
         });

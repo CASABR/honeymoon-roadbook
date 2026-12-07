@@ -1,0 +1,200 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs/promises');
+const { createServer } = require('node:http');
+
+function resolvePlaywright() {
+  const candidates = [
+    'playwright',
+    path.resolve(__dirname, '../node_modules/playwright'),
+    path.resolve(__dirname, '../../node_modules/playwright'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {
+      // try next
+    }
+  }
+  throw new Error('Playwright module not found');
+}
+
+const { chromium } = resolvePlaywright();
+const projectRoot = path.resolve(__dirname, '..');
+
+async function seedIndexedDB(page, dbName, fixtures) {
+  await page.evaluate(
+    ({ name, data }) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, 8);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          for (const [storeName, indexes] of [
+            ['giorni', ['date']],
+            ['attivita', ['dayId', 'status']],
+            ['alloggi', ['checkIn']],
+            ['trasporti', ['date']],
+            ['documenti', ['category']],
+            ['routes', []],
+            ['tappe', ['data']],
+            ['ristoranti', ['data']],
+            ['shopping', ['data']],
+            ['spese', ['date', 'category', 'status']],
+            ['note', ['updatedAt']],
+            ['bagagli', ['updatedAt']],
+            ['settings', []],
+          ]) {
+            if (!db.objectStoreNames.contains(storeName)) {
+              const st = db.createObjectStore(storeName, { keyPath: 'id' });
+              for (const idx of indexes) st.createIndex(idx, idx, { unique: false });
+            }
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const keys = Object.keys(data);
+          const tx = db.transaction(keys, 'readwrite');
+          for (const k of keys) {
+            const store = tx.objectStore(k);
+            for (const row of data[k]) store.put(row);
+          }
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    { name: dbName, data: fixtures }
+  );
+}
+
+async function run() {
+  const prefix='/honeymoon-roadbook/';
+  const dist=path.resolve(projectRoot,'dist');
+  const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.jpeg':'image/jpeg','.jpg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon'};
+  const server=createServer(async (req,res)=>{
+    const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+    if(pathname===prefix+'test-bootstrap'){ res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Fixture</title>'); return; }
+    if(!pathname.startsWith(prefix)){res.writeHead(404).end();return;}
+    const file=path.resolve(dist,pathname.slice(prefix.length)||'index.html');
+    if(!file.startsWith(dist+path.sep)){res.writeHead(404).end();return;}
+    try {const bytes=await fs.readFile(file);res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'}).end(bytes);}
+    catch {res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
+    const origin='http://127.0.0.1:'+server.address().port;
+    const base=origin+prefix;
+
+    const date = '2026-12-06', tomorrow = '2026-12-07', trip = 'synth-oggi-schedule-read';
+    const day = value => ({ id: 'day_'+value, date:value, updatedAt:1, createdAt:1, title:'Giornata sintetica' });
+    const tappa = (id, value, titolo) => ({ id, titolo, data:value, date:value, dayId:'day_'+value,
+      orario:'10:30', timeStatus:'confermato', coordinate:{lat:-41.29,lng:174.78}, updatedAt:1, createdAt:1 });
+    const dates = Array.from({length:10},(_,i)=>'2026-12-'+String(i+6).padStart(2,'0'));
+    const fixtures = {giorni:dates.map(day), tappe:[
+      tappa('today',date,'Prima tappa sintetica'),
+      tappa('tomorrow',tomorrow,'Tappa di domani sintetica'),
+    ], attivita:[],trasporti:[],alloggi:[],ristoranti:[],shopping:[]};
+    for (let i=0;i<80;i++) {
+      const dt=dates[2+i%8];
+      const id='extra-'+i;
+      const data={id,date:dt,data:dt,dayId:'day_'+dt,updatedAt:1,createdAt:1,noteCopilota:'Una nota reale di prova. '.repeat(60)};
+      fixtures.tappe.push({...tappa(id+'-t',dt,'Tappa '+i), nota:data.noteCopilota});
+      fixtures.attivita.push({...data,id:id+'-a',title:'Attività '+i,category:'Natura'});
+      fixtures.trasporti.push({...data,id:id+'-v',type:'traghetto',carrier:'Tratta '+i,departureTime:'09:15'});
+      fixtures.ristoranti.push({...data,id:id+'-r',nome:'Ristorante '+i});
+      fixtures.shopping.push({...data,id:id+'-s',titolo:'Spesa '+i});
+      fixtures.alloggi.push({...data,id:id+'-h',name:'Alloggio '+i,checkIn:dt});
+    }
+    const audit = process.env.OGGI_AUDIT_ONLY === '1';
+    const samples = audit ? Number(process.env.OGGI_AUDIT_SAMPLES || 6) : 1;
+    const output = [];
+    for(let i=0;i<samples;i++){
+      const context=await browser.newContext({viewport:{width:393,height:852},hasTouch:true,isMobile:true,serviceWorkers:audit?'block':'allow'});
+      await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+      await context.addInitScript(({trip,date})=>{
+        sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
+        localStorage.setItem('houni_authenticated','true');
+        localStorage.setItem('houni_trip_id',trip);
+        localStorage.setItem('houni_device_role','guida');
+        localStorage.setItem('houni_onboarding_completed_v1','true');
+        localStorage.setItem('walkthrough_seen','true');
+        localStorage.setItem('ios_install_prompt_dismissed_v1','true');
+        localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
+        localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'Prova Oggi',startDate:date,endDate:'2026-12-15'}));
+        localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:trip,role:'owner',verifiedAt:Date.now()}));
+        const count={};
+        const original=IDBObjectStore.prototype.getAll;
+        IDBObjectStore.prototype.getAll=function(...args){
+          if (this.transaction.db.name.endsWith(encodeURIComponent(trip)) &&
+              ['giorni','attivita','trasporti','tappe','ristoranti','shopping','alloggi'].includes(this.name)) {
+            count[this.name]=(count[this.name]||0)+1;
+          }
+          return original.apply(this,args);
+        };
+        window.scheduleReads=count;
+        window.firstStageMs=null;
+        new MutationObserver(()=>{
+          if(window.firstStageMs!==null) return;
+          const h=Array.from(document.querySelectorAll('.hounigo-ds-cat-tappa h3')).find(el=>el.textContent==='Prima tappa sintetica');
+          if(h) window.firstStageMs=performance.now();
+        }).observe(document,{subtree:true,childList:true});
+      },{trip,date});
+      const page=await context.newPage();
+      page.setDefaultTimeout(16000);
+      await page.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+      await page.goto(base+'test-bootstrap');
+      await seedIndexedDB(page,'ViaggiodiNozzeDB_'+encodeURIComponent(trip),fixtures);
+      if(audit){
+        const cdp=await context.newCDPSession(page);
+        await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+        await cdp.send('Network.enable');
+        if (process.env.OGGI_AUDIT_LOCAL !== '1') await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:60,downloadThroughput:500000,uploadThroughput:200000});
+      }
+      await page.goto(base,{waitUntil:'domcontentloaded'});
+      const stage=(p,name)=>p.locator('.hounigo-ds-cat-tappa').getByRole('heading',{name,exact:true});
+      await stage(page,'Prima tappa sintetica').waitFor();
+      await page.getByText('Tappa di domani sintetica',{exact:true}).first().waitFor();
+      const measurement=await page.evaluate(()=>({reads:window.scheduleReads,firstStageMs:Math.round(window.firstStageMs)}));
+      output.push(measurement);
+      if(!audit){
+        const reads=Object.values(measurement.reads).reduce((a,b)=>a+b,0);
+        assert.ok(reads<=14,`At most two canonical reads per table through today and tomorrow: ${JSON.stringify(measurement)}`);
+        await page.evaluate(async()=>{ await navigator.serviceWorker.register('./sw.js'); });
+        await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
+        // A saved local edit must survive a cold offline opening; do not
+        // simulate a privileged Firebase login in the public production build.
+        await seedIndexedDB(page,'ViaggiodiNozzeDB_'+encodeURIComponent(trip),{tappe:[
+          {...tappa('today',date,'Prima tappa modificata offline'),updatedAt:2},
+        ]});
+        await page.close();
+        await context.setOffline(true);
+        const offline = await context.newPage();
+        await offline.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+        await offline.goto(base);
+        assert.equal(await offline.evaluate(()=>navigator.onLine),false);
+        await stage(offline,'Prima tappa modificata offline').waitFor();
+        await offline.getByRole('button',{name:/Vedi giornata/}).click();
+        await stage(offline,'Tappa di domani sintetica').waitFor();
+        await offline.close();
+        const reopened = await context.newPage();
+        await reopened.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+        await reopened.goto(base);
+        await stage(reopened,'Prima tappa modificata offline').waitFor();
+        assert.equal(await stage(reopened,'Prima tappa sintetica').count(),0);
+      }
+      await context.close();
+    }
+    console.log(JSON.stringify(output));
+    if(!audit) console.log('PASS: lower read count, both days, and saved edit/navigation/restart with the real production service worker offline.');
+  }finally{
+    await browser?.close();
+    server.closeAllConnections?.();
+    await new Promise(resolve=>server.close(resolve));
+  }
+}
+run().catch(error=>{console.error(error);process.exitCode=1;});

@@ -7,7 +7,7 @@ import { MapPinPlus } from 'lucide-react';
 import { Handshake, ArrowRight } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
-import { storageService } from '../storage/storageService';
+import { storageService, type TripScheduleSource } from '../storage/storageService';
 import TimelineItemDetailModal from '../components/modals/TimelineItemDetailModal';
 import { prepareDuplicateItem } from '../utils/cardDuplication';
 import { isPhotoSpotActivity, legacyPhotoSpotToTappa } from '../utils/activityType';
@@ -444,9 +444,35 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
+  // Coalesce overlapping reads for this screen only. There is deliberately no
+  // persistent cache: edits/sync invalidate the in-flight snapshot immediately.
+  const sourceReadRef = useRef<{ tripId: string; promise: Promise<TripScheduleSource> } | null>(null);
+  const timelineRequestRef = useRef(0);
+  const overviewRequestRef = useRef(0);
+  const readSchedule = useCallback(() => {
+    const activeTripId = storageService.getCurrentTripId();
+    if (sourceReadRef.current?.tripId === activeTripId) return sourceReadRef.current.promise;
+    const promise = storageService.readTripScheduleSource();
+    const read = { tripId: activeTripId, promise };
+    sourceReadRef.current = read;
+    const release = () => { if (sourceReadRef.current === read) sourceReadRef.current = null; };
+    void promise.then(release, release);
+    return promise;
+  }, []);
+  const invalidateSchedule = useCallback(() => {
+    sourceReadRef.current = null;
+    timelineRequestRef.current++;
+    overviewRequestRef.current++;
+  }, []);
+
   const fetchTimeline = useCallback(async (dateToFetch?: string) => {
     const target = dateToFetch || selectedDate;
-    const items = await storageService.getTimelineForDate(target);
+    const activeTripId = storageService.getCurrentTripId();
+    const request = ++timelineRequestRef.current;
+    const isCurrent = () => request === timelineRequestRef.current && activeTripId === storageService.getCurrentTripId();
+    const source = readSchedule();
+    const items = await storageService.getTimelineForDate(target, source);
+    if (!isCurrent()) return;
 
     // SOLA LETTURA: aprire o aggiornare la schermata non deve MAI cancellare record.
     // (Rimosse le vecchie cancellazioni hardcoded sul roadbook originale: i record legacy
@@ -516,17 +542,19 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     
     // Day maps routes (Auto & Piedi con retrocompatibilità)
     const routes = await storageService.getDayMapsRoutes(target);
+    if (!isCurrent()) return;
     setDayMapsRoutes(prev => (JSON.stringify(prev) === JSON.stringify(routes) ? prev : routes));
 
     // Carica anche la timeline di domani
     const tomorrowStr = getTomorrowDateStr(target);
     if (tomorrowStr) {
-      const tItems = await storageService.getTimelineForDate(tomorrowStr);
+      const tItems = await storageService.getTimelineForDate(tomorrowStr, source);
+      if (!isCurrent()) return;
       setTomorrowTimeline(prev => (JSON.stringify(prev) === JSON.stringify(tItems) ? prev : tItems));
     } else {
       setTomorrowTimeline(prev => (prev.length === 0 ? prev : []));
     }
-  }, [selectedDate]);
+  }, [selectedDate, readSchedule]);
 
   const fetchDailyCopilotNote = useCallback(async (dateOverride?: string) => {
     const targetDate = (dateOverride ?? selectedDateRef.current).trim();
@@ -550,26 +578,28 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   }, []);
 
   const loadData = useCallback(async (isInitial = false) => {
+    const activeTripId = storageService.getCurrentTripId();
+    const request = ++overviewRequestRef.current;
+    const isCurrent = () => request === overviewRequestRef.current && activeTripId === storageService.getCurrentTripId();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       if (isInitial && daysData.length === 0) {
         setLoading(true);
       }
-      const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Timeout caricamento dati (1.5s)')), 1500)
-      );
-
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Timeout caricamento dati (1.5s)')), 1500);
+      });
+      const source = readSchedule();
       const dataPromise = Promise.all([
-        storageService.getAccommodations(),
-        storageService.getDays(),
-        getTripDateRange(),
-        storageService.getTransports(),
-        storageService.getTappe(),
+        source,
+        getTripDateRange([], source),
         storageService.getSetting('hero_custom_title'),
         storageService.getSetting('trip_header_image').then(v => v || storageService.getSetting('hero_bg_image')),
-        storageService.getSetting('hero_title_mode')
+        storageService.getSetting('hero_title_mode'),
       ]);
-
-      const [accs, days, range, transports, tappe, heroTitle, heroBg, heroMode] = await Promise.race([dataPromise, timeoutPromise]) as [Alloggio[], Giorno[], any, Trasporto[], Tappa[], string | null, string | null, string | null];
+      const [{ accommodations: accs, days, transports, tappe }, range, heroTitle, heroBg, heroMode] =
+        await Promise.race([dataPromise, timeoutPromise]);
+      if (!isCurrent()) return;
 
       if (heroTitle) setDynamicCountries(heroTitle);
       if (heroBg) {
@@ -691,9 +721,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     } catch (err) {
       console.error('Errore caricamento dati OggiView:', err);
     } finally {
-      setLoading(false);
+      if (timeout !== undefined) clearTimeout(timeout);
+      if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [readSchedule]);
 
   useEffect(() => {
     loadData(true);
@@ -732,15 +763,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   useEffect(() => {
     const handleDataMutated = (e: Event) => {
       const customEvt = e as CustomEvent<{ entityType?: string; action?: string; data?: any; source?: string }>;
-      const targetDate = customEvt.detail?.data?.date || customEvt.detail?.data?.data;
-      const isCloud = customEvt.detail?.source === 'cloud';
-      
-      // Ricarichiamo la timeline e i dati senza mostrare schermate di caricamento
-      if (targetDate && !isCloud) {
-        fetchTimeline();
-      } else {
-        fetchTimeline();
-      }
+      invalidateSchedule();
+      fetchTimeline();
       if (!customEvt.detail?.entityType || customEvt.detail.entityType === 'note') {
         void fetchDailyCopilotNote(selectedDateRef.current);
       }
@@ -748,11 +772,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     };
 
     const handleActivityUpdated = () => {
+      invalidateSchedule();
       fetchTimeline();
       loadData(false);
     };
 
     const handleCloudSynced = () => {
+      invalidateSchedule();
       fetchTimeline();
       void fetchDailyCopilotNote(selectedDateRef.current);
       loadData(false);
@@ -766,7 +792,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       window.removeEventListener('activity_updated', handleActivityUpdated);
       window.removeEventListener('roadbook_cloud_synced', handleCloudSynced);
     };
-  }, [fetchTimeline, fetchDailyCopilotNote, loadData]);
+  }, [fetchTimeline, fetchDailyCopilotNote, loadData, invalidateSchedule]);
 
   const handleDuplicateItem = (item: TimelineItem) => {
     setDetailItem(null);

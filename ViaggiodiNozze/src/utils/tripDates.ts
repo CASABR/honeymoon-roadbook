@@ -1,4 +1,5 @@
 import { getTripConfig } from './tripConfig';
+import type { TripScheduleSource } from '../storage/storageService';
 
 export const DEFAULT_TRIP_START_DATE = '2026-11-28';
 export const DEFAULT_TRIP_END_DATE = '2027-01-10';
@@ -150,23 +151,16 @@ if (typeof window !== 'undefined') {
  *   almeno 1 elemento registrato in IndexedDB (trasporti, tappe, attività, alloggi, ristoranti, shopping).
  * - Per l'intervallo ufficiale di viaggio [startDate, endDate], genera tutti i giorni consecutivi.
  */
-export async function getTripDateRange(extraDates: (string | undefined | null)[] = []): Promise<TripDateRange> {
+export async function getTripDateRange(extraDates: (string | undefined | null)[] = [], source?: Promise<TripScheduleSource>): Promise<TripDateRange> {
   const cacheKey = Array.isArray(extraDates) ? extraDates.filter(Boolean).sort().join(',') : '';
-  if (cachedTripDateRange && cachedTripDateRange.key === cacheKey) {
+  if (!source && cachedTripDateRange && cachedTripDateRange.key === cacheKey) {
     return cachedTripDateRange.range;
   }
 
   try {
-    const { storageService } = await import('../storage/storageService');
-    const [days, activities, transports, tappe, ristoranti, shopping, accs] = await Promise.all([
-      storageService.getDays(),
-      storageService.getActivities(),
-      storageService.getTransports(),
-      storageService.getTappe(),
-      storageService.getRistoranti(),
-      storageService.getShopping(),
-      storageService.getAccommodations()
-    ]);
+    const { days, activities, transports, tappe, ristoranti, shopping, accommodations: accs } = await (
+      source ?? import('../storage/storageService').then(({ storageService }) => storageService.readTripScheduleSource())
+    );
 
     const populatedDatesSet = new Set<string>();
     const addDate = (d?: string | null) => {
@@ -246,7 +240,7 @@ export async function getTripDateRange(extraDates: (string | undefined | null)[]
     const maxTripDate = tripDays.length > 0 ? tripDays[tripDays.length - 1].dateStr : officialEnd;
 
     const result = { minTripDate, maxTripDate, tripDays };
-    cachedTripDateRange = { key: cacheKey, range: result };
+    if (!source) cachedTripDateRange = { key: cacheKey, range: result };
     return result;
   } catch (err) {
     console.error('[getTripDateRange] Errore calcolo range viaggio:', err);
