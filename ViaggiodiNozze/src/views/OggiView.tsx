@@ -162,6 +162,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     setSelectedDate(nextDate);
   }, [selectedDateStorageKey]);
 
+  const selectDateFromCalendar = (date: string) => {
+    selectDateManually(date);
+    document.getElementById('oggi-programma')?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      block: 'start',
+    });
+  };
+
   bumpUiDebugCounter('oggiRenders');
   useEffect(() => {
     bumpUiDebugCounter('oggiMounts');
@@ -1195,6 +1203,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   }, [timeline, selectedDate, nowTickMs, tripDateBounds.startDate, tripDateBounds.endDate, currentDayData?.location, dayLocationsByDate]);
 
   const nextEventItem = focalResult.focalItem;
+  // The actual card stays in chronological order with its edit and directions actions.
+  const focalInTimeline = !!nextEventItem && timeline.some(item =>
+    item.id === nextEventItem.id && item.type !== 'alloggio' &&
+    item.displayMode !== 'state' && !item.id.endsWith('_state')
+  );
 
   
   
@@ -1582,6 +1595,19 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           const isPreTrip = !isViewingOtherDate && todayStr < startDateStr && !nextEventItem;
           const isPostTrip = !isViewingOtherDate && todayStr > endDateStr;
 
+          if (focalInTimeline && !isPostTrip && !focalResult.allCompleted) {
+            return (
+              <button
+                type="button"
+                onClick={() => scrollToTimelineCard(nextEventItem!.id)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-[#172033] hover:border-[#FF6B5F] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              >
+                {isViewingOtherDate ? 'Vai alla prima tappa' : 'Vai alla prossima tappa'}
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            );
+          }
+
           if (isViewingOtherDate) {
             if (!nextEventItem) return null;
 
@@ -1939,101 +1965,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         document.body
       )}
 
-      {/* 2. SELETTORE ORIZZONTALE DEI GIORNI (CALENDAR STRIP) */}
-      <div>
-        <div className="flex items-center justify-between px-1 mb-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
-            Calendario Tappe
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsDailyCopilotOpen(true)}
-              title={
-                hasDailyCopilotNote
-                  ? `Note Copilota di giornata (${formatDateHuman(selectedDate)}) presenti`
-                  : canEdit
-                  ? `Aggiungi note copilota per ${formatDateHuman(selectedDate)}`
-                  : `Nessuna nota copilota per ${formatDateHuman(selectedDate)}`
-              }
-              className={`relative w-8 h-8 flex items-center justify-center rounded-full transition-colors border cursor-pointer active:scale-95 shadow-xs ${
-                hasDailyCopilotNote
-                  ? 'bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-700'
-                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-              }`}
-              aria-label="Note Copilota di giornata"
-            >
-              <span className="text-sm select-none" aria-hidden="true">📝</span>
-              {hasDailyCopilotNote && (
-                <span
-                  data-testid="daily-copilot-active-dot"
-                  className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-purple-500 rounded-full ring-2 ring-white dark:ring-slate-900"
-                />
-              )}
-            </button>
-
-            <label
-              title="Scegli data dal calendario"
-              className="relative w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer overflow-hidden active:scale-95 shadow-xs"
-            >
-              <input
-                type="date"
-                value={selectedDate}
-                min={tripDays.length > 0 ? tripDays[0]?.dateStr : undefined}
-                max={tripDays.length > 0 ? tripDays[tripDays.length - 1]?.dateStr : undefined}
-                onChange={(e) => {
-                  if (e.target.value) selectDateManually(e.target.value);
-                }}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                aria-label="Scegli data dal calendario"
-              />
-              <span className="text-sm select-none pointer-events-none">📅</span>
-            </label>
-            <span className="text-xs text-slate-400 font-medium">
-              {currentDayMeta && currentDayMeta.dayNum > 0
-                ? `Giorno ${currentDayMeta.dayNum}`
-                : currentDayMeta
-                ? `Pre-viaggio (${currentDayMeta.labelFormatted})`
-                : '–'}
-            </span>
-          </div>
-        </div>
-
-        <div 
-          ref={calendarContainerRef}
-          className="flex gap-2 overflow-x-auto no-scrollbar py-1 px-0.5 -mx-1 snap-x"
-        >
-          {tripDays.map((item) => {
-            const isSelected = item.dateStr === selectedDate;
-            return (
-              <button
-                key={item.dateStr}
-                ref={isSelected ? selectedDayBtnRef : undefined}
-                type="button"
-                onClick={() => selectDateManually(item.dateStr)}
-                className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 py-2.5 rounded-2xl transition-all duration-200 cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs scale-[1.03]'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
-                }`}
-              >
-                <span className={`text-[10px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400 dark:text-slate-500'}`}>
-                  {item.dayNameShort}
-                </span>
-                <span className="text-base font-extrabold my-0.5 leading-none">
-                  {item.dayOfMonth}
-                </span>
-                <span className={`text-[10px] font-medium ${isSelected ? 'text-[#FF6B5F]' : 'text-slate-500 dark:text-slate-400'}`}>
-                  {item.monthShort}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
-      <div className="space-y-3">
+      <div id="oggi-programma" className="space-y-3 scroll-mt-24">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -2051,6 +1984,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             </span>
           </div>
           <div className="flex items-center gap-2">
+            <button type="button" aria-controls="oggi-calendario" onClick={() => {
+              const day = selectedDayBtnRef.current;
+              day?.focus({ preventScroll: true });
+              document.getElementById('oggi-calendario')?.scrollIntoView({
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                block: 'center',
+              });
+            }} className="min-h-11 rounded-lg px-2 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">
+              Scegli giorno
+            </button>
             {onNavigateTab && (
               <button
                 type="button"
@@ -2336,6 +2279,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     const isShopping = item.type === 'shopping';
                     const isAttivita = item.type === 'attivita';
                     const isActiveNow = activeTimelineFocus.activeItemId === item.id;
+                    const isNextFocus = !isActiveNow && focalInTimeline && !focalResult.allCompleted && nextEventItem?.id === item.id;
 
                     return (
                       <div
@@ -2346,11 +2290,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                         className={`hounigo-timeline-item transition-colors duration-200 ${(isCheckinCallout || (isTransport && item.id.endsWith('_arrival'))) ? 'hounigo-ipad-landscape-span-full' : ''} ${highlightedCardId === item.id ? 'hounigo-card-highlighted' : ''}`}
                         style={{ animationDelay: `${Math.min(idx * 28, 168)}ms` }}
                       >
-                        <div className={isActiveNow ? 'hounigo-card-active-now' : undefined}>
-                        {isActiveNow && (
+                        <div className={isActiveNow || isNextFocus ? 'hounigo-card-active-now' : undefined}>
+                        {(isActiveNow || isNextFocus) && (
                           <div className="hounigo-card-active-label">
                             <span className="h-2 w-2 rounded-full bg-[#44201c]" aria-hidden="true" />
-                            {activeTimelineFocus.reason === 'ongoing_or_imminent' ? 'Attiva adesso' : 'Prossima ora'}
+                            {isNextFocus ? (selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa') : activeTimelineFocus.reason === 'ongoing_or_imminent' ? 'Attiva adesso' : 'Prossima ora'}
                           </div>
                         )}
                         {isCheckinCallout ? (
@@ -2672,6 +2616,100 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             </div>
           );
         })()}
+      </div>
+
+      {/* 2. SELETTORE ORIZZONTALE DEI GIORNI (CALENDAR STRIP) */}
+      <div id="oggi-calendario" className="scroll-mt-24">
+        <div className="flex items-center justify-between px-1 mb-2">
+          <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
+            Calendario Tappe
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsDailyCopilotOpen(true)}
+              title={
+                hasDailyCopilotNote
+                  ? `Note Copilota di giornata (${formatDateHuman(selectedDate)}) presenti`
+                  : canEdit
+                  ? `Aggiungi note copilota per ${formatDateHuman(selectedDate)}`
+                  : `Nessuna nota copilota per ${formatDateHuman(selectedDate)}`
+              }
+              className={`relative w-8 h-8 flex items-center justify-center rounded-full transition-colors border cursor-pointer active:scale-95 shadow-xs ${
+                hasDailyCopilotNote
+                  ? 'bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-700'
+                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+              }`}
+              aria-label="Note Copilota di giornata"
+            >
+              <span className="text-sm select-none" aria-hidden="true">📝</span>
+              {hasDailyCopilotNote && (
+                <span
+                  data-testid="daily-copilot-active-dot"
+                  className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-purple-500 rounded-full ring-2 ring-white dark:ring-slate-900"
+                />
+              )}
+            </button>
+
+            <label
+              title="Scegli data dal calendario"
+              className="relative w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer overflow-hidden active:scale-95 shadow-xs"
+            >
+              <input
+                type="date"
+                value={selectedDate}
+                min={tripDays.length > 0 ? tripDays[0]?.dateStr : undefined}
+                max={tripDays.length > 0 ? tripDays[tripDays.length - 1]?.dateStr : undefined}
+                onChange={(e) => {
+                  if (e.target.value) selectDateFromCalendar(e.target.value);
+                }}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                aria-label="Scegli data dal calendario"
+              />
+              <span className="text-sm select-none pointer-events-none">📅</span>
+            </label>
+            <span className="text-xs text-slate-400 font-medium">
+              {currentDayMeta && currentDayMeta.dayNum > 0
+                ? `Giorno ${currentDayMeta.dayNum}`
+                : currentDayMeta
+                ? `Pre-viaggio (${currentDayMeta.labelFormatted})`
+                : '–'}
+            </span>
+          </div>
+        </div>
+
+        <div
+          ref={calendarContainerRef}
+          className="flex gap-2 overflow-x-auto no-scrollbar py-1 px-0.5 -mx-1 snap-x"
+        >
+          {tripDays.map((item) => {
+            const isSelected = item.dateStr === selectedDate;
+            return (
+              <button
+                key={item.dateStr}
+                ref={isSelected ? selectedDayBtnRef : undefined}
+                type="button"
+                onClick={() => selectDateFromCalendar(item.dateStr)}
+                aria-current={isSelected ? 'date' : undefined}
+                className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 py-2.5 rounded-2xl transition-all duration-200 cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs scale-[1.03]'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <span className={`text-[10px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400 dark:text-slate-500'}`}>
+                  {item.dayNameShort}
+                </span>
+                <span className="text-base font-extrabold my-0.5 leading-none">
+                  {item.dayOfMonth}
+                </span>
+                <span className={`text-[10px] font-medium ${isSelected ? 'text-[#FF6B5F]' : 'text-slate-500 dark:text-slate-400'}`}>
+                  {item.monthShort}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {canEdit && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
