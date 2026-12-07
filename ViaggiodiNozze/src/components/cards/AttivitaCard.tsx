@@ -430,7 +430,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
             </div>
           )}
 
-          {canEdit && <TripPhotoShareActions attachments={activity.attachments} />}
+          {canEdit && <TripPhotoShareActions attachments={activity.attachments} source={{type:'attivita',id:String(activity.id),title:activity.title,date:activity.date || activity.dayId?.replace(/^day_/, '')}} />}
 
           {!isTrekking && !isPhotoSpot && (hasDistinctMeetingTime || activity.duration || activity.endDate) && (
             <div className="flex items-center gap-2 flex-wrap text-xs text-slate-700 dark:text-slate-300 py-0.5 px-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 font-mono">

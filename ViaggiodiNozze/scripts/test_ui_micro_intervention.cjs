@@ -58,8 +58,8 @@ test('Condivisione LIVE solo di foto esplicite e previa conferma',
   photoShare.includes("attachment.type === 'image'") &&
   photoShare.includes('data-testid="publish-trip-photo-live"') && photoShare.includes('onClick={()=>void publish()}') && photoShare.includes('!navigator.onLine') &&
   photoShare.includes('verifyPrivilegedLivePublisher(tripId, user.uid)') &&
-  photoShare.includes('publishLivePhotoOnce(tripId, normalized') &&
-  photoShare.includes('if (busy.current || !open || !canEdit) return;') && photoShare.includes('text: livePhotoCaptionText(caption)'));
+  photoShare.includes('publishItineraryPhotoInDiary(tripId, normalized, source, caption') &&
+  photoShare.includes('if (busy.current || !open || !canEdit) return;'));
 test('Didascalia pubblica coerente, anteprima e foto già presenti nelle card',
   [photoShare,predeparture,read('src/components/common/ShareItineraryCard.tsx'),read('src/views/altro/LiveEditorialExperience.tsx')].every(source=>source.includes('<LiveCaptionField')) &&
   read('src/components/common/LiveCaptionField.tsx').includes('Didascalia pubblica (facoltativa)') &&
@@ -82,7 +82,7 @@ test('Foto ricordo: archivio privato separato, anteprima e stato pubblicato',
 test('Foto: stesso identificativo per contenuto e transazione che non sovrascrive un post esistente',
   publication.includes("crypto.subtle.digest('SHA-256'") && publication.includes('getStableLivePhoto(tripId, postId)') &&
   liveService.includes('runTransaction(db') && liveService.includes('if (snap.exists()) return snap.data()') &&
-  [live, predeparture, photoShare].every(source => source.includes('publishLivePhotoOnce(')));
+  [live, predeparture, publication].every(source => source.includes('publishLivePhotoOnce(')));
 test('Foto: una sola rappresentazione nella galleria per post collegato',
   live.includes('p.liveUpdateId || hiddenPhotoIds.has(p.id)') && live.includes('archivedPhoto') && live.includes('stillQueued'));
 test('Card attiva: cornice corallo e indicatore integrato, senza secondo anello',
@@ -107,7 +107,7 @@ test('Rimozione LIVE confermata dal server e non distruttiva per foto originali'
 test('Provenienza foto esplicita, senza classificare la didascalia ambigua',
   photoOrigin.includes("TRIP_PHOTO_TITLE = 'Foto dalla tappa'") &&
   !photoOrigin.includes("=== 'Foto dal viaggio'") &&
-  photoShare.includes('title: TRIP_PHOTO_TITLE') &&
+  publication.includes('title:TRIP_PHOTO_TITLE') &&
   read('src/views/altro/LiveEditorialExperience.tsx').includes('data-testid="live-trip-photo-origin"') &&
   read('src/views/altro/LiveEditorialExperience.tsx').includes('await props.onDeletePhoto(photo.id)'));
 

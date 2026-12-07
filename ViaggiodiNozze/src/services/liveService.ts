@@ -353,12 +353,12 @@ export const liveService = {
       if (data.text !== text || data.title !== 'Ricordo fotografico') tx.update(ref, {title:'Ricordo fotografico',text});
     });
   },
-  async attachExistingLivePhoto(tripId: string, parentId: string, photoId: string, expectedUrl: string): Promise<string> {
+  async attachExistingLivePhoto(tripId: string, parentId: string, photoId: string, expectedUrl: string, caption?: string, mayContinue: () => boolean = () => true): Promise<string> {
     const user = auth.currentUser;
     if (!user || user.isAnonymous || !tripId || parentId === photoId ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(photoId)) throw new Error('Foto LIVE non valida.');
     sharedCardPhotoText(parentId);
-    const validSession = () => auth.currentUser?.uid === user.uid && getTripConfig()?.id === tripId;
+    const validSession = () => auth.currentUser?.uid === user.uid && getTripConfig()?.id === tripId && mayContinue();
     if (!navigator.onLine || !validSession()) throw new Error('Riapri il viaggio con una connessione.');
     const { isMember } = await verifyPrivilegedLivePublisher(tripId, user.uid);
     if (!isMember || !validSession()) throw new Error('Sessione non autorizzata.');
@@ -369,11 +369,12 @@ export const liveService = {
       const photo = (await tx.get(photoRef)).data();
       if (!validSession() || !parent || parent.deleted || !isExplicitSharedCard({text:parent.text}) ||
           !photo || photo.deleted || photo.photoUrl !== expectedUrl) throw new Error('La foto o il ricordo non sono più disponibili.');
-      if (sharedCardPhotoParent(photo.text) === parentId) return String(photo.text);
-      if (!canAttachExistingLivePhoto({id:photoId,...photo} as LiveUpdate)) throw new Error('La foto è già collegata o non è disponibile per il Diario.');
+      const sameParent = sharedCardPhotoParent(photo.text) === parentId;
+      const candidate = {id:photoId,...photo} as LiveUpdate;
+      if (sameParent ? !canEditLivePhotoCaption(candidate) : !canAttachExistingLivePhoto(candidate)) throw new Error('La foto è già collegata o non è disponibile per il Diario.');
       // Keep the post ID, URL, timestamp and all interaction records.
-      const next = sharedCardPhotoText(parentId, editablePhotoCaption(photo.text));
-      tx.update(photoRef, {text:next});
+      const next = sharedCardPhotoText(parentId, caption?.trim() || editablePhotoCaption(photo.text));
+      if (next !== photo.text) tx.update(photoRef, {text:next});
       return next;
     });
     const data = (await getDocFromServer(photoRef)).data();

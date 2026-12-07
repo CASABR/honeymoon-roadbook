@@ -765,7 +765,7 @@ export default function TimelineItemDetailModal({
           </div>
         )}
 
-        {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} />}
+        {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} source={{type:item.type,id:String(data?.id || item.id),title:item.title,date:item.effectiveDate || data?.date || data?.data || data?.checkIn}} />}
 
         {isOpen && canEdit && !isExternalLiveView && <ShareItineraryCard key={item.type+':'+(data?.id || item.id)} cardType={item.type} savedPhotos={attachments} cardId={String(data?.id || item.id)} title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
 

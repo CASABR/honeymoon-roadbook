@@ -104,7 +104,7 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
             const { compressLivePhotoToDataUrl } = await import('../../utils/livePhotoImage');
             const { publishLivePhotoOnce } = await import('../../services/livePhotoPublication');
             const compressed = await compressLivePhotoToDataUrl(sources[i]);
-            await publishLivePhotoOnce(tripId,compressed,{title:savedTitle,text:sharedCardPhotoText(existing.id)},uid,valid);
+            await publishLivePhotoOnce(tripId,compressed,{title:savedTitle,text:sharedCardPhotoText(existing.id)},uid,valid,false,i<selectedSaved.length);
           } catch { missing++; }
         }
       }

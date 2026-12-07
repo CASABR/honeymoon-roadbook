@@ -269,7 +269,7 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
                 </div>
               );
             })()}
-            {canEdit && <TripPhotoShareActions attachments={tappa.attachments} />}
+            {canEdit && <TripPhotoShareActions attachments={tappa.attachments} source={{type:'tappa',id:String(tappa.id),title:tappa.titolo,date:tappa.date || tappa.data || tappa.dayId?.replace(/^day_/, '')}} />}
             {tappa.lightWindow && tappa.lightWindow !== 'qualsiasi' && (
               <div className="hounigo-ds-spec-grid">
                 <div className="hounigo-ds-spec-cell">
