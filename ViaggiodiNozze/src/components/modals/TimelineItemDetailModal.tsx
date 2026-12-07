@@ -1,3 +1,4 @@
+import ActivityQuickActions from '../common/ActivityQuickActions';
 import { isTaskTappa, getTaskLink } from '../../utils/taskTappa';
 import { useState } from 'react';
 import ShareItineraryCard from '../common/ShareItineraryCard';
@@ -271,7 +272,7 @@ export default function TimelineItemDetailModal({
             </div>
           )}
 
-          {reliableMapDestination && (
+          {reliableMapDestination && !isAttivita && (
             <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
               <button
                 type="button"
@@ -767,6 +768,8 @@ export default function TimelineItemDetailModal({
         {canEdit && !isExternalLiveView && <TripPhotoShareActions attachments={attachments} />}
 
         {isOpen && canEdit && !isExternalLiveView && <ShareItineraryCard key={item.type+':'+(data?.id || item.id)} cardType={item.type} savedPhotos={attachments} cardId={String(data?.id || item.id)} title={item.title} date={item.effectiveDate || data?.date || data?.data || data?.checkIn} />}
+
+        {isOpen && isAttivita && data && <ActivityQuickActions key={item.id} activity={data} canSeeTickets={canSeePrivateInfo} />}
 
         {/* ─── 7. AZIONI DISPONIBILI ─── */}
         <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800 gap-2 flex-wrap">

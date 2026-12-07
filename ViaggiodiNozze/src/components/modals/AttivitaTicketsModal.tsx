@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import type { Attivita, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
+import LocalQrCode from '../common/LocalQrCode';
 import LightboxCarousel from '../common/LightboxCarousel';
 import QRCodeModal from './QRCodeModal';
 import DropZone from '../common/DropZone';
@@ -12,6 +13,7 @@ interface AttivitaTicketsModalProps {
   isOpen: boolean;
   onClose: () => void;
   activity: Attivita | null;
+  readOnly?: boolean;
   onUpdateActivity?: (updated: Attivita) => void;
 }
 
@@ -19,6 +21,7 @@ export default function AttivitaTicketsModal({
   isOpen,
   onClose,
   activity,
+  readOnly = false,
   onUpdateActivity
 }: AttivitaTicketsModalProps) {
   const [isUploading, setIsUploading] = useState(false);
@@ -35,7 +38,7 @@ export default function AttivitaTicketsModal({
   const offlineCount = attachments.filter(item => attachmentAvailability(item.dataUrl) === 'offline').length;
 
   const handleFilesBatch = async (filesArray: File[]) => {
-    if (!filesArray || filesArray.length === 0) return;
+    if (readOnly || !filesArray || filesArray.length === 0) return;
 
     setErrorMessage('');
     setIsUploading(true);
@@ -84,7 +87,7 @@ export default function AttivitaTicketsModal({
   };
 
   const handleDeleteAttachment = async (attachmentId: string) => {
-    if (!confirm('Vuoi eliminare questo biglietto / allegato?')) return;
+    if (readOnly || !confirm('Vuoi eliminare questo biglietto / allegato?')) return;
 
     const newAttachments = attachments.filter((att) => att.id !== attachmentId);
     const updatedActivity: Attivita = {
@@ -128,38 +131,38 @@ export default function AttivitaTicketsModal({
               </div>
             </div>
 
-            <DropZone
+            {!readOnly && <DropZone
               variant="button"
               onFilesSelected={handleFilesBatch}
               isUploading={isUploading}
               uploadProgressText={uploadProgressText}
               title="+ Aggiungi File"
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold border-none shadow-amber-500/20"
-            />
-            <input
+            />}
+            {!readOnly && <input
               type="file"
               ref={fileInputRef}
               onChange={handleFileSelect}
               accept="image/*,application/pdf"
               multiple
               className="hidden"
-            />
+            />}
           </div>
 
           {/* QR Code Generato da Testo/Codice con supporto Drop diretto */}
           {activity.qrCode && (
             <div 
-              onDragOver={(e) => {
+              onDragOver={readOnly ? undefined : (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 setIsQRDragOver(true);
               }}
-              onDragLeave={(e) => {
+              onDragLeave={readOnly ? undefined : (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 setIsQRDragOver(false);
               }}
-              onDrop={(e) => {
+              onDrop={readOnly ? undefined : (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 setIsQRDragOver(false);
@@ -175,11 +178,7 @@ export default function AttivitaTicketsModal({
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-12 h-12 bg-white rounded-xl border border-amber-200 p-1 flex items-center justify-center shrink-0">
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(activity.qrCode)}`}
-                    alt="QR Code"
-                    className="w-full h-full object-contain"
-                  />
+                  <LocalQrCode code={activity.qrCode} size={120} className="h-full w-full object-contain" />
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] uppercase font-bold text-amber-800 dark:text-amber-400 tracking-wider block">
@@ -189,7 +188,7 @@ export default function AttivitaTicketsModal({
                     {activity.qrCode}
                   </p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400 hidden sm:block">
-                    {isQRDragOver ? 'Carica subito il biglietto' : 'Trascina qui il file o clicca Ingrandisci'}
+                    {isQRDragOver ? 'Carica subito il biglietto' : readOnly ? 'Tocca Ingrandisci' : 'Trascina qui il file o clicca Ingrandisci'}
                   </p>
                 </div>
               </div>
@@ -219,7 +218,7 @@ export default function AttivitaTicketsModal({
           )}
 
           {/* Lista Biglietti / Allegati con supporto Drag & Drop */}
-          {attachments.length === 0 && !activity.qrCode ? (
+          {!readOnly && attachments.length === 0 && !activity.qrCode ? (
             <DropZone
               variant="hero"
               onFilesSelected={handleFilesBatch}
@@ -236,7 +235,7 @@ export default function AttivitaTicketsModal({
                   attachment={att}
                   onView={() => setZoomedIndex(attIdx)}
                   onOpenExternal={() => handleOpenPdf(att.dataUrl, att.name)}
-                  onDelete={() => handleDeleteAttachment(att.id)}
+                  onDelete={readOnly ? undefined : () => handleDeleteAttachment(att.id)}
                   accentClassName="text-amber-700 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300"
                 />
               ))}
@@ -244,7 +243,7 @@ export default function AttivitaTicketsModal({
           )}
 
           {/* Se ci sono già allegati, mostra DropZone compatta per aggiungerne altri */}
-          {attachments.length > 0 && (
+          {!readOnly && attachments.length > 0 && (
             <DropZone
               variant="compact"
               onFilesSelected={handleFilesBatch}
@@ -273,7 +272,7 @@ export default function AttivitaTicketsModal({
           onClose={() => setIsQRModalOpen(false)}
           code={activity.qrCode}
           title={activity.title}
-          onFilesSelected={handleFilesBatch}
+          onFilesSelected={readOnly ? undefined : handleFilesBatch}
           isUploading={isUploading}
         />
       )}

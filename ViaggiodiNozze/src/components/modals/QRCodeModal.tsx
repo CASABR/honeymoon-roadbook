@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import Modal from '../common/Modal';
+import LocalQrCode from '../common/LocalQrCode';
 
 interface QRCodeModalProps {
   isOpen: boolean;
@@ -102,9 +103,6 @@ export default function QRCodeModal({
 
   if (!code) return null;
 
-  // Usa l'API standard sicura QR Server (nessuna dipendenza JS esterna, 100% stabile)
-  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(code)}&margin=10`;
-
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} accentVariant="amber">
       <div className="flex flex-col items-center justify-center p-3 text-center space-y-4">
@@ -149,13 +147,10 @@ export default function QRCodeModal({
             disabled={isUploading || !onFilesSelected}
           />
 
-          <img
-            src={qrUrl}
-            alt={`QR Code: ${code}`}
+          <LocalQrCode code={code} size={300}
             className={`w-56 h-56 sm:w-64 sm:h-64 object-contain rounded-xl transition-opacity ${
               isDragOver ? 'opacity-30 blur-[1px]' : 'opacity-100'
             }`}
-            loading="eager"
           />
 
           {/* Overlay visivo durante il trascinamento file */}

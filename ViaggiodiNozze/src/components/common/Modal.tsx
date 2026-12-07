@@ -46,6 +46,9 @@ export default function Modal({ isOpen, onClose, title, children, footer, accent
     }, 0);
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      const openDialogs = document.querySelectorAll('[data-hounigo-modal="true"]');
+      const topDialog = openDialogs.item(openDialogs.length - 1);
+      if (topDialog && modalRef.current !== topDialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -128,6 +131,7 @@ export default function Modal({ isOpen, onClose, title, children, footer, accent
       <div
         ref={modalRef}
         role="dialog"
+        data-hounigo-modal="true"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}

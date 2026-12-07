@@ -580,7 +580,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
               </button>
             )}
 
-            {!isPhotoSpot && (
+            {!isPhotoSpot && canSeePrivateInfo && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -668,12 +668,12 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
           } catch (e) { console.error(e); }
         }}
       />
-      <AttivitaTicketsModal
-        isOpen={isTicketsOpen}
+      {canSeePrivateInfo && isTicketsOpen && <AttivitaTicketsModal
+        isOpen
         onClose={() => setIsTicketsOpen(false)}
         activity={activity}
         onUpdateActivity={onUpdate}
-      />
+      />}
       {activity.qrCode && canSeePrivateInfo && (
         <QRCodeModal
           isOpen={isQRModalOpen}
