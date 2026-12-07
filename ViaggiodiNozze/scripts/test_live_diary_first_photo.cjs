@@ -20,6 +20,8 @@ import '../src/index.css';
 const noop = () => {};
 const image = id => location.origin + '/synthetic-diary-image/' + id + '.png';
 const now = Date.now();
+const reactionCalls = [];
+window.reactionCalls = reactionCalls;
 const updates = [
   {id:'text',title:'Un ricordo senza foto',text:'Solo testo',timestamp:now},
   {id:'card',title:'Tappa con allegati',text:"Card condivisa dall'itinerario",timestamp:now-1000},
@@ -37,7 +39,7 @@ createRoot(document.getElementById('root')!).render(
         statusMessage="" statusTimestamp={0} statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus=""
         onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop}
         onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
-        updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
+        updates={updates} reactions={{}} onReaction={(...args)=>{reactionCalls.push(args);}} onShare={noop} copiedLink={false} online
         isOwner={false} isGpsHolder={false} guestMessages={[]} />
     </main>
   </div>
@@ -72,6 +74,7 @@ createRoot(document.getElementById('root')!).render(
     await page.goto(origin+'/'+path.basename(dir)+'/');
     await page.getByTestId('live-tab-mappa').waitFor();
     assert.equal(await page.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');
+    await page.getByTestId('live-dual-clock').waitFor();
     assert.equal(requested.length,0,'Map must not initiate any diary photo download');
     await page.getByTestId('live-tab-diario').click();
 
@@ -91,6 +94,28 @@ createRoot(document.getElementById('root')!).render(
     assert.equal(await gallery.locator('img').getAttribute('src'),origin+'/synthetic-diary-image/allegato-a.png','Full-size view still uses the original URL');
     await page.keyboard.press('Escape');
     await gallery.waitFor({state:'hidden'});
+
+    assert.equal(await page.getByTestId('live-dual-clock').count(),0,'Diary gives priority to the posts; Map retains clocks');
+    const field = diary.getByRole('textbox',{name:'Nome per le reazioni'});
+    assert.equal(await field.count(),0,'No repeated, unsolicited name fields');
+    const buttons = diary.getByRole('button',{name:/^Reazione /});
+    await buttons.first().click();
+    await field.waitFor();
+    await field.fill('Da non salvare');
+    await diary.getByRole('button',{name:'Annulla',exact:true}).click();
+    assert.equal(await field.count(),0);
+    assert.deepEqual(await page.evaluate(()=>window.reactionCalls),[]);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('hounigo_guest_author_name')),null);
+    await buttons.nth(1).click();
+    assert.equal(await field.inputValue(),'');
+    await field.fill('Ospite di prova');
+    await diary.getByRole('button',{name:'Invia 😍',exact:true}).click();
+    assert.equal(await field.count(),0);
+    await buttons.first().click();
+    assert.deepEqual(await page.evaluate(()=>window.reactionCalls.map(call=>call.slice(1))),[['😍','Ospite di prova'],['❤️','Ospite di prova']]);
+    await page.getByTestId('live-tab-mappa').click();
+    await page.getByTestId('live-dual-clock').waitFor();
+    await page.getByTestId('live-tab-diario').click();
 
     await page.getByRole('button',{name:'Inverti ordine cronologico del diario'}).click();
     await diary.locator('img[src$="/autonoma.png"][fetchpriority="high"]').waitFor();

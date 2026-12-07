@@ -420,6 +420,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [pendingCaptionInput, setPendingCaptionInput] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [photoRevealVersion, setPhotoRevealVersion] = useState(0);
+  const [diaryReactionIntent, setDiaryReactionIntent] = useState<{ updateId: string; emoji: string } | null>(null);
+  const [diaryReactionName, setDiaryReactionName] = useState('');
+  const diaryReactionTrigger = useRef<HTMLButtonElement | null>(null);
   const [guestAuthorInput, setGuestAuthorInput] = useState(readGuestName);
   useEffect(() => {
     const syncName = (event: StorageEvent) => {
@@ -903,6 +906,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         window.scrollTo({ top: 0, behavior: 'instant' });
       }
     }
+    setDiaryReactionIntent(null);
     setActiveTab(tab);
     markTabSeen(tab);
   };
@@ -910,21 +914,55 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
-  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false) => (
+  const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false, compactDiary=false) => (
     <div className={inMessage?'mt-1 flex flex-wrap gap-1':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800'} aria-label="Reazioni">
-      {!canSeeInteractionReport && <label className="w-full text-xs">Nome per reagire <input aria-required="true" aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
-      {!canSeeInteractionReport && !cleanGuestName(guestAuthorInput) && <p className="w-full text-[11px]" role="status">Inserisci il tuo nome per lasciare una reazione. Verrà ricordato per le prossime.</p>}
+      {!compactDiary && !canSeeInteractionReport && <label className="w-full text-xs">Nome per reagire <input aria-required="true" aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
+      {!compactDiary && !canSeeInteractionReport && !cleanGuestName(guestAuthorInput) && <p className="w-full text-[11px]" role="status">Inserisci il tuo nome per lasciare una reazione. Verrà ricordato per le prossime.</p>}
       {REACTIONS.map(emoji=>{
         const count=update.reactionCounts?.[emoji]||0;
         const {selected,pending,sending}=reactionFeedback(props.reactions,props.pendingReactions||{},update.id,emoji);
-        return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&(pending||!cleanGuestName(guestAuthorInput)))} aria-busy={!canSeeInteractionReport&&sending} onClick={()=>{
+        return <button key={emoji} type="button" disabled={!isOnline||(!canSeeInteractionReport&&(pending||(!compactDiary&&!cleanGuestName(guestAuthorInput))))} aria-busy={!canSeeInteractionReport&&sending} onClick={event=>{
           if(canSeeInteractionReport){void openReactionDetail(update,emoji);return;}
-          const name = rememberGuestName(guestAuthorInput);
-          setGuestAuthorInput(name);
-          if (!name) return;
+          const name = cleanGuestName(guestAuthorInput);
+          if (!name) {
+            if (compactDiary) {
+              if (!diaryReactionIntent) setDiaryReactionName('');
+              diaryReactionTrigger.current = event.currentTarget;
+              setDiaryReactionIntent({ updateId: update.id, emoji });
+            }
+            return;
+          }
+          setDiaryReactionIntent(null);
+          setGuestAuthorInput(rememberGuestName(name));
           props.onReaction(update.id,emoji,name);
         }} aria-label={canSeeInteractionReport?`Vedi chi ha reagito ${emoji}, ${count}`:`Reazione ${emoji}${count?' '+count:''}`} aria-pressed={canSeeInteractionReport?undefined:selected} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected&&!canSeeInteractionReport?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{count>0?' '+count:''}{sending&&!canSeeInteractionReport&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>;
       })}
+      {compactDiary && !canSeeInteractionReport && diaryReactionIntent?.updateId === update.id && (
+        <form className="flex w-full flex-wrap items-end gap-2 pt-1" onSubmit={event => {
+          event.preventDefault();
+          const name = cleanGuestName(diaryReactionName);
+          if (!name || !isOnline || props.pendingReactions?.[update.id]) return;
+          setGuestAuthorInput(rememberGuestName(name));
+          props.onReaction(update.id, diaryReactionIntent.emoji, name);
+          setDiaryReactionIntent(null);
+          requestAnimationFrame(() => diaryReactionTrigger.current?.focus({ preventScroll: true }));
+        }}>
+          <label className="min-w-[9rem] flex-1 text-xs font-semibold">
+            Il tuo nome
+            <input autoFocus aria-label="Nome per le reazioni" type="text" required maxLength={40}
+              autoComplete="nickname" value={diaryReactionName} onChange={event => setDiaryReactionName(event.target.value)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-transparent px-2 text-base dark:border-slate-700" />
+          </label>
+          <button type="submit" disabled={!isOnline || !cleanGuestName(diaryReactionName) || !!props.pendingReactions?.[update.id]}
+            className="min-h-11 rounded-lg bg-[#172033] px-3 text-xs font-bold text-white disabled:opacity-40 dark:bg-white dark:text-[#172033]">
+            Invia {diaryReactionIntent.emoji}
+          </button>
+          <button type="button" onClick={() => {
+            setDiaryReactionIntent(null);
+            diaryReactionTrigger.current?.focus({ preventScroll: true });
+          }} className="min-h-11 px-2 text-xs font-semibold">Annulla</button>
+        </form>
+      )}
       {!canSeeInteractionReport&&props.pendingReactions?.[update.id]&&<p role="status" className="w-full text-[10px]">Invio reazione…</p>}
       {!canSeeInteractionReport&&props.reactionErrors?.[update.id]&&<p role="alert" className="w-full text-xs font-semibold text-rose-500">{props.reactionErrors[update.id]}</p>}
     </div>
@@ -1064,7 +1102,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           )}
         </>
       )}
-      {renderReactionButtons(update)}
+      {renderReactionButtons(update, false, false, true)}
 
     </article>;
   };
@@ -1098,7 +1136,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </div>
 
         {/* Orari compatti: evita duplicazione se il fuso è identico a quello italiano */}
-        <div
+        {(activeTab === 'mappa' || activeTab === 'foto') && <div
           data-testid="live-dual-clock"
           className="mt-2 grid grid-cols-2 gap-2 sm:max-w-lg"
           aria-label="Orario locale del viaggio e orario italiano"
@@ -1222,7 +1260,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               {dualClock.italy.dateStr}
             </p>
           </div>
-        </div>
+        </div>}
       </header>
 
       {/* Navigazione principale a 4 tab: Mappa | Foto | Diario | Messaggi */}
@@ -1620,21 +1658,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* D. TAB DIARIO DI VIAGGIO */}
       {activeTab === 'diario' && (
-        <div data-testid="live-section-diary-interactions" className="mt-3 flex-1 space-y-5">
+        <div data-testid="live-section-diary-interactions" className="mt-2 flex-1 space-y-4">
           <section id="live-diary" data-testid="live-section-diary" aria-labelledby="live-diary-title">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Diario</p>
-                <h2 id="live-diary-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Diario di viaggio</h2>
-                <p className="mt-1 text-xs text-slate-500">Per data e ora di pubblicazione.</p>
-              </div>
-              {(props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Nuovo ricordo</button>}
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
+              <h2 id="live-diary-title" className="text-xl font-black tracking-tight text-[#172033] dark:text-white sm:text-2xl">Diario di viaggio</h2>
+              <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryReactionIntent(null);setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}}
+                className="min-h-11 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
+                {diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}
+              </button>
             </div>
-
-            <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-500">
-              <span>{effectiveClockResolution.timeZone ? 'Orari del viaggio' : 'Orari locali'}</span>
-              <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}} className="min-h-10 rounded-full border border-slate-200 px-3 font-semibold dark:border-slate-700">{diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}</button>
-            </div>
+            {(props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && <button type="button" onClick={() => setIsComposerOpen(open => !open)} className="min-h-11 rounded-full bg-[#FF6B5F] px-3.5 text-sm font-bold text-[#172033] cursor-pointer">Nuovo ricordo</button>}
 
             {isComposerOpen && (props.canPublish || (!isOnline && props.canWriteOffline)) && !props.isExternal && (
               <form onSubmit={props.onSendMessage} className="mt-3.5 rounded-2xl bg-white p-3.5 dark:bg-slate-900">
@@ -1646,7 +1679,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               </form>
             )}
 
-            <div className="mt-5 space-y-3">
+            <div className="mt-1 space-y-3">
               {(props.offlineQueueItems || []).filter(q => q.kind === 'diary_message').map(qItem => (
                 <div
                   key={qItem.id}
@@ -1896,9 +1929,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <div key={thread[0].item.id} className="rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
                   {thread.map(({ item: msg, depth }) => (
                   <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 basis-40">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <div className="relative">
+                      <div className="min-w-0">
+                        <div className={`flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-12' : '' }`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -1908,8 +1941,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <ExpandableLiveText text={msg.message} limit={120} className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200" />
-                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id) && renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true)}
+                        <ExpandableLiveText text={msg.message} limit={120} className="break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200" />
+                        {!msg.hidden && !msg.deleted && /^d1_[a-f0-9]{32}$/.test(msg.id) && renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true)}
                         {props.onSendGuestMessage && !msg.hidden && (
                           <button
                             type="button"
@@ -1921,7 +1954,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                               });
                               guestMsgInputRef.current?.focus();
                             }}
-                            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-[#FF6B5F] hover:text-[#e85c50] cursor-pointer"
+                            className="mt-0.5 inline-flex min-h-11 items-center gap-1 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] hover:text-[#e85c50] cursor-pointer"
                           >
                             <Reply className="w-3 h-3" aria-hidden="true" />
                             <span>Rispondi</span>
@@ -1929,17 +1962,23 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         )}
                       </div>
                       {!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage && (
-                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <details className="absolute right-0 top-0 z-10">
+                          <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
+                          <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                           <button
                             type="button"
-                            onClick={() => props.onModerateGuestMessage?.(msg.id, msg.hidden ? 'unhide' : 'hide')}
+                            onClick={event => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
+                              props.onModerateGuestMessage?.(msg.id, msg.hidden ? 'unhide' : 'hide');
+                            }}
                             className="min-h-11 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                           >
                             {msg.hidden ? 'Mostra' : 'Nascondi'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={event => {
+                              event.currentTarget.closest('details')?.removeAttribute('open');
                               if (window.confirm(`Eliminare il messaggio di "${msg.authorName}"?`)) {
                                 props.onModerateGuestMessage?.(msg.id, 'delete');
                               }
@@ -1948,7 +1987,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           >
                             Elimina
                           </button>
-                        </div>
+                          </div>
+                        </details>
                       )}
                     </div>
                   </div>

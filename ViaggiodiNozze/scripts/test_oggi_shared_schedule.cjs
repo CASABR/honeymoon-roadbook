@@ -162,6 +162,20 @@ async function run() {
       const measurement=await page.evaluate(()=>({reads:window.scheduleReads,firstStageMs:Math.round(window.firstStageMs)}));
       output.push(measurement);
       if(!audit){
+        await page.getByRole('button',{name:'Non ora',exact:true}).click({timeout:2000}).catch(()=>{});
+        assert.equal(await page.getByText('Prima tappa sintetica',{exact:true}).count(),1,'One rendered copy of the active stop');
+        const directions = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'}).getByRole('link',{name:/Indicazioni/i});
+        const card = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'});
+        assert.ok(await directions.count() || await card.getByText('Indicazioni',{exact:true}).count(),'Directions stay on the original card');
+        assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-programma').compareDocumentPosition(document.getElementById('oggi-calendario')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
+        await page.getByRole('button',{name:'Scegli giorno',exact:true}).click();
+        await page.locator('#oggi-calendario button[aria-current="date"]').evaluate(el=>{
+          if (el !== document.activeElement) throw new Error('Calendar shortcut did not focus the selected date');
+        });
+        await page.getByLabel('Scegli data dal calendario').fill(tomorrow);
+        await stage(page,'Tappa di domani sintetica').waitFor();
+        await page.getByRole('button',{name:/Torna a Oggi/}).click();
+        await stage(page,'Prima tappa sintetica').waitFor();
         const reads=Object.values(measurement.reads).reduce((a,b)=>a+b,0);
         assert.ok(reads<=14,`At most two canonical reads per table through today and tomorrow: ${JSON.stringify(measurement)}`);
         await page.evaluate(async()=>{ await navigator.serviceWorker.register('./sw.js'); });
