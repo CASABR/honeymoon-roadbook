@@ -1,3 +1,5 @@
+import ActivityQuickActions from '../common/ActivityQuickActions';
+import { useDeviceRole } from '../../utils/useDeviceRole';
 import BookingPlatformInput from '../common/BookingPlatformInput';
 import { formatDraftBalance } from '../../utils/budgetDisplay';
 import CurrencyAmountInput from '../common/CurrencyAmountInput';
@@ -96,6 +98,7 @@ export default function AttivitaForm(props: AttivitaFormProps) {
 }
 
 function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave, onCancel, onDelete }: AttivitaFormProps) {
+  const { canSeePrivateInfo } = useDeviceRole();
   const { isLockedByOther, lockedBy } = usePresence(initialData?.id);
 
 
@@ -1152,6 +1155,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         />
       </CardBackSection>}
 
+      {initialData && <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} />}
       <FormActionButtons
         isEditing={Boolean(initialData)}
           liveShare={initialData?.id ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}

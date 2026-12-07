@@ -117,7 +117,8 @@ async function run() {
     const common={dayId:'day_2026-12-01',date:'2026-12-01',endDate:'2026-12-02',time:'09:00',orarioInizio:'09:00',orarioRitrovo:'08:30',timeStatus:'confermato',timeZone:'Europe/Rome',location:'Roma',address:'Roma',coordinate:{lat:41.9,lng:12.5},cost:'120 EUR',acconto:'40 EUR',depositPaid:'40 EUR',paymentStatus:'da_saldare',status:'non_bloccato',duration:'2h',noteCopilota:'Nota privata',notes:'Nota privata',mostraNoteInCard:true,completed:false,createdAt:1,updatedAt:2,legacyMetadata:{keep:'synthetic'},attachments:[{id:'synthetic-ticket',name:'test.pdf',type:'pdf',purpose:'document',dataUrl:'data:application/pdf;base64,JVBERi0xLjQK',size:9,createdAt:'2026-12-01T00:00:00Z'}]};
     const tour={...common,id:'synthetic-tour',title:'Tour sintetico',sottocategoria:'Tour Guidato',category:'visita',platform:'GetYourGuide',link:'https://example.com/voucher',qrCode:'TEST-QR'};
     const trek={...common,id:'synthetic-trek',title:'Trekking sintetico',time:'15:00',orarioInizio:'15:00',orarioRitrovo:'14:30',sottocategoria:'Trekking',category:'natura',distanceKm:19.4,elevationGainM:765,hikingDurationMinutes:450,difficulty:'Impegnativo',routeType:'lineare',routePreview:{verified:true,coordinates:[{lat:41.9,lng:12.5},{lat:41.91,lng:12.51}],sourceLabel:'Percorso sintetico'},link:'https://example.com/route'};
-    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[tour,trek],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
+    const empty={...common,id:'synthetic-empty',title:'Attività senza scorciatoie',sottocategoria:'Museo',address:'',location:'',coordinate:undefined,attachments:[]};
+    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[tour,trek,empty],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -151,10 +152,38 @@ async function run() {
       await form.waitFor({state:'visible'});
       return form;
     };
+    const externalQrRequests=[];
+    page.on('request', req => { if (new URL(req.url()).hostname.includes('qrserver')) externalQrRequests.push(req.url()); });
+    const front=page.locator('.hounigo-ds-cat-attivita').filter({hasText:tour.title});
+    await front.getByRole('button',{name:'Biglietti e QR',exact:true}).click();
+    const ticketDialog=page.getByRole('dialog',{name:'Biglietti, Pass & QR Code'});
+    await ticketDialog.getByText('test.pdf',{exact:true}).waitFor();
+    await ticketDialog.locator('img[src^="data:image/png"]').waitFor();
+    await page.keyboard.press('Escape');
+    await ticketDialog.waitFor({state:'hidden'});
     let form=await open(tour.title);
     assert.equal(await form.getByTestId('activity-program').isVisible(),true);
     assert.equal(await form.getByTestId('activity-finance').isVisible(),true);
     for(const id of ['activity-booking','activity-attachments','activity-details','activity-notes'])assert.equal(await form.getByTestId(id).getAttribute('open'),null);
+    const quick=form.getByTestId('activity-quick-actions');
+    assert.equal(await quick.getByRole('link',{name:'Indicazioni',exact:true}).getAttribute('href'),await front.getByRole('link',{name:'Apri su Google Maps'}).getAttribute('href'));
+    assert.equal(await quick.getByRole('link',{name:'Traccia',exact:true}).count(),0);
+    const quickRects=await quick.locator('button,a').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
+    assert.ok(quickRects.length===2 && quickRects[0].y===quickRects[1].y,'Two actions fit in one row on iPhone');
+    await quick.getByRole('button',{name:'Biglietti e QR',exact:true}).click();
+    await ticketDialog.getByText('test.pdf',{exact:true}).waitFor();
+    assert.equal(await ticketDialog.locator('input[type="file"]').count(),0,'Back shortcut cannot mutate attachments behind the form');
+    await ticketDialog.getByRole('button',{name:/Ingrandisci/}).click();
+    const enlarged=page.getByRole('dialog',{name:tour.title,exact:true});
+    await enlarged.locator('img[src^="data:image/png"]').waitFor();
+    await page.keyboard.press('Escape');
+    await enlarged.waitFor({state:'hidden'});
+    assert.equal(await ticketDialog.isVisible(),true,'Dismiss enlarged QR only');
+    await page.keyboard.press('Escape');
+    await ticketDialog.waitFor({state:'hidden'});
+    assert.equal(await form.isVisible(),true,'Dismiss ticket popup without losing form');
+    assert.deepEqual(externalQrRequests,[],'QR data never leaves the device');
+    assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'Opening the popup does not write trip data');
     const category=form.getByRole('combobox',{name:'Sottocategoria attività'});
     for(const sub of ['Museo','Adrenalina','Passeggiata','Tour Guidato']){
       await category.selectOption(sub);
@@ -189,6 +218,7 @@ async function run() {
     assert.deepEqual(saved.legacyMetadata,tour.legacyMetadata);
     assert.equal(saved.noteCopilota,'Nota aggiornata');
     form=await open(trek.title);
+    assert.equal(await form.getByTestId('activity-quick-actions').getByRole('link',{name:'Traccia',exact:true}).getAttribute('href'),trek.link);
     assert.equal(await form.getByTestId('activity-trekking').isVisible(),true);
     assert.equal(await form.getByTestId('activity-trekking-finance').isVisible(),true);
     await form.getByTestId('activity-attachments').locator('summary').click();
@@ -236,6 +266,10 @@ async function run() {
       assert.equal(saved.sottocategoria,sub);
       assert.equal(saved.noteCopilota,'Appunti di prova');
     }
+    form=await open(empty.title);
+    assert.equal(await form.getByTestId('activity-quick-actions').count(),0,'No empty quick-actions strip');
+    await form.getByRole('button',{name:'Annulla',exact:true}).click();
+    await form.waitFor({state:'hidden'});
     console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');
     console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');
   }finally{if(browser)await browser.close();await server.close();}
