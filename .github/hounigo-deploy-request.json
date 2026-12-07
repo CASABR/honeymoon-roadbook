@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "971d6914f7b5be79cdfaaaa691caaf7055207c23",
+  "ref": "59079b4e8743476419f377ef53f8d8cc8319f79e",
   "confirm": "CONFERMA",
-  "requestId": "pwa-startup-recovery-20261207-971d6914",
+  "requestId": "lightweight-favicon-20261207-59079b4e",
   "requestedBy": "CASABR",
-  "note": "PR 93; CI 47723009971 passed; one automatic recovery on simulated iPhone and no storage reset verified. Approved by Nunzio."
+  "note": "PR 94; CI 47723768030 passed; icon reduced to 26986 bytes, same design and precache. Approved by Nunzio."
 }
