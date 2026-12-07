@@ -1,0 +1,106 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium, devices } = require('playwright');
+
+const root = path.resolve(__dirname, '..');
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+AvV3AAAAAElFTkSuQmCC', 'base64');
+
+(async () => {
+  const {createServer} = await import('vite');
+  const dir = fs.mkdtempSync(path.join(root, 'qa-first-diary-photo-'));
+  let browser, server;
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'), '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="./entry.tsx"></script>');
+    fs.writeFileSync(path.join(dir, 'entry.tsx'), `
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
+import '../src/index.css';
+const noop = () => {};
+const image = id => location.origin + '/synthetic-diary-image/' + id + '.png';
+const now = Date.now();
+const updates = [
+  {id:'text',title:'Un ricordo senza foto',text:'Solo testo',timestamp:now},
+  {id:'card',title:'Tappa con allegati',text:"Card condivisa dall'itinerario",timestamp:now-1000},
+  {id:'photo-a',title:'Allegato A',text:'Foto collegata alla card: card',photoUrl:image('allegato-a'),timestamp:now-1100},
+  {id:'photo-b',title:'Allegato B',text:'Foto collegata alla card: card',photoUrl:image('allegato-b'),timestamp:now-1200},
+  {id:'single',title:'Foto autonoma',text:'Didascalia foto: Prova autonoma',photoUrl:image('autonoma'),timestamp:now-2000},
+];
+createRoot(document.getElementById('root')!).render(
+  <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center">
+    <main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">
+      <LiveEditorialExperience isExternal activeTripId="qa-diary-photo" location={null} realLocation={null}
+        remoteGpsLocation={null} lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map"
+        tileGrid={{tiles:[],pixelOffset:{x:0,y:0}}} tileLoadFailed={false}
+        onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Ospite" nowMs={now}
+        statusMessage="" statusTimestamp={0} statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus=""
+        onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop}
+        onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
+        updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
+        isOwner={false} isGpsHolder={false} guestMessages={[]} />
+    </main>
+  </div>
+);
+`);
+    server = await createServer({root,define:{
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-first-diary-photo'),
+      'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key'),
+    },server:{host:'127.0.0.1',port:0}});
+    await server.listen();
+    const origin='http://127.0.0.1:'+server.httpServer.address().port;
+    browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+    const context = await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
+    const requested = [];
+    await context.route('**/*',async route=>{
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith('/synthetic-diary-image/')) return route.continue();
+      requested.push(url.pathname);
+      // A slow origin must not change which photo the browser prioritizes.
+      await new Promise(resolve=>setTimeout(resolve,300));
+      return route.fulfill({status:200,contentType:'image/png',body:pixel});
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const cdp = await context.newCDPSession(page);
+    const browserPriorities = new Map();
+    await cdp.send('Network.enable');
+    cdp.on('Network.requestWillBeSent',({request})=>{
+      if(request.url.includes('/synthetic-diary-image/')) browserPriorities.set(request.url,request.initialPriority);
+    });
+    await page.goto(origin+'/'+path.basename(dir)+'/');
+    await page.getByTestId('live-tab-mappa').waitFor();
+    assert.equal(await page.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');
+    assert.equal(requested.length,0,'Map must not initiate any diary photo download');
+    await page.getByTestId('live-tab-diario').click();
+
+    const diary = page.getByTestId('live-section-diary');
+    const first = diary.locator('img[src$="/allegato-a.png"]');
+    await first.waitFor();
+    assert.equal(await first.getAttribute('loading'),'eager');
+    assert.equal(await first.getAttribute('fetchpriority'),'high');
+    assert.equal(await diary.locator('img[fetchpriority="high"]').count(),1);
+    assert.equal(await diary.locator('img[src$="/allegato-b.png"]').getAttribute('loading'),'lazy');
+    assert.equal(await diary.locator('img[src$="/autonoma.png"]').getAttribute('fetchpriority'),'low');
+    await page.waitForFunction(()=>document.querySelector('img[src$="/allegato-a.png"]')?.complete);
+    assert.equal(browserPriorities.get(origin+'/synthetic-diary-image/allegato-a.png'),'High');
+    await diary.getByRole('button',{name:'Apri foto della card'}).first().click();
+    const gallery = page.locator('.app-lightbox-overlay');
+    await gallery.waitFor();
+    assert.equal(await gallery.locator('img').getAttribute('src'),origin+'/synthetic-diary-image/allegato-a.png','Full-size view still uses the original URL');
+    await page.keyboard.press('Escape');
+    await gallery.waitFor({state:'hidden'});
+
+    await page.getByRole('button',{name:'Inverti ordine cronologico del diario'}).click();
+    await diary.locator('img[src$="/autonoma.png"][fetchpriority="high"]').waitFor();
+    assert.equal(await diary.locator('img[src$="/allegato-a.png"]').getAttribute('loading'),'lazy');
+    assert.equal(await diary.locator('img[fetchpriority="high"]').count(),1);
+    await context.close();
+    console.log('PASS: no photo traffic on Map, one high priority diary image including shared-card attachments, order change and unchanged full-size URL.');
+  }finally{
+    await browser?.close();
+    await server?.close();
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});
