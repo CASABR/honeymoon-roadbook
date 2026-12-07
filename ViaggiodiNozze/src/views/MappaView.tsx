@@ -1,7 +1,7 @@
 import { isPhotoSpotActivity } from '../utils/activityType';
 import { isTaskTappa } from '../utils/taskTappa';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import { storageService } from '../storage/storageService';
@@ -182,67 +182,36 @@ function createUserLocationIcon() {
 }
 
 function MapController({
-  markers,
   selectedMarker,
   stageTrail,
   userLocation,
-  shouldFlyToUser
+  shouldFlyToUser,
 }: {
-  markers: MapMarkerData[];
   selectedMarker: MapMarkerData | null;
   stageTrail: StageTrailSelection | null;
   userLocation: Coordinate | null;
   shouldFlyToUser: boolean;
 }) {
   const map = useMap();
-  const hasInitializedRef = useRef(false);
-  const userCenteringActiveRef = useRef(false);
-  const userManuallyMovedRef = useRef(false);
 
-  // Ascolta interazioni manuali dell'utente: drag o zoom disattivano il ricentramento automatico
-  useMapEvents({
-    dragstart() {
-      userManuallyMovedRef.current = true;
-    },
-    zoomstart() {
-      userManuallyMovedRef.current = true;
-    }
-  });
-
-  // Se l'utente clicca "Torna alla mia posizione" o volo iniziale, vola e riallinea il focus
   useEffect(() => {
-    if (shouldFlyToUser && userLocation) {
-      userManuallyMovedRef.current = false;
-      userCenteringActiveRef.current = true;
-      map.flyTo([userLocation.lat, userLocation.lng], 15, { animate: true, duration: 1.2 });
-    }
-  }, [shouldFlyToUser, userLocation, map]);
-
-  // Se l'utente seleziona un marker esplicito dalla lista
-  useEffect(() => {
-    if (selectedMarker) {
-      userManuallyMovedRef.current = false;
-      userCenteringActiveRef.current = false;
-      if (stageTrail) {
-        map.fitBounds(L.latLngBounds(stageTrail.points), { padding: [40, 65], maxZoom: 15, animate: false });
-      } else {
-        map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), {
-          animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-        });
-      }
+    if (!selectedMarker) return;
+    if (stageTrail) {
+      map.fitBounds(L.latLngBounds(stageTrail.points), { padding: [40, 65], maxZoom: 15, animate: false });
+    } else {
+      map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), { animate: false });
     }
   }, [selectedMarker, stageTrail, map]);
 
-  // Adatta i bordi iniziali una sola volta all'avvio solo se non stiamo già centrando sulla posizione utente
   useEffect(() => {
-    if (!hasInitializedRef.current && markers.length > 0) {
-      hasInitializedRef.current = true;
-      if (!userLocation && !shouldFlyToUser) {
-        const bounds = L.latLngBounds(markers.map((m) => [m.coord.lat, m.coord.lng]));
-        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 13 });
-      }
+    if (!shouldFlyToUser || !userLocation) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      map.setView([userLocation.lat, userLocation.lng], 15, { animate: false });
+      return;
     }
-  }, [markers, map, userLocation, shouldFlyToUser]);
+    map.flyTo([userLocation.lat, userLocation.lng], 15, { animate: true, duration: 1.2 });
+    return () => { map.stop(); };
+  }, [shouldFlyToUser, userLocation, map]);
 
   return null;
 }
@@ -258,6 +227,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
 
   const [markers, setMarkers] = useState<MapMarkerData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<POICategory | 'all'>('all');
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
   const [stageTrail, setStageTrail] = useState<StageTrailSelection | null>(null);
@@ -424,9 +394,6 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         });
 
         setMarkers(newMarkers);
-        if (newMarkers.length > 0) {
-          setSelectedMarkerId(newMarkers[0].id);
-        }
       } catch (err) {
         console.error('Errore caricamento dati per la mappa:', err);
       } finally {
@@ -448,16 +415,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     return filteredMarkers.find((m) => m.id === selectedMarkerId) || filteredMarkers[0] || null;
   }, [filteredMarkers, selectedMarkerId]);
 
-  // Centro di default
-  const defaultCenter: [number, number] = useMemo(() => {
-    if (selectedMarker) return [selectedMarker.coord.lat, selectedMarker.coord.lng];
-    if (filteredMarkers.length > 0) {
-      const sumLat = filteredMarkers.reduce((s, m) => s + m.coord.lat, 0);
-      const sumLng = filteredMarkers.reduce((s, m) => s + m.coord.lng, 0);
-      return [sumLat / filteredMarkers.length, sumLng / filteredMarkers.length];
-    }
-    return [45.4642, 9.1900]; // Milano
-  }, [filteredMarkers, selectedMarker]);
+  // Fit the loaded points before mounting the tile layer: no default zoom or
+  // animated zoom transition just to request a second set of map images.
+  const initialBounds = useMemo(() => L.latLngBounds(markers.map(m => [m.coord.lat, m.coord.lng])), [markers]);
+  const explicitMarker = selectedMarkerId === selectedMarker?.id ? selectedMarker : null;
 
   const activeStageTrail = stageTrail?.targetId === selectedMarker?.id ? stageTrail : null;
 
@@ -470,6 +431,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const handleCategoryChange = (category: POICategory | 'all') => {
     setStageTrail(null);
     setSelectedCategory(category);
+    setSelectedMarkerId(current => {
+      const match = markers.find(marker => marker.id === current && (category === 'all' || marker.type === category));
+      return match?.id ?? markers.find(marker => category === 'all' || marker.type === category)?.id ?? null;
+    });
   };
 
   return (
@@ -479,11 +444,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
-              <span>🗺️</span>
               <span>Mappa Interattiva</span>
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-              {filteredMarkers.length} punti di interesse localizzati nel percorso
+              {filteredMarkers.length === 1 ? '1 tappa sulla mappa' : `${filteredMarkers.length} tappe sulla mappa`}
             </p>
           </div>
         </div>
@@ -493,6 +457,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
           <button
             type="button"
             onClick={() => handleCategoryChange('all')}
+            aria-pressed={selectedCategory === 'all'}
             className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
               selectedCategory === 'all'
                 ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-xs'
@@ -510,6 +475,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
                 key={catKey}
                 type="button"
                 onClick={() => handleCategoryChange(catKey)}
+                aria-pressed={isSelected}
                 className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all border flex items-center gap-1.5 ${
                   isSelected
                     ? `${meta.badgeBg} ${meta.badgeText} ${meta.badgeBorder} shadow-xs font-bold ring-1 ring-current`
@@ -529,6 +495,11 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         className="w-full rounded-3xl overflow-hidden shadow-sm border border-slate-200 dark:border-slate-700 relative bg-slate-100 dark:bg-slate-900"
         style={{ height: '52vh', minHeight: '340px' }}
       >
+        {tilesIncomplete && markers.length > 0 && (
+          <p role="status" className="pointer-events-none absolute bottom-7 left-2 right-2 z-10 rounded-lg bg-white/95 px-2.5 py-2 text-xs font-medium text-slate-800 shadow dark:bg-slate-900/95 dark:text-slate-100">
+            Sfondo della mappa incompleto. Le tappe restano visibili.
+          </p>
+        )}
         {loading ? (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-50/80 dark:bg-slate-900/80 z-10 backdrop-blur-xs">
             <div className="flex flex-col items-center gap-2">
@@ -564,18 +535,22 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
           </div>
         ) : (
           <MapContainer
-            key={`map_${storageService.getCurrentTripId()}_${markers.length}`}
-            center={defaultCenter}
-            zoom={filteredMarkers.length > 0 ? 11 : 4}
+            key={tripId}
+            bounds={initialBounds}
+            boundsOptions={{ padding: [30, 30], maxZoom: 13, animate: false }}
+            zoomAnimation={false}
             style={{ height: '100%', width: '100%', zIndex: 0 }}
           >
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              eventHandlers={{
+                loading: () => setTilesIncomplete(false),
+                tileerror: () => setTilesIncomplete(true),
+              }}
             />
             <MapController
-              markers={filteredMarkers}
-              selectedMarker={selectedMarker}
+              selectedMarker={explicitMarker}
               stageTrail={activeStageTrail}
               userLocation={userLocation}
               shouldFlyToUser={shouldFlyToUser}

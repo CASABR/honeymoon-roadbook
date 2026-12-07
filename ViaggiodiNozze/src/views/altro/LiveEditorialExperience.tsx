@@ -22,7 +22,7 @@ import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
-import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION } from '../../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION, canAttachExistingLivePhoto } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
@@ -142,6 +142,7 @@ export interface LiveEditorialExperienceProps {
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
   onAttachSharedCardPhoto?: (update: LiveUpdate, file: File) => Promise<void>;
+  onAttachExistingLivePhoto?: (update: LiveUpdate, photo: LiveUpdate) => Promise<string>;
   onDeleteUpdate?: (updateId: string) => Promise<void>;
   guestMessages?: LiveGuestMessage[];
   onSendGuestMessage?: (authorName: string, message: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
@@ -346,8 +347,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory), order: diaryOrder,
     head: props.diaryHead, recent: props.updates, includeUnreviewed: Boolean(props.diaryIncludesUnreviewed),
   });
+  const [existingPhotoPicker, setExistingPhotoPicker] = useState<{ parentId: string; selectedId?: string; busy?: boolean; error?: string } | null>(null);
+  const [photoAttachmentTexts, setPhotoAttachmentTexts] = useState<Record<string, string>>({});
+  const existingPhotoBusy = useRef(false);
+  useEffect(() => {
+    setExistingPhotoPicker(null);
+    setPhotoAttachmentTexts({});
+  }, [props.activeTripId]);
   const diaryTombstones = useMemo(() => props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>(), [props.activeTripId, props.updates, diaryHistory.updates]);
-  const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()], [diaryHistory.updates, props.updates]);
+  const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()]
+    .filter(update => !diaryTombstones.has(update.id))
+    .map(update => !update.text?.trim() && photoAttachmentTexts[update.id] ? {...update, text:photoAttachmentTexts[update.id]} : update),
+  [diaryHistory.updates, props.updates, diaryTombstones, photoAttachmentTexts]);
   const displayPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
     const photos = new Map((props.galleryPhotos ?? []).map(photo => [photo.id, photo]));
     const knownUrls = new Set([...photos.values()].map(photo => photo.url));
@@ -1000,6 +1011,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   );
 
   const renderUpdateCard = (update: LiveUpdate) => {
+    const picker = existingPhotoPicker?.parentId === update.id ? existingPhotoPicker : null;
+    const photoCandidates = picker ? archivedMedia.filter(canAttachExistingLivePhoto)
+      .sort((a,b) => Math.abs(a.timestamp - update.timestamp) - Math.abs(b.timestamp - update.timestamp)).slice(0,12) : [];
+    const selectedExistingPhoto = photoCandidates.find(photo => photo.id === picker?.selectedId);
     const cardPhotos = diaryPageMedia.attachments.get(update.id) ?? [];
     const imagePriority = (attachmentId?: string) =>
       diaryPageMedia.first?.entryId === update.id && diaryPageMedia.first.attachmentId === attachmentId
@@ -1086,6 +1101,47 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   void attachPhotos(update, files);
                 }} />
               </label>
+              {props.onAttachExistingLivePhoto && props.canPublish && isOnline && isExplicitSharedCard(update) && (
+                <div>
+                  <button type="button" aria-expanded={Boolean(picker)} onClick={() => setExistingPhotoPicker(picker ? null : {parentId:update.id})}
+                    disabled={Boolean(existingPhotoPicker?.busy)}
+                    className="min-h-11 rounded-lg text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">
+                    Scegli una foto già nel LIVE
+                  </button>
+                  {picker && (
+                    <div className="space-y-2 rounded-xl border border-slate-200 p-2 dark:border-slate-700">
+                      <p className="text-xs text-slate-600 dark:text-slate-300">La foto resta in Foto e compare anche qui. Non viene caricata di nuovo.</p>
+                      {photoCandidates.length === 0 && <p className="text-xs text-slate-500">Nessuna foto recente disponibile da collegare.</p>}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {photoCandidates.map((photo,index) => (
+                          <button key={photo.id} type="button" disabled={picker.busy} aria-pressed={picker.selectedId === photo.id}
+                            aria-label={'Foto ' + (index + 1) + ', ' + formatUpdateDate(photo.timestamp,effectiveClockResolution.timeZone ?? undefined)}
+                            onClick={() => setExistingPhotoPicker({parentId:update.id,selectedId:photo.id})}
+                            className={'rounded-lg border-2 p-1 text-[10px] ' + (picker.selectedId === photo.id ? 'border-[#C83E31]' : 'border-transparent')}>
+                            <LivePhotoImage src={photo.photoUrl!} alt="" loading="lazy" decoding="async" className="h-16 w-full rounded-md object-cover" />
+                            {formatUpdateDate(photo.timestamp,effectiveClockResolution.timeZone ?? undefined)}
+                          </button>
+                        ))}
+                      </div>
+                      <button type="button" disabled={!selectedExistingPhoto || picker.busy} onClick={async () => {
+                        if (!selectedExistingPhoto || !props.onAttachExistingLivePhoto || existingPhotoBusy.current) return;
+                        existingPhotoBusy.current = true;
+                        setExistingPhotoPicker({...picker,busy:true,error:undefined});
+                        try {
+                          const text = await props.onAttachExistingLivePhoto(update,selectedExistingPhoto);
+                          setPhotoAttachmentTexts(prev => ({...prev,[selectedExistingPhoto.id]:text}));
+                          setExistingPhotoPicker(null);
+                        } catch (error) {
+                          setExistingPhotoPicker({...picker,busy:false,error:error instanceof Error ? error.message : 'Non sono riuscito a collegare la foto.'});
+                        } finally { existingPhotoBusy.current = false; }
+                      }} className="min-h-11 rounded-lg bg-[#172033] px-3 text-xs font-bold text-white disabled:opacity-40 dark:bg-white dark:text-[#172033]">
+                        {picker.busy ? 'Collegamento…' : 'Collega al Diario'}
+                      </button>
+                      {picker.error && <p role="alert" className="text-xs font-bold text-rose-600">{picker.error}</p>}
+                    </div>
+                  )}
+                </div>
+              )}
               {displayPhotos.some(photo => photo.sharedCardId === update.id && photo.pendingSync && !photo.syncBlockedReason) && (
                 <p role="status" className="text-xs text-slate-500">Foto in attesa di invio.{isOnline && props.onRetryPhotoUploads && (
                   <button type="button" className="ml-1 min-h-10 font-semibold" onClick={props.onRetryPhotoUploads}>Riprova l’invio</button>
