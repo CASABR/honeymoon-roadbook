@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "362282bedf1ae7fb6fd7911b0e78b7893f62ea26",
+  "ref": "6c376761f55ebc5c9808afd671c5f64c48420e22",
   "confirm": "CONFERMA",
-  "requestId": "20261207-compact-today-photo-captions-pr100",
+  "requestId": "20261207-live-diario-messaggi-compact",
   "requestedBy": "CASABR",
-  "note": "Nunzio requested compact Today and photo caption editing; exact PR100 tree verified, CI 47732296332 passed."
+  "note": "PR 101: compact LIVE diary and messages. Exact tree verified; CI 47734107740 successful."
 }
