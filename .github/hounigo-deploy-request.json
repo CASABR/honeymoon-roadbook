@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0d5cf8227201696fb240f98b89b69e042b10a95d",
+  "ref": "156d54685720d8876b95bbec0aa0cede7455551b",
   "confirm": "CONFERMA",
-  "requestId": "20261207-foto-tappa-nel-diario",
+  "requestId": "20261207-tappa-salvata-live",
   "requestedBy": "CASABR",
-  "note": "PR 102: link shared itinerary photos to existing Diary entries. Exact tree verified; CI 47763187780 successful."
+  "note": "PR 103: validated iPhone synthetic composer, exact CI run 47916664212 success, user approved."
 }
