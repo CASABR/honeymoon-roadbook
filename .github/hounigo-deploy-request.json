@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a6d45718108243713b22ab82a1d5ed7a89b60e37",
+  "ref": "f6f7fe1ebbf3733a388832ff6bd61fb0e87bc0b5",
   "confirm": "CONFERMA",
-  "requestId": "20261207-onboarding-example-pr97",
+  "requestId": "20261207-activity-quick-actions-pr98",
   "requestedBy": "CASABR",
-  "note": "Nunzio approved continuing; exact tested app tree PR 97 verified, CI 47727260209 passed."
+  "note": "Nunzio approved; exact PR98 app tree verified; CI 47729360145 green."
 }
