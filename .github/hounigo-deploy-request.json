@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "626ac4a446fb193abaadae9177f02cf11484ad45",
+  "ref": "83f67b9fa2411c3fea3464c58c5d05b0676c3e26",
   "confirm": "CONFERMA",
-  "requestId": "20261208-prezzo-rosso-attivita-annullate-pr110",
+  "requestId": "20261208-annullamento-diretto-card-compatte-pr111",
   "requestedBy": "CASABR",
-  "note": "PR 110; CI 48179187900 verde; collaudo mobile annullamento, prezzo lordo invariato, ripristino. Nessun aggiornamento dati o Worker."
+  "note": "PR 111; CI 48180192965 verde; collaudo mobile annullamento con aggiornamento concorrente, biglietti e orari, evidenza attiva. Nessun aggiornamento dati o Worker."
 }
