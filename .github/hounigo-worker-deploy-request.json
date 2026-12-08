@@ -1,8 +1,8 @@
 {
-  "requestId": "collaboration-details-dc578f1-20261205",
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
+  "requestId": "20261208-live-organizer-messages",
   "requestedBy": "CASABR",
-  "purpose": "PR #60 general CI passed. User authorized publication of collaborator notification grouping and descriptions."
+  "purpose": "PR 105; exact CI 47998902714 and isolated iPhone/D1 regression suite passed. User authorized fixing LIVE replies and adding named organizer reactions."
 }
