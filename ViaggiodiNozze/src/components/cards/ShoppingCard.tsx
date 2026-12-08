@@ -6,7 +6,8 @@ import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import UniversalAttachmentModal from '../modals/UniversalAttachmentModal';
 import { storageService, notifyDataChanged } from '../../storage/storageService';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
-import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '../../utils/priceHelper';
+import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
+import CardRecordedPrice from './CardRecordedPrice';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -22,7 +23,11 @@ interface ShoppingCardProps {
 }
 
 export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, onUpdate }: ShoppingCardProps) {
-  const { canEdit } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo: deviceCanSeePrivate } = useDeviceRole();
+  const search = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const canSeePrivateInfo = deviceCanSeePrivate && !['1', 'true'].includes(search.get('live') || '')
+    && search.get('view') !== 'live'
+    && !(typeof window !== 'undefined' && window.location.hash.toLowerCase().includes('live'));
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
   const copilotData = (shopping as any).noteCopilota || (shopping as any).nota || (shopping as any).notes || '';
@@ -157,25 +162,7 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI DISPONIBILI */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {paymentInfo.isFree ? (
-            <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-              Gratuito
-            </span>
-          ) : paymentInfo.isPackageIncluded ? (
-            <span className="text-xs font-extrabold uppercase tracking-wide text-sky-800 dark:text-sky-300">
-              Incluso
-            </span>
-          ) : paymentInfo.costNum > 0 ? (
-            <button
-              type="button"
-              onClick={handleTogglePayment}
-              className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`}
-              title="Tocca per invertire stato: Saldato / Da saldare"
-              aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}
-            >
-              {resolveCardPaymentBadge(paymentInfo).text}
-            </button>
-          ) : null}
+          {canSeePrivateInfo && <CardRecordedPrice raw={shopping.budget || (shopping as any).cost} paymentInfo={paymentInfo} onTogglePayment={canEdit ? handleTogglePayment : undefined} />}
         </div>
 
         <div className="hounigo-ds-actions-group">

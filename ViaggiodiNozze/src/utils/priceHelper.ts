@@ -89,12 +89,29 @@ export function formatCompactEuro(val: number): string {
 
 /** Presentation-only card badge. Preserve full accounting labels for details and exports. */
 export function resolveCardPaymentBadge(info: PricePaymentInfo): { text: string; className: string; accessibleLabel: string } {
-  const amount = info.isPaid ? info.costNum : info.remainingNum;
+  const amount = info.costNum;
   return {
     text: `${info.isEstimatedConversion ? '~' : ''}${formatCompactEuro(amount)}`,
     className: info.isPaid ? 'hounigo-ds-pay-saldato' : 'hounigo-ds-pay-dasaldare',
     accessibleLabel: info.compactPaymentText
   };
+}
+
+/** Display the saved price, not a balance. No guessed currency or conversion. */
+export function formatRecordedCardPrice(raw: string | number | null | undefined, info: PricePaymentInfo): string | undefined {
+  if (info.isPackageIncluded || raw == null || !/\d/.test(String(raw))) return undefined;
+  const parsed = parseRawNumericAmount(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  const money = detectCurrencyFromValue(raw);
+  if (!info.isCurrencyUnresolved && !money.isForeign && !money.isAmbiguous) {
+    return `${info.isEstimatedConversion ? '~' : ''}${formatCompactEuro(parsed)}`;
+  }
+  if (money.isExplicitEur) return formatCompactEuro(parsed);
+  const number = parsed.toLocaleString('it-IT', { maximumFractionDigits: 2 });
+  if (money.currency && money.isForeign && !money.isAmbiguous) return `${number} ${money.currency}`;
+  // A bare dollar/pound/yen symbol is preserved, not reinterpreted as a currency code.
+  const symbol = String(raw).match(/[$£¥]/)?.[0];
+  return symbol ? `${symbol}${number}` : number;
 }
 
 export function formatEuroExact(val: number): string {

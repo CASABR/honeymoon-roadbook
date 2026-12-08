@@ -5,7 +5,8 @@ import { storageService } from '../../storage/storageService';
 import type { Attivita, Tappa } from '../../types';
 import { resolveEntityMapUrl, hasReliableGeoDestination, getMapsActionLabel } from '../../utils/mapsHelper';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
-import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '../../utils/priceHelper';
+import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
+import CardRecordedPrice from './CardRecordedPrice';
 import AttivitaTicketsModal from '../modals/AttivitaTicketsModal';
 import QRCodeModal from '../modals/QRCodeModal';
 import { formatDateIT } from '../../utils/tripDates';
@@ -540,27 +541,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isPhotoSpot ? null : isFree ? (
-              <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-                Gratuito
-              </span>
-            ) : costNum > 0 ? (
-              !isTrekking ? (
-                <button
-                  type="button"
-                  onClick={handleTogglePayment}
-                  className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`}
-                  title="Tocca per invertire stato: Saldato / Da saldare"
-                  aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}
-                >
-                  {resolveCardPaymentBadge(paymentInfo).text}
-                </button>
-              ) : (
-                <span className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`} aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}>
-                  {resolveCardPaymentBadge(paymentInfo).text}
-                </span>
-              )
-            ) : null}
+            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking ? handleTogglePayment : undefined} showFree={!isPhotoSpot} />}
           </div>
 
           <div className="hounigo-ds-actions-group">

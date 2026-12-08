@@ -6,7 +6,8 @@ import { storageService, notifyDataChanged } from '../../storage/storageService'
 import type { Alloggio } from '../../types';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
-import { resolvePaymentInfo, resolveCardPaymentBadge, formatCompactEuro } from '../../utils/priceHelper';
+import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
+import CardRecordedPrice from './CardRecordedPrice';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -340,21 +341,7 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO, CHECK-IN/OUT & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {isFree ? (
-            <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-              Gratuito
-            </span>
-          ) : costNum > 0 ? (
-            <button
-              type="button"
-              onClick={handleTogglePayment}
-              className={`hounigo-ds-pay-badge font-mono ${resolveCardPaymentBadge(paymentInfo).className}`}
-              title="Tocca per invertire stato: Saldato / Da saldare"
-              aria-label={resolveCardPaymentBadge(paymentInfo).accessibleLabel}
-            >
-              {resolveCardPaymentBadge(paymentInfo).text}
-            </button>
-          ) : null}
+          {canSeePrivateInfo && <CardRecordedPrice raw={accommodation.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit ? handleTogglePayment : undefined} />}
 
           {accommodation.checkInDone && (
             <button
