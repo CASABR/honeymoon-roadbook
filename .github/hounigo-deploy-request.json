@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "156d54685720d8876b95bbec0aa0cede7455551b",
+  "ref": "c05e032fbbecd739e65598e7f85a6efe2c44e1a4",
   "confirm": "CONFERMA",
-  "requestId": "20261207-tappa-salvata-live",
+  "requestId": "20261208-front-price-only",
   "requestedBy": "CASABR",
-  "note": "PR 103: validated iPhone synthetic composer, exact CI run 47916664212 success, user approved."
+  "note": "PR 104: exact CI 47988748760 passed; iPhone Activity/Restaurant tests passed. Display only."
 }
