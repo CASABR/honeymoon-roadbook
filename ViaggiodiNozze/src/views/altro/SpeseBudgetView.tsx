@@ -1,3 +1,5 @@
+import { cancelledActivityNet, refundStatusLabel } from '../../utils/activityCancellation';
+import type { ActivityCancellation } from '../../types';
 import ExpenseCategoryChip from '../../components/budget/ExpenseCategoryChip';
 import { manualExpenseCategoryChoice, manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 import DailyPaidTimeline from '../../components/budget/DailyPaidTimeline';
@@ -24,6 +26,8 @@ import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRa
 // ============================================================================
 
 export interface UnifiedExpense {
+  cancellation?: ActivityCancellation;
+  refundEur?: number;
   id: string;
   category: 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping' | 'altro';
   source?: 'standalone' | 'shopping';
@@ -283,6 +287,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         const paymentInput = buildPaymentInput(item, rawCost);
         if (cat === 'ristoranti') paymentInput.depositPaid = restaurantPaidAmount(item);
         const paymentInfo = resolvePaymentInfo(paymentInput);
+        const cancellation: ActivityCancellation | undefined = cat === 'attivita' ? item.cancellation || undefined : undefined;
 
         const getSubcategoryInfo = (entity: any, category: string): { name: string; icon: string } => {
           if (category === 'trasporti') {
@@ -346,6 +351,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         if (paymentInfo.isCurrencyUnresolved) {
           list.push({
             id: item.id,
+            cancellation,
             category: group,
             source,
             subcategory: subInfo.name,
@@ -358,6 +364,21 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             isCurrencyUnresolved: true,
             unverifiedRawText: paymentInfo.unverifiedRawText,
             conversionSummary: item.__budgetConversionSummary || paymentInfo.conversionSummary,
+            rawItem: item.__budgetOriginalItem || item,
+            currencyProjection: item.__budgetOriginalItem ? item : undefined,
+            currencyIssue: item.__budgetCurrencyIssue,
+          });
+          return;
+        }
+
+        if (cancellation) {
+          const { net, refund } = cancelledActivityNet(paymentInfo, cancellation);
+          list.push({
+            id: item.id, category: group, subcategory: subInfo.name, subcategoryIcon: subInfo.icon,
+            title: item[titleField1] || item[titleField2] || 'Senza titolo',
+            date: item[dateField] || item.data,
+            cost: net, paidAmount: net, paid: true, cancellation, refundEur: refund,
+            isEstimatedConversion: paymentInfo.isEstimatedConversion,
             rawItem: item.__budgetOriginalItem || item,
             currencyProjection: item.__budgetOriginalItem ? item : undefined,
             currencyIssue: item.__budgetCurrencyIssue,
@@ -528,7 +549,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     // Filter only after ID deduplication so hiding a zero-cost row cannot
     // resurrect another row with the same legacy ID and change the totals.
     const uniqueList = Array.from(uniqueMap.values()).filter(expense => !(
-      expense.category === 'attivita' && expense.cost === 0 && expense.paidAmount === 0 &&
+      !expense.cancellation && expense.category === 'attivita' && expense.cost === 0 && expense.paidAmount === 0 &&
       !expense.isCurrencyUnresolved &&
       canHideFreePhotoSpot(expense.rawItem, expense.currencyProjection ?? expense.rawItem)
     ));
@@ -592,7 +613,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       const rawOriginalPaid = raw?.originalDepositPaid ?? (item.paid ? raw?.originalCost : undefined);
       const originalCurrency = typeof raw?.originalCurrency === 'string' ? raw.originalCurrency.toUpperCase() : '';
       let originalAmountLabel: string | undefined;
-      if (/^[A-Z]{3}$/.test(originalCurrency) && originalCurrency !== 'EUR' &&
+      if (!item.cancellation && /^[A-Z]{3}$/.test(originalCurrency) && originalCurrency !== 'EUR' &&
           typeof rawOriginalPaid === 'number' && Number.isFinite(rawOriginalPaid) && rawOriginalPaid > 0) {
         originalAmountLabel = new Intl.NumberFormat('it-IT', { style: 'currency', currency: originalCurrency }).format(rawOriginalPaid);
       }
@@ -886,7 +907,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   // ============================================================================
   const renderExpenseRow = (item: UnifiedExpense, keyPrefix = '') => {
     const config = CATEGORY_CONFIG[item.category];
-    const isEditingThis = editingItemId === item.id;
+    const allowEdit = canEdit && !item.cancellation;
+    const isEditingThis = allowEdit && editingItemId === item.id;
     
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
     const remaining = Math.max(0, item.cost - actuallyPaid);
@@ -901,11 +923,11 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         data-expense-source={item.source === 'standalone' ? 'manual' : expenseStorageCategory(item)}
         data-expense-category={item.category}
         onClick={() => {
-          if (canEdit && !isEditingThis) {
+          if (allowEdit && !isEditingThis) {
             openItemEdit(item);
           }
         }}
-        className={`p-3 ${config.bg}/40 rounded-3xl border ${config.border} shadow-2xs hover:shadow-sm transition-all mb-3 ${canEdit && !isEditingThis ? "cursor-pointer active:scale-95 hover:bg-slate-50" : ""}`}
+        className={`p-3 ${config.bg}/40 rounded-3xl border ${config.border} shadow-2xs hover:shadow-sm transition-all mb-3 ${allowEdit && !isEditingThis ? "cursor-pointer active:scale-95 hover:bg-slate-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
@@ -934,7 +956,12 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             
             {/* Visualizzazione Parziale o Badge Stato */}
             <div className="mt-2">
-              {item.cost === 0 && expenseStorageCategory(item) === 'trasporti' ? (
+              {item.cancellation ? (
+                <span className="text-[11px] font-semibold text-rose-700">
+                  Annullata · {refundStatusLabel(item.cancellation)}
+                  {Boolean(item.refundEur) && ' ' + new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(item.refundEur!)}
+                </span>
+              ) : item.cost === 0 && expenseStorageCategory(item) === 'trasporti' ? (
                 <span className="cursor-default text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 shadow-xs bg-sky-50 text-sky-700 border border-sky-200">
                   Incluso nel pacchetto
                 </span>
@@ -965,7 +992,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                 {formatDisplayValue(rowDisplay.cost)}
               </span>
             </div>
-            {canEdit && (
+            {allowEdit && (
               <div className="flex items-center gap-1">
                 {isEditingThis && (
                   <button 
