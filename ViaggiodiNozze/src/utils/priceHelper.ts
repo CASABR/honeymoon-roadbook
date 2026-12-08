@@ -107,7 +107,7 @@ export function formatRecordedCardPrice(raw: string | number | null | undefined,
     return `${info.isEstimatedConversion ? '~' : ''}${formatCompactEuro(parsed)}`;
   }
   if (money.isExplicitEur) return formatCompactEuro(parsed);
-  const number = parsed.toLocaleString('it-IT', { maximumFractionDigits: 2 });
+  const number = parsed.toLocaleString('it-IT', { minimumFractionDigits: Number.isInteger(parsed) ? 0 : 2, maximumFractionDigits: 2 });
   if (money.currency && money.isForeign && !money.isAmbiguous) return `${number} ${money.currency}`;
   // A bare dollar/pound/yen symbol is preserved, not reinterpreted as a currency code.
   const symbol = String(raw).match(/[$£¥]/)?.[0];

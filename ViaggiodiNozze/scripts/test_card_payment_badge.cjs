@@ -32,6 +32,7 @@ assert.equal(badge(payment({cost:'100 EUR',paymentStatus:'saldato'})).className,
 assert.equal(onlyText(saved('852.82',{paymentStatus:'saldato'})),'€852,82');
 assert.equal(onlyText(saved('852.82',{currencyUncertain:true,paymentStatus:'saldato'})),'852,82');
 assert.equal(onlyText(saved('852.82 NZD',{}, {onTogglePayment:()=>{}})),'852,82 NZD');
+assert.equal(onlyText(saved('21,20 AUD', {currencyUncertain:true})), '21,20 AUD');
 assert.doesNotMatch(saved('852.82 NZD',{}, {onTogglePayment:()=>{}}),/<button/);
 assert.match(saved('852.82 EUR',{paymentStatus:'saldato'}, {onTogglePayment:()=>{}}),/<button/);
 assert.equal(onlyText(saved('$100')),'$100');
