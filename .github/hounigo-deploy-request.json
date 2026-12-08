@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c05e032fbbecd739e65598e7f85a6efe2c44e1a4",
+  "ref": "15a588f94fe458fd1674b6bb18479a91d5431ad0",
   "confirm": "CONFERMA",
-  "requestId": "20261208-front-price-only",
+  "requestId": "20261208-live-organizer-messages",
   "requestedBy": "CASABR",
-  "note": "PR 104: exact CI 47988748760 passed; iPhone Activity/Restaurant tests passed. Display only."
+  "note": "PR 105; exact CI 47998902714 passed, Worker 47999498294 published first, synthetic iPhone organizer/guest tested."
 }
