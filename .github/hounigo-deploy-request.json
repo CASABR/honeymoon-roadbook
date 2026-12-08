@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "15a588f94fe458fd1674b6bb18479a91d5431ad0",
+  "ref": "080e02ca31c33ff6f6162d129b16b62a204041c2",
   "confirm": "CONFERMA",
-  "requestId": "20261208-live-organizer-messages",
+  "requestId": "20261208-fast-live-reaction-names",
   "requestedBy": "CASABR",
-  "note": "PR 105; exact CI 47998902714 passed, Worker 47999498294 published first, synthetic iPhone organizer/guest tested."
+  "note": "PR 106; exact CI 48000400809 passed. iPhone organizer/guest and authorization/timeout verified. Frontend only."
 }
