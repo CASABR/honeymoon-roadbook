@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "72edecd7c1703ed0d48700c26274e9680d784340",
+  "ref": "bf9527f866bd4faa67fb09b7a6f5dcbcc151bcfd",
   "confirm": "CONFERMA",
-  "requestId": "20261208-activity-editor-iphone-pr107",
+  "requestId": "20261208-live-photo-picker-tap-pr108",
   "requestedBy": "CASABR",
-  "note": "PR 107; CI 48010741214 verde, mobile e tastiera collaudati. Nessun aggiornamento dati o Worker."
+  "note": "PR 108; CI 48014069458 verde; tap e selezione multipla collaudati in Chromium e WebKit. Nessun aggiornamento dati o Worker."
 }
