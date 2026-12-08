@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "83f67b9fa2411c3fea3464c58c5d05b0676c3e26",
+  "ref": "0dcac6be868a766d035c4a1d4767595d1fa40d79",
   "confirm": "CONFERMA",
-  "requestId": "20261208-annullamento-diretto-card-compatte-pr111",
+  "requestId": "20261208-giorni-fissi-annullamento-visibile-pr112",
   "requestedBy": "CASABR",
-  "note": "PR 111; CI 48180192965 verde; collaudo mobile annullamento con aggiornamento concorrente, biglietti e orari, evidenza attiva. Nessun aggiornamento dati o Worker."
+  "note": "PR 112; CI 48189084045 verde; verifica mobile striscia date e annullamento. Nessun aggiornamento dati o Worker."
 }
