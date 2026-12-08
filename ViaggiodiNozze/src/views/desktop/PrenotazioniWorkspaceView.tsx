@@ -316,7 +316,10 @@ export default function PrenotazioniWorkspaceView({
 
     bookings.forEach(b => {
       if (b.hasAttachments) withVoucher++;
-      if (b.cost && b.cost > 0) {
+      if (b.cancellation) {
+        totalCost += b.cancelledNetCost ?? 0;
+        paidCost += b.cancelledNetCost ?? 0;
+      } else if (b.cost && b.cost > 0) {
         totalCost += b.cost;
         if (b.isPaid) paidCost += b.cost;
         else if (b.paidAmount && b.paidAmount > 0) paidCost += b.paidAmount;
@@ -800,7 +803,7 @@ export default function PrenotazioniWorkspaceView({
                               Incluso
                             </span>
                           )}
-                          <span className={`w-2 h-2 rounded-full ${item.isPaid ? 'bg-emerald-500' : 'bg-amber-500'}`} title={item.isPaid ? 'Saldato' : 'Da saldare'} />
+                          <span className={`w-2 h-2 rounded-full ${item.cancellation ? 'bg-rose-600' : item.isPaid ? 'bg-emerald-500' : 'bg-amber-500'}`} title={item.cancellation ? 'Annullata' : item.isPaid ? 'Saldato' : 'Da saldare'} />
                         </div>
                       </div>
                     </div>

@@ -1,26 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import HounigoMotionLogo from './HounigoMotionLogo';
 
-const SPLASH_SESSION_KEY = 'hounigo_motion_splash_seen_v1';
+const SPLASH_SEEN_KEY = 'hounigo_motion_splash_seen_v1';
+
+function shouldPlaySplash(): boolean {
+  if (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('identityDiagnostics') === '1') return false;
+  try {
+    // Migrate earlier installs without replaying the introduction after the update.
+    return localStorage.getItem(SPLASH_SEEN_KEY) !== '1' &&
+      localStorage.getItem('houni_onboarding_completed_v1') !== 'true' &&
+      localStorage.getItem('walkthrough_seen') !== 'true' &&
+      sessionStorage.getItem(SPLASH_SEEN_KEY) !== '1';
+  } catch {
+    // Storage denied: navigating straight to the app is safer than replaying.
+    return false;
+  }
+}
 
 export default function HounigoAppSplash() {
-  const [isVisible, setIsVisible] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('identityDiagnostics') === '1') return false;
-    try {
-      return sessionStorage.getItem(SPLASH_SESSION_KEY) !== '1';
-    } catch {
-      return true;
-    }
-  });
+  const [isVisible, setIsVisible] = useState(shouldPlaySplash);
   const [isLeaving, setIsLeaving] = useState(false);
   const exitTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isVisible) return;
     try {
-      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+      localStorage.setItem(SPLASH_SEEN_KEY, '1');
+      sessionStorage.setItem(SPLASH_SEEN_KEY, '1');
     } catch {}
   }, [isVisible]);
 

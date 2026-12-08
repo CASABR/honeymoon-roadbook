@@ -1,8 +1,10 @@
+import { cancellationPayment, cancelledActivityNet } from '../utils/activityCancellation';
 import { storageService, notifyDataChanged } from '../storage/storageService';
 import type {
   Trasporto,
   Alloggio,
   Attivita,
+  ActivityCancellation,
   Ristorante,
   Shopping,
   Tappa,
@@ -30,6 +32,8 @@ export interface UnifiedBookingItem {
   costFormatted?: string;
   isPaid?: boolean;
   paidAmount?: number;
+  cancellation?: ActivityCancellation;
+  cancelledNetCost?: number;
   status?: string;
   notes?: string;
   noteCopilota?: string;
@@ -269,6 +273,8 @@ export async function getAllUnifiedBookings(): Promise<UnifiedBookingItem[]> {
       completed: act.completed
     });
 
+    const cancellation = act.cancellation || undefined;
+    const cancelledNetCost = cancellation ? cancelledActivityNet(cancellationPayment(act), cancellation).net : undefined;
     const costNum = paymentInfo.costNum;
     const paidNum = paymentInfo.paidNum;
     const isPaid = paymentInfo.isPaid || (costNum > 0 && paidNum >= costNum);
@@ -291,7 +297,9 @@ export async function getAllUnifiedBookings(): Promise<UnifiedBookingItem[]> {
       costFormatted: paymentInfo.displayText || act.cost,
       isPaid,
       paidAmount: paidNum,
-      status: act.status,
+      status: cancellation ? 'Annullata' : act.status,
+      cancellation,
+      cancelledNetCost,
       notes: act.notes,
       noteCopilota: act.noteCopilota,
       hasAttachments: attachments.length > 0,

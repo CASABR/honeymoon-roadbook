@@ -230,7 +230,7 @@ async function run() {
     await page.setViewportSize({ width: 1133, height: 744 });
     await page.waitForTimeout(250);
     assert.equal(await carrierInput.inputValue(), 'Air China Modificata', 'Rotazione 744x1133 -> 1133x744: modifica in corso preservata');
-    await page.locator('button:has-text("Annulla")').first().click();
+    await page.getByRole('dialog').getByRole('button',{name:'Annulla',exact:true}).click();
     await page.waitForTimeout(200);
 
     // 3. Verifica preservazione scroll + giorno selezionato nella rotazione 744x1133 <-> 1133x744

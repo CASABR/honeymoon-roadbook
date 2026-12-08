@@ -427,6 +427,25 @@ async function run() {
     assert.equal((await frontPrice.innerText()).trim(),originalPrice,'Keep the gross price even after a partial refund');
     assert.match(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
     assert.equal(await frontPrice.evaluate(el=>el.tagName),'SPAN','Cancellation never offers a payment toggle');
+    await page.evaluate(async data => {
+      const [{default:React},{default:ReactDom},{default:Detail}] = await Promise.all([
+        import('/node_modules/.vite/deps/react.js'), import('/node_modules/.vite/deps/react-dom_client.js'),
+        import('/src/components/modals/TimelineItemDetailModal.tsx')
+      ]);
+      const host=document.createElement('div');
+      document.body.appendChild(host);
+      const root=ReactDom.createRoot(host);
+      root.render(React.createElement(Detail,{
+        isOpen:true, onClose:()=>{root.unmount();host.remove();}, onEdit:()=>{},
+        item:{id:data.id,type:'attivita',title:data.title,location:data.location,time:data.time,originalData:data}
+      }));
+    },saved);
+    const costDetail=page.getByRole('dialog',{name:'Dettagli Attività'});
+    await costDetail.getByText('Rimborso ricevuto',{exact:true}).waitFor();
+    assert.equal(await costDetail.getByText(/Da saldare/i).count(),0,'Cancelled activity has no balance due in details');
+    await costDetail.locator('.modal-sheet-header').getByRole('button',{name:'Chiudi',exact:true}).click();
+    await costDetail.waitFor({state:'hidden'});
+
     await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
     await page.getByRole('button',{name:/Spese & Budget/}).tap();
     const budgetRow=page.locator('[data-expense-id="synthetic-tour"]');
