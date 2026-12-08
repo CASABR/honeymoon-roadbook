@@ -6,12 +6,14 @@ import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import UniversalAttachmentModal from '../modals/UniversalAttachmentModal';
 import { storageService } from '../../storage/storageService';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
-import { formatCompactEuro, resolvePaymentInfo } from '../../utils/priceHelper';
+import { resolvePaymentInfo } from '../../utils/priceHelper';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
-import { restaurantPaidAmount, restaurantRecordedCost, restaurantUnverifiedPriceLabel } from '../../utils/restaurantMoney';
+import { restaurantPaidAmount, restaurantRecordedCost } from '../../utils/restaurantMoney';
+import CardRecordedPrice from './CardRecordedPrice';
+import { detectCurrencyFromValue } from '../../services/currencyService';
 
 interface RistoranteCardProps {
   ristorante: Ristorante;
@@ -31,7 +33,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
   const hasCopilotNotes = Boolean(copilotData.trim());
   const isCompact = variant === 'compact';
 
-  const restaurantAmounts = ristorante as Ristorante & Parameters<typeof restaurantUnverifiedPriceLabel>[0];
+  const restaurantAmounts = ristorante as Ristorante & Parameters<typeof restaurantRecordedCost>[0];
   const recordedCost = restaurantRecordedCost(restaurantAmounts);
   const recordedPaid = restaurantPaidAmount(restaurantAmounts);
   const paymentInfo = resolvePaymentInfo({
@@ -49,12 +51,11 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
     exchangeRateSource: (ristorante as any).exchangeRateSource
   });
 
-  const { isFree, paidNum, costNum } = paymentInfo;
-  const displayAmount = paidNum > 0 ? paidNum : costNum;
+  const { paidNum } = paymentInfo;
+  const frontPrice = paymentInfo.isCurrencyUnresolved
+    ? (detectCurrencyFromValue(recordedPaid).amount > 0 ? recordedPaid : recordedCost)
+    : paidNum > 0 ? paidNum : recordedCost;
   const amountLabel = paidNum > 0 ? 'Conto pagato' : 'Costo previsto';
-  const exactUnverified = paymentInfo.isCurrencyUnresolved
-    ? restaurantUnverifiedPriceLabel(restaurantAmounts, recordedCost ?? recordedPaid)
-    : undefined;
 
   const mapUrl = resolveEntityMapUrl({
     coordinate: ristorante.coordinate,
@@ -135,24 +136,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {!canSeePrivateInfo ? null : isFree ? (
-            <span className="text-xs font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-              Gratuito
-            </span>
-          ) : paymentInfo.isCurrencyUnresolved ? (
-            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300"
-              title="Valuta o cambio da verificare">
-              {exactUnverified ? <>{exactUnverified}<span className="sr-only"> · Valuta o cambio da verificare</span></> : 'Valuta da verificare'}
-            </span>
-          ) : displayAmount > 0 ? (
-            <span
-              className="hounigo-ds-pay-badge font-mono border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-              title={amountLabel}
-            >
-              <span className="sr-only">{amountLabel}: </span>
-              <span>{paymentInfo.isEstimatedConversion ? '~' : ''}{formatCompactEuro(displayAmount)}</span>
-            </span>
-          ) : null}
+          {canSeePrivateInfo && <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} label={amountLabel} />}
         </div>
 
         <div className="hounigo-ds-actions-group">
