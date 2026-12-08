@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "bf9527f866bd4faa67fb09b7a6f5dcbcc151bcfd",
+  "ref": "9d14727d1bce866e667f2e14fef59ca646bad1e6",
   "confirm": "CONFERMA",
-  "requestId": "20261208-live-photo-picker-tap-pr108",
+  "requestId": "20261208-annullamento-attivita-rimborsi-pr109",
   "requestedBy": "CASABR",
-  "note": "PR 108; CI 48014069458 verde; tap e selezione multipla collaudati in Chromium e WebKit. Nessun aggiornamento dati o Worker."
+  "note": "PR 109; CI 48177912282 verde; collaudo mobile annullamento, accredito e ripristino. Nessun aggiornamento dati o Worker."
 }
