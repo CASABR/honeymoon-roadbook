@@ -8,6 +8,7 @@ import {
   idbGetForTrip,
   idbPut,
   idbPutExistingAtRevision,
+  idbPatchExisting,
   idbApplyDayStopBatch,
   idbReadDayImportSnapshot,
   idbApplyTypedDayPlan,
@@ -616,7 +617,7 @@ class StorageService {
     }
   }
 
-  async setActivityCancellation(id: string, revision: number, cancellation: ActivityCancellation | null): Promise<Attivita> {
+  async setActivityCancellation(opened: Pick<Attivita, 'id' | 'createdAt' | 'cancellation'>, cancellation: ActivityCancellation | null): Promise<Attivita> {
     assertCanMutate('attivita');
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
@@ -624,14 +625,19 @@ class StorageService {
       if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
       try { assertCanMutate('attivita'); return true; } catch { return false; }
     };
-    const previous = await idbGetForTrip<Attivita>(tripId, STORES.ATTIVITA, id);
-    if (!previous || !mayContinue() || normalizeTimestamp(previous.updatedAt) !== normalizeTimestamp(revision) ||
-        this.isTombstoneActiveSync('attivita', id)) {
-      throw new Error('La card è cambiata. Riaprila prima di aggiornare l’annullamento.');
-    }
-    validateCancellation(previous, cancellation);
-    const item = { ...previous, cancellation, ...computeMonotonicUpdatedAt(previous) };
-    await idbPutExistingAtRevision(tripId, STORES.ATTIVITA, previous, item, mayContinue);
+    const signature = (value?: ActivityCancellation | null) =>
+      value ? [value.reason, value.refundStatus, value.refundEurCents ?? 0].join(':') : '';
+    const item = await idbPatchExisting<Attivita>(tripId, STORES.ATTIVITA, opened.id, current => {
+      if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
+          this.isTombstoneActiveSync('attivita', opened.id)) {
+        throw new Error('La card non è più disponibile. Nessun dato modificato.');
+      }
+      if (signature(current.cancellation) !== signature(opened.cancellation)) {
+        throw new Error('L’annullamento o il rimborso sono già cambiati. Riapri il popup per vedere lo stato aggiornato.');
+      }
+      validateCancellation(current, cancellation);
+      return { ...current, cancellation, ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(STORES.ATTIVITA);
     notifyDataChanged('attivita', 'save', item);

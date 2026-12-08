@@ -15,6 +15,14 @@ interface AttivitaTicketsModalProps {
   activity: Attivita | null;
   readOnly?: boolean;
   onUpdateActivity?: (updated: Attivita) => void;
+  draft?: {
+    fields: React.ReactNode;
+    isUploading: boolean;
+    error?: string;
+    storageWarning?: string;
+    onAddFiles: (files: File[]) => Promise<void>;
+    onRemoveFile: (id: string) => void;
+  };
 }
 
 export default function AttivitaTicketsModal({
@@ -22,7 +30,8 @@ export default function AttivitaTicketsModal({
   onClose,
   activity,
   readOnly = false,
-  onUpdateActivity
+  onUpdateActivity,
+  draft
 }: AttivitaTicketsModalProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
@@ -35,10 +44,12 @@ export default function AttivitaTicketsModal({
   if (!activity) return null;
 
   const attachments = activity.attachments || [];
+  const uploading = draft?.isUploading ?? isUploading;
   const offlineCount = attachments.filter(item => attachmentAvailability(item.dataUrl) === 'offline').length;
 
   const handleFilesBatch = async (filesArray: File[]) => {
-    if (readOnly || !filesArray || filesArray.length === 0) return;
+    if (readOnly || uploading || !filesArray || filesArray.length === 0) return;
+    if (draft) return draft.onAddFiles(filesArray);
 
     setErrorMessage('');
     setIsUploading(true);
@@ -87,7 +98,9 @@ export default function AttivitaTicketsModal({
   };
 
   const handleDeleteAttachment = async (attachmentId: string) => {
-    if (readOnly || !confirm('Vuoi eliminare questo biglietto / allegato?')) return;
+    if (readOnly || uploading) return;
+    if (draft) return draft.onRemoveFile(attachmentId);
+    if (!confirm('Vuoi eliminare questo biglietto / allegato?')) return;
 
     const newAttachments = attachments.filter((att) => att.id !== attachmentId);
     const updatedActivity: Attivita = {
@@ -116,7 +129,13 @@ export default function AttivitaTicketsModal({
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} title="Biglietti, Pass & QR Code" accentVariant="amber">
+      <Modal isOpen={isOpen}
+        onClose={() => { if (!draft?.isUploading) onClose(); }}
+        dismissOnBackdrop={!draft?.isUploading}
+        title={draft ? 'Biglietti e QR' : 'Biglietti, Pass & QR Code'} accentVariant="amber"
+        footer={draft && <div className="flex justify-end"><button type="button" disabled={uploading}
+          onClick={onClose} className="min-h-11 rounded-xl bg-slate-900 px-4 font-bold text-white disabled:opacity-50">Fatto</button></div>}
+      >
         <div className="space-y-4">
           {/* Header Sintetico con DropZone Button */}
           <div className="flex items-center justify-between gap-2 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
@@ -131,7 +150,13 @@ export default function AttivitaTicketsModal({
               </div>
             </div>
 
-            {!readOnly && <DropZone
+            {draft && <label className="relative inline-flex min-h-11 shrink-0 items-center rounded-xl bg-amber-100 px-3 text-xs font-bold text-amber-950 focus-within:ring-2 focus-within:ring-amber-600">
+              <span>{uploading ? 'Caricamento…' : 'Allega file'}</span>
+              <input ref={fileInputRef} type="file" aria-label="Allega file" accept="image/*,application/pdf"
+                multiple disabled={uploading} className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                onChange={async event => { const input = event.currentTarget; await handleFileSelect(event); input.value = ''; }} />
+            </label>}
+            {!readOnly && !draft && <DropZone
               variant="button"
               onFilesSelected={handleFilesBatch}
               isUploading={isUploading}
@@ -139,7 +164,7 @@ export default function AttivitaTicketsModal({
               title="+ Aggiungi File"
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold border-none shadow-amber-500/20"
             />}
-            {!readOnly && <input
+            {!readOnly && !draft && <input
               type="file"
               ref={fileInputRef}
               onChange={handleFileSelect}
@@ -148,6 +173,9 @@ export default function AttivitaTicketsModal({
               className="hidden"
             />}
           </div>
+
+          {draft?.storageWarning && <p className="text-xs text-amber-800 dark:text-amber-300">{draft.storageWarning}</p>}
+          {draft?.error && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{draft.error}</p>}
 
           {/* QR Code Generato da Testo/Codice con supporto Drop diretto */}
           {activity.qrCode && (
@@ -218,7 +246,7 @@ export default function AttivitaTicketsModal({
           )}
 
           {/* Lista Biglietti / Allegati con supporto Drag & Drop */}
-          {!readOnly && attachments.length === 0 && !activity.qrCode ? (
+          {!readOnly && !draft && attachments.length === 0 && !activity.qrCode ? (
             <DropZone
               variant="hero"
               onFilesSelected={handleFilesBatch}
@@ -242,8 +270,10 @@ export default function AttivitaTicketsModal({
             </div>
           )}
 
+          {draft?.fields}
+
           {/* Se ci sono già allegati, mostra DropZone compatta per aggiungerne altri */}
-          {!readOnly && attachments.length > 0 && (
+          {!readOnly && !draft && attachments.length > 0 && (
             <DropZone
               variant="compact"
               onFilesSelected={handleFilesBatch}
@@ -273,7 +303,7 @@ export default function AttivitaTicketsModal({
           code={activity.qrCode}
           title={activity.title}
           onFilesSelected={readOnly ? undefined : handleFilesBatch}
-          isUploading={isUploading}
+          isUploading={uploading}
         />
       )}
     </>

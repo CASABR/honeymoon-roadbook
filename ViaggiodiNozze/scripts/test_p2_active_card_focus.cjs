@@ -386,6 +386,30 @@ async function runBrowserTests() {
       assert.ok(tripState.cardTop >= -40 && tripState.cardBottom <= tripState.viewportHeight + 80, 'La card attiva deve essere centrata nella viewport');
       assert.equal(tripState.overflow, false, 'Nessun overflow orizzontale su 393px con card attiva');
 
+      const ongoing = page.locator('#timeline-card-act_target_1425');
+      assert.equal(await ongoing.locator('.hounigo-card-active-now').count(), 1, 'Only the imminent confirmed activity gets a frame');
+      assert.equal(await ongoing.locator('.hounigo-card-active-label').textContent(), 'Attiva adesso');
+
+      // Cold loads with a fixed local clock prove the labels are presentation,
+      // not a second active card or a change to the scroll target.
+      await page.clock.setSystemTime(new Date('2026-12-03T15:10:00+13:00'));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await ongoing.locator('.hounigo-card-active-label').waitFor();
+      const nextStop = page.locator('#timeline-card-d6_07');
+      await nextStop.getByText('Prossima tappa', {exact:true}).waitFor();
+      assert.equal(await page.locator('.hounigo-card-active-now').count(), 1);
+      assert.equal(await nextStop.locator('.hounigo-card-active-now').count(), 0);
+      assert.equal(await nextStop.locator('.hounigo-card-upcoming-label').count(), 1);
+
+      await page.clock.setSystemTime(new Date('2026-12-03T13:30:00+13:00'));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.hounigo-card-upcoming-label').getByText('Prossima ora', {exact:true}).waitFor();
+      assert.equal(await page.locator('.hounigo-card-active-now').count(), 0);
+
+      await page.clock.setSystemTime(new Date('2026-12-03T14:18:00+13:00'));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await ongoing.locator('.hounigo-card-active-label').waitFor();
+
       // Apertura modifica non deve essere interrotta né generare errori
       await page.locator('#timeline-card-act_target_1425').click();
       await page.waitForSelector('text=Dettagli Attività', { timeout: 5000 });
@@ -400,6 +424,10 @@ async function runBrowserTests() {
       await page.waitForSelector('#timeline-card-d7_01', { timeout: 6000 });
       await page.waitForTimeout(450);
       assert.equal(await page.locator('[data-active-card="true"]').count(), 0, 'Altro giorno non deve mostrare evidenziazione attiva');
+      const firstStop = page.locator('#timeline-card-d7_01');
+      await firstStop.getByText('Prima tappa', {exact:true}).waitFor();
+      assert.equal(await firstStop.locator('.hounigo-card-upcoming-label').count(), 1);
+      assert.equal(await firstStop.locator('.hounigo-card-active-now').count(), 0);
 
       // Ritorna al 3 Dic manualmente, scorri in cima manualmente, poi attendi: non deve riscattare lo scroll automatico!
       const day3Btn = page.locator('button').filter({ hasText: /Gio\s*03\s*Dic/i }).first();

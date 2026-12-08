@@ -1,3 +1,4 @@
+import AttivitaTicketsModal from '../modals/AttivitaTicketsModal';
 import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
 import { refundStatusLabel } from '../../utils/activityCancellation';
 import './ActivityEditor.css';
@@ -116,6 +117,8 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
   const [customDate, setCustomDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [orarioRitrovo, setOrarioRitrovo] = useState('');
+  const [showMeetingTime, setShowMeetingTime] = useState(false);
+  const [showTicketEditor, setShowTicketEditor] = useState(false);
   const [orarioInizio, setOrarioInizio] = useState('');
   const [timeStatus, setTimeStatus] = useState<TimeStatus>(initialData?.timeStatus || 'indicativo');
   const [timeZone, setTimeZone] = useState('');
@@ -177,6 +180,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       return;
     }
     initializedIdRef.current = currentId;
+    setShowTicketEditor(false);
 
     if (initialData) {
       const mappedSub = initialData.sottocategoria === 'Escursione' ? 'Trekking' : (initialData.sottocategoria || '');
@@ -185,8 +189,12 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       const dateVal = initialData.date || (initialData as any).data || (initialData.dayId.startsWith('day_') ? initialData.dayId.replace('day_', '') : '');
       setCustomDate(dateVal);
       setEndDate(initialData.endDate || '');
-      setOrarioRitrovo(initialData.orarioRitrovo || '');
-      setOrarioInizio(initialData.orarioInizio || initialData.time || (initialData as any).orario || initialData.orarioRitrovo || '');
+      const meeting = (initialData.orarioRitrovo || '').trim();
+      const start = (initialData.orarioInizio || initialData.time || (initialData as any).orario || meeting).trim();
+      const hasSeparateMeeting = Boolean(meeting && meeting !== start);
+      setOrarioRitrovo(hasSeparateMeeting ? meeting : '');
+      setShowMeetingTime(hasSeparateMeeting);
+      setOrarioInizio(start);
       setTimeStatus(initialData.timeStatus || 'indicativo');
       setTimeZone(initialData.timeZone || '');
       setDuration(initialData.duration || '');
@@ -243,6 +251,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       setSottocategoria('');
       setTitle('');
       setOrarioRitrovo('');
+      setShowMeetingTime(false);
       setOrarioInizio(defaultTime || '');
       setTimeStatus('indicativo');
       setTimeZone('');
@@ -288,7 +297,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     setIsUploadingAttachment(true);
 
     try {
-      const newAttachments: TransportAttachment[] = [...attachments];
+      const newAttachments: TransportAttachment[] = [];
 
       for (let i = 0; i < filesArray.length; i++) {
         const file = filesArray[i];
@@ -296,7 +305,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         newAttachments.push(purpose ? { ...processed, purpose } : processed);
       }
 
-      setAttachments(newAttachments);
+      setAttachments(current => [...current, ...newAttachments]);
     } catch (err: unknown) {
       console.error('Errore durante il caricamento del file:', err);
       const msg = err instanceof Error ? err.message : 'Errore durante il caricamento del file.';
@@ -530,6 +539,19 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     </div>
   );
 
+  const meetingLabel = experienceProfile?.meetingTime || 'Ora di ritrovo';
+  const meetingTimeField = showMeetingTime ? (
+    <div className="space-y-1">
+      <span className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">{meetingLabel}</span>
+      <TimePickerInput value={orarioRitrovo} onChange={setOrarioRitrovo} ariaLabel={meetingLabel} />
+      <button type="button" className="min-h-11 text-xs font-semibold text-slate-600 underline dark:text-slate-300"
+        onClick={() => { setOrarioRitrovo(''); setShowMeetingTime(false); }}>Rimuovi orario di ritrovo</button>
+    </div>
+  ) : (
+    <button type="button" className="min-h-11 text-xs font-semibold text-slate-700 underline dark:text-slate-200"
+      onClick={() => setShowMeetingTime(true)}>Aggiungi orario di ritrovo</button>
+  );
+
   const regularNotes = !isTrekking && !isPhotoSpot && <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?(compactEdit?'1 nota':'Presenti'):(compactEdit?undefined:'Facoltative')} testId="activity-notes">
         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
           <span>🧭</span> Note per il Copilota (Istruzioni, Cosa portare, Promemoria)
@@ -605,6 +627,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
                 </div>
               </div>
               <TimePickerInput value={orarioInizio} onChange={setOrarioInizio} ariaLabel="Ora di partenza trekking" />
+              {meetingTimeField}
             </div>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -748,13 +771,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-            {experienceProfile?.meetingTime || 'Ore Ritrovo'}
-          </label>
-          <TimePickerInput value={orarioRitrovo} onChange={setOrarioRitrovo} ariaLabel={experienceProfile?.meetingTime || "Ora ritrovo"} />
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
             {experienceProfile?.startTime || 'Ore Inizio'}
@@ -774,6 +791,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           />
         </div>
       </div>
+      {meetingTimeField}
 
       {/* Indirizzo e Link Maps separati */}
       <div className="space-y-3">
@@ -986,7 +1004,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       </fieldset>
       </CardBackSection>
 
-      <CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':compactEdit?undefined:'Facoltativi'} testId="activity-booking">
+      {!compactEdit && (<CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':compactEdit?undefined:'Facoltativi'} testId="activity-booking">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -1026,7 +1044,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </div>
       </div>
 
-      </CardBackSection>
+      </CardBackSection>)}
       </>}
 
       {compactEdit && regularNotes}
@@ -1037,7 +1055,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       )}
 
       {/* Documenti accessibili anche nelle sottocategorie speciali. */}
-      <CardBackSection title="Allegati offline" icon={Ticket} collapsible status={documentAttachments.length?(compactEdit?documentAttachments.length+' file':String(documentAttachments.length)):compactEdit?undefined:'Nessuno'} testId="activity-attachments">
+      {!compactEdit && (<CardBackSection title="Allegati offline" icon={Ticket} collapsible status={documentAttachments.length?(compactEdit?documentAttachments.length+' file':String(documentAttachments.length)):compactEdit?undefined:'Nessuno'} testId="activity-attachments">
         <div className="flex items-center justify-between">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1171,7 +1189,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             subtitle="Rilascia direttamente dal desktop oppure clicca per sfogliare la cartella (PDF o immagini)."
           />
         )}
-      </CardBackSection>
+      </CardBackSection>)}
 
       <CardBackSection title={compactEdit ? "Impostazioni avanzate" : "Aperture e fuso orario"} icon={Settings2} collapsible status={compactEdit ? undefined : openingHours||timeZone?'Presenti':'Facoltativi'} testId="activity-details">
       <OpeningHoursFields value={openingHours} onChange={setOpeningHours} date={customDate} time={orarioInizio || orarioRitrovo} />
@@ -1191,7 +1209,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         isEditing={Boolean(initialData)}
         compactEdit={compactEdit}
         activityCancellationAction={compactEdit && canEdit && canSeePrivateInfo && !isLockedByOther ? { label: cancellation ? 'Annullamento e rimborso' : 'Segna come annullata', onClick: () => setCancellationEditorOpen(true) } : undefined}
-        quickActions={initialData && compactEdit ? <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} compact /> : undefined}
+        quickActions={initialData && compactEdit ? <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} compact onOpenTicketEditor={() => setShowTicketEditor(true)} /> : undefined}
           liveShare={initialData?.id && !cancellation ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingAttachment}
         liveSubmissionRef={liveSubmissionRef}
@@ -1205,6 +1223,35 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         activity={cancellationActivity}
         onClose={() => setCancellationEditorOpen(false)}
         onSaved={(item) => { setCancellationPatch(item); setCancellationEditorOpen(false); }}
+      />}
+      {showTicketEditor && compactEdit && initialData && canSeePrivateInfo && <AttivitaTicketsModal
+        isOpen
+        onClose={() => setShowTicketEditor(false)}
+        activity={{ ...initialData, title, qrCode, attachments: documentAttachments }}
+        draft={{
+          isUploading: isUploadingAttachment,
+          error: attachmentError,
+          storageWarning,
+          onAddFiles: handleFilesBatch,
+          onRemoveFile: handleRemoveAttachment,
+          fields: <details className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+            <summary className="cursor-pointer font-semibold">Dati della prenotazione</summary>
+            <div className="mt-3 space-y-3">
+              <label className="block text-xs font-semibold">Piattaforma di prenotazione
+                <BookingPlatformInput type="text" value={platform} onValueChange={setPlatform}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900" />
+              </label>
+              {!isTrekking && <label className="block text-xs font-semibold">Link voucher
+                <input type="text" value={link} onChange={e => setLink(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900" />
+              </label>}
+              <label className="block text-xs font-semibold">Codice QR o PNR
+                <input type="text" value={qrCode} onChange={e => setQrCode(e.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-900" />
+              </label>
+            </div>
+          </details>
+        }}
       />}
     </form>
   );

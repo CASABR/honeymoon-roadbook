@@ -2346,6 +2346,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     const isAttivita = item.type === 'attivita';
                     const isActiveNow = activeTimelineFocus.activeItemId === item.id;
                     const isNextFocus = !isActiveNow && focalInTimeline && !focalResult.allCompleted && nextEventItem?.id === item.id;
+                    const hasActiveFrame = isActiveNow && activeTimelineFocus.reason === 'ongoing_or_imminent';
+                    const focusLabel = isNextFocus ? (selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa') : isActiveNow ? 'Prossima ora' : null;
 
                     return (
                       <div
@@ -2356,12 +2358,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                         className={`hounigo-timeline-item transition-colors duration-200 ${(isCheckinCallout || (isTransport && item.id.endsWith('_arrival'))) ? 'hounigo-ipad-landscape-span-full' : ''} ${highlightedCardId === item.id ? 'hounigo-card-highlighted' : ''}`}
                         style={{ animationDelay: `${Math.min(idx * 28, 168)}ms` }}
                       >
-                        <div className={isActiveNow || isNextFocus ? 'hounigo-card-active-now' : undefined}>
-                        {(isActiveNow || isNextFocus) && (
+                        <div className={hasActiveFrame ? 'hounigo-card-active-now' : undefined}>
+                        {hasActiveFrame ? (
                           <div className="hounigo-card-active-label">
                             <span className="h-2 w-2 rounded-full bg-[#44201c]" aria-hidden="true" />
-                            {isNextFocus ? (selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa') : activeTimelineFocus.reason === 'ongoing_or_imminent' ? 'Attiva adesso' : 'Prossima ora'}
+                            Attiva adesso
                           </div>
+                        ) : focusLabel && (
+                          <div className="hounigo-card-upcoming-label">{focusLabel}</div>
                         )}
                         {isCheckinCallout ? (
                           /* Tappa informativa rapida per check-in */

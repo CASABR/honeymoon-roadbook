@@ -1789,6 +1789,22 @@ html.dark .hounigo-ds-pay-dasaldare {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+/* Upcoming cards keep their standard border. Only their small label gets an accent. */
+.hounigo-card-upcoming-label {
+  display: inline-flex;
+  margin: 0 0 0.3rem 0.35rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.5rem;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  font-weight: 750;
+}
+.dark .hounigo-card-upcoming-label {
+  background: #263345;
+  color: #e2e8f0;
+}
 .hounigo-card-active-now > .hounigo-card-active-label {
   border-radius: 0;
 }
