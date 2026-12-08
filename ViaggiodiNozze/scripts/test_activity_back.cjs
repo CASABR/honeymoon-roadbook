@@ -244,6 +244,15 @@ async function run() {
     await popup.waitFor({state:'visible'});
     assert.equal(await popup.getByTestId('confirm-live-composer').count(),1);
     assert.equal(await share.getByRole('switch').count(),0);
+    const pickerRow=popup.getByTestId('live-photo-picker-row');
+    await pickerRow.scrollIntoViewIfNeeded();
+    const pickerBounds=await pickerRow.boundingBox();
+    const point={x:pickerBounds.x+25,y:pickerBounds.y+pickerBounds.height/2};
+    assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('input[type=file]'),point),true);
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.touchscreen.tap(point.x,point.y)]);
+    assert.equal(chooser.isMultiple(),true);
+    await chooser.setFiles([]);
+
     await popup.locator('textarea').fill('Bozza pubblica sintetica');
     await popup.getByRole('button',{name:'Annulla',exact:true}).click();
     await popup.waitFor({state:'hidden'});
