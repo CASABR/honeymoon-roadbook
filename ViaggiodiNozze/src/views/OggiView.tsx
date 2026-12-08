@@ -1,7 +1,7 @@
 import OfflineDayReadiness from '../components/common/OfflineDayReadiness';
 import { computePasseggiataSequences } from '../utils/passeggiataHelper';
 import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
 import { Handshake, ArrowRight } from 'lucide-react';
@@ -339,10 +339,43 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
+  const oggiRootRef = useRef<HTMLDivElement>(null);
+  const dayStripRef = useRef<HTMLElement>(null);
   const calendarContainerRef = useRef<HTMLDivElement>(null);
   const selectedDayBtnRef = useRef<HTMLButtonElement>(null);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
   const timelineItemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+
+  // Use the real header height (including the iOS safe area), not a duplicate shell offset.
+  useLayoutEffect(() => {
+    const root = oggiRootRef.current;
+    const strip = dayStripRef.current;
+    if (!root || !strip) return;
+    const shell = root.closest('[data-main-scroll-container]');
+    const header = shell?.querySelector(':scope > .app-mobile-header');
+    const syncInsets = () => {
+      root.style.setProperty('--oggi-shell-header-height', `${header?.getBoundingClientRect().height ?? 0}px`);
+      root.style.setProperty('--oggi-day-strip-height', `${strip.getBoundingClientRect().height}px`);
+    };
+    syncInsets();
+    const observer = new ResizeObserver(syncInsets);
+    observer.observe(strip);
+    if (header) observer.observe(header);
+    return () => observer.disconnect();
+  }, []);
+
+  const revealTimelineCard = useCallback((target: HTMLElement) => {
+    const root = oggiRootRef.current;
+    const scrollPane = root?.closest<HTMLElement>('[data-main-scroll-container][data-view-mode="desktop"]');
+    const viewportHeight = scrollPane?.clientHeight || window.innerHeight;
+    const styles = root && getComputedStyle(root);
+    const topInset = (Number.parseFloat(styles?.getPropertyValue('--oggi-shell-header-height') || '') || 0)
+      + (Number.parseFloat(styles?.getPropertyValue('--oggi-day-strip-height') || '') || 0);
+    target.scrollIntoView({
+      behavior: 'smooth',
+      block: target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
+    });
+  }, []);
 
   // Evidenziazione e scorrimento automatico diretto alla card originale nella timeline
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
@@ -355,14 +388,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                      document.getElementById(`timeline-card-${itemId}`) ||
                      document.getElementById(`timeline-card-lodging_${itemId}`);
     if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      revealTimelineCard(targetEl);
       setHighlightedCardId(itemId);
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       highlightTimerRef.current = setTimeout(() => {
         setHighlightedCardId(null);
       }, 2200);
     }
-  }, []);
+  }, [revealTimelineCard]);
 
   useEffect(() => {
     return () => {
@@ -1289,12 +1322,12 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       const verticalOffset = Math.max(window.scrollY || 0, mainEl?.scrollTop || 0);
       hasAutoFocusedOnOpenRef.current = true;
       if (verticalOffset < 40) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        revealTimelineCard(targetEl);
       }
     }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [activeTimelineFocus, selectedDate, timelineLoadedDate]);
+  }, [activeTimelineFocus, selectedDate, timelineLoadedDate, revealTimelineCard]);
 
   const handleDaySwipeStart = (event: React.TouchEvent<HTMLDivElement>) => {
     if (event.touches.length !== 1 || hasOpenDayOverlay()) {
@@ -1356,7 +1389,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   return (
     <div
-      className="space-y-4 pt-1 animate-fade-in pb-6 sm:pb-8"
+      ref={oggiRootRef}
+      className="oggi-view space-y-4 pt-1 animate-fade-in pb-6 sm:pb-8"
       onTouchStart={handleDaySwipeStart}
       onTouchMove={handleDaySwipeMove}
       onTouchEnd={handleDaySwipeEnd}
@@ -1405,7 +1439,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       )}
 
       {/* ─── LIVELLO 1: MASTHEAD EDITORIALE CARTOGRAFICO & FOCUS IMMEDIATO ─── */}
-      <div className="hidden lg:flex sticky top-0 z-40 items-center justify-between gap-4 rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#172033]/95 px-4 py-2 xl:py-2.5 shadow-sm backdrop-blur">
+      <div className="hidden lg:flex items-center justify-between gap-4 rounded-2xl border border-slate-200/90 dark:border-slate-700 bg-white/95 dark:bg-[#172033]/95 px-4 py-2 xl:py-2.5 shadow-sm backdrop-blur">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[#FF6B5F]">
             <span>{currentDayMeta?.dayNum ? `Giorno ${currentDayMeta.dayNum}` : 'Pre-viaggio'}</span>
@@ -1440,7 +1474,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className="oggi-day-strip-intro space-y-3">
         {/* Masthead Editoriale / Taccuino di Bordo Compatto */}
         <div
           className={`relative overflow-hidden rounded-2xl border transition-all ${
@@ -1578,8 +1612,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
 
 
-        {/* 2. SELETTORE ORIZZONTALE DEI GIORNI (CALENDAR STRIP) */}
-        <section id="oggi-calendario" aria-label="Giorni del viaggio">
+        {/* Calendar tools stay with the heading and scroll away. */}
+        <div className="oggi-calendar-tools">
           <div className="flex items-center justify-between px-1 mb-0.5">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
               Giorni del viaggio
@@ -1638,9 +1672,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             </div>
           </div>
 
+        </div>
+      </div>
+
+      {/* Only the existing horizontal date strip stays visible while reading the itinerary. */}
+      <section ref={dayStripRef} id="oggi-calendario" aria-label="Giorni del viaggio" className="oggi-sticky-day-strip">
           <div
             ref={calendarContainerRef}
-            className="relative flex gap-2 overflow-x-auto no-scrollbar py-1 px-0.5 -mx-1 snap-x"
+            className="relative flex gap-2 overflow-x-auto no-scrollbar py-1 px-0.5 snap-x"
           >
             {tripDays.map((item) => {
               const isSelected = item.dateStr === selectedDate;
@@ -1668,8 +1707,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               );
             })}
           </div>
-        </section>
+      </section>
 
+      <div className="space-y-3">
         {/* ─── LIVELLO 1: HERO PROSSIMA ATTIVITÀ / FOCUS TEMPORALE REALE ─── */}
         {(() => {
           const todayStr = getLocalIsoDate();
@@ -2373,7 +2413,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                             onClick={() => {
                               const targetEl = timelineItemRefs.current[`lodging_${tonightsAccommodation?.id}`];
                               if (targetEl) {
-                                targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                revealTimelineCard(targetEl);
                               }
                             }}
                             className="bg-[#F4F1FE] dark:bg-purple-950/35 border border-[#DFD6FC] dark:border-purple-800/60 border-l-4 border-l-[#6842EF] rounded-lg px-3 py-2 flex items-center justify-between gap-3 hover:bg-[#EBE5FD] transition-all cursor-pointer"

@@ -345,10 +345,13 @@ async function runBrowserTests() {
 
     // Caso E2E B: Durante il viaggio (2026-12-03 14:18 NZDT) -> seleziona giorno locale 3 Dic, scorre UNA volta a Hobbiton Confermato (14:25), evidenzia, non blocca navigazione manuale o modali
     {
-      const ctxTrip = await browser.newContext({ viewport: { width: 393, height: 852 }, timezoneId: 'Pacific/Auckland', serviceWorkers: 'block' });
+      const ctxTrip = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, timezoneId: 'Pacific/Auckland', serviceWorkers: 'block' });
       await ctxTrip.clock.install({ time: new Date('2026-12-03T14:18:00+13:00') });
       await ctxTrip.route('**/*', (r) => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
       await ctxTrip.addInitScript(initAppStorage, { tripId: TRIP_ID });
+      await ctxTrip.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+        document.documentElement.style.setProperty('--app-safe-top', '47px');
+      }, { once: true }));
       const page = await ctxTrip.newPage();
       const pageErrors = [];
       page.on('pageerror', err => pageErrors.push(err.message));
@@ -410,6 +413,53 @@ async function runBrowserTests() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await ongoing.locator('.hounigo-card-active-label').waitFor();
 
+      const strip = page.getByRole('region', {name:'Giorni del viaggio'});
+      await page.waitForFunction(() => {
+        const strip = document.getElementById('oggi-calendario');
+        const shell = document.querySelector('.app-mobile-header');
+        return window.scrollY > 50 && Math.abs(strip.getBoundingClientRect().top - shell.getBoundingClientRect().bottom) <= 1;
+      }, undefined, {timeout: 5000}).catch(async error => {
+        const diagnostics = await page.evaluate(() => Array.from(document.querySelectorAll('.app-mobile-header, #oggi-calendario, .oggi-calendar-tools, #timeline-card-act_target_1425, [data-main-scroll-container], .oggi-view')).map(el=>({
+          label:el.id||el.className, top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,
+          cssTop:getComputedStyle(el).top, position:getComputedStyle(el).position, overflow:getComputedStyle(el).overflow, scroll:el.scrollTop, pageY:window.scrollY
+        })));
+        throw new Error(error.message + '\n' + JSON.stringify(diagnostics));
+      });
+      await page.waitForTimeout(500);
+      const pinned = await page.evaluate(() => {
+        const rect = el => ({top: el.getBoundingClientRect().top, bottom:el.getBoundingClientRect().bottom});
+        const strip = document.getElementById('oggi-calendario');
+        const shell = document.querySelector('.app-mobile-header');
+        const tools = document.querySelector('.oggi-calendar-tools');
+        const scroller = strip.firstElementChild;
+        return {strip: rect(strip), shell: rect(shell), tools:rect(tools),
+          focus:rect(document.getElementById('timeline-card-act_target_1425')),
+          overflow:scroller.scrollWidth > scroller.clientWidth, scrollLeft:scroller.scrollLeft,
+          strips:document.querySelectorAll('#oggi-calendario').length};
+      });
+      assert.equal(pinned.strips, 1, 'Do not render a duplicate calendar when it is pinned');
+      assert.ok(pinned.shell.bottom >= 100, 'Simulate the native top inset');
+      assert.ok(Math.abs(pinned.strip.top - pinned.shell.bottom) <= 1, 'The same strip pins right below the safe-area-aware app header: ' + JSON.stringify(pinned));
+      assert.ok(pinned.tools.bottom < pinned.strip.top, 'Calendar tools and editorial header scroll away');
+      assert.ok(pinned.strip.bottom <= pinned.focus.top + 1, 'Auto-focused card is not covered by the pinned strip: ' + JSON.stringify(pinned));
+      assert.ok(pinned.overflow, 'The pinned row still has horizontal overflow for more days');
+      const stripeBounds = await strip.boundingBox();
+      const session = await ctxTrip.newCDPSession(page);
+      const touchY = Math.round(stripeBounds.y + stripeBounds.height / 2);
+      const fromX = Math.floor(stripeBounds.x + stripeBounds.width * 0.87);
+      const points = [fromX, fromX-35, fromX-70, fromX-110, fromX-145];
+      await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:points[0],y:touchY}]});
+      for (const x of points.slice(1)) {
+        await session.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x,y:touchY}]});
+        await page.waitForTimeout(20);
+      }
+      await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+      await page.waitForTimeout(400);
+      assert.ok(await strip.evaluate(el => el.firstElementChild.scrollLeft) > pinned.scrollLeft, 'A touch swipe scrolls the horizontal row while pinned');
+      assert.equal(await strip.locator('[aria-current="date"]').innerText().then(s=>s.includes('03')), true, 'Horizontal touch swipe scrolls chips rather than changing the day');
+      // Selection in the following block should start from the original visible days.
+      await strip.evaluate(el => el.firstElementChild.scrollTo({left:0,behavior:'instant'}));
+
       // Apertura modifica non deve essere interrotta né generare errori
       await page.locator('#timeline-card-act_target_1425').click();
       await page.waitForSelector('text=Dettagli Attività', { timeout: 5000 });
@@ -419,8 +469,8 @@ async function runBrowserTests() {
       await page.waitForTimeout(200);
 
       // Navigazione manuale verso 4 Dic -> non deve tornare indietro ne evidenziare card
-      const day4Btn = page.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i }).first();
-      await day4Btn.click();
+      const day4Btn = strip.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i });
+      await day4Btn.tap();
       await page.waitForSelector('#timeline-card-d7_01', { timeout: 6000 });
       await page.waitForTimeout(450);
       assert.equal(await page.locator('[data-active-card="true"]').count(), 0, 'Altro giorno non deve mostrare evidenziazione attiva');
@@ -447,6 +497,33 @@ async function runBrowserTests() {
 
       await Promise.race([ctxTrip.close().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
       console.log('[PASS E2E B] Durante il viaggio: giorno locale corretto, evidenziazione discreta, scroll singolo non invasivo.');
+    }
+
+    // The desktop itinerary scrolls inside its own main pane instead of the document.
+    {
+      const ctxDesktop = await browser.newContext({ viewport: {width:1280,height:720}, timezoneId:'Pacific/Auckland', serviceWorkers:'block' });
+      await ctxDesktop.clock.install({ time:new Date('2026-12-03T14:18:00+13:00') });
+      await ctxDesktop.route('**/*', r => new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort());
+      await ctxDesktop.addInitScript(initAppStorage, {tripId:TRIP_ID});
+      const page = await ctxDesktop.newPage();
+      await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/manifest.webmanifest', {waitUntil:'domcontentloaded'});
+      await seedIndexedDB(page, DB_NAME, FIXTURES);
+      await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/', {waitUntil:'domcontentloaded'});
+      await page.locator('#timeline-card-act_target_1425').waitFor();
+      const pane = page.locator('[data-main-scroll-container]');
+      await pane.evaluate(el=>{el.scrollTop = 500;});
+      await page.waitForFunction(() => {
+        const pane = document.querySelector('[data-main-scroll-container]');
+        const strip = document.getElementById('oggi-calendario');
+        return pane.scrollTop > 300 && Math.abs(strip.getBoundingClientRect().top - pane.getBoundingClientRect().top) <= 1;
+      });
+      assert.equal(await page.getByRole('complementary').count() > 0, true, 'Kept the regular desktop layout');
+      const strip = page.getByRole('region',{name:'Giorni del viaggio'});
+      await strip.locator('button').filter({hasText:/Ven\s*04\s*Dic/i}).click();
+      await page.locator('#timeline-card-d7_01').waitFor();
+      assert.equal(await strip.locator('[aria-current="date"]').innerText().then(s=>s.includes('04')),true);
+      await ctxDesktop.close();
+      console.log('[PASS E2E C] Desktop: sticky day selector inside scroll pane and tappable dates.');
     }
   } finally {
     if (browser) await Promise.race([browser.close().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);

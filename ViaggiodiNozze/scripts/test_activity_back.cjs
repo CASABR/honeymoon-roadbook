@@ -354,12 +354,19 @@ async function run() {
     await form.getByRole('button',{name:'Annulla',exact:true}).click();
     await form.waitFor({state:'hidden'});
     await page.setViewportSize({ width:320, height:640 });
+    const directCancel=front.getByRole('button',{name:'Segna come annullata',exact:true});
+    await directCancel.waitFor({state:'visible'});
+    const cancellationButtonGeometry=await directCancel.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return {withinScreen:r.left>=0 && r.right<=innerWidth, height:r.height, width:r.width, label:el.textContent.trim()};
+    });
+    assert.ok(cancellationButtonGeometry.withinScreen && cancellationButtonGeometry.height>=44 && cancellationButtonGeometry.width>=44);
+    assert.equal(cancellationButtonGeometry.label,'Segna come annullata');
     const beforeCancellation=await readActivityFromDb(page,DB_NAME,tour.id);
     const frontPrice=front.getByTestId('card-recorded-price');
     const originalPrice=(await frontPrice.innerText()).trim();
     assert.ok(originalPrice, 'Original price is visible on the front');
     assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
-    form=await open(tour.title);
     const openCancellation=async label=>{
       await form.getByLabel('Altre azioni').click();
       await form.getByRole('button',{name:label,exact:true}).tap();
@@ -367,7 +374,12 @@ async function run() {
       await dialog.waitFor();
       return dialog;
     };
-    let cancellation=await openCancellation('Segna come annullata');
+    await directCancel.tap();
+    let cancellation=page.getByRole('dialog',{name:'Annullamento attività'});
+    await cancellation.waitFor();
+    assert.equal(await form.count(),0,'Visible button opens the confirmation without entering Modifica');
+    assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),beforeCancellation,'Opening is non-destructive');
+
     await cancellation.getByLabel('Chi ha annullato?').selectOption('viaggiatore');
     assert.equal(await cancellation.getByLabel('Rimborso',{exact:true}).inputValue(),'non_previsto');
     await cancellation.getByLabel('Chi ha annullato?').selectOption('organizzatore');
@@ -386,6 +398,7 @@ async function run() {
     }
     assert.equal(saved.notes,'Nota più recente del copilota');
     assert.deepEqual(saved.externalMetadata,{keep:'latest'});
+    form=await open(tour.title);
     await form.getByText('Annullata · Rimborso in attesa',{exact:true}).waitFor();
     assert.equal(await form.getByTestId('open-live-composer').count(),0);
     cancellation=await openCancellation('Annullamento e rimborso');
@@ -420,7 +433,7 @@ async function run() {
     await budgetRow.getByText(/Annullata · Rimborso ricevuto 15,50/).waitFor();
     await budgetRow.getByText(/24,50/).waitFor();
     await page.locator('nav').getByRole('button',{name:'Viaggio',exact:true}).tap();
-    await front.getByRole('button',{name:'Annullamento e rimborso',exact:true}).tap();
+    await front.getByRole('button',{name:'Gestisci rimborso',exact:true}).tap();
     assert.equal(await form.count(),0,'Shortcut opens the popup without the activity editor');
     cancellation=page.getByRole('dialog',{name:'Annullamento attività'});
     await cancellation.waitFor();
@@ -432,7 +445,7 @@ async function run() {
     assert.equal(saved.depositPaid,beforeCancellation.depositPaid);
     assert.equal(saved.status,beforeCancellation.status);
     await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor({state:'hidden'});
-    await front.getByRole('button',{name:'Annullamento e rimborso',exact:true}).tap();
+    await directCancel.tap();
     await cancellation.waitFor();
     await seedIndexedDB(page, DB_NAME, {attivita:[{
       ...saved, updatedAt: saved.updatedAt + 5000,
