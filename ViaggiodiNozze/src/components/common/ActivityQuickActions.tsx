@@ -7,7 +7,7 @@ import AttivitaTicketsModal from '../modals/AttivitaTicketsModal';
 
 const actionClass = 'inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
 
-export default function ActivityQuickActions({ activity, canSeeTickets }: { activity: Attivita; canSeeTickets: boolean }) {
+export default function ActivityQuickActions({ activity, canSeeTickets, compact = false }: { activity: Attivita; canSeeTickets: boolean; compact?: boolean }) {
   const [ticketsOpen, setTicketsOpen] = useState(false);
   if (isPhotoSpotActivity(activity)) return null;
   const tickets = (activity.attachments || []).filter(file => file.purpose !== 'photo' && file.dataUrl?.trim());
@@ -17,17 +17,18 @@ export default function ActivityQuickActions({ activity, canSeeTickets }: { acti
   const trail = isTrekkingActivity(activity) && link && /^https?:\/\//i.test(link) && link !== mapLink ? link : '';
   if (!hasTickets && !mapLink && !trail) return null;
 
+  const actionStyle = compact ? "activity-editor-shortcut" : actionClass;
   return (
-    <section aria-label="Apri al volo" data-testid="activity-quick-actions" className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-900/40">
-      <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100">Apri al volo</h3>
-      <div className="flex flex-wrap gap-1.5">
-        {hasTickets && <button type="button" className={actionClass} onClick={() => setTicketsOpen(true)}>
+    <section aria-label="Apri al volo" data-testid="activity-quick-actions" className={compact ? "activity-editor-fast-links" : "space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2 dark:border-slate-700 dark:bg-slate-900/40"}>
+      {!compact && <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-100">Apri al volo</h3>}
+      <div className={compact ? "activity-editor-fast-links" : "flex flex-wrap gap-1.5"}>
+        {hasTickets && <button type="button" className={actionStyle} onClick={() => setTicketsOpen(true)}>
           <Ticket size={16} aria-hidden="true" /> Biglietti e QR
         </button>}
-        {mapLink && <a className={actionClass} href={mapLink} target="_blank" rel="noopener noreferrer">
+        {mapLink && <a className={actionStyle} href={mapLink} target="_blank" rel="noopener noreferrer">
           <MapPin size={16} aria-hidden="true" /> Indicazioni
         </a>}
-        {trail && <a className={actionClass} href={trail} target="_blank" rel="noopener noreferrer">
+        {trail && <a className={actionStyle} href={trail} target="_blank" rel="noopener noreferrer">
           <Route size={16} aria-hidden="true" /> Traccia
         </a>}
       </div>

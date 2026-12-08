@@ -1,0 +1,108 @@
+/* Pilot: existing Activity editor only; other card fronts and forms are unchanged. */
+.activity-editor.card-back-compact .card-back-collapsible {
+  --cb-border: var(--border-card);
+  --cb-fg: var(--text-main);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-card);
+  border-radius: 0;
+  margin-block: 0 !important;
+}
+.activity-editor.card-back-compact .card-back-collapsible summary { padding-inline: .25rem; }
+.activity-editor.card-back-compact .card-back-collapsible summary > span:nth-child(2) { font-size: .75rem; }
+.activity-editor.card-back-compact .card-back-collapsible .card-back-content { border: 0; padding: 0 .25rem .75rem; }
+.activity-editor.card-back-compact [data-testid="activity-trekking-trace"] {
+  --cb-border: var(--border-card);
+  --cb-fg: var(--text-main);
+  background: transparent;
+  border: 0;
+  padding-inline: .25rem;
+}
+.activity-editor-shortcuts, .activity-editor-fast-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: .35rem;
+}
+.activity-editor-shortcuts:empty { display: none; }
+.activity-editor-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  padding-inline: .4rem;
+  min-height: 44px;
+  color: var(--text-main);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.activity-editor-live-shortcut > button { color: #a93429; }
+html.dark .activity-editor-live-shortcut > button { color: #ffa398; }
+.activity-editor-shortcut:hover { text-decoration: underline; }
+.activity-editor-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: .5rem;
+  padding-block: .5rem;
+  border-top: 1px solid var(--border-card);
+  background: var(--surface-card);
+}
+.activity-editor-save-bar [type="submit"] { background: #b73b2f; flex: 1; }
+.activity-editor-save-bar [type="submit"]:hover { background: #9c2c22; }
+.activity-editor-more { position: relative; }
+.activity-editor-more summary {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  list-style: none;
+  border-radius: .75rem;
+  color: var(--text-main);
+}
+.activity-editor-more summary::-webkit-details-marker { display: none; }
+.activity-editor-more > button {
+  position: absolute;
+  bottom: calc(100% + .35rem);
+  inset-inline-start: 0;
+  min-height: 44px;
+  padding: .5rem .85rem;
+  border: 1px solid var(--border-card);
+  border-radius: .75rem;
+  background: var(--surface-card);
+  color: #a93429;
+  white-space: nowrap;
+  font-size: .875rem;
+  font-weight: 700;
+  box-shadow: 0 .25rem 1rem #0f172a26;
+}
+html.dark .activity-editor-more > button { color: #ffa398; }
+.activity-editor summary:focus-visible, .activity-editor-shortcut:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  border-radius: .5rem;
+}
+.modal-sheet-container:has(.activity-editor) > .modal-sheet-header { padding: .35rem 1rem !important; }
+.modal-sheet-container:has(.activity-editor) > .modal-sheet-header > button { min-width: 44px; min-height: 44px; }
+.modal-sheet-container:has(.activity-editor) > .modal-sheet-body {
+  padding: .7rem .85rem max(.4rem, var(--app-safe-bottom)) !important;
+  scroll-padding-bottom: 64px;
+}
+.modal-backdrop-layer[data-visual-viewport="active"] .modal-sheet-container:has(.activity-editor) > .modal-sheet-body {
+  padding-bottom: .35rem !important;
+}
+.activity-editor-save-bar::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  height: max(.4rem, var(--app-safe-bottom));
+  background: var(--surface-card);
+  pointer-events: none;
+}
+.activity-editor-save-bar [type="submit"] { padding-inline: .5rem; }
+.activity-editor-save-bar > button[type="button"] { background: transparent; padding-inline: .5rem; }

@@ -1,3 +1,4 @@
+import './ActivityEditor.css';
 import ActivityQuickActions from '../common/ActivityQuickActions';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import BookingPlatformInput from '../common/BookingPlatformInput';
@@ -478,12 +479,17 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'tappa', entityId: tappaId } }));
   };
 
+  const compactEdit = Boolean(initialData?.id);
   const photoAttachments = attachments.filter((attachment) => attachment.type === 'image' && attachment.purpose === 'photo');
 
+  const documentAttachments = compactEdit
+    ? attachments.filter(attachment => !(attachment.type === 'image' && attachment.purpose === 'photo'))
+    : attachments;
+  const photoCount = photoAttachments.length === 1 ? '1 foto' : photoAttachments.length ? photoAttachments.length + ' foto' : undefined;
   const renderPhotoField = (titleText: string, subtitleText: string) => (
     <div className="space-y-3">
       <div>
-        <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">Foto</span>
+        {!compactEdit && <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1.5">Foto</span>}
         <DropZone
           variant={photoAttachments.length > 0 ? 'compact' : 'hero'}
           accept="image/*"
@@ -494,6 +500,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           subtitle={subtitleText}
         />
       </div>
+      {compactEdit && attachmentError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{attachmentError}</p>}
       {photoAttachments.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {photoAttachments.map((attachment) => (
@@ -502,7 +509,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
               <button
                 type="button"
                 onClick={() => handleRemoveAttachment(attachment.id)}
-                className="absolute right-1.5 top-1.5 h-7 w-7 rounded-full bg-slate-950/75 text-xs font-bold text-white backdrop-blur-sm"
+                className={'absolute right-1.5 top-1.5 rounded-full bg-slate-950/75 text-xs font-bold text-white backdrop-blur-sm '+(compactEdit?'h-11 w-11':'h-7 w-7')}
                 aria-label={`Rimuovi ${attachment.name}`}
               >
                 ×
@@ -514,8 +521,21 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     </div>
   );
 
+  const regularNotes = !isTrekking && !isPhotoSpot && <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?(compactEdit?'1 nota':'Presenti'):(compactEdit?undefined:'Facoltative')} testId="activity-notes">
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+          <span>🧭</span> Note per il Copilota (Istruzioni, Cosa portare, Promemoria)
+        </label>
+        <textarea
+          rows={3}
+          placeholder={experienceProfile?.notesPlaceholder || "es. Abbigliamento termico, ritrovo con la guida, snack, protezione solare..."}
+          value={noteCopilota}
+          onChange={(e) => setNoteCopilota(e.target.value)}
+          className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400 resize-none"
+        />
+      </CardBackSection>;
+
   return (
-    <form onSubmit={handleSubmit} className="card-back-compact space-y-2.5 pb-4" data-testid="activity-back-layout">
+    <form onSubmit={handleSubmit} className={'card-back-compact space-y-2.5 '+(compactEdit ? 'activity-editor' : 'pb-4')} data-testid="activity-back-layout">
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -592,9 +612,9 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           <label className="text-xs font-bold text-slate-700 dark:text-slate-200"><span className="block uppercase tracking-wider mb-1.5">Punto di partenza</span><input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Parcheggio, trailhead o indirizzo" className="w-full h-11 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
         </CardBackSection>
         <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="activity-trekking-finance">
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
+          <div className={compactEdit?"grid grid-cols-1 gap-2":"grid grid-cols-[minmax(0,1fr)_7rem] gap-2"}>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Prezzo</span><CurrencyAmountInput type="number" min="0" step="0.01" inputMode="decimal" value={cost} onValueChange={(value) => setCost(value)} placeholder="Facoltativo" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" uncertain={Boolean((initialData as { currencyUncertain?: boolean } | null | undefined)?.currencyUncertain)} currencyLabel="Valuta costo" currency={isTrekking ? currency : undefined} onCurrencyChange={isTrekking ? setCurrency : undefined} /></label>
-            <p className="self-center text-[11px] text-slate-500">Scegli la valuta accanto al prezzo.</p>
+            {!compactEdit && <p className="self-center text-[11px] text-slate-500">Scegli la valuta accanto al prezzo.</p>}
           </div>
         </CardBackSection>
         <CardBackSection title="Traccia e difficoltà" icon={MapPin} tone="itinerary" testId="activity-trekking-trace">
@@ -603,10 +623,10 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Difficoltà</span><input type="text" value={difficulty} onChange={(e) => setDifficulty(e.target.value)} placeholder="Facile, media, impegnativa…" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
           </div>
         </CardBackSection>
-        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'}>
+        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?(compactEdit?'1 nota':'Presenti'):(compactEdit?undefined:'Facoltative')}>
           <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="flex items-center gap-1.5 mb-1"><span>🧭</span> Note per il Copilota</span><textarea rows={3} value={noteCopilota} onChange={(e) => setNoteCopilota(e.target.value)} placeholder="Indicazioni utili per la guida, sentiero, attrezzatura o meteo..." className="w-full p-3 hounigo-card-subtle rounded-xl text-sm resize-none" /></label>
         </CardBackSection>
-        <CardBackSection title="Foto" icon={Camera} collapsible status={photoAttachments.length?String(photoAttachments.length):'Facoltative'}>{renderPhotoField('Foto facoltativa', 'Resta negli allegati e non sostituisce una traccia GPS del percorso.')}</CardBackSection>
+        <CardBackSection title="Foto" icon={Camera} collapsible status={compactEdit?photoCount:photoAttachments.length?String(photoAttachments.length):'Facoltative'} testId="activity-photos">{renderPhotoField(compactEdit?'Aggiungi foto':'Foto facoltativa', compactEdit?'Nella card, non nel LIVE.':'Resta negli allegati e non sostituisce una traccia GPS del percorso.')}</CardBackSection>
       </>)}
 
       {isPhotoSpot && (<>
@@ -661,7 +681,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             </div>
           </div>
         </CardBackSection>
-        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'}>
+        <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?(compactEdit?'1 nota':'Presenti'):(compactEdit?undefined:'Facoltative')}>
           <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="flex items-center gap-1.5 mb-1"><span>🧭</span> Note per il Copilota</span><textarea rows={3} value={noteCopilota} onChange={(e) => setNoteCopilota(e.target.value)} placeholder="Accesso, punto esatto, composizione, attrezzatura o meteo..." className="w-full p-3 hounigo-card-subtle rounded-xl text-sm resize-none" /></label>
         </CardBackSection>
         <CardBackSection title="Foto dello spot" icon={Camera} tone="itinerary">{renderPhotoField('Aggiungi foto dello spot', 'La prima foto diventa la copertina della card.')}</CardBackSection>
@@ -951,7 +971,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         </div>
       </CardBackSection>
 
-      <CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':'Facoltativi'} testId="activity-booking">
+      <CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':compactEdit?undefined:'Facoltativi'} testId="activity-booking">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
           <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
@@ -994,8 +1014,15 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       </CardBackSection>
       </>}
 
+      {compactEdit && regularNotes}
+      {compactEdit && !isTrekking && !isPhotoSpot && (
+        <CardBackSection title="Foto" icon={Camera} collapsible status={photoCount} testId="activity-photos">
+          {renderPhotoField('Aggiungi foto', 'Nella card, non nel LIVE.')}
+        </CardBackSection>
+      )}
+
       {/* Documenti accessibili anche nelle sottocategorie speciali. */}
-      <CardBackSection title="Allegati offline" icon={Ticket} collapsible status={attachments.length?String(attachments.length):'Nessuno'} testId="activity-attachments">
+      <CardBackSection title="Allegati offline" icon={Ticket} collapsible status={documentAttachments.length?(compactEdit?documentAttachments.length+' file':String(documentAttachments.length)):compactEdit?undefined:'Nessuno'} testId="activity-attachments">
         <div className="flex items-center justify-between">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1054,9 +1081,9 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           </div>
         )}
 
-        {attachments.length > 0 ? (
+        {documentAttachments.length > 0 ? (
           <div className="space-y-2">
-            {attachments.map((att) => (
+            {documentAttachments.map((att) => (
               <div
                 key={att.id}
                 className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white border border-slate-200 shadow-2xs"
@@ -1131,7 +1158,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         )}
       </CardBackSection>
 
-      <CardBackSection title="Aperture e fuso orario" icon={Settings2} collapsible status={openingHours||timeZone?'Presenti':'Facoltativi'} testId="activity-details">
+      <CardBackSection title={compactEdit ? "Impostazioni avanzate" : "Aperture e fuso orario"} icon={Settings2} collapsible status={compactEdit ? undefined : openingHours||timeZone?'Presenti':'Facoltativi'} testId="activity-details">
       <OpeningHoursFields value={openingHours} onChange={setOpeningHours} date={customDate} time={orarioInizio || orarioRitrovo} />
 
       <TimeZoneInput value={timeZone} onChange={setTimeZone} label="Fuso orario dell'attività" />
@@ -1142,22 +1169,13 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       )}
 
       </CardBackSection>
-      {!isTrekking && !isPhotoSpot && <CardBackSection title="Note Copilota" icon={MessageSquare} tone="notes" collapsible status={noteCopilota.trim()?'Presenti':'Facoltative'} testId="activity-notes">
-        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-          <span>🧭</span> Note per il Copilota (Istruzioni, Cosa portare, Promemoria)
-        </label>
-        <textarea
-          rows={3}
-          placeholder={experienceProfile?.notesPlaceholder || "es. Abbigliamento termico, ritrovo con la guida, snack, protezione solare..."}
-          value={noteCopilota}
-          onChange={(e) => setNoteCopilota(e.target.value)}
-          className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-sm focus:outline-none focus:bg-slate-100 focus:border-[#FF6B5F] placeholder:text-slate-400 resize-none"
-        />
-      </CardBackSection>}
 
-      {initialData && <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} />}
+      {!compactEdit && regularNotes}
+      {initialData && !compactEdit && <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} />}
       <FormActionButtons
         isEditing={Boolean(initialData)}
+        compactEdit={compactEdit}
+        quickActions={initialData && compactEdit ? <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} compact /> : undefined}
           liveShare={initialData?.id ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingAttachment}
         liveSubmissionRef={liveSubmissionRef}
