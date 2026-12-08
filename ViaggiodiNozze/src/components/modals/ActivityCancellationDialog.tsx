@@ -13,7 +13,8 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
   onClose: () => void;
   onSaved: (item: Attivita) => void;
 }) {
-  const previous = activity.cancellation;
+  const [opened] = useState(activity);
+  const previous = opened.cancellation;
   const [reason, setReason] = useState<ActivityCancellation['reason']>(previous?.reason ?? 'organizzatore');
   const [status, setStatus] = useState<ActivityCancellation['refundStatus']>(previous?.refundStatus ?? 'in_attesa');
   const [refund, setRefund] = useState(previous?.refundEurCents ? (previous.refundEurCents / 100).toFixed(2).replace('.', ',') : '');
@@ -35,7 +36,7 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
     setSaving(true);
     setError('');
     try {
-      onSaved(await storageService.setActivityCancellation(activity.id, activity.updatedAt, value));
+      onSaved(await storageService.setActivityCancellation(opened, value));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Non sono riuscito a salvare.');
     } finally { setSaving(false); }

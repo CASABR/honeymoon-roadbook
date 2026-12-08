@@ -190,23 +190,44 @@ async function run() {
     await confirmation.waitFor({state:'hidden'});
     assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'Cancel delete keeps the original data');
 
-    for(const id of ['activity-booking','activity-attachments','activity-details','activity-notes'])assert.equal(await form.getByTestId(id).getAttribute('open'),null);
+    for(const id of ['activity-booking','activity-attachments'])assert.equal(await form.getByTestId(id).count(),0);
+    for(const id of ['activity-details','activity-notes'])assert.equal(await form.getByTestId(id).getAttribute('open'),null);
+    assert.equal(await form.getByRole('button',{name:'Rimuovi orario di ritrovo'}).isVisible(),true);
     const quick=form.getByTestId('activity-quick-actions');
     assert.equal(await quick.getByRole('link',{name:'Indicazioni',exact:true}).getAttribute('href'),await front.getByRole('link',{name:'Apri su Google Maps'}).getAttribute('href'));
     assert.equal(await quick.getByRole('link',{name:'Traccia',exact:true}).count(),0);
     const quickRects=await quick.locator('button,a').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().toJSON()));
     assert.ok(quickRects.length===2 && quickRects[0].y===quickRects[1].y,'Two actions fit in one row on iPhone');
     await quick.getByRole('button',{name:'Biglietti e QR',exact:true}).click();
-    await ticketDialog.getByText('test.pdf',{exact:true}).waitFor();
-    assert.equal(await ticketDialog.locator('input[type="file"]').count(),0,'Back shortcut cannot mutate attachments behind the form');
-    await ticketDialog.getByRole('button',{name:/Ingrandisci/}).click();
+    const ticketEditor=page.getByRole('dialog',{name:'Biglietti e QR',exact:true});
+    await ticketEditor.getByText('test.pdf',{exact:true}).waitFor();
+    assert.equal(await ticketEditor.locator('input[type="file"]').count(),1,'One file control edits only the draft');
+    const attach=ticketEditor.getByLabel('Allega file');
+    const rect=await attach.boundingBox();
+    assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('input[type=file]'),{x:rect.x+rect.width/2,y:rect.y+rect.height/2}),true);
+    const [ticketFileChooser]=await Promise.all([page.waitForEvent('filechooser'),page.touchscreen.tap(rect.x+rect.width/2,rect.y+rect.height/2)]);
+    await ticketFileChooser.setFiles({name:'new-ticket.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.0\n%%EOF')});
+    await ticketEditor.getByText('new-ticket.pdf',{exact:true}).waitFor();
+    assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'File remains a draft');
+    const fileRow=ticketEditor.getByText('new-ticket.pdf',{exact:true}).locator('xpath=../../..');
+    await fileRow.getByRole('button',{name:/Elimina|Rimuovi/}).click();
+    await ticketEditor.getByText('new-ticket.pdf',{exact:true}).waitFor({state:'hidden'});
+    await ticketEditor.getByText('Dati della prenotazione',{exact:true}).click();
+    await ticketEditor.getByLabel('Codice QR o PNR').fill('DRAFTQR');
+    await ticketEditor.getByRole('button',{name:'Fatto',exact:true}).click();
+    await ticketEditor.waitFor({state:'hidden'});
+    await quick.getByRole('button',{name:'Biglietti e QR',exact:true}).click();
+    await ticketEditor.getByText('Dati della prenotazione',{exact:true}).click();
+    assert.equal(await ticketEditor.getByLabel('Codice QR o PNR').inputValue(),'DRAFTQR');
+    await ticketEditor.getByLabel('Codice QR o PNR').fill(tour.qrCode);
+    await ticketEditor.getByRole('button',{name:/Ingrandisci/}).click();
     const enlarged=page.getByRole('dialog',{name:tour.title,exact:true});
     await enlarged.locator('img[src^="data:image/png"]').waitFor();
     await page.keyboard.press('Escape');
     await enlarged.waitFor({state:'hidden'});
-    assert.equal(await ticketDialog.isVisible(),true,'Dismiss enlarged QR only');
+    assert.equal(await ticketEditor.isVisible(),true,'Dismiss enlarged QR only');
     await page.keyboard.press('Escape');
-    await ticketDialog.waitFor({state:'hidden'});
+    await ticketEditor.waitFor({state:'hidden'});
     assert.equal(await form.isVisible(),true,'Dismiss ticket popup without losing form');
     assert.deepEqual(externalQrRequests,[],'QR data never leaves the device');
     assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'Opening the popup does not write trip data');
@@ -277,9 +298,10 @@ async function run() {
     assert.equal(await form.getByTestId('activity-quick-actions').getByRole('link',{name:'Traccia',exact:true}).getAttribute('href'),trek.link);
     assert.equal(await form.getByTestId('activity-trekking').isVisible(),true);
     assert.equal(await form.getByTestId('activity-trekking-finance').isVisible(),true);
-    await form.getByTestId('activity-attachments').locator('summary').click();
-    assert.equal(await form.getByTestId('activity-attachments').getByText('test.pdf',{exact:true}).isVisible(),true);
-    await form.getByTestId('activity-attachments').locator('summary').click();
+    await form.getByRole('button',{name:'Biglietti e QR',exact:true}).click();
+    await ticketEditor.getByText('test.pdf',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await ticketEditor.waitFor({state:'hidden'});
     await form.getByTestId('itinerary-form-save').click();
     await form.waitFor({state:'hidden',timeout:20000});
     saved=await readActivityFromDb(page,DB_NAME,trek.id);
@@ -323,7 +345,12 @@ async function run() {
       assert.equal(saved.noteCopilota,'Appunti di prova');
     }
     form=await open(empty.title);
-    assert.equal(await form.getByTestId('activity-quick-actions').count(),0,'No empty quick-actions strip');
+    assert.equal(await form.getByTestId('activity-quick-actions').locator('button,a').count(),1,'Only ticket editor for the empty card');
+    const addMeeting=form.getByRole('button',{name:'Aggiungi orario di ritrovo'});
+    await addMeeting.click();
+    assert.equal(await form.getByRole('button',{name:'Rimuovi orario di ritrovo'}).isVisible(),true);
+    await form.getByRole('button',{name:'Rimuovi orario di ritrovo'}).click();
+    assert.equal(await addMeeting.isVisible(),true);
     await form.getByRole('button',{name:'Annulla',exact:true}).click();
     await form.waitFor({state:'hidden'});
     await page.setViewportSize({ width:320, height:640 });
@@ -345,13 +372,20 @@ async function run() {
     assert.equal(await cancellation.getByLabel('Rimborso',{exact:true}).inputValue(),'non_previsto');
     await cancellation.getByLabel('Chi ha annullato?').selectOption('organizzatore');
     assert.equal(await cancellation.getByLabel('Rimborso',{exact:true}).inputValue(),'in_attesa');
+    // Replicate an unrelated sync/edit after the popup has opened.
+    await seedIndexedDB(page, DB_NAME, {attivita:[{
+      ...beforeCancellation, updatedAt: beforeCancellation.updatedAt + 5000,
+      notes: 'Nota più recente del copilota', externalMetadata: {keep:'latest'}
+    }]});
     await cancellation.getByRole('button',{name:'Segna come annullata',exact:true}).tap();
     await cancellation.waitFor({state:'hidden'});
     saved=await readActivityFromDb(page,DB_NAME,tour.id);
     assert.deepEqual(saved.cancellation,{reason:'organizzatore',refundStatus:'in_attesa'});
     for(const key of Object.keys(beforeCancellation)){
-      if(!['updatedAt','baseUpdatedAt'].includes(key))assert.deepEqual(saved[key],beforeCancellation[key],key+' unchanged by cancellation');
+      if(!['updatedAt','baseUpdatedAt','notes'].includes(key))assert.deepEqual(saved[key],beforeCancellation[key],key+' unchanged by cancellation');
     }
+    assert.equal(saved.notes,'Nota più recente del copilota');
+    assert.deepEqual(saved.externalMetadata,{keep:'latest'});
     await form.getByText('Annullata · Rimborso in attesa',{exact:true}).waitFor();
     assert.equal(await form.getByTestId('open-live-composer').count(),0);
     cancellation=await openCancellation('Annullamento e rimborso');
@@ -386,8 +420,10 @@ async function run() {
     await budgetRow.getByText(/Annullata · Rimborso ricevuto 15,50/).waitFor();
     await budgetRow.getByText(/24,50/).waitFor();
     await page.locator('nav').getByRole('button',{name:'Viaggio',exact:true}).tap();
-    form=await open(tour.title);
-    cancellation=await openCancellation('Annullamento e rimborso');
+    await front.getByRole('button',{name:'Annullamento e rimborso',exact:true}).tap();
+    assert.equal(await form.count(),0,'Shortcut opens the popup without the activity editor');
+    cancellation=page.getByRole('dialog',{name:'Annullamento attività'});
+    await cancellation.waitFor();
     await cancellation.getByRole('button',{name:'Ripristina attività',exact:true}).tap();
     await cancellation.getByRole('button',{name:'Conferma ripristino',exact:true}).tap();
     await cancellation.waitFor({state:'hidden'});
@@ -395,9 +431,19 @@ async function run() {
     assert.equal(saved.cancellation,null);
     assert.equal(saved.depositPaid,beforeCancellation.depositPaid);
     assert.equal(saved.status,beforeCancellation.status);
-    await form.getByRole('button',{name:'Annulla',exact:true}).tap();
-    await form.waitFor({state:'hidden'});
     await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor({state:'hidden'});
+    await front.getByRole('button',{name:'Annullamento e rimborso',exact:true}).tap();
+    await cancellation.waitFor();
+    await seedIndexedDB(page, DB_NAME, {attivita:[{
+      ...saved, updatedAt: saved.updatedAt + 5000,
+      cancellation: {reason:'viaggiatore',refundStatus:'non_previsto'}
+    }]});
+    await cancellation.getByRole('button',{name:'Segna come annullata',exact:true}).tap();
+    await cancellation.getByRole('alert').getByText(/sono già cambiati/).waitFor();
+    const protectedActivity=await readActivityFromDb(page,DB_NAME,tour.id);
+    assert.deepEqual(protectedActivity.cancellation,{reason:'viaggiatore',refundStatus:'non_previsto'});
+    await cancellation.locator('.modal-sheet-footer').getByRole('button',{name:'Chiudi',exact:true}).tap();
+    await cancellation.waitFor({state:'hidden'});
     assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
     console.log('PASS Annullamento attività, rimborso in attesa/parziale/totale e ripristino su iPhone 320px');
     console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');

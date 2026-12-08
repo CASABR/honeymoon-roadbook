@@ -1,5 +1,6 @@
+import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
 import { refundStatusLabel } from '../../utils/activityCancellation';
-import { Handshake } from 'lucide-react';
+import { Ellipsis, Handshake } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import { storageService } from '../../storage/storageService';
@@ -70,6 +71,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
   );
   const canSeePrivateInfo = !isExternalLiveView && deviceCanSeePrivate;
 
+  const [isCancellationOpen, setIsCancellationOpen] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const initialCopilot = (activity as any).noteCopilota || (activity as any).notes || '';
   const [copilotNotes, setCopilotNotes] = useState<string>(initialCopilot);
@@ -623,10 +625,31 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
                 <span className="hounigo-ds-btn-arrow text-[10px] opacity-70">↗</span>
               </a>
             )}
+            {canEdit && canSeePrivateInfo && !isPhotoSpot && (
+              <button
+                type="button"
+                className="hounigo-ds-action-btn min-h-11 min-w-11"
+                aria-label="Annullamento e rimborso"
+                title="Annullamento e rimborso"
+                onClick={event => {
+                  event.stopPropagation();
+                  setIsCancellationOpen(true);
+                }}
+              >
+                <Ellipsis size={18} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
       </div>
 
+      {isCancellationOpen && canEdit && canSeePrivateInfo && !isPhotoSpot && (
+        <ActivityCancellationDialog
+          activity={activity}
+          onClose={() => setIsCancellationOpen(false)}
+          onSaved={item => { setIsCancellationOpen(false); onUpdate?.(item); }}
+        />
+      )}
       <UniversalCopilotaModal
         isOpen={isCopilotOpen}
         onClose={() => setIsCopilotOpen(false)}

@@ -239,6 +239,38 @@ export async function idbPutExistingAtRevision<T extends {id:string;createdAt:nu
   });
 }
 
+/** Atomically patch the latest version of an existing record, without rewriting stale fields. */
+export async function idbPatchExisting<T extends { id: string }>(
+  tripId: string, storeName: StoreName, id: string,
+  build: (current: T) => T, mayContinue: () => boolean
+): Promise<T> {
+  const validSession = () => mayContinue() && getActiveTripId() === tripId;
+  if (!validSession()) throw new Error('Sessione cambiata. Nessun dato modificato.');
+  const db = await openDatabase(tripId);
+  if (!validSession()) throw new Error('Sessione cambiata. Nessun dato modificato.');
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    let next: T;
+    let cause: unknown;
+    tx.oncomplete = () => resolve(next);
+    tx.onabort = () => reject(cause ?? tx.error ?? new Error('Salvataggio non completato.'));
+    const request = store.get(id);
+    request.onsuccess = () => {
+      try {
+        if (!validSession()) throw new Error('Sessione cambiata. Nessun dato modificato.');
+        if (!request.result) throw new Error('La card non è più disponibile.');
+        next = build(request.result as T);
+        if (next.id !== id) throw new Error('La card non corrisponde.');
+        store.put(next);
+      } catch (error) {
+        cause = error;
+        tx.abort();
+      }
+    };
+  });
+}
+
 /** Atomic, trip-pinned local batch. All writes are aborted if the preview is stale or authorization changes. */
 export async function idbApplyDayStopBatch<T extends { id: string; updatedAt: number }>(
   tripId: string, items: { before?: T; after: T }[], mayContinue: () => boolean,
