@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9d14727d1bce866e667f2e14fef59ca646bad1e6",
+  "ref": "626ac4a446fb193abaadae9177f02cf11484ad45",
   "confirm": "CONFERMA",
-  "requestId": "20261208-annullamento-attivita-rimborsi-pr109",
+  "requestId": "20261208-prezzo-rosso-attivita-annullate-pr110",
   "requestedBy": "CASABR",
-  "note": "PR 109; CI 48177912282 verde; collaudo mobile annullamento, accredito e ripristino. Nessun aggiornamento dati o Worker."
+  "note": "PR 110; CI 48179187900 verde; collaudo mobile annullamento, prezzo lordo invariato, ripristino. Nessun aggiornamento dati o Worker."
 }
