@@ -1,3 +1,5 @@
+import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
+import { refundStatusLabel } from '../../utils/activityCancellation';
 import './ActivityEditor.css';
 import ActivityQuickActions from '../common/ActivityQuickActions';
 import { useDeviceRole } from '../../utils/useDeviceRole';
@@ -99,7 +101,12 @@ export default function AttivitaForm(props: AttivitaFormProps) {
 }
 
 function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave, onCancel, onDelete }: AttivitaFormProps) {
-  const { canSeePrivateInfo } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
+  const [cancellationEditorOpen, setCancellationEditorOpen] = useState(false);
+  const [cancellationPatch, setCancellationPatch] = useState<Attivita | null>(null);
+  const cancellationActivity = cancellationPatch?.id === initialData?.id && cancellationPatch &&
+    cancellationPatch.updatedAt >= (initialData?.updatedAt || 0) ? cancellationPatch : initialData;
+  const cancellation = cancellationActivity?.cancellation;
   const { isLockedByOther, lockedBy } = usePresence(initialData?.id);
 
 
@@ -394,7 +401,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
     const costInput = trekking && cost.trim() && currency && currency !== 'EUR' && !/[a-zA-Z€$£¥₱]/.test(cost)
       ? `${cost.trim()} ${currency}`
       : (cost.trim() || undefined);
-    const normalizedMoney = await buildEurSavePatch({
+    const normalizedMoney = cancellation ? {} : await buildEurSavePatch({
       costRaw: costInput,
       depositRaw: acconto.trim() || undefined,
       existingItem: initialData
@@ -420,7 +427,6 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       hikingDurationMinutes: trekking && totalHikingMinutes > 0 ? totalHikingMinutes : initialData?.hikingDurationMinutes,
       routeType: trekking && routeType ? routeType : initialData?.routeType,
       routePreview: initialData?.routePreview,
-      currency: normMeta.originalCurrency ? 'EUR' : (trekking && cost.trim() ? currency : initialData?.currency),
       difficulty: trekking && difficulty.trim() ? difficulty.trim() : initialData?.difficulty,
       lightWindow: photoSpot ? lightWindow : initialData?.lightWindow,
       photoSubject: photoSpot && photoSubject.trim() ? photoSubject.trim() : initialData?.photoSubject,
@@ -431,11 +437,14 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       isRoute: Boolean(isRoute),
       location: address.trim() || title.trim(),
       coordinate: finalCoordToSave,
-      ...normMeta,
-      cost: normCost ?? (cost.trim() || undefined),
-      acconto: normAcc ?? (acconto.trim() || undefined),
-      depositPaid: normDep ?? (acconto.trim() || undefined),
-      paymentStatus,
+      ...(!cancellation ? {
+        ...normMeta,
+        currency: normMeta.originalCurrency ? 'EUR' : (trekking && cost.trim() ? currency : initialData?.currency),
+        cost: normCost ?? (cost.trim() || undefined),
+        acconto: normAcc ?? (acconto.trim() || undefined),
+        depositPaid: normDep ?? (acconto.trim() || undefined),
+        paymentStatus,
+      } : {}),
       link: link.trim() || undefined,
       qrCode: qrCode.trim() || undefined,
       noteCopilota: noteCopilota.trim() || undefined,
@@ -536,6 +545,9 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
   return (
     <form onSubmit={handleSubmit} className={'card-back-compact space-y-2.5 '+(compactEdit ? 'activity-editor' : 'pb-4')} data-testid="activity-back-layout">
+      {cancellation && <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">
+        Annullata{canSeePrivateInfo ? ' · ' + refundStatusLabel(cancellation) : ''}
+      </p>}
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -612,10 +624,12 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
           <label className="text-xs font-bold text-slate-700 dark:text-slate-200"><span className="block uppercase tracking-wider mb-1.5">Punto di partenza</span><input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Parcheggio, trailhead o indirizzo" className="w-full h-11 px-3 hounigo-card-subtle rounded-xl text-sm" /></label>
         </CardBackSection>
         <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="activity-trekking-finance">
+          <fieldset disabled={Boolean(cancellation)} className="min-w-0">
           <div className={compactEdit?"grid grid-cols-1 gap-2":"grid grid-cols-[minmax(0,1fr)_7rem] gap-2"}>
             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300"><span className="block mb-1">Prezzo</span><CurrencyAmountInput type="number" min="0" step="0.01" inputMode="decimal" value={cost} onValueChange={(value) => setCost(value)} placeholder="Facoltativo" className="w-full h-10 px-3 hounigo-card-subtle rounded-xl text-sm" uncertain={Boolean((initialData as { currencyUncertain?: boolean } | null | undefined)?.currencyUncertain)} currencyLabel="Valuta costo" currency={isTrekking ? currency : undefined} onCurrencyChange={isTrekking ? setCurrency : undefined} /></label>
             {!compactEdit && <p className="self-center text-[11px] text-slate-500">Scegli la valuta accanto al prezzo.</p>}
           </div>
+          </fieldset>
         </CardBackSection>
         <CardBackSection title="Traccia e difficoltà" icon={MapPin} tone="itinerary" testId="activity-trekking-trace">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -921,7 +935,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       )}
 
       <CardBackSection title="Quadro economico" icon={Wallet} tone="finance" testId="activity-finance">
-        
+      <fieldset disabled={Boolean(cancellation)} className="min-w-0">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">Costo totale e valuta</label>
@@ -947,7 +961,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
         <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-200">
           <div className="text-xs font-semibold text-slate-600">
-            Saldo Rimanente: <span className={`font-bold ${saldo > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{formatDraftBalance(cost, acconto)}</span>
+            {cancellation ? 'Saldo non più dovuto' : <>Saldo Rimanente: <span className={`font-bold ${saldo > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>{formatDraftBalance(cost, acconto)}</span></>}
           </div>
           <div className="flex items-center gap-2">
             <label htmlFor="saldato-toggle" className="text-xs font-bold text-slate-700 cursor-pointer">Saldato</label>
@@ -969,6 +983,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
             />
           </div>
         </div>
+      </fieldset>
       </CardBackSection>
 
       <CardBackSection title="Prenotazione e biglietti" icon={Ticket} collapsible status={platform||link||qrCode?'Presenti':compactEdit?undefined:'Facoltativi'} testId="activity-booking">
@@ -1175,8 +1190,9 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       <FormActionButtons
         isEditing={Boolean(initialData)}
         compactEdit={compactEdit}
+        activityCancellationAction={compactEdit && canEdit && canSeePrivateInfo && !isLockedByOther ? { label: cancellation ? 'Annullamento e rimborso' : 'Segna come annullata', onClick: () => setCancellationEditorOpen(true) } : undefined}
         quickActions={initialData && compactEdit ? <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} compact /> : undefined}
-          liveShare={initialData?.id ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
+          liveShare={initialData?.id && !cancellation ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingAttachment}
         liveSubmissionRef={liveSubmissionRef}
         submitLabel={initialData ? 'Aggiorna' : 'Crea Attività'}
@@ -1185,6 +1201,11 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         onCancel={onCancel}
         onDelete={onDelete}
       />
+      {cancellationEditorOpen && cancellationActivity && canEdit && canSeePrivateInfo && !isLockedByOther && <ActivityCancellationDialog
+        activity={cancellationActivity}
+        onClose={() => setCancellationEditorOpen(false)}
+        onSaved={(item) => { setCancellationPatch(item); setCancellationEditorOpen(false); }}
+      />}
     </form>
   );
 }

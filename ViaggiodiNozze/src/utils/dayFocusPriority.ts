@@ -66,6 +66,7 @@ export function computeDayFocalEvent(
     item.displayMode !== 'state' &&
     !item.informational &&
     item.type !== 'alloggio' &&
+    !(item.type === 'attivita' && (item.originalData as { cancellation?: unknown } | undefined)?.cancellation) &&
     !item.id.endsWith('_state')
   );
 
@@ -294,6 +295,7 @@ export function resolveTripActiveCard(
       item.displayMode !== 'state' &&
       !item.informational &&
       item.type !== 'alloggio' &&
+      !(item.type === 'attivita' && (item.originalData as { cancellation?: unknown } | undefined)?.cancellation) &&
       !item.id.endsWith('_state') &&
       !item.id.endsWith('_arrival') &&
       !item.completed

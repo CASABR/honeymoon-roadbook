@@ -1,5 +1,6 @@
+import { validateCancellation } from '../utils/activityCancellation';
 import { isTaskTappa } from '../utils/taskTappa';
-import type { Giorno, Attivita, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
+import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
 import {
   STORES,
   idbGetAll,
@@ -613,6 +614,28 @@ class StorageService {
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione attivita:', err);
     }
+  }
+
+  async setActivityCancellation(id: string, revision: number, cancellation: ActivityCancellation | null): Promise<Attivita> {
+    assertCanMutate('attivita');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('attivita'); return true; } catch { return false; }
+    };
+    const previous = await idbGetForTrip<Attivita>(tripId, STORES.ATTIVITA, id);
+    if (!previous || !mayContinue() || normalizeTimestamp(previous.updatedAt) !== normalizeTimestamp(revision) ||
+        this.isTombstoneActiveSync('attivita', id)) {
+      throw new Error('La card è cambiata. Riaprila prima di aggiornare l’annullamento.');
+    }
+    validateCancellation(previous, cancellation);
+    const item = { ...previous, cancellation, ...computeMonotonicUpdatedAt(previous) };
+    await idbPutExistingAtRevision(tripId, STORES.ATTIVITA, previous, item, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.memoryCache.delete(STORES.ATTIVITA);
+    notifyDataChanged('attivita', 'save', item);
+    return item;
   }
 
   async deleteActivity(id: string): Promise<void> {

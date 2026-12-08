@@ -1,3 +1,4 @@
+import { refundStatusLabel } from '../../utils/activityCancellation';
 import { Handshake } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
@@ -159,7 +160,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
 
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isFree || costNum <= 0) return;
+    if (activity.cancellation || isFree || costNum <= 0) return;
     try {
       const newStatus = isPaid ? 'da_saldare' : 'saldato';
       const origAcconto = (activity as any).acconto || (paidNum > 0 && paidNum < costNum ? formatCompactEuro(paidNum) : undefined);
@@ -541,7 +542,8 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking ? handleTogglePayment : undefined} showFree={!isPhotoSpot} />}
+            {activity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && activity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(activity.cancellation) : ''}</span>}
+            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} />}
           </div>
 
           <div className="hounigo-ds-actions-group">

@@ -123,6 +123,7 @@ export function prepareDuplicateItem(item: TimelineItem): PreparedDuplicate {
         attachments: undefined,
         childTappe: undefined
       };
+      delete duplicatedAttivita.cancellation;
       delete (duplicatedAttivita as any).bookingCode;
       delete (duplicatedAttivita as any).ticketUrl;
       delete (duplicatedAttivita as any).voucherUrl;

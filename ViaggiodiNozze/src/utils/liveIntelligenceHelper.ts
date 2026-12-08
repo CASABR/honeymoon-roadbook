@@ -325,7 +325,7 @@ export function deriveLiveIntelligence(params: DeriveIntelligenceParams): LiveIn
   // 2.B Se non c'è un trasporto in corso, cerca tra le Attività programmate
   let currentActivityEvent: LiveTimelineEvent | null = null;
   const yesterdayStr = new Date(nowMs - 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const candidateActivities = attivita.filter(a => a.date === todayStr || a.date === yesterdayStr || (a.endDate && a.endDate >= todayStr));
+  const candidateActivities = attivita.filter(a => !a.cancellation && (a.date === todayStr || a.date === yesterdayStr || (a.endDate && a.endDate >= todayStr)));
 
   for (const act of candidateActivities) {
     const actDateStr = act.date || todayStr;

@@ -616,6 +616,7 @@ export function buildClientPushReminders(
   }
 
   if (entityType === 'attivita' || entityType === 'activity') {
+    if (data.cancellation) return [];
     if (!isConfirmedCardTime(data, true)) return [];
     const date = readEntityDate(data, entityType);
     const time = data.orarioInizio || data.time || data.orario || data.orarioRitrovo;

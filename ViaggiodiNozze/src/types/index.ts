@@ -43,6 +43,13 @@ export interface TrekkingRoutePreview {
 
 export type TimeStatus = 'confermato' | 'indicativo' | 'non_specificato';
 
+export interface ActivityCancellation {
+  reason: 'organizzatore' | 'viaggiatore';
+  refundStatus: 'in_attesa' | 'non_previsto' | 'ricevuto';
+  /** Actual cumulative credit in EUR, in integer cents. Never inferred. */
+  refundEurCents?: number;
+}
+
 export interface Attivita {
   id: string;
   dayId: string;
@@ -79,6 +86,7 @@ export interface Attivita {
   notes?: string;
   link?: string;
   status: StatoAttivita;
+  cancellation?: ActivityCancellation | null;
   platform?: string; // Piattaforma prenotazione (GetYourGuide, Headout, ecc.)
   copilota?: boolean;
   completed?: boolean;

@@ -326,6 +326,72 @@ async function run() {
     assert.equal(await form.getByTestId('activity-quick-actions').count(),0,'No empty quick-actions strip');
     await form.getByRole('button',{name:'Annulla',exact:true}).click();
     await form.waitFor({state:'hidden'});
+    await page.setViewportSize({ width:320, height:640 });
+    const beforeCancellation=await readActivityFromDb(page,DB_NAME,tour.id);
+    form=await open(tour.title);
+    const openCancellation=async label=>{
+      await form.getByLabel('Altre azioni').click();
+      await form.getByRole('button',{name:label,exact:true}).tap();
+      const dialog=page.getByRole('dialog',{name:'Annullamento attività'});
+      await dialog.waitFor();
+      return dialog;
+    };
+    let cancellation=await openCancellation('Segna come annullata');
+    await cancellation.getByLabel('Chi ha annullato?').selectOption('viaggiatore');
+    assert.equal(await cancellation.getByLabel('Rimborso',{exact:true}).inputValue(),'non_previsto');
+    await cancellation.getByLabel('Chi ha annullato?').selectOption('organizzatore');
+    assert.equal(await cancellation.getByLabel('Rimborso',{exact:true}).inputValue(),'in_attesa');
+    await cancellation.getByRole('button',{name:'Segna come annullata',exact:true}).tap();
+    await cancellation.waitFor({state:'hidden'});
+    saved=await readActivityFromDb(page,DB_NAME,tour.id);
+    assert.deepEqual(saved.cancellation,{reason:'organizzatore',refundStatus:'in_attesa'});
+    for(const key of Object.keys(beforeCancellation)){
+      if(!['updatedAt','baseUpdatedAt'].includes(key))assert.deepEqual(saved[key],beforeCancellation[key],key+' unchanged by cancellation');
+    }
+    await form.getByText('Annullata · Rimborso in attesa',{exact:true}).waitFor();
+    assert.equal(await form.getByTestId('open-live-composer').count(),0);
+    cancellation=await openCancellation('Annullamento e rimborso');
+    await cancellation.getByLabel('Rimborso',{exact:true}).selectOption('ricevuto');
+    await cancellation.getByLabel('Totale accreditato (€)').fill('40,01');
+    await cancellation.getByRole('button',{name:'Salva rimborso'}).tap();
+    await cancellation.getByRole('alert').getByText(/non superiore/).waitFor();
+    await cancellation.getByLabel('Totale accreditato (€)').fill('15,50');
+    await cancellation.getByRole('button',{name:'Salva rimborso'}).tap();
+    await cancellation.waitFor({state:'hidden'});
+    saved=await readActivityFromDb(page,DB_NAME,tour.id);
+    assert.equal(saved.cancellation.refundEurCents,1550);
+    const amounts=await page.evaluate(async saved=>{
+      const { cancellationPayment, cancelledActivityNet }=await import('/src/utils/activityCancellation.ts');
+      const info=cancellationPayment(saved);
+      return [
+        cancelledActivityNet(info,{reason:'organizzatore',refundStatus:'in_attesa'}),
+        cancelledActivityNet(info,saved.cancellation),
+        cancelledActivityNet(info,{...saved.cancellation,refundEurCents:4000})
+      ];
+    },saved);
+    assert.deepEqual(amounts,[{net:40,refund:0},{net:24.5,refund:15.5},{net:0,refund:40}]);
+    await form.getByRole('button',{name:'Annulla',exact:true}).tap();
+    await form.waitFor({state:'hidden'});
+    await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor();
+    await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
+    await page.getByRole('button',{name:/Spese & Budget/}).tap();
+    const budgetRow=page.locator('[data-expense-id="synthetic-tour"]');
+    await budgetRow.getByText(/Annullata · Rimborso ricevuto 15,50/).waitFor();
+    await budgetRow.getByText(/24,50/).waitFor();
+    await page.locator('nav').getByRole('button',{name:'Viaggio',exact:true}).tap();
+    form=await open(tour.title);
+    cancellation=await openCancellation('Annullamento e rimborso');
+    await cancellation.getByRole('button',{name:'Ripristina attività',exact:true}).tap();
+    await cancellation.getByRole('button',{name:'Conferma ripristino',exact:true}).tap();
+    await cancellation.waitFor({state:'hidden'});
+    saved=await readActivityFromDb(page,DB_NAME,tour.id);
+    assert.equal(saved.cancellation,null);
+    assert.equal(saved.depositPaid,beforeCancellation.depositPaid);
+    assert.equal(saved.status,beforeCancellation.status);
+    await form.getByRole('button',{name:'Annulla',exact:true}).tap();
+    await form.waitFor({state:'hidden'});
+    await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor({state:'hidden'});
+    console.log('PASS Annullamento attività, rimborso in attesa/parziale/totale e ripristino su iPhone 320px');
     console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');
     console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');
   }finally{if(browser)await browser.close();await server.close();}

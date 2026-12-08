@@ -19,6 +19,7 @@ interface FormActionButtonsProps {
   validateBeforeLiveSave?: () => string | null;
   compactEdit?: boolean;
   quickActions?: ReactNode;
+  activityCancellationAction?: { label: string; onClick: () => void };
   onCancel?: () => void;
   onDelete?: () => void;
 }
@@ -41,6 +42,7 @@ export default function FormActionButtons({
   validateBeforeLiveSave,
   compactEdit = false,
   quickActions,
+  activityCancellationAction,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
@@ -112,14 +114,21 @@ export default function FormActionButtons({
           </button>
         )}
 
-        {compactEdit && isEditing && onDelete && (
+        {compactEdit && isEditing && (onDelete || activityCancellationAction) && (
           <details className="activity-editor-more">
             <summary aria-label="Altre azioni"><Ellipsis size={21} aria-hidden="true" /></summary>
-            <button type="button" disabled={isSubmitting} onClick={(event) => {
+            <div className="activity-editor-more-menu">
+            {activityCancellationAction && <button type="button" disabled={isSubmitting} onClick={(event) => {
+              const menu = event.currentTarget.closest('details');
+              if (menu) menu.open = false;
+              activityCancellationAction.onClick();
+            }}>{activityCancellationAction.label}</button>}
+            {onDelete && <button type="button" disabled={isSubmitting} onClick={(event) => {
               const menu = event.currentTarget.closest('details');
               if (menu) menu.open = false;
               setIsConfirmOpen(true);
-            }}>{deleteLabel} attività</button>
+            }}>{deleteLabel} attività</button>}
+            </div>
           </details>
         )}
         {!compactEdit && isEditing && onDelete && (

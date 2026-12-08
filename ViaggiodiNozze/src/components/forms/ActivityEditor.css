@@ -65,22 +65,21 @@ html.dark .activity-editor-live-shortcut > button { color: #ffa398; }
   color: var(--text-main);
 }
 .activity-editor-more summary::-webkit-details-marker { display: none; }
-.activity-editor-more > button {
+.activity-editor-more-menu {
   position: absolute;
   bottom: calc(100% + .35rem);
   inset-inline-start: 0;
-  min-height: 44px;
-  padding: .5rem .85rem;
+  display: grid;
   border: 1px solid var(--border-card);
   border-radius: .75rem;
   background: var(--surface-card);
-  color: #a93429;
   white-space: nowrap;
   font-size: .875rem;
   font-weight: 700;
   box-shadow: 0 .25rem 1rem #0f172a26;
 }
-html.dark .activity-editor-more > button { color: #ffa398; }
+.activity-editor-more-menu button { min-height: 44px; padding: .5rem .85rem; text-align: start; color: var(--text-main); }
+.activity-editor-more-menu button + button { border-top: 1px solid var(--border-card); }
 .activity-editor summary:focus-visible, .activity-editor-shortcut:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
