@@ -248,7 +248,8 @@ async function runBrowserTests() {
   if (!pw || !fs.existsSync(distIndex)) {
     throw new Error('Playwright o dist mancante per verifica E2E P2');
   }
-  const { chromium } = pw;
+  const useWebKit = process.env.P2_BROWSER === 'webkit';
+  const engine = useWebKit ? pw.webkit : pw.chromium;
   const { preview } = await import(pathToFileURL(path.join(projectRoot, 'node_modules/vite/dist/node/index.js')).href);
   const server = await preview({
     root: projectRoot,
@@ -259,11 +260,13 @@ async function runBrowserTests() {
 
   let browser;
   try {
-    browser = await chromium.launch({
-      executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    browser = await engine.launch({
+      ...(!useWebKit ? {
+        executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+        args: ['--no-sandbox'],
+      } : {}),
       headless: true,
       timeout: 15000,
-      args: ['--no-sandbox'],
     });
 
     const TRIP_ID = 'synth-p2-active-trip';
@@ -443,18 +446,23 @@ async function runBrowserTests() {
       assert.ok(pinned.tools.bottom < pinned.strip.top, 'Calendar tools and editorial header scroll away');
       assert.ok(pinned.strip.bottom <= pinned.focus.top + 1, 'Auto-focused card is not covered by the pinned strip: ' + JSON.stringify(pinned));
       assert.ok(pinned.overflow, 'The pinned row still has horizontal overflow for more days');
-      const stripeBounds = await strip.boundingBox();
-      const session = await ctxTrip.newCDPSession(page);
-      const touchY = Math.round(stripeBounds.y + stripeBounds.height / 2);
-      const fromX = Math.floor(stripeBounds.x + stripeBounds.width * 0.87);
-      const points = [fromX, fromX-35, fromX-70, fromX-110, fromX-145];
-      await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:points[0],y:touchY}]});
-      for (const x of points.slice(1)) {
-        await session.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x,y:touchY}]});
-        await page.waitForTimeout(20);
+      if (useWebKit) {
+        // WebKit exposes a real horizontal scroll surface but no CDP touch injection.
+        await strip.evaluate(el => el.firstElementChild.scrollBy({left:145,behavior:'instant'}));
+      } else {
+        const stripeBounds = await strip.boundingBox();
+        const session = await ctxTrip.newCDPSession(page);
+        const touchY = Math.round(stripeBounds.y + stripeBounds.height / 2);
+        const fromX = Math.floor(stripeBounds.x + stripeBounds.width * 0.87);
+        const points = [fromX, fromX-35, fromX-70, fromX-110, fromX-145];
+        await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:points[0],y:touchY}]});
+        for (const x of points.slice(1)) {
+          await session.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x,y:touchY}]});
+          await page.waitForTimeout(20);
+        }
+        await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+        await page.waitForTimeout(400);
       }
-      await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
-      await page.waitForTimeout(400);
       assert.ok(await strip.evaluate(el => el.firstElementChild.scrollLeft) > pinned.scrollLeft, 'A touch swipe scrolls the horizontal row while pinned');
       assert.equal(await strip.locator('[aria-current="date"]').innerText().then(s=>s.includes('03')), true, 'Horizontal touch swipe scrolls chips rather than changing the day');
       // Selection in the following block should start from the original visible days.
@@ -509,14 +517,15 @@ async function runBrowserTests() {
       await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/manifest.webmanifest', {waitUntil:'domcontentloaded'});
       await seedIndexedDB(page, DB_NAME, FIXTURES);
       await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/', {waitUntil:'domcontentloaded'});
-      await page.locator('#timeline-card-act_target_1425').waitFor();
+      await page.getByRole('button',{name:'Itinerario Giornaliero'}).click();
+      await page.locator('#timeline-card-act_target_1425').waitFor({timeout:8000});
       const pane = page.locator('[data-main-scroll-container]');
       await pane.evaluate(el=>{el.scrollTop = 500;});
       await page.waitForFunction(() => {
         const pane = document.querySelector('[data-main-scroll-container]');
         const strip = document.getElementById('oggi-calendario');
         return pane.scrollTop > 300 && Math.abs(strip.getBoundingClientRect().top - pane.getBoundingClientRect().top) <= 1;
-      });
+      }, undefined, {timeout: 5000});
       assert.equal(await page.getByRole('complementary').count() > 0, true, 'Kept the regular desktop layout');
       const strip = page.getByRole('region',{name:'Giorni del viaggio'});
       await strip.locator('button').filter({hasText:/Ven\s*04\s*Dic/i}).click();
