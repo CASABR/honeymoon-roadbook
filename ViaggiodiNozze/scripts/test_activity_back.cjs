@@ -328,6 +328,10 @@ async function run() {
     await form.waitFor({state:'hidden'});
     await page.setViewportSize({ width:320, height:640 });
     const beforeCancellation=await readActivityFromDb(page,DB_NAME,tour.id);
+    const frontPrice=front.getByTestId('card-recorded-price');
+    const originalPrice=(await frontPrice.innerText()).trim();
+    assert.ok(originalPrice, 'Original price is visible on the front');
+    assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
     form=await open(tour.title);
     const openCancellation=async label=>{
       await form.getByLabel('Altre azioni').click();
@@ -373,6 +377,9 @@ async function run() {
     await form.getByRole('button',{name:'Annulla',exact:true}).tap();
     await form.waitFor({state:'hidden'});
     await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor();
+    assert.equal((await frontPrice.innerText()).trim(),originalPrice,'Keep the gross price even after a partial refund');
+    assert.match(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
+    assert.equal(await frontPrice.evaluate(el=>el.tagName),'SPAN','Cancellation never offers a payment toggle');
     await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
     await page.getByRole('button',{name:/Spese & Budget/}).tap();
     const budgetRow=page.locator('[data-expense-id="synthetic-tour"]');
@@ -391,6 +398,7 @@ async function run() {
     await form.getByRole('button',{name:'Annulla',exact:true}).tap();
     await form.waitFor({state:'hidden'});
     await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor({state:'hidden'});
+    assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
     console.log('PASS Annullamento attività, rimborso in attesa/parziale/totale e ripristino su iPhone 320px');
     console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');
     console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');

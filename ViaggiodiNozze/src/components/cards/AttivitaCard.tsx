@@ -543,7 +543,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
             {activity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && activity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(activity.cancellation) : ''}</span>}
-            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} />}
+            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} />}
           </div>
 
           <div className="hounigo-ds-actions-group">
