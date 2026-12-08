@@ -119,8 +119,13 @@ async function run() {
     const trek={...common,id:'synthetic-trek',title:'Trekking sintetico',time:'15:00',orarioInizio:'15:00',orarioRitrovo:'14:30',sottocategoria:'Trekking',category:'natura',distanceKm:19.4,elevationGainM:765,hikingDurationMinutes:450,difficulty:'Impegnativo',routeType:'lineare',routePreview:{verified:true,coordinates:[{lat:41.9,lng:12.5},{lat:41.91,lng:12.51}],sourceLabel:'Percorso sintetico'},link:'https://example.com/route'};
     const empty={...common,id:'synthetic-empty',title:'Attività senza scorciatoie',sottocategoria:'Museo',time:'19:45',orarioInizio:'19:45',orarioRitrovo:undefined,endDate:undefined,duration:undefined,address:'',location:'',coordinate:undefined,attachments:[]};
     const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[tour,trek,empty],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
-    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
+      const vv = new EventTarget();
+      Object.defineProperty(vv,'height',{ get: () => window.testKeyboardHeight || innerHeight });
+      vv.offsetTop = 0;
+      Object.defineProperty(window,'visualViewport',{ configurable:true, get:() => vv });
+      window.setTestKeyboard = height => { window.testKeyboardHeight=height; vv.dispatchEvent(new Event('resize')); };
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
       sessionStorage.setItem('houni_dev_simulated_role', 'owner');
       localStorage.setItem('houni_authenticated', 'true');
@@ -165,6 +170,26 @@ async function run() {
     let form=await open(tour.title);
     assert.equal(await form.getByTestId('activity-program').isVisible(),true);
     assert.equal(await form.getByTestId('activity-finance').isVisible(),true);
+    const saveButton = form.getByTestId('itinerary-form-save');
+    const assertSaveUsable = async (label) => {
+      const result = await saveButton.evaluate(el => {
+        const rect=el.getBoundingClientRect();
+        const body=el.closest('.modal-sheet-body').getBoundingClientRect();
+        const center=document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+        return { width:rect.width, height:rect.height, top:rect.top, bottom:rect.bottom, inside:rect.top>=body.top-1 && rect.bottom<=body.bottom+1, hittable:el.contains(center) };
+      });
+      assert.ok(result.inside && result.hittable && result.height>=44,label+': '+JSON.stringify(result));
+    };
+    await assertSaveUsable('Save visible before scrolling');
+    assert.equal(await form.getByTestId('activity-details').locator('summary').innerText(),'Impostazioni avanzate');
+    assert.equal(await form.getByRole('button',{name:'Elimina attività',exact:true}).isVisible(),false);
+    await form.getByLabel('Altre azioni').click();
+    await form.getByRole('button',{name:'Elimina attività',exact:true}).click();
+    const confirmation=page.locator('.app-modal-panel').filter({ hasText: 'Conferma eliminazione' });
+    await confirmation.getByRole('button',{name:'Annulla',exact:true}).click();
+    await confirmation.waitFor({state:'hidden'});
+    assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'Cancel delete keeps the original data');
+
     for(const id of ['activity-booking','activity-attachments','activity-details','activity-notes'])assert.equal(await form.getByTestId(id).getAttribute('open'),null);
     const quick=form.getByTestId('activity-quick-actions');
     assert.equal(await quick.getByRole('link',{name:'Indicazioni',exact:true}).getAttribute('href'),await front.getByRole('link',{name:'Apri su Google Maps'}).getAttribute('href'));
@@ -194,10 +219,25 @@ async function run() {
     const notes=form.getByTestId('activity-notes');
     await notes.locator('summary').click();
     await notes.locator('textarea').fill('Nota aggiornata');
+    await page.evaluate(() => window.setTestKeyboard(470));
+    await page.locator('[data-visual-viewport="active"]').waitFor();
+    await assertSaveUsable('Save visible with keyboard');
+    await page.evaluate(() => window.setTestKeyboard(0));
+    await page.waitForFunction(() => !document.querySelector('[data-visual-viewport="active"]'));
     await notes.locator('summary').click();
     await notes.locator('summary').click();
     assert.equal(await notes.locator('textarea').inputValue(),'Nota aggiornata');
     await notes.locator('summary').click();
+    const photoSection=form.getByTestId('activity-photos');
+    await photoSection.locator('summary').click();
+    await photoSection.locator('input[type="file"]').setInputFiles({
+      name:'foto-sintetica.png',mimeType:'image/png',
+      buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBT8AAAAASUVORK5CYII=','base64'),
+    });
+    await photoSection.getByRole('img',{name:'foto-sintetica.png'}).waitFor();
+    assert.match(await photoSection.locator('summary').innerText(),/1 foto/);
+    await photoSection.getByRole('button',{name:'Rimuovi foto-sintetica.png'}).click();
+    await photoSection.locator('summary').click();
     const share=form.getByTestId('share-itinerary-card');
     await share.getByTestId('open-live-composer').click();
     const popup=page.getByTestId('live-share-popup');
@@ -218,7 +258,13 @@ async function run() {
     assert.deepEqual(saved.attachments,tour.attachments);
     assert.deepEqual(saved.legacyMetadata,tour.legacyMetadata);
     assert.equal(saved.noteCopilota,'Nota aggiornata');
+    await page.setViewportSize({ width:320, height:640 });
     form=await open(trek.title);
+    const geometry=await form.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth}));
+    assert.ok(geometry.scrollWidth<=geometry.width+1, 'No horizontal clipping at 320px: '+JSON.stringify(geometry));
+    await form.getByTestId('activity-trekking-trace').scrollIntoViewIfNeeded();
+    if(process.env.UX_SCREENSHOT) await page.screenshot({path:process.env.UX_SCREENSHOT});
+    await page.setViewportSize({ width:393, height:852 });
     assert.equal(await form.getByTestId('activity-quick-actions').getByRole('link',{name:'Traccia',exact:true}).getAttribute('href'),trek.link);
     assert.equal(await form.getByTestId('activity-trekking').isVisible(),true);
     assert.equal(await form.getByTestId('activity-trekking-finance').isVisible(),true);

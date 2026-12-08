@@ -12,7 +12,7 @@ import { sharedCardText, sharedCardPhotoText, sharedItineraryPostId, MAX_SHARED_
 const MAX_SELECTED_PHOTOS = 10;
 const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified, file.type]);
 
-export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, onConfirmForm, savedPhotos }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void; onConfirmForm?: () => string | null }) {
+export default function ShareItineraryCard({ title, date, cardType, cardId, disabled, onFormIntent, onConfirmForm, savedPhotos, compact = false }: { title: string; date?: string; cardType: string; cardId: string; disabled?: boolean; compact?: boolean; savedPhotos?: TransportAttachment[]; onFormIntent?: (intent: LiveFormIntent) => void; onConfirmForm?: () => string | null }) {
   const { canEdit } = useDeviceRole();
   const [open, setOpen] = useState(false);
   const confirmedRef = useRef(false);
@@ -153,11 +153,11 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
   };
   if (!canEdit || external || !publicTitle) return null;
   return (
-    <div className="mt-2" data-testid="share-itinerary-card">
-      <button type="button" disabled={disabled||busy} data-testid="open-live-composer" onClick={()=>{confirmedRef.current=false;setOpen(true);setSuccess(false);setFeedback('');}} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[#FF6B5F]/70 px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50">
+    <div className={compact ? "activity-editor-live-shortcut" : "mt-2"} data-testid="share-itinerary-card">
+      <button type="button" disabled={disabled||busy} data-testid="open-live-composer" onClick={()=>{confirmedRef.current=false;setOpen(true);setSuccess(false);setFeedback('');}} className={compact ? "activity-editor-shortcut disabled:opacity-50" : "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[#FF6B5F]/70 px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50"}>
         <span>{status?.state==='shared'?'Aggiorna nel LIVE':status?.state==='removed'?'Ripubblica nel LIVE':'Condividi nel LIVE'}</span>
-        {status?.state==='shared'&&<span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Già condivisa</span>}
-        {status?.state==='removed'&&<span className="text-[11px] font-semibold">Rimossa</span>}
+        {!compact&&status?.state==='shared'&&<span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Già condivisa</span>}
+        {!compact&&status?.state==='removed'&&<span className="text-[11px] font-semibold">Rimossa</span>}
       </button>
       {open && createPortal(
         <dialog ref={dialogRef} aria-labelledby={dialogTitleId} data-testid="live-share-popup" onCancel={event=>{event.preventDefault();closeComposer();}} className="hounigo-live-share-popup m-auto w-[calc(100%_-_24px)] max-w-[420px] overflow-hidden rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">

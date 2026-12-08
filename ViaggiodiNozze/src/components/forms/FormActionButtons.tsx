@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import type { TransportAttachment } from '../../types';
 import type { LiveFormIntent } from '../../hooks/useLiveFormSubmission';
+import { Ellipsis } from 'lucide-react';
 import ConfirmDialog from '../common/ConfirmDialog';
 import ShareItineraryCard from '../common/ShareItineraryCard';
 
@@ -16,6 +17,8 @@ interface FormActionButtonsProps {
   liveSubmissionRef?: MutableRefObject<LiveFormIntent | null>;
   shareSavedDirectly?: boolean;
   validateBeforeLiveSave?: () => string | null;
+  compactEdit?: boolean;
+  quickActions?: ReactNode;
   onCancel?: () => void;
   onDelete?: () => void;
 }
@@ -36,6 +39,8 @@ export default function FormActionButtons({
   liveSubmissionRef,
   shareSavedDirectly = false,
   validateBeforeLiveSave,
+  compactEdit = false,
+  quickActions,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
@@ -78,10 +83,14 @@ export default function FormActionButtons({
   const resolvedSubmitLabel = liveLabel || (isEditing && liveSubmissionRef ? 'Salva modifiche' : submitLabel || (isEditing ? 'Aggiorna' : 'Salva'));
   const resolvedItemName = itemName?.trim() || 'questo elemento';
 
+  const shareAction = isEditing && liveShare && <ShareItineraryCard compact={compactEdit} key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef && !shareSavedDirectly ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef && !shareSavedDirectly ? confirmLiveForm : undefined} />;
+
   return (
     <>
-      {isEditing && liveShare && <ShareItineraryCard key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef && !shareSavedDirectly ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef && !shareSavedDirectly ? confirmLiveForm : undefined} />}
-      <div className="flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4">
+      {compactEdit
+        ? <div className="activity-editor-shortcuts">{quickActions}{shareAction}</div>
+        : shareAction}
+      <div className={compactEdit ? 'activity-editor-save-bar' : 'flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4'}>
         <button
           type="submit"
           ref={submitButtonRef}
@@ -103,7 +112,17 @@ export default function FormActionButtons({
           </button>
         )}
 
-        {isEditing && onDelete && (
+        {compactEdit && isEditing && onDelete && (
+          <details className="activity-editor-more">
+            <summary aria-label="Altre azioni"><Ellipsis size={21} aria-hidden="true" /></summary>
+            <button type="button" disabled={isSubmitting} onClick={(event) => {
+              const menu = event.currentTarget.closest('details');
+              if (menu) menu.open = false;
+              setIsConfirmOpen(true);
+            }}>{deleteLabel} attività</button>
+          </details>
+        )}
+        {!compactEdit && isEditing && onDelete && (
           <button
             type="button"
             onClick={() => setIsConfirmOpen(true)}
