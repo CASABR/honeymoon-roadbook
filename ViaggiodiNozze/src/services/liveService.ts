@@ -1,3 +1,4 @@
+import { readLiveReactionNames } from '../utils/liveReactionDetails';
 import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit, livePhotoCaptionText } from '../utils/liveSharedCards';
@@ -669,42 +670,40 @@ export const liveService = {
     };
   },
 
-  async getReactionNames(tripId: string, updateId: string, type: string, expectedCount = 0, target?: 'message'): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
-    await auth.authStateReady?.();
-    const user = auth.currentUser;
-    if (!user || user.isAnonymous) throw new Error('Accesso riservato agli organizzatori.');
+  async getReactionNames(tripId: string, updateId: string, type: string, expectedCount = 0, target?: 'message', signal?: AbortSignal): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
     if (!tripId || !updateId || !LIVE_REACTIONS.includes(type as typeof LIVE_REACTIONS[number])) throw new Error('Reazione non valida.');
-    const { isMember } = await verifyPrivilegedLivePublisher(tripId,user.uid);
-    if (!isMember || auth.currentUser?.uid !== user.uid) throw new Error('Accesso riservato agli organizzatori.');
-    const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
-    let backend: {names: Array<{name:string;source:string}>; truncated:boolean} | null = null;
-    let backendError: unknown;
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type,...(target ? {target} : {})}),cache:'no-store',signal:AbortSignal.timeout(12000)});
-      const body = await response.json().catch(()=>({}));
-      if (!response.ok) throw new Error(body?.error || 'Impossibile leggere le reazioni.');
-      if (!Array.isArray(body.names)) throw new Error('Risposta del servizio incompleta.');
-      backend = {names:body.names.filter((r: any)=>typeof r?.name==='string'&&typeof r?.source==='string'),truncated:body.truncated===true};
-      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-      if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId) || (backend.names.length >= expectedCount && backend.names.every(r=>Boolean(r.name)))) return backend;
-    } catch (error) { backendError = error; }
-    if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-    if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId)) throw backendError || new Error('Elenco reazioni non disponibile.');
-    // Firestore rules also restrict this collection to privileged trip members.
-    // No visitor IDs or private names are exposed to guests.
-    try {
-      const snap = await getDocsFromServer(query(collection(db,'live_feeds',tripId,'updates',updateId,'reactions'),where('type','==',type),limit(401)));
-      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-      const names = snap.docs.slice(0,400).map(d=>{const name=cleanGuestName(d.data().authorName);return {name,source:name?'declared':'anonymous'};});
-      // Prefer backend's verified same-browser recovery when it has more names.
-      if (backend && backend.names.filter(r=>r.name).length >= names.filter(r=>r.name).length && backend.names.length >= names.length) return backend;
-      return {names,truncated:snap.size>400 || names.length<expectedCount};
-    } catch (error) {
-      if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-      if (backend) return {...backend,truncated:backend.truncated || backend.names.length<expectedCount};
-      throw backendError || error;
-    }
+    let uid: string | undefined;
+    const checkSession = () => {
+      if (!uid || auth.currentUser?.uid !== uid || auth.currentUser?.isAnonymous) {
+        throw new Error('Accesso riservato agli organizzatori.');
+      }
+    };
+    const isMessage = target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId);
+    return readLiveReactionNames({
+      expectedCount, signal, checkSession,
+      fetchAuthorized: async (requestSignal) => {
+        await auth.authStateReady?.();
+        if (requestSignal.aborted) throw new Error('Richiesta chiusa.');
+        const user = auth.currentUser;
+        if (!user || user.isAnonymous) throw new Error('Accesso riservato agli organizzatori.');
+        uid = user.uid;
+        const [{ LIVE_PHOTO_ORIGIN }, token] = await Promise.all([import('./liveStorageService'), user.getIdToken()]);
+        checkSession();
+        if (!LIVE_PHOTO_ORIGIN) throw new Error('Servizio reazioni non disponibile.');
+        return fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {
+          method:'POST', headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+          body:JSON.stringify({updateId,type,...(target ? {target} : {})}), cache:'no-store', signal:requestSignal
+        });
+      },
+      // Older Diary/photo names may still be present under the existing organizer-only rules.
+      readLegacy: isMessage ? undefined : async () => {
+        checkSession();
+        const snap = await getDocsFromServer(query(collection(db,'live_feeds',tripId,'updates',updateId,'reactions'),where('type','==',type),limit(401)));
+        checkSession();
+        const names = snap.docs.slice(0,400).map(d=>{const name=cleanGuestName(d.data().authorName);return {name,source:name?'declared':'anonymous'};});
+        return {names,truncated:snap.size>400};
+      },
+    });
   },
 
   /**

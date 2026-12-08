@@ -91,6 +91,8 @@ test('Card attiva: cornice corallo e indicatore integrato, senza secondo anello'
   read('src/index.css').includes('[data-active-card="true"].hounigo-card-highlighted'));
 console.log(`\n${passed}/${passed} verifiche UI mirate superate.`);
 
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_live_reaction_details.cjs')], { stdio: 'inherit' });
+
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_live_photo_reliability.cjs')], { stdio: 'inherit' });
 
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_roadbook_draft_handoff.cjs')], { stdio: 'inherit' });

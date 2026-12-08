@@ -621,21 +621,33 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
-  const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string}|null>(null);
+  const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string; retry?:()=>void}|null>(null);
   const reactionDetailRequest = useRef(0);
-  const closeReactionDetail = () => {reactionDetailRequest.current++;setReactionDetail(null);};
-  useEffect(()=>{ closeReactionDetail(); },[canSeeInteractionReport,reactionTripId]);
+  const reactionDetailAbort = useRef<AbortController | null>(null);
+  const closeReactionDetail = () => {
+    reactionDetailRequest.current++;
+    reactionDetailAbort.current?.abort();
+    reactionDetailAbort.current = null;
+    setReactionDetail(null);
+  };
+  useEffect(() => {
+    closeReactionDetail();
+    return () => { reactionDetailRequest.current++; reactionDetailAbort.current?.abort(); };
+  },[canSeeInteractionReport,reactionTripId]);
   const openReactionDetail = async (update: LiveUpdate,emoji:string,target?: 'message') => {
     if(!canSeeInteractionReport)return;
     if(!reactionTripId){setReactionDetail({emoji,title:update.title,loading:false,names:[],truncated:false,error:'Viaggio non disponibile. Riapri il LIVE.'});return;}
     const seq=++reactionDetailRequest.current;
+    reactionDetailAbort.current?.abort();
+    const controller = new AbortController();
+    reactionDetailAbort.current = controller;
     const pending={emoji,title:update.title,loading:true,names:[],truncated:false};
     setReactionDetail(pending);
     try {
-      const result=await liveService.getReactionNames(reactionTripId,update.id,emoji,update.reactionCounts?.[emoji] || 0,target);
+      const result=await liveService.getReactionNames(reactionTripId,update.id,emoji,update.reactionCounts?.[emoji] || 0,target,controller.signal);
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,...result,loading:false});
     } catch (error) {
-      if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.'});
+      if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.',retry:()=>void openReactionDetail(update,emoji,target)});
     }
   };
   const diaryPageSize = diaryHistory.pageSize;
@@ -2272,7 +2284,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={closeReactionDetail}>
           <section role="dialog" aria-modal="true" aria-label="Chi ha reagito" className="max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-[#172033] dark:bg-slate-900 dark:text-white" onClick={e=>e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black">{reactionDetail.emoji} Chi ha reagito</h2><p className="text-xs text-slate-500 break-words">{reactionDetail.title}</p></div><button type="button" className="min-h-10 min-w-10" aria-label="Chiudi elenco reazioni" onClick={closeReactionDetail}><X className="h-5 w-5"/></button></div>
-            {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<p role="alert" className="mt-3 text-sm text-rose-600">{reactionDetail.error}</p>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessun nominativo disponibile per questa reazione.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Nome non registrato'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
+            {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<div className="mt-3 space-y-2"><p role="alert" className="text-sm text-rose-600">{reactionDetail.error}</p>{reactionDetail.retry&&<button type="button" onClick={reactionDetail.retry} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold">Riprova</button>}</div>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessun nominativo disponibile per questa reazione.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Nome non registrato'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
             {reactionDetail.truncated&&<p className="mt-2 text-xs text-slate-500">Elenco parziale.</p>}
             <p className="mt-3 text-[10px] text-slate-500">Nomi visibili solo agli organizzatori. I nomi dichiarati dagli ospiti non sono verificati.</p>
           </section>
