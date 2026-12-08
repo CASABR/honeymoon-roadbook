@@ -15,9 +15,13 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
 import '../src/index.css';
+import {liveService} from '../src/services/liveService';
+import {blocksMainNavigationSwipe} from '../src/utils/mainNavigation';
 const guest=location.search.includes('guest');
 const noop=()=>{};
-window.moderationCalls=[]; window.messageRequests=[];
+window.moderationCalls=[]; window.messageRequests=[]; window.reactionRequests=[]; window.reportRequests=[];
+window.blocksMainNavigationSwipe=blocksMainNavigationSwipe;
+liveService.getReactionNames=async (...args)=>{window.reportRequests.push(args);return {names:[{name:'Ospite test',source:'declared'}],truncated:false};};
 const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
@@ -26,7 +30,7 @@ const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen"
   onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
   statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
-  updates={updates} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
+  updates={updates} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
   isOwner={!guest} isGpsHolder={!guest} onModerateGuestMessage={(...args)=>{window.moderationCalls.push(args);}}
   onSendGuestMessage={async (...args)=>{window.messageRequests.push(args);}}
   guestMessages={[
@@ -110,12 +114,26 @@ createRoot(document.getElementById('root')!).render(guest
         assert.ok(threadBox.height<216,'Thread with one short reply takes under 216px');
         await reply.click();
         await p.getByTestId('live-guest-reply-preview').getByText('Risposta a Amico').waitFor();
-        await p.getByRole('textbox',{name:'Nome',exact:true}).fill('Organizzatore test');
-        await p.getByRole('textbox',{name:'Messaggio'}).fill('Risposta di prova');
+        const inline=thread.getByTestId('live-inline-reply');
+        assert.equal(await inline.count(),1);
+        assert.equal(await inline.getByText('Come Organizzatore test').count(),1);
+        assert.equal(await reply.evaluate(el=>window.blocksMainNavigationSwipe(el)),true);
+        await inline.getByRole('textbox',{name:'Messaggio'}).fill('Risposta di prova');
+        await p.evaluate(()=>window.fakeKeyboard(500));
+        assert.equal(await p.getByTestId('live-tab-messaggi').getAttribute('aria-selected'),'true');
         await p.getByRole('button',{name:'Invia',exact:true}).click();
         await p.waitForFunction(()=>window.messageRequests.length===1);
         assert.deepEqual(await p.evaluate(()=>window.messageRequests),[['Organizzatore test','Risposta di prova',{id:'d1_'+'a'.repeat(32),authorName:'Amico',preview:'Che bei posti!'}]]);
-        await p.getByRole('textbox',{name:'Messaggio'}).blur();
+        await p.evaluate(h=>window.fakeKeyboard(h),h);
+        assert.equal(await p.getByTestId('live-tab-messaggi').getAttribute('aria-selected'),'true');
+        await reaction.click();
+        assert.deepEqual(await p.evaluate(()=>window.reactionRequests),[['d1_'+'a'.repeat(32),'❤️','Organizzatore test','message']]);
+        assert.equal(await p.getByRole('dialog',{name:'Chi ha reagito'}).count(),0);
+        await thread.getByRole('button',{name:'Vedi chi ha reagito ❤️, 1'}).click();
+        const report=p.getByRole('dialog',{name:'Chi ha reagito'});
+        await report.getByText('Ospite test',{exact:true}).waitFor();
+        assert.deepEqual(await p.evaluate(()=>window.reportRequests),[['qa-screen','d1_'+'a'.repeat(32),'❤️',1,'message']]);
+        await report.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
       }
       if (guest) assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
       else {
