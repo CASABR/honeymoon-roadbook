@@ -426,11 +426,18 @@ export async function handleLivePhotoRequest(request, env, security) {
         entry[row.type] = Number(row.n);
         byMessage.set(row.id,entry);
       }
+      const legacyReactionCounts = Object.create(null);
+      if (privateView) {
+        const legacy = await database.prepare('SELECT r.message_id AS id,r.type,COUNT(*) AS n FROM live_guest_message_reactions r LEFT JOIN live_guest_messages m ON m.id=r.message_id AND m.trip_id=r.trip_id WHERE r.trip_id=?1 AND m.id IS NULL GROUP BY r.message_id,r.type LIMIT 400').bind(tripId).all();
+        for (const row of legacy.results || []) {
+          (legacyReactionCounts[row.id] ??= Object.create(null))[row.type] = Number(row.n);
+        }
+      }
       return reply(200, { messages: (rows.results || []).map(item => ({
         id: item.id, authorName: item.authorName, message: item.message,
         createdAt: Number(item.createdAt), hidden: Boolean(item.hidden), deleted: Boolean(item.deleted), reactionCounts: byMessage.get(item.id) || {},
         ...(item.replyToId ? { replyToId: item.replyToId, replyToAuthor: item.replyToAuthor || '', replyToPreview: item.replyToPreview || '' } : {})
-      })) });
+      })), ...(privateView ? {legacyReactionCounts} : {}) });
     }
     if (isCommentGet) {
       const postId = validateTripId(url.searchParams.get('postId'));
@@ -513,11 +520,18 @@ export async function handleLivePhotoRequest(request, env, security) {
       if (!feedDoc?.fields || feedData.deleted === true || feedData.status === 'disabled') {
         throw error(404, 'Feed LIVE non attivo.');
       }
-      if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+      const isD1Message = /^d1_[a-f0-9]{32}$/.test(updateId);
+      if (isD1Message || body?.target === 'message') {
         await ensureGuestSchema(database);
-        const msg = await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0').bind(tripId,updateId).first();
-        if (!msg) throw error(404,'Messaggio non disponibile.');
-        await database.prepare('INSERT INTO live_guest_message_reactions(trip_id,message_id,visitor_id,type,author_name) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0) ON CONFLICT(trip_id,message_id,visitor_id) DO UPDATE SET type=excluded.type,author_name=CASE WHEN excluded.author_name<>\'\' THEN excluded.author_name ELSE author_name END').bind(tripId,updateId,visitorId,type,cleanName).run();
+        if (isD1Message) {
+          const msg = await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0').bind(tripId,updateId).first();
+          if (!msg) throw error(404,'Messaggio non disponibile.');
+          await database.prepare('INSERT INTO live_guest_message_reactions(trip_id,message_id,visitor_id,type,author_name) SELECT ?1,?2,?3,?4,?5 WHERE EXISTS (SELECT 1 FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND hidden=0 AND deleted=0) ON CONFLICT(trip_id,message_id,visitor_id) DO UPDATE SET type=excluded.type,author_name=CASE WHEN excluded.author_name<>\'\' THEN excluded.author_name ELSE author_name END').bind(tripId,updateId,visitorId,type,cleanName).run();
+        } else {
+          if (!await resolvePublicPushActor()) throw error(403,'Solo gli organizzatori possono reagire a questo messaggio.');
+          await resolveGuestMessageReply(database, security, env, tripId, updateId, saToken);
+          await database.prepare('INSERT INTO live_guest_message_reactions(trip_id,message_id,visitor_id,type,author_name) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(trip_id,message_id,visitor_id) DO UPDATE SET type=excluded.type,author_name=excluded.author_name').bind(tripId,updateId,visitorId,type,cleanName).run();
+        }
         const rows = await database.prepare('SELECT type,COUNT(*) AS n FROM live_guest_message_reactions WHERE trip_id=?1 AND message_id=?2 GROUP BY type').bind(tripId,updateId).all();
         return reply(200,{reactionCounts:Object.fromEntries((rows.results||[]).map(row=>[row.type,Number(row.n)]))});
       }
@@ -659,11 +673,10 @@ export async function handleLivePhotoRequest(request, env, security) {
       if(!updateId||!['❤️','😍','😂','👋'].includes(emoji)) throw error(400,'Reazione non valida.');
       const saToken=await security.getServiceAccountToken(env);
       const feed=await security.getFirestoreDocument(`live_feeds/${encodeURIComponent(tripId)}`,saToken,env);
-      if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+      if (data?.target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId)) {
         if(!feed?.fields||readFirestoreFields(feed.fields).deleted===true||readFirestoreFields(feed.fields).status==='disabled') throw error(404,'Feed non disponibile.');
         await ensureGuestSchema(database);
-        const msg=await database.prepare('SELECT id FROM live_guest_messages WHERE trip_id=?1 AND id=?2 AND deleted=0 AND hidden=0').bind(tripId,updateId).first();
-        if(!msg)throw error(404,'Messaggio non disponibile.');
+        await resolveGuestMessageReply(database, security, env, tripId, updateId, saToken);
         const rows=await database.prepare(`SELECT r.author_name AS name, (SELECT MIN(m.author_name) FROM live_guest_messages m WHERE m.trip_id=r.trip_id AND m.visitor_id=r.visitor_id AND m.deleted=0 AND m.hidden=0 AND TRIM(m.author_name)<>'' GROUP BY m.visitor_id HAVING COUNT(DISTINCT LOWER(TRIM(m.author_name)))=1) AS recoveredName FROM live_guest_message_reactions r WHERE r.trip_id=?1 AND r.message_id=?2 AND r.type=?3 LIMIT 401`).bind(tripId,updateId,emoji).all();
         const list=rows.results||[];
         return reply(200,{names:list.slice(0,400).map(r=>({name:r.name||r.recoveredName||'',source:r.name?'declared':r.recoveredName?'same_browser':'anonymous'})),truncated:list.length>400});

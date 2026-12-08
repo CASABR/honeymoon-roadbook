@@ -193,7 +193,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   reactionTripRef.current = activeTripId;
   const pendingReactionsRef = useRef<Set<string>>(new Set());
 
-  const handleReaction = async (updateId: string, emoji: string, authorName?: string) => {
+  const handleReaction = async (updateId: string, emoji: string, authorName?: string, target?: 'message') => {
     if (!activeTripId || pendingReactionsRef.current.has(updateId)) return;
     // A repeat tap can attach a newly entered guest name without increasing the count.
     const requestTrip = activeTripId;
@@ -202,7 +202,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     pendingReactionsRef.current.add(updateId);
     setPendingReactions(prev=>({...prev,[updateId]:emoji}));
     try {
-      const result = await liveService.addReaction(requestTrip, updateId, emoji as any, authorName);
+      const result = await liveService.addReaction(requestTrip, updateId, emoji as any, authorName, target);
       if (reactionTripRef.current !== requestTrip) return;
       const newReactions = { ...confirmedReactionsRef.current, [updateId]: result.selected };
       confirmedReactionsRef.current = newReactions;
@@ -210,11 +210,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       // A blocked/quota-limited local cache must not turn a confirmed server write into an error.
       try { localStorage.setItem('hounigo_local_reactions', JSON.stringify(newReactions)); } catch {}
       if (result?.reactionCounts) {
-        if (/^d1_[a-f0-9]{32}$/.test(updateId)) {
+        if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId)) {
           setGuestMessages(prev => prev.map(m => m.id === updateId ? {...m,reactionCounts:result.reactionCounts} : m));
           window.dispatchEvent(new Event('hounigo-guest-message-saved'));
         }
-        if (!liveUpdates.some(u => u.id === updateId)) setOlderReactionCounts(prev => ({ ...prev, [updateId]: result.reactionCounts }));
+        if (target !== 'message' && !liveUpdates.some(u => u.id === updateId)) setOlderReactionCounts(prev => ({ ...prev, [updateId]: result.reactionCounts }));
         setLiveUpdates((prev) =>
           prev.map((u) => (u.id === updateId ? { ...u, reactionCounts: result.reactionCounts } : u))
         );
@@ -545,6 +545,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     });
     return map;
   }, [activeTripCfg?.ownerUid, activeTripCfg?.ownerName, tripMembers]);
+
+  const organizerReactionName = !isStandaloneExternal && currentUid && (cloudRole === 'owner' || cloudRole === 'copilota')
+    ? (tripMembers.find(member => member.uid === currentUid)?.name
+      || (cloudRole === 'owner' ? activeTripCfg?.ownerName : '')
+      || auth.currentUser?.displayName?.trim().split(/\s+/)[0]
+      || '')
+    : '';
 
   // Rileva posizione GPS reale su richiesta o automaticamente all'apertura
   const handleDetectGps = useCallback(async (isSilent = false) => {
@@ -2264,6 +2271,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       gpsDevices={gpsDevices}
       tripMembers={tripMembers}
       membersMap={membersMap}
+      organizerReactionName={organizerReactionName}
       ownerName={activeTripCfg?.ownerName || 'Owner'}
       ownerUid={activeTripCfg?.ownerUid || ''}
       onStartGps={handleStartGps}

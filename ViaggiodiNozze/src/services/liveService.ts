@@ -635,7 +635,8 @@ export const liveService = {
     tripId: string,
     updateId: string,
     type: typeof LIVE_REACTIONS[number],
-    authorName?: string
+    authorName?: string,
+    target?: 'message'
   ): Promise<{ reactionCounts?: Record<string, number>; selected: string }> {
     if (!LIVE_REACTIONS.includes(type)) throw new Error('Reazione non valida.');
     if (!tripId || !updateId) throw new Error('Aggiornamento non valido.');
@@ -646,10 +647,17 @@ export const liveService = {
     if (!LIVE_PHOTO_ORIGIN) {
       throw new Error('Servizio reazioni non disponibile.');
     }
+    // Legacy Firestore messages were never public reaction targets. Only an
+    // organizer may react to them through the server-verified message path.
+    const legacyMessage = target === 'message' && !/^d1_[a-f0-9]{32}$/.test(updateId);
+    const user = legacyMessage ? auth.currentUser : null;
+    if (legacyMessage && (!user || user.isAnonymous)) throw new Error('Accedi come organizzatore per reagire a questo messaggio.');
+    const token = user ? await user.getIdToken() : '';
+    if (user && auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reactions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updateId, type, visitorId, authorName: name }),
+      headers: { 'Content-Type': 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {}) },
+      body: JSON.stringify({ updateId, type, visitorId, authorName: name, ...(target ? {target} : {}) }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -661,7 +669,7 @@ export const liveService = {
     };
   },
 
-  async getReactionNames(tripId: string, updateId: string, type: string, expectedCount = 0): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
+  async getReactionNames(tripId: string, updateId: string, type: string, expectedCount = 0, target?: 'message'): Promise<{names: Array<{name: string; source: string}>; truncated: boolean}> {
     await auth.authStateReady?.();
     const user = auth.currentUser;
     if (!user || user.isAnonymous) throw new Error('Accesso riservato agli organizzatori.');
@@ -673,16 +681,16 @@ export const liveService = {
     let backendError: unknown;
     try {
       const token = await user.getIdToken();
-      const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type}),cache:'no-store',signal:AbortSignal.timeout(12000)});
+      const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/reaction-details`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({updateId,type,...(target ? {target} : {})}),cache:'no-store',signal:AbortSignal.timeout(12000)});
       const body = await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(body?.error || 'Impossibile leggere le reazioni.');
       if (!Array.isArray(body.names)) throw new Error('Risposta del servizio incompleta.');
       backend = {names:body.names.filter((r: any)=>typeof r?.name==='string'&&typeof r?.source==='string'),truncated:body.truncated===true};
       if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-      if (/^d1_[a-f0-9]{32}$/.test(updateId) || (backend.names.length >= expectedCount && backend.names.every(r=>Boolean(r.name)))) return backend;
+      if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId) || (backend.names.length >= expectedCount && backend.names.every(r=>Boolean(r.name)))) return backend;
     } catch (error) { backendError = error; }
     if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata.');
-    if (/^d1_[a-f0-9]{32}$/.test(updateId)) throw backendError || new Error('Elenco reazioni non disponibile.');
+    if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId)) throw backendError || new Error('Elenco reazioni non disponibile.');
     // Firestore rules also restrict this collection to privileged trip members.
     // No visitor IDs or private names are exposed to guests.
     try {
@@ -993,10 +1001,11 @@ export const liveService = {
     let firestoreMessages: LiveGuestMessage[] = [];
     let d1Messages: LiveGuestMessage[] = [];
     let d1Loading = false;
+    let legacyReactionCounts: Record<string,Record<string,number>> = {};
 
     const publishCombined = () => {
       if (disposed) return;
-      callback([...new Map([...firestoreMessages, ...d1Messages].map(item => [item.id, item])).values()]
+      callback([...new Map([...firestoreMessages.map(item => legacyReactionCounts[item.id] ? {...item,reactionCounts:legacyReactionCounts[item.id]} : item), ...d1Messages].map(item => [item.id, item])).values()]
         .filter(item => !item.deleted && (includeHidden || !item.hidden))
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, 50));
@@ -1056,6 +1065,8 @@ export const liveService = {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const result = await res.json();
         if (disposed) return;
+        legacyReactionCounts = token && result.legacyReactionCounts && typeof result.legacyReactionCounts === 'object'
+          ? result.legacyReactionCounts : {};
         d1Messages = (Array.isArray(result.messages) ? result.messages : [])
           .filter((item: any) => /^d1_[a-f0-9]{32}$/.test(item?.id) && typeof item?.message === 'string')
           .map((item: any) => ({

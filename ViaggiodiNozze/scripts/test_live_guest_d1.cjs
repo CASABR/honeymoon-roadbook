@@ -118,6 +118,24 @@ async function main() {
   const recovered = await call('trip_test','reaction-details','POST',{updateId:saved.id,type:'😍'},{Authorization:'Bearer '+ownerToken});
   assert.equal(recovered.status,200);
   assert.deepEqual((await recovered.json()).names,[{name:'Zia Maria',source:'same_browser'}]);
+  // Legacy Firestore messages support organizer actions without being copied or made editable by guests.
+  feedStore.set('live_feeds/trip_test/guest_messages/legacy_msg', {fields:{
+    message:{stringValue:'Saluto originale'},authorName:{stringValue:'Amico'},hidden:{booleanValue:false},deleted:{booleanValue:false}
+  }});
+  const authHeaders = {Authorization:'Bearer '+ownerToken,'CF-Connecting-IP':'22.33.44.55'};
+  const legacy = {updateId:'legacy_msg',type:'❤️',target:'message',visitorId:'phone_owner',authorName:'Organizzatore test'};
+  assert.equal((await call('trip_test','reactions','POST',legacy)).status,403);
+  assert.equal((await call('trip_other','reactions','POST',legacy,authHeaders)).status,400);
+  assert.deepEqual((await (await call('trip_test','reactions','POST',legacy,authHeaders)).json()).reactionCounts,{'❤️':1});
+  assert.deepEqual((await (await call('trip_test','reactions','POST',legacy,authHeaders)).json()).reactionCounts,{'❤️':1});
+  assert.deepEqual((await (await call('trip_test','guest-messages?includeHidden=1','GET',undefined,authHeaders)).json()).legacyReactionCounts,{legacy_msg:{'❤️':1}});
+  assert.equal((await (await call('trip_test','guest-messages')).json()).legacyReactionCounts,undefined);
+  assert.equal((await call('trip_test','reaction-details','POST',legacy)).status,401);
+  assert.deepEqual((await (await call('trip_test','reaction-details','POST',legacy,authHeaders)).json()).names,[{name:'Organizzatore test',source:'declared'}]);
+  feedStore.get('live_feeds/trip_test/guest_messages/legacy_msg').fields.hidden.booleanValue = true;
+  assert.equal((await call('trip_test','reaction-details','POST',legacy,authHeaders)).status,400);
+  assert.equal((await call('trip_test','reactions','POST',legacy,authHeaders)).status,400);
+
   const privateUnauth = await call('trip_test','guest-messages?includeHidden=1');
   assert.equal(privateUnauth.status,401);
   const moderateUnauth = await call('trip_test','guest-messages/moderate','POST',
