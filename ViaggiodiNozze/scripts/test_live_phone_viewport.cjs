@@ -21,7 +21,7 @@ const guest=location.search.includes('guest');
 const noop=()=>{};
 window.moderationCalls=[]; window.messageRequests=[]; window.reactionRequests=[]; window.reportRequests=[];
 window.blocksMainNavigationSwipe=blocksMainNavigationSwipe;
-liveService.getReactionNames=async (...args)=>{window.reportRequests.push(args);return {names:[{name:'Ospite test',source:'declared'}],truncated:false};};
+liveService.getReactionNames=async (...args)=>{window.reportRequests.push(args.slice(0,5));if(window.failReactionReport){window.failReactionReport=false;throw new Error('Il LIVE non ha risposto in tempo. Riprova.');}return {names:[{name:'Ospite test',source:'declared'}],truncated:false};};
 const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
@@ -134,6 +134,14 @@ createRoot(document.getElementById('root')!).render(guest
         await report.getByText('Ospite test',{exact:true}).waitFor();
         assert.deepEqual(await p.evaluate(()=>window.reportRequests),[['qa-screen','d1_'+'a'.repeat(32),'❤️',1,'message']]);
         await report.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
+        if(w===393) {
+          await p.evaluate(()=>window.failReactionReport=true);
+          await thread.getByRole('button',{name:'Vedi chi ha reagito ❤️, 1'}).click();
+          await report.getByRole('alert').getByText(/non ha risposto in tempo/).waitFor();
+          await report.getByRole('button',{name:'Riprova'}).click();
+          await report.getByText('Ospite test',{exact:true}).waitFor();
+          await report.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
+        }
       }
       if (guest) assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
       else {
