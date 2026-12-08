@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+AvV3AAAAAElFTkSuQmCC', 'base64');
@@ -33,12 +33,13 @@ const stubs = {
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import TappaForm from '../src/components/forms/TappaForm';
+import Modal from '../src/components/common/Modal';
 import '../src/index.css';
 window.calls=[];
 const initialData = {id:'tappa-fixture',titolo:'Tappa di prova',date:location.search ? '2026-12-07' : '07/12/2026',
   sottocategoria:'Spot fotografico',noteCopilota:'nota privata',createdAt:1,updatedAt:2};
-createRoot(document.getElementById('root')).render(<TappaForm initialData={initialData} onCancel={()=>{}}
-  onSave={async(data,afterSave)=>{window.calls.push(['private',data]); if(afterSave) await afterSave(data);}} />);
+createRoot(document.getElementById('root')).render(<Modal isOpen title="Modifica tappa" onClose={()=>{}}><TappaForm initialData={initialData} onCancel={()=>{}}
+  onSave={async(data,afterSave)=>{window.calls.push(['private',data]); if(afterSave) await afterSave(data);}} /></Modal>);
 `);
     server = await createServer({root,plugins:[{
       name:'tappa-live-fixtures',enforce:'pre',
@@ -52,7 +53,7 @@ createRoot(document.getElementById('root')).render(<TappaForm initialData={initi
     },server:{host:'127.0.0.1',port:0}});
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
-    browser = await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+    browser = process.env.TEST_WEBKIT === '1' ? await webkit.launch() : await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
     const context = await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
     await context.route('**/*',route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
@@ -63,7 +64,17 @@ createRoot(document.getElementById('root')).render(<TappaForm initialData={initi
     const dialog = page.getByTestId('live-share-popup');
     const confirm = page.getByTestId('confirm-live-composer');
     const open = () => page.getByTestId('open-live-composer').click();
-    const photos = () => dialog.locator('input[type=file]').setInputFiles(['one.png','two.png'].map(name=>({name,mimeType:'image/png',buffer:pixel})));
+    const photos = async () => {
+      const row = dialog.getByTestId('live-photo-picker-row');
+      await row.scrollIntoViewIfNeeded();
+      const bounds = await row.boundingBox();
+      const x = bounds.x + 25, y = bounds.y + bounds.height / 2;
+      assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('input[type=file]'),{x,y}), true, 'Tap hits the native input directly');
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'),page.touchscreen.tap(x,y)]);
+      assert.equal(chooser.isMultiple(),true);
+      await chooser.setFiles(['one.png','two.png'].map(name=>({name,mimeType:'image/png',buffer:pixel})));
+      assert.match(await row.textContent(), /2\/10 selezionate/);
+    };
     const caption = dialog.locator('textarea');
 
     await page.goto(url);

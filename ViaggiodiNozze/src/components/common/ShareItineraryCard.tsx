@@ -193,10 +193,12 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
               </button>;
             })}</div>
           </div>}
-          <label className={'flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
+          {/* The visible row is the native file control's hit area. A tap never
+              depends on forwarding a click from a label to a clipped input. */}
+          <label data-testid="live-photo-picker-row" className={'relative flex min-h-14 items-center gap-3 rounded-xl border border-dashed border-[#FF6B5F] px-3 py-2 text-[#C83E31] dark:text-[#FF8C82] '+(busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS?'opacity-50':'cursor-pointer focus-within:ring-2 focus-within:ring-[#FF6B5F]')}>
             <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF6B5F]/10 text-xl">+</span>
             <span className="flex-1"><span className="block text-sm font-bold">{files.length?'Aggiungi altre foto':'Aggiungi foto'}</span><span className="block text-xs text-slate-500">{selectedCount}/{MAX_SELECTED_PHOTOS} selezionate · facoltative</span></span>
-            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS} className="sr-only" onChange={event => {
+            <input type="file" multiple aria-label="Seleziona foto per il LIVE" accept="image/*,.heic,.heif" disabled={busy||disabled||selectedCount>=MAX_SELECTED_PHOTOS} className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" onChange={event => {
               const selected = Array.from(event.currentTarget.files || []);
               event.currentTarget.value = '';
               if (selected.some(file=>(!file.type.startsWith('image/') && !/\.(heic|heif|jpg|jpeg|png|webp)$/i.test(file.name)) || file.size>15*1024*1024)) { setFeedback('Scegli immagini supportate fino a 15 MB.'); return; }
