@@ -11,6 +11,8 @@ import { useDeviceRole } from '../../utils/useDeviceRole';
 import { openAttachmentInNewTab } from '../../utils/fileAttachment';
 import { formatDateIT } from '../../utils/tripDates';
 import { PHOTO_LIGHT_LABELS, formatHikingDuration, isPhotoSpotActivity } from '../../utils/activityType';
+import type { ActivityCancellation } from '../../types';
+import { refundStatusLabel } from '../../utils/activityCancellation';
 import { resolvePaymentInfo } from '../../utils/priceHelper';
 import { TripPhotoShareActions } from '../common/ShareTripPhotoButton';
 
@@ -52,6 +54,7 @@ export default function TimelineItemDetailModal({
   const isAlloggio = item.type === 'alloggio';
   const isRistorante = item.type === 'ristorante';
   const data = item.originalData as any;
+  const cancellation: ActivityCancellation | undefined = isAttivita ? data?.cancellation || undefined : undefined;
 
   const isTask = isTappa && isTaskTappa(data);
   const taskLink = isTask ? getTaskLink(data?.link) : undefined;
@@ -658,7 +661,7 @@ export default function TimelineItemDetailModal({
         )}
 
         {/* ─── 4. COSTI E PAGAMENTI (SOLO SE PRESENTI) ─── */}
-        {hasCostInfo && (
+        {canSeePrivateInfo && (hasCostInfo || cancellation) && (
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 space-y-2">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
               Riepilogo Costi & Pagamenti
@@ -669,15 +672,19 @@ export default function TimelineItemDetailModal({
                   {paymentInfo.displayText}
                 </span>
                 <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                  paymentInfo.isPackageIncluded
+                  cancellation
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                    : paymentInfo.isPackageIncluded
                     ? 'bg-purple-100 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300'
                     : paymentInfo.isPaid
                     ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                     : 'bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
                 }`}>
-                  {paymentInfo.isPackageIncluded ? 'Incluso nel Pacchetto' : paymentInfo.isPaid ? '✓ Saldato' : '⏳ Da Saldare'}
+                  {cancellation ? 'Annullata' : paymentInfo.isPackageIncluded ? 'Incluso nel Pacchetto' : paymentInfo.isPaid ? '✓ Saldato' : '⏳ Da Saldare'}
                 </span>
               </div>
+
+              {cancellation && <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">{refundStatusLabel(cancellation)}</span>}
 
               {/* Acconto o cauzione */}
               {paymentInfo.paidNum > 0 && !paymentInfo.isPaid && (

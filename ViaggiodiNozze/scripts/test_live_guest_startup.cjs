@@ -12,8 +12,8 @@ const variants = [
 ];
 const deferred = /\/(?:OrganizerAppEntry|MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
 
-async function isolatedContext(browser, origin) {
-  const context = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block' });
+async function isolatedContext(browser, origin, storageState) {
+  const context = await browser.newContext({ ...devices['iPhone 15'], serviceWorkers: 'block', storageState });
   await context.route('**/*', route =>
     new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
   );
@@ -139,7 +139,16 @@ async function isolatedContext(browser, origin) {
       return { width: image.naturalWidth, height: image.naturalHeight };
     });
     assert.deepEqual(browserIconSize, { width: 128, height: 128 }, 'Browser icon decodes at its new resolution');
+    const previousDeviceState = await normal.storageState();
     await normal.close();
+
+    // A brand new browser context has no sessionStorage from the old window.
+    const reopened = await isolatedContext(browser, origin, previousDeviceState);
+    const returning = await reopened.newPage();
+    await returning.goto(home, { waitUntil: 'domcontentloaded' });
+    await returning.getByRole('button', { name: /Crea il tuo viaggio/ }).waitFor();
+    assert.equal(await returning.evaluate(() => window.startupSawLogo), false, 'A new window on the same device does not replay the animation');
+    await reopened.close();
 
     const owner = await isolatedContext(browser, origin);
     await owner.addInitScript(() => {
@@ -159,8 +168,8 @@ async function isolatedContext(browser, origin) {
     const ownerRequests = [];
     ownerPage.on('request', request => ownerRequests.push(request.url()));
     await ownerPage.goto(home, { waitUntil: 'domcontentloaded' });
-    await ownerPage.waitForFunction(() => window.startupSawLogo);
-    await ownerPage.getByTestId('hounigo-app-splash').waitFor({ state: 'hidden' });
+    await ownerPage.getByRole('button', { name: 'Ricerca globale nel viaggio' }).waitFor();
+    assert.equal(await ownerPage.evaluate(() => window.startupSawLogo), false, 'An existing owner does not see the animation again after update');
     assert.ok(!ownerRequests.some(url => /\/GlobalSearchModal-/.test(url)), 'Search waits for a tap');
     await ownerPage.getByRole('button', { name: 'Ricerca globale nel viaggio' }).click();
     await ownerPage.getByRole('dialog', { name: 'Ricerca globale nel viaggio' }).waitFor();

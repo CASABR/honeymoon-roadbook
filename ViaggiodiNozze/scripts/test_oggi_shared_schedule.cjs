@@ -174,7 +174,8 @@ async function run() {
         assert.equal(await calendar.count(),1);
         assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-calendario').compareDocumentPosition(document.getElementById('oggi-programma')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
         assert.equal(await page.getByRole('button',{name:'Scegli giorno',exact:true}).count(),0,'Calendar is visible, not behind a shortcut');
-        assert.equal(await calendar.getByRole('button',{name:'Note Copilota di giornata'}).isVisible(),true);
+        assert.equal(await page.locator('.oggi-calendar-tools').getByRole('button',{name:'Note Copilota di giornata'}).isVisible(),true);
+        assert.equal(await calendar.getByRole('button',{name:'Note Copilota di giornata'}).count(),0,'Only day buttons are pinned');
         const beforeSelecting = await page.evaluate(()=>window.scrollY);
         await calendar.locator('button').filter({hasText:/07/}).click();
         await stage(page,'Tappa di domani sintetica').waitFor();

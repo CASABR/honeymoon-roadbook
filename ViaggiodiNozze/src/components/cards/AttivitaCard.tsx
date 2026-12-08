@@ -1,6 +1,6 @@
 import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
 import { refundStatusLabel } from '../../utils/activityCancellation';
-import { Ellipsis, Handshake } from 'lucide-react';
+import { Handshake } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import { storageService } from '../../storage/storageService';
@@ -628,15 +628,14 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
             {canEdit && canSeePrivateInfo && !isPhotoSpot && (
               <button
                 type="button"
-                className="hounigo-ds-action-btn min-h-11 min-w-11"
-                aria-label="Annullamento e rimborso"
-                title="Annullamento e rimborso"
+                className="hounigo-ds-action-btn min-h-11! px-2! underline underline-offset-2"
+                aria-haspopup="dialog"
                 onClick={event => {
                   event.stopPropagation();
                   setIsCancellationOpen(true);
                 }}
               >
-                <Ellipsis size={18} aria-hidden="true" />
+                {activity.cancellation ? 'Gestisci rimborso' : 'Segna come annullata'}
               </button>
             )}
           </div>

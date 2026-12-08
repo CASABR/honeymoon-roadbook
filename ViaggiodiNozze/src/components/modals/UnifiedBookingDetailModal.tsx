@@ -1,3 +1,4 @@
+import { refundStatusLabel } from '../../utils/activityCancellation';
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { UnifiedBookingItem } from '../../services/unifiedBookingService';
@@ -345,7 +346,9 @@ export default function UnifiedBookingDetailModal({
                         ? 'Gratuito'
                         : `€ ${booking.cost.toFixed(2)}`}
                     </span>
-                    {!(booking.rawItem?.packageIncluded || (booking.costFormatted || '').toLowerCase().includes('incluso') || !booking.cost || booking.cost === 0 || (booking.costFormatted || '').toLowerCase().includes('gratuito')) && (
+                    {booking.cancellation ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700">Annullata · {refundStatusLabel(booking.cancellation)}</span>
+                    ) : !(booking.rawItem?.packageIncluded || (booking.costFormatted || '').toLowerCase().includes('incluso') || !booking.cost || booking.cost === 0 || (booking.costFormatted || '').toLowerCase().includes('gratuito')) && (
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                         booking.isPaid
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
