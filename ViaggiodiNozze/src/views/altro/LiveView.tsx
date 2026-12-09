@@ -2267,6 +2267,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       isGpsHolder={isGpsHolder}
       isDesignatedGuide={isDesignatedGuide}
       isOwner={cloudRole === 'owner' || (Boolean(currentUid) && currentUid === activeTripCfg?.ownerUid)}
+      insightScope={!isStandaloneExternal && currentUid && activeTripId && (cloudRole === 'owner' || currentUid === activeTripCfg?.ownerUid) ? { tripId:activeTripId, uid:currentUid } : undefined}
       isCopilota={cloudRole === 'copilota' || (Boolean(currentUid) && tripMembers.some(m => m.uid === currentUid && m.role === 'copilota'))}
       gpsDevices={gpsDevices}
       tripMembers={tripMembers}

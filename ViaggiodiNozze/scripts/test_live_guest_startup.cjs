@@ -58,6 +58,43 @@ async function isolatedContext(browser, origin, storageState) {
 
     const env = await fs.readFile(path.join(root, '.env.production'), 'utf8');
     const workerOrigin = new URL(env.match(/^VITE_HOUNIAI_WORKER_URL=(.+)$/m)[1].trim()).origin;
+    const visitors = await isolatedContext(browser, origin);
+    const visitCalls=[];
+    await visitors.route(workerOrigin + '/v1/live-insights/**', async route=>{
+      const request=route.request();
+      const headers={
+        'Access-Control-Allow-Origin':origin, 'Access-Control-Allow-Headers':'Content-Type',
+        'Access-Control-Allow-Methods':'POST, OPTIONS',
+      };
+      if(request.method()==='POST')visitCalls.push({url:request.url(),...request.postDataJSON()});
+      return route.fulfill({status:204,headers});
+    });
+    const visiting = await visitors.newPage();
+    const publicLink=home+'?live=1&trip=insights-synthetic';
+    const waitForOpenings=async count=>{
+      for(let i=0;i<60&&visitCalls.length<count;i++)await visiting.waitForTimeout(100);
+      assert.equal(visitCalls.length,count);
+    };
+    await visiting.goto(publicLink,{waitUntil:'domcontentloaded'});
+    await visiting.getByTestId('live-tab-mappa').waitFor();
+    await waitForOpenings(1);
+    assert.match(visitCalls[0].browser,/^[a-f0-9]{32}$/);
+    assert.match(visitCalls[0].url,/insights-synthetic\/visit$/);
+    assert.equal(await visiting.getByRole('button',{name:'Statistiche LIVE',exact:true}).count(),0);
+    await visiting.getByTestId('live-tab-diario').click();
+    await visiting.getByTestId('live-tab-mappa').click();
+    assert.equal(visitCalls.length,1,'Tab switching is not a new page opening');
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await waitForOpenings(2);
+    assert.equal(visitCalls[0].browser,visitCalls[1].browser,'Reload adds an opening but keeps the same browser');
+    await visiting.getByText('Privacy delle statistiche LIVE',{exact:true}).click();
+    await visiting.getByLabel('Escludi le mie visite future').check();
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await visiting.getByTestId('live-tab-mappa').waitFor();
+    await visiting.waitForTimeout(800);
+    assert.equal(visitCalls.length,2,'Opt-out applies to subsequent visits');
+    await visitors.close();
+
     const interactions = await isolatedContext(browser, origin);
     const calls = [];
     const trip = 'guest-interactions-test';

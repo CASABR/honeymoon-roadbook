@@ -14,6 +14,7 @@ import {
 } from './core.js';
 import { dispatchDuePushJobs, enqueueLivePushEvent, getServiceAccountToken, handlePushRequest } from './push.js';
 import { handleLivePhotoRequest } from './livePhotos.js';
+import { handleLiveInsights } from './liveInsights.js';
 
 function corsHeaders(origin, env) {
   return {
@@ -195,6 +196,9 @@ async function runAi(requestBody, env) {
 }
 
 export async function handleRequest(request, env) {
+  if (new URL(request.url).pathname.startsWith('/v1/live-insights/')) {
+    return handleLiveInsights(request, env, { verifyFirebaseIdentity, getFirestoreDocument, getServiceAccountToken });
+  }
   if (new URL(request.url).pathname.startsWith('/v1/live-photos/')) {
     return handleLivePhotoRequest(request, env, { verifyFirebaseIdentity, assertEditor, getFirestoreDocument, getServiceAccountToken, enqueueLivePushEvent });
   }

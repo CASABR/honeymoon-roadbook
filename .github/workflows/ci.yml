@@ -104,6 +104,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_startup.cjs
 
+      - name: Test - Statistiche LIVE solo owner e isolamento dei viaggi
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_insights_worker.mjs
+
       - name: Test - Percorso indicativo della Mappa al tocco
         working-directory: ViaggiodiNozze
         run: node scripts/test_map_stage_trail.cjs
