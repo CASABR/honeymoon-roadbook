@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d509917dd8cd7016d995536bf7234f37b84dec14",
+  "ref": "af045b24dc6e7cacb75c88f17509d4e4a758dcdc",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-name-choice-pages-pr114",
+  "requestId": "20261209-live-welcome-pages-pr115",
   "requestedBy": "CASABR",
-  "note": "PR 114; CI 48196455574 verde, Worker 48197169008 online. Collaudo consenso, revoca, riapertura e accesso owner."
+  "note": "PR 115; CI 48203558483 verde; collaudo primo ingresso, consenso separato e foto con rete instabile."
 }
