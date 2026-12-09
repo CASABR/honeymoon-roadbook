@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "07a8d58dad798c92cfb28aa400d6dc94356528bf",
+  "ref": "b2790a7c2c4dbfd06d947c3fcea0a794ec85dfe5",
   "confirm": "CONFERMA",
-  "requestId": "20261209-viaggio-padding-pages-pr117",
+  "requestId": "20261209-live-mappa-messaggi-diario-pr118",
   "requestedBy": "CASABR",
-  "note": "PR 117; CI 48245290902 verde; gap sotto barra 16 -> 6 px su telefono."
+  "note": "PR 118; CI 48369466017 verde; mappa robusta, messaggi paginati, accesso ospiti breve e Diario più leggero."
 }
