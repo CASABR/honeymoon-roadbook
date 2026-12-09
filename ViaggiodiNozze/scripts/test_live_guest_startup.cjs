@@ -60,13 +60,22 @@ async function isolatedContext(browser, origin, storageState) {
     const workerOrigin = new URL(env.match(/^VITE_HOUNIAI_WORKER_URL=(.+)$/m)[1].trim()).origin;
     const visitors = await isolatedContext(browser, origin);
     const visitCalls=[];
+    const nameChoices=[];
+    await visitors.addInitScript(()=>localStorage.setItem('hounigo_guest_author_name','Nome già usato'));
     await visitors.route(workerOrigin + '/v1/live-insights/**', async route=>{
       const request=route.request();
       const headers={
         'Access-Control-Allow-Origin':origin, 'Access-Control-Allow-Headers':'Content-Type',
         'Access-Control-Allow-Methods':'POST, OPTIONS',
       };
-      if(request.method()==='POST')visitCalls.push({url:request.url(),...request.postDataJSON()});
+      if(request.method()==='POST'){
+        const data=request.postDataJSON();
+        if(request.url().endsWith('/name-consent')){
+          nameChoices.push(data);
+          return data.enabled?route.fulfill({status:200,headers,contentType:'application/json',body:JSON.stringify({expiresAt:Date.now()+86400000})}):route.fulfill({status:204,headers});
+        }
+        visitCalls.push({url:request.url(),...data});
+      }
       return route.fulfill({status:204,headers});
     });
     const visiting = await visitors.newPage();
@@ -87,12 +96,35 @@ async function isolatedContext(browser, origin, storageState) {
     await visiting.reload({waitUntil:'domcontentloaded'});
     await waitForOpenings(2);
     assert.equal(visitCalls[0].browser,visitCalls[1].browser,'Reload adds an opening but keeps the same browser');
-    await visiting.getByText('Privacy delle statistiche LIVE',{exact:true}).click();
+    assert.equal(visitCalls[0].nameToken,undefined);
+    assert.equal(visitCalls[1].nameToken,undefined);
+    assert.equal(nameChoices.length,0,'A saved guest name is not consent');
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
+    assert.equal(await visiting.getByLabel('Nome da mostrare').inputValue(),'Nome già usato');
+    const shareName=visiting.getByLabel('Mostra il mio nome a chi organizza quando apro il LIVE');
+    assert.equal(await shareName.isChecked(),false);
+    await shareName.check();
+    await visiting.getByRole('status').filter({hasText:'Scelta salvata.'}).waitFor();
+    assert.equal(nameChoices[0].name,'Nome già usato');
+    assert.equal(visitCalls.length,2,'Enabling is not a new opening');
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await waitForOpenings(3);
+    assert.equal(visitCalls[2].nameToken,nameChoices[0].nameToken);
+    assert.equal(visitCalls[2].name,undefined);
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
+    assert.equal(await shareName.isChecked(),true);
+    await shareName.uncheck();
+    await visiting.getByText('Nome rimosso dalle statistiche.',{exact:true}).waitFor();
+    assert.deepEqual(nameChoices[1],{enabled:false,nameToken:nameChoices[0].nameToken});
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await waitForOpenings(4);
+    assert.equal(visitCalls[3].nameToken,undefined);
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
     await visiting.getByLabel('Escludi le mie visite future').check();
     await visiting.reload({waitUntil:'domcontentloaded'});
     await visiting.getByTestId('live-tab-mappa').waitFor();
     await visiting.waitForTimeout(800);
-    assert.equal(visitCalls.length,2,'Opt-out applies to subsequent visits');
+    assert.equal(visitCalls.length,4,'Opt-out applies to subsequent visits');
     await visitors.close();
 
     // The public link can also be opened from an organizer's existing browser.
