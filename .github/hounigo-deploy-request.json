@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "cfdedf7e9084f7b866bc25ba86b022d8c7fbe06c",
+  "ref": "d509917dd8cd7016d995536bf7234f37b84dec14",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-insights-annullamento-top-pr113",
+  "requestId": "20261209-live-name-choice-pages-pr114",
   "requestedBy": "CASABR",
-  "note": "PR 113; CI 48194147115 verde, Worker 48194903489 online, test accesso owner e schede mobile."
+  "note": "PR 114; CI 48196455574 verde, Worker 48197169008 online. Collaudo consenso, revoca, riapertura e accesso owner."
 }
