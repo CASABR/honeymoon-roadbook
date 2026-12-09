@@ -103,7 +103,7 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(await visiting.getByLabel('Nome da mostrare').inputValue(),'Nome già usato');
     const shareName=visiting.getByLabel('Mostra il mio nome a chi organizza quando apro il LIVE');
     assert.equal(await shareName.isChecked(),false);
-    await shareName.check();
+    await shareName.click();
     await visiting.getByRole('status').filter({hasText:'Scelta salvata.'}).waitFor();
     assert.equal(nameChoices[0].name,'Nome già usato');
     assert.equal(visitCalls.length,2,'Enabling is not a new opening');
@@ -113,7 +113,7 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(visitCalls[2].name,undefined);
     await visiting.getByText('Privacy delle visite',{exact:true}).click();
     assert.equal(await shareName.isChecked(),true);
-    await shareName.uncheck();
+    await shareName.click();
     await visiting.getByText('Nome rimosso dalle statistiche.',{exact:true}).waitFor();
     assert.deepEqual(nameChoices[1],{enabled:false,nameToken:nameChoices[0].nameToken});
     await visiting.reload({waitUntil:'domcontentloaded'});
