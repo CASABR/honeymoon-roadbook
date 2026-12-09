@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "40799fcba5e7fe9ad32aae7df1659a864d85eb83",
+  "ref": "07a8d58dad798c92cfb28aa400d6dc94356528bf",
   "confirm": "CONFERMA",
-  "requestId": "20261209-viaggio-cover-pages-pr116",
+  "requestId": "20261209-viaggio-padding-pages-pr117",
   "requestedBy": "CASABR",
-  "note": "PR 116; CI 48242846328 verde; header compatto, copertina regolabile e collaudo offline."
+  "note": "PR 117; CI 48245290902 verde; gap sotto barra 16 -> 6 px su telefono."
 }
