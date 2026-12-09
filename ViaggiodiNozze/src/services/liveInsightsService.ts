@@ -66,7 +66,7 @@ export function isKnownLiveTeamBrowser(tripId: string): boolean {
   }
 }
 
-export async function recordLiveOpening(tripId: string) {
+export async function recordLiveOpening(tripId: string, includeName = true) {
   const url = endpoint(tripId, 'visit');
   if (!url || liveStatsPrivacyRestricted()) return;
   // Separate from the guest identity used for messages: no name, login or cross-trip link.
@@ -84,7 +84,7 @@ export async function recordLiveOpening(tripId: string) {
     }
   } catch { return; }
   // A separate token is sent only after the guest's explicit choice, never the name itself.
-  const choice=readLiveNameChoice(tripId);
+  const choice=includeName ? readLiveNameChoice(tripId) : null;
   const payload=choice && !choice.removing ? {browser,nameToken:choice.token} : {browser};
   // Fire-and-forget only once per opening; failures never interrupt the LIVE.
   await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
