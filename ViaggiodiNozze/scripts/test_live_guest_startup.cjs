@@ -10,11 +10,6 @@ const variants = [
   '?view=live&tripId=guest-startup-test',
   '?tripId=guest-startup-test#LIVE',
 ];
-const welcomeDialog = page => page.getByRole('dialog',{name:'Segui il nostro viaggio'});
-async function enterLive(page) {
-  await welcomeDialog(page).getByRole('button',{name:'Entra nel LIVE',exact:true}).click();
-  await welcomeDialog(page).waitFor({state:'hidden'});
-}
 const deferred = /\/(?:OrganizerAppEntry|MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
 
 async function isolatedContext(browser, origin, storageState) {
@@ -49,16 +44,10 @@ async function isolatedContext(browser, origin, storageState) {
       page.on('request', request => requests.push(request.url()));
       await page.goto(home + suffix, { waitUntil: 'domcontentloaded' });
       const map = page.getByTestId('live-tab-mappa');
-      await welcomeDialog(page).waitFor();
-      assert.equal(await welcomeDialog(page).getByRole('checkbox').isChecked(),false,'Consent starts off');
-      assert.equal(await welcomeDialog(page).getByLabel('Nome da mostrare').count(),0,'No name needed to enter');
-      assert.match(await welcomeDialog(page).innerText(),/Guarda senza nome/);
-      assert.match(await welcomeDialog(page).getByRole('checkbox').getAttribute('type'),/checkbox/);
-      assert.match(await welcomeDialog(page).getByRole('link',{name:'Come usiamo i dati delle visite'}).getAttribute('href'),/#statistiche-live$/);
-      const bounds=await welcomeDialog(page).boundingBox();
-      assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=page.viewportSize().width&&bounds.y+bounds.height<=page.viewportSize().height,'Welcome fits the iPhone viewport');
-      await enterLive(page);
       await map.waitFor({ timeout: 15000 });
+      assert.equal(await page.getByRole('dialog').count(),0,'A first-time guest never has to dismiss an entry gate');
+      assert.equal(await page.getByRole('checkbox').count(),0,'No initial consent control obstructs the public view');
+      await page.getByText('Privacy delle visite',{exact:true}).waitFor();
       assert.equal(await map.getAttribute('aria-selected'), 'true', 'Map stays the opening tab');
       assert.equal(await page.evaluate(() => window.startupSawLogo), false, 'Guest never sees an intro');
       assert.equal(requests.filter(url => deferred.test(url)).length, 0, 'No organizer entry or private tools on the guest entry path');
@@ -100,9 +89,6 @@ async function isolatedContext(browser, origin, storageState) {
       assert.equal(visitCalls.length,count);
     };
     await visiting.goto(publicLink,{waitUntil:'domcontentloaded'});
-    await welcomeDialog(visiting).waitFor();
-    assert.equal(await welcomeDialog(visiting).getByRole('checkbox').isChecked(),false,'A remembered comment name does not pre-check consent');
-    await enterLive(visiting);
     await visiting.getByTestId('live-tab-mappa').waitFor();
     await waitForOpenings(1);
     assert.match(visitCalls[0].browser,/^[a-f0-9]{32}$/);
@@ -113,7 +99,7 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(visitCalls.length,1,'Tab switching is not a new page opening');
     await visiting.reload({waitUntil:'domcontentloaded'});
     await waitForOpenings(2);
-    assert.equal(await welcomeDialog(visiting).count(),0,'Welcome does not reappear after entering unnamed');
+    assert.equal(await visiting.getByRole('dialog').count(),0,'Returning guests see no gate either');
     assert.equal(visitCalls[0].browser,visitCalls[1].browser,'Reload adds an opening but keeps the same browser');
     assert.equal(visitCalls[0].nameToken,undefined);
     assert.equal(visitCalls[1].nameToken,undefined);
@@ -146,31 +132,6 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(visitCalls.length,4,'Opt-out applies to subsequent visits');
     await visitors.close();
 
-    const shares = await isolatedContext(browser,origin);
-    await shares.route(workerOrigin+'/v1/live-insights/**',captureInsights);
-    const sharing = await shares.newPage();
-    await sharing.goto(publicLink,{waitUntil:'domcontentloaded'});
-    const prompt = welcomeDialog(sharing);
-    await prompt.getByRole('checkbox').check();
-    await prompt.getByRole('button',{name:'Entra nel LIVE',exact:true}).click();
-    await prompt.getByRole('alert').filter({hasText:'Scrivi il nome'}).waitFor();
-    assert.equal(nameChoices.length,2,'Checking without submitting a name cannot enable consent');
-    await prompt.getByLabel('Nome da mostrare').fill('Nome dalle prossime visite');
-    await enterLive(sharing);
-    for(let i=0;i<60&&visitCalls.length<5;i++)await sharing.waitForTimeout(100);
-    assert.equal(nameChoices[2]?.name,'Nome dalle prossime visite');
-    assert.equal(visitCalls.length,5,'Access with opt-in counts once');
-    assert.equal(visitCalls[4].nameToken,undefined,'The welcome opt-in does not identify this opening');
-    assert.equal(await sharing.evaluate(()=>localStorage.getItem('hounigo_guest_author_name')),null,'Analytics consent does not create an interaction identity');
-    await sharing.reload({waitUntil:'domcontentloaded'});
-    for(let i=0;i<60&&visitCalls.length<6;i++)await sharing.waitForTimeout(100);
-    assert.equal(visitCalls.length,6);
-    assert.equal(visitCalls[5].nameToken,nameChoices[2].nameToken);
-    assert.equal(await welcomeDialog(sharing).count(),0);
-    await sharing.getByText('Privacy delle visite',{exact:true}).click();
-    assert.equal(await sharing.getByRole('checkbox',{name:/Mostra il mio nome/}).isChecked(),true);
-    await shares.close();
-
     // The public link can also be opened from an organizer's existing browser.
     for(const role of ['owner','copilota']){
       const team = await isolatedContext(browser,origin);
@@ -190,7 +151,7 @@ async function isolatedContext(browser, origin, storageState) {
       const teamPage=await team.newPage();
       await teamPage.goto(publicLink,{waitUntil:'domcontentloaded'});
       await teamPage.getByTestId('live-tab-mappa').waitFor();
-      assert.equal(await welcomeDialog(teamPage).count(),0,'Known organizers see no guest popup');
+      assert.equal(await teamPage.getByRole('dialog').count(),0,'Known organizers see no guest popup');
       await teamPage.waitForTimeout(900);
       assert.equal(teamCalls,0,`The ${role} does not increment visits when opening the public link from a known browser`);
       await team.close();
@@ -239,7 +200,6 @@ async function isolatedContext(browser, origin, storageState) {
     });
     const interactiveGuest = await interactions.newPage();
     await interactiveGuest.goto(home + '?live=1&tripId=' + trip, {waitUntil:'domcontentloaded'});
-    await enterLive(interactiveGuest);
     await interactiveGuest.getByTestId('live-tab-foto').click();
     await interactiveGuest.getByTestId('live-section-photos').waitFor();
     assert.equal(await interactiveGuest.getByText('Bozza da non mostrare').count(), 0);
