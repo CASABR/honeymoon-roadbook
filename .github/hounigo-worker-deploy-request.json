@@ -2,7 +2,7 @@
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-insights-worker-pr113",
+  "requestId": "20261209-live-name-choice-worker-pr114",
   "requestedBy": "CASABR",
-  "purpose": "PR 113, CI 48194147115: endpoint statistiche giornaliere e accesso solo owner. Inizializzazione D1 additiva."
+  "purpose": "PR 114, CI 48196455574: scelta esplicita e revoca nome, visibilità privata, tabelle additive."
 }
