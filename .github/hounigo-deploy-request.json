@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "22dc3c8ecdcf79fcb7386fb2394f308ed83a9eb5",
+  "ref": "c2dc84281a73a79eeea766e52d14212150cb4e0a",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-ingresso-diretto-pr120",
+  "requestId": "20261209-live-gps-reliable-pr121",
   "requestedBy": "CASABR",
-  "note": "PR 120; CI 48375868844 verde; ingresso diretto sulla mappa, senza popup, privacy facoltativa separata."
+  "note": "PR 121; CI 48381442876 verde; Stop durevole, mappa GPS coerente, segnale recente e programma di riserva."
 }
