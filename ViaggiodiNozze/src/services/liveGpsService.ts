@@ -2,11 +2,9 @@ import {
   Timestamp,
   collection,
   doc,
-  getDoc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
   type Unsubscribe
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -53,6 +51,18 @@ export interface LiveGpsPositionInput {
   accuracy: number;
   city?: string;
   country?: string;
+  capturedAt?: number;
+}
+
+export type LiveGpsLeaseIdentity = Pick<LiveGpsLease, 'holderUid' | 'holderDeviceId' | 'expiresAt' | 'updatedAt'>;
+const MAX_FIX_AGE_MS = 60_000;
+const MAX_FIX_FUTURE_MS = 10_000;
+
+function assertFreshFix(capturedAt: number | undefined, now: number): void {
+  if (typeof capturedAt !== 'number' || !Number.isSafeInteger(capturedAt)
+      || capturedAt < now - MAX_FIX_AGE_MS || capturedAt > now + MAX_FIX_FUTURE_MS) {
+    throw new Error('Il telefono non ha ancora una posizione recente da condividere.');
+  }
 }
 
 const LEASE_HOURS = 18;
@@ -107,7 +117,8 @@ export const liveGpsService = {
   getDeviceId: getOrCreateDeviceId,
 
   subscribeLease(tripId: string, callback: (lease: LiveGpsLease | null) => void, onError?: (error: Error) => void): Unsubscribe {
-    return onSnapshot(leaseRef(tripId), snapshot => {
+    return onSnapshot(leaseRef(tripId), { includeMetadataChanges: true }, snapshot => {
+      if (snapshot.metadata.hasPendingWrites) return;
       if (!snapshot.exists()) return callback(null);
       const data = snapshot.data();
       callback({
@@ -135,8 +146,10 @@ export const liveGpsService = {
     const setupListener = () => {
       if (!active) return;
       try {
-        unsubFirestore = onSnapshot(locationRef(tripId), snapshot => {
+        unsubFirestore = onSnapshot(locationRef(tripId), { includeMetadataChanges: !isPrivileged }, snapshot => {
           if (!active) return;
+          // Public markers must never originate in a stale local cache or a pending local write.
+          if (!isPrivileged && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return;
           if (!snapshot.exists()) return callback(null, false);
           const data = snapshot.data();
           const location: LiveGpsLocation = {
@@ -189,7 +202,7 @@ export const liveGpsService = {
   },
 
   /** Read-only public projection: last authorized fix even after it becomes stale. */
-  async fetchPublicLastLocation(tripId: string): Promise<{ location: LiveGpsLocation | null; stopped: boolean }> {
+  async fetchPublicLastLocation(tripId: string, signal?: AbortSignal): Promise<{ location: LiveGpsLocation | null; stopped: boolean }> {
     if (!tripId || !/^[A-Za-z0-9_-]{1,128}$/.test(tripId)) {
       throw new Error('Viaggio non valido.');
     }
@@ -197,12 +210,19 @@ export const liveGpsService = {
     if (!LIVE_PHOTO_ORIGIN) throw new Error('Servizio posizione non configurato.');
     const res = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/last-location`, {
       method: 'GET',
-      cache: 'no-store'
+      cache: 'no-store',
+      signal,
     });
+    // Only the explicit Worker result revokes a feed; a CDN/routing 404 can be transient.
+    if (res.status === 404) {
+      const unavailable = await res.json().catch(() => null);
+      if (unavailable?.error === 'Feed LIVE non disponibile.') return { location: null, stopped: true };
+    }
     if (!res.ok) throw new Error('Ultima posizione non disponibile.');
     const payload = await res.json();
     if (payload?.stopped === true) return { location: null, stopped: true };
-    if (payload?.available !== true || !payload.location) return { location: null, stopped: false };
+    if (payload?.available === false) return { location: null, stopped: false };
+    if (payload?.available !== true || !payload.location) throw new Error('Risposta posizione non valida.');
     const candidate = payload.location;
     const captured = new Date(candidate.updatedAt);
     if (!Number.isFinite(candidate.lat) || Math.abs(candidate.lat) > 90
@@ -265,13 +285,18 @@ export const liveGpsService = {
       ? holderDeviceId.trim()
       : `delegated_pending_${holderUid}`.slice(0, 120);
     try {
-      await setDoc(leaseRef(tripId), {
-        holderUid,
-        holderDeviceId: safeDeviceId,
-        status: 'active',
-        updatedAt: serverTimestamp(),
-        expiresAt: Timestamp.fromMillis(Date.now() + LEASE_HOURS * 60 * 60 * 1000)
-      });
+      await runTransaction(db, async tx => {
+        const ref = leaseRef(tripId);
+        await tx.get(ref);
+        if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione GPS cambiata.');
+        tx.set(ref, {
+          holderUid,
+          holderDeviceId: safeDeviceId,
+          status: 'active',
+          updatedAt: serverTimestamp(),
+          expiresAt: Timestamp.fromMillis(Date.now() + LEASE_HOURS * 60 * 60 * 1000)
+        });
+      }, { maxAttempts: 2 });
     } catch (error) {
       throw friendlyError(error);
     }
@@ -281,13 +306,16 @@ export const liveGpsService = {
     const user = auth.currentUser;
     if (!user || user.uid !== holderUid) throw new Error('Solo la guida designata può attivare questa delega GPS.');
     try {
-      await updateDoc(leaseRef(tripId), {
-        holderUid,
-        holderDeviceId,
-        status: 'active',
-        updatedAt: serverTimestamp(),
-        expiresAt: Timestamp.fromMillis(expiresAt.getTime())
-      });
+      await runTransaction(db, async tx => {
+        const ref = leaseRef(tripId);
+        const lease = (await tx.get(ref)).data();
+        if (auth.currentUser?.uid !== user.uid || lease?.holderUid !== holderUid
+            || asDate(lease?.expiresAt).getTime() !== expiresAt.getTime()) {
+          throw new Error('La guida è cambiata da un altro dispositivo. Stato aggiornato.');
+        }
+        tx.update(ref, { holderUid, holderDeviceId, status: 'active',
+          updatedAt: serverTimestamp(), expiresAt: Timestamp.fromMillis(expiresAt.getTime()) });
+      }, { maxAttempts: 2 });
     } catch (error) {
       throw friendlyError(error);
     }
@@ -298,37 +326,74 @@ export const liveGpsService = {
     if (!user) throw new Error('Accedi prima di condividere la posizione.');
     try {
       const now = Date.now();
+      assertFreshFix(position.capturedAt, now);
       const lastPublishTimestamp = lastPublishTimestampByTrip.get(tripId) || 0;
       if (!options.force && now - lastPublishTimestamp < MIN_PUBLISH_INTERVAL_MS) {
         return false;
       }
       const deviceId = getOrCreateDeviceId();
-      await setDoc(locationRef(tripId), {
-        lat: position.lat,
-        lng: position.lng,
-        accuracy: Math.max(0, position.accuracy || 0),
-        city: (position.city || '').slice(0, 120),
-        country: (position.country || '').slice(0, 120),
-        updatedAt: serverTimestamp(),
-        publisherDeviceId: deviceId,
-        status: 'active'
-      });
-      lastPublishTimestampByTrip.set(tripId, now);
+      // Unlike setDoc, a transaction does not queue this old fix offline.
+      // Keep the existing wire schema until updated GPS Rules are deployed separately.
+      await runTransaction(db, async tx => {
+        const lease = (await tx.get(leaseRef(tripId))).data();
+        assertFreshFix(position.capturedAt, Date.now());
+        if (auth.currentUser?.uid !== user.uid || lease?.status !== 'active'
+            || lease.holderUid !== user.uid || lease.holderDeviceId !== deviceId
+            || asDate(lease.expiresAt).getTime() <= Date.now()) {
+          throw new Error('La guida GPS non è più attiva su questo dispositivo.');
+        }
+        tx.set(locationRef(tripId), {
+          lat: position.lat,
+          lng: position.lng,
+          accuracy: Math.max(0, position.accuracy || 0),
+          city: (position.city || '').slice(0, 120),
+          country: (position.country || '').slice(0, 120),
+          updatedAt: serverTimestamp(),
+          publisherDeviceId: deviceId,
+          status: 'active'
+        });
+      }, { maxAttempts: 2 });
+      lastPublishTimestampByTrip.set(tripId, Date.now());
       return true;
     } catch (error) {
       throw friendlyError(error);
     }
   },
 
-  async pauseOrStop(tripId: string, status: 'paused' | 'stopped'): Promise<void> {
+  async pauseOrStop(tripId: string, status: 'paused' | 'stopped', expectedLease?: LiveGpsLeaseIdentity): Promise<'confirmed' | 'superseded'> {
     const user = auth.currentUser;
     if (!user) throw new Error('Accedi prima di modificare la condivisione.');
+    const ref = leaseRef(tripId);
+    const location = locationRef(tripId);
+    const sameHolder = (data: Record<string, unknown>, identity: LiveGpsLeaseIdentity): boolean =>
+      data.holderUid === identity.holderUid && data.holderDeviceId === identity.holderDeviceId
+      && asDate(data.expiresAt).getTime() === identity.expiresAt.getTime();
     try {
-      const locSnapshot = await getDoc(locationRef(tripId));
-      await updateDoc(leaseRef(tripId), { status, updatedAt: serverTimestamp() });
-      if (locSnapshot.exists()) {
-        await updateDoc(locationRef(tripId), { status, updatedAt: serverTimestamp() });
-      }
+      const identity = await runTransaction(db, async tx => {
+        const lease = (await tx.get(ref)).data();
+        if (!lease || auth.currentUser?.uid !== user.uid
+            || (expectedLease && !sameHolder(lease, expectedLease))
+            || asDate(lease.expiresAt).getTime() <= Date.now()) return null;
+        const confirmed = lease.status === 'stopped' || lease.status === status;
+        if (!confirmed && expectedLease && asDate(lease.updatedAt).getTime() !== expectedLease.updatedAt.getTime()) return null;
+        if (!confirmed) tx.update(ref, { status, updatedAt: serverTimestamp() });
+        return { holderUid: lease.holderUid, holderDeviceId: lease.holderDeviceId,
+          expiresAt: asDate(lease.expiresAt), updatedAt: asDate(lease.updatedAt),
+          status: confirmed ? lease.status as 'paused' | 'stopped' : status };
+      }, { maxAttempts: 2 });
+      if (!identity) return 'superseded';
+      // Public authorization is already revoked. Wake older subscribers by
+      // marking the location too, but never let cleanup undo a new assignment.
+      // Existing Rules require two commits; they read the pre-change lease.
+      void runTransaction(db, async tx => {
+        const lease = (await tx.get(ref)).data();
+        const position = (await tx.get(location)).data();
+        if (auth.currentUser?.uid !== user.uid || !lease || !sameHolder(lease, identity)
+            || lease.status !== identity.status || !position || position.status === identity.status
+            || position.publisherDeviceId !== identity.holderDeviceId) return;
+        tx.update(location, { status: identity.status, updatedAt: serverTimestamp() });
+      }, { maxAttempts: 2 }).catch(() => undefined);
+      return 'confirmed';
     } catch (error) {
       throw friendlyError(error);
     }
