@@ -105,6 +105,17 @@ function getDefaultSelectedDate(startDate?: string, endDate?: string, tripId?: s
   return start;
 }
 
+const HERO_CROP_SETTING = 'hero_bg_crop_v1';
+type HeroCrop = { imageKey: string; position: number };
+
+// Key the framing to the image without storing a second copy of the photo.
+function heroCoverKey(url: string | null): string {
+  if (!url) return '';
+  let hash = 2166136261;
+  for (let i = 0; i < url.length; i++) hash = Math.imul(hash ^ url.charCodeAt(i), 16777619);
+  return `${url.length}:${hash >>> 0}`;
+}
+
 export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const { canEdit } = useDeviceRole();
       const tripConfig = getTripConfig();
@@ -242,6 +253,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
     return null;
   });
+  const [savedHeroCrop, setSavedHeroCrop] = useState<HeroCrop | null>(null);
+  const heroImageKey = useMemo(() => heroCoverKey(heroBgImage), [heroBgImage]);
+  const heroPosition = savedHeroCrop && savedHeroCrop.imageKey === heroImageKey && Number.isFinite(savedHeroCrop.position)
+    ? Math.max(0, Math.min(100, savedHeroCrop.position))
+    : 50;
+  const [heroDraftPosition, setHeroDraftPosition] = useState(50);
+  const [heroPreviewRatio, setHeroPreviewRatio] = useState(4.5);
+  const [heroSaveError, setHeroSaveError] = useState('');
+  const [heroSaving, setHeroSaving] = useState(false);
+  const heroBannerRef = useRef<HTMLDivElement>(null);
   const [isHeroEditOpen, setIsHeroEditOpen] = useState(false);
   const [heroEditTitle, setHeroEditTitle] = useState('');
   const [heroTitleMode, setHeroTitleMode] = useState<'custom' | 'auto'>('custom');
@@ -629,8 +650,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         storageService.getSetting('hero_custom_title'),
         storageService.getSetting('trip_header_image').then(v => v || storageService.getSetting('hero_bg_image')),
         storageService.getSetting('hero_title_mode'),
+        storageService.getSetting<HeroCrop>(HERO_CROP_SETTING).catch(() => null),
       ]);
-      const [{ accommodations: accs, days, transports, tappe }, range, heroTitle, heroBg, heroMode] =
+      const [{ accommodations: accs, days, transports, tappe }, range, heroTitle, heroBg, heroMode, heroCrop] =
         await Promise.race([dataPromise, timeoutPromise]);
       if (!isCurrent()) return;
 
@@ -646,6 +668,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           }
         }
       }
+      setSavedHeroCrop(heroCrop);
       if (heroMode) setHeroTitleMode(heroMode as 'custom' | 'auto');
 
       const nextAccs = accs || [];
@@ -1132,10 +1155,29 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   // --- Hero customization handlers ---
   const handleOpenHeroEdit = () => {
     setHeroEditTitle(dynamicCountries);
+    setHeroDraftPosition(heroPosition);
+    setHeroSaveError('');
+    const banner = heroBannerRef.current?.getBoundingClientRect();
+    if (banner && banner.height > 0) setHeroPreviewRatio(banner.width / banner.height);
     setIsHeroEditOpen(true);
   };
 
-  const handleSaveHeroTitle = () => {
+  const handleSaveHeroTitle = async () => {
+    if (!canEdit || heroSaving || storageService.getCurrentTripId() !== tripId) return;
+    if (heroImageKey && heroDraftPosition !== heroPosition) {
+      setHeroSaving(true);
+      setHeroSaveError('');
+      try {
+        const crop = { imageKey: heroImageKey, position: heroDraftPosition };
+        await storageService.saveSetting(HERO_CROP_SETTING, crop);
+        setSavedHeroCrop(crop);
+      } catch {
+        setHeroSaveError('Non sono riuscito a salvare l’inquadratura. Riprova.');
+        return;
+      } finally {
+        setHeroSaving(false);
+      }
+    }
     const title = heroTitleMode === 'auto'
       ? tripDays.map(d => {
           const dd = daysData.find(x => x.date === d.dateStr);
@@ -1176,6 +1218,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           // Compress as JPEG
           const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
           setHeroBgImage(dataUrl);
+          setHeroDraftPosition(50);
           if (typeof localStorage !== 'undefined') {
             if (isMasterTrip) {
               localStorage.setItem('trip_header_image', dataUrl);
@@ -1195,6 +1238,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   const handleRemoveHeroBg = () => {
     setHeroBgImage(null);
+    setHeroDraftPosition(50);
     if (typeof localStorage !== 'undefined') {
       if (isMasterTrip) {
         localStorage.removeItem('trip_header_image');
@@ -1474,27 +1518,29 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         </div>
       </div>
 
-      <div className="oggi-day-strip-intro space-y-3">
+      <div className="oggi-day-strip-intro space-y-1.5 sm:space-y-2">
         {/* Masthead Editoriale / Taccuino di Bordo Compatto */}
         <div
-          className={`relative overflow-hidden rounded-2xl border transition-all ${
+          ref={heroBannerRef}
+          data-testid="viaggio-cover"
+          className={`relative overflow-hidden rounded-2xl border transition-colors ${
             heroBgImage
               ? 'text-white border-white/10 shadow-md'
               : 'bg-white dark:bg-[#172033] border-slate-200/90 dark:border-slate-800 text-[#172033] dark:text-white shadow-xs'
           }`}
           style={heroBgImage
-            ? { backgroundImage: `url(${heroBgImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+            ? { backgroundImage: `url(${heroBgImage})`, backgroundSize: 'cover', backgroundPosition: `50% ${heroPosition}%` }
             : {}}
         >
           {heroBgImage && (
             <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px]" />
           )}
 
-          <div className="relative z-10 px-3 py-2 sm:px-5 sm:py-3 space-y-1">
-            {/* Riga 1: Kicker Giorno/Data e Countdown/Stato */}
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className={`text-[10px] font-black uppercase tracking-wider truncate ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
+          <div className="relative z-10 px-2.5 py-1 sm:px-4 sm:py-1.5">
+            {/* Date, status and reminders share one row. */}
+            <div className="flex min-h-6 items-center gap-1.5">
+              <div className="flex flex-1 items-center gap-1 min-w-0">
+                <span className={`text-[10px] font-black uppercase tracking-tight truncate sm:tracking-wider ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
                   {currentDayMeta && currentDayMeta.dayNum > 0
                     ? `GIORNO ${currentDayMeta.dayNum} DI ${tripDays.length} • ${formatDateHuman(selectedDate).toUpperCase()}`
                     : `PRE-VIAGGIO • ${formatDateHuman(selectedDate).toUpperCase()}`}
@@ -1536,49 +1582,26 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   return null;
                 })()}
               </div>
+              {deadlineSummary.active > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
+                  className={`inline-flex min-h-7 shrink-0 items-center gap-1 px-1.5 rounded-lg text-[10px] font-extrabold transition-colors cursor-pointer sm:px-2.5 ${
+                    deadlineSummary.reminders > 0
+                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse shadow-xs'
+                      : heroBgImage
+                      ? 'bg-amber-400/25 text-amber-200 border border-amber-400/40'
+                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30'
+                  }`}
+                  title="Visualizza scadenze e promemoria"
+                >
+                  <span>🔔</span>
+                  <span>{deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}</span>
+                </button>
+              )}
             </div>
 
-            {/* Riga 2: Scadenze e Modifica affiancati per compattare l'altezza */}
-            {(deadlineSummary.active > 0 || canEdit) && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {deadlineSummary.active > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold transition-all cursor-pointer ${
-                      deadlineSummary.reminders > 0
-                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse shadow-xs'
-                        : heroBgImage
-                        ? 'bg-amber-400/25 text-amber-200 border border-amber-400/40'
-                        : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30'
-                    }`}
-                    title="Visualizza scadenze e promemoria"
-                  >
-                    <span>🔔</span>
-                    <span>{deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}</span>
-                  </button>
-                )}
-
-                {canEdit && (
-                  <button
-                    type="button"
-                    onClick={handleOpenHeroEdit}
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-                      heroBgImage
-                        ? 'bg-white/20 hover:bg-white/30 text-white'
-                        : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700'
-                    }`}
-                    title="Personalizza copertina o titolo"
-                  >
-                    <span>✏️</span>
-                    <span>Modifica</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Riga 2: Titolo Taccuino & Posizione Chiave */}
-            <div className="flex items-baseline justify-between gap-3 pt-0.5">
+            <div className="flex min-h-10 items-center justify-between gap-1.5 sm:gap-2">
               <div className="min-w-0 flex-1">
                 <h1 className={`text-lg sm:text-xl font-black font-brand-title tracking-tight leading-tight truncate ${
                   heroBgImage ? 'text-white' : 'text-[#172033] dark:text-white'
@@ -1601,9 +1624,22 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <button
                   type="button"
                   onClick={() => selectDateManually(getLocalIsoDate())}
-                  className="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#FFF0ED] text-[#FF6B5F] dark:bg-rose-950/40 dark:text-rose-300 border border-[#FF6B5F]/30 hover:bg-[#FFE2DE] transition-colors cursor-pointer"
+                  className="inline-flex min-h-9 shrink-0 items-center px-2 rounded-full text-[10px] font-extrabold bg-[#FFF0ED] text-[#FF6B5F] dark:bg-rose-950/40 dark:text-rose-300 border border-[#FF6B5F]/30 hover:bg-[#FFE2DE] transition-colors cursor-pointer"
                 >
                   Torna a Oggi ➔
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={handleOpenHeroEdit}
+                  aria-label="Personalizza copertina o titolo"
+                  title="Personalizza copertina o titolo"
+                  className={`inline-grid min-h-11 min-w-11 shrink-0 place-items-center rounded-xl text-sm transition-colors cursor-pointer ${heroBgImage
+                    ? 'bg-white/15 text-white hover:bg-white/30'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
+                >
+                  <span aria-hidden="true">✏️</span>
                 </button>
               )}
             </div>
@@ -1662,7 +1698,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 />
                 <span className="text-sm select-none pointer-events-none">📅</span>
               </label>
-              <span className="text-xs text-slate-400 font-medium">
+              <span className="hidden text-xs text-slate-400 font-medium sm:inline">
                 {currentDayMeta && currentDayMeta.dayNum > 0
                   ? `Giorno ${currentDayMeta.dayNum}`
                   : currentDayMeta
@@ -2028,10 +2064,23 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <label className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider block">Immagine di Sfondo</label>
                 {heroBgImage ? (
                   <div className="space-y-2">
-                    <div className="w-full h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 relative">
-                      <img src={heroBgImage} alt="Sfondo" className="w-full h-full object-cover" />
-                      <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
-                        <span className="text-white text-xs font-bold bg-black/50 px-2 py-1 rounded-full">Immagine attiva</span>
+                    <div className="w-full overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700"
+                      style={{ aspectRatio: heroPreviewRatio }}>
+                      <img src={heroBgImage} alt="Anteprima copertina" className="block h-full w-full object-cover"
+                        style={{ objectPosition: `50% ${heroDraftPosition}%` }} />
+                    </div>
+                    <div className="rounded-xl bg-slate-50 px-3 py-1.5 dark:bg-slate-800">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="viaggio-cover-position" className="text-xs font-bold">Inquadratura</label>
+                        <button type="button" onClick={() => setHeroDraftPosition(50)} disabled={heroSaving}
+                          className="min-h-8 px-1 text-xs font-bold underline">Centra</button>
+                      </div>
+                      <input id="viaggio-cover-position" type="range" min="0" max="100" step="1" value={heroDraftPosition}
+                        disabled={heroSaving} aria-valuetext={heroDraftPosition === 50 ? 'Al centro' : `${heroDraftPosition}% dall’alto`}
+                        onChange={event => setHeroDraftPosition(Number(event.currentTarget.value))}
+                        className="block h-8 w-full accent-[#c54438]" />
+                      <div className="flex justify-between pb-1 text-[11px] text-slate-600 dark:text-slate-300" aria-hidden="true">
+                        <span>In alto</span><span>In basso</span>
                       </div>
                     </div>
                     <div className="flex gap-2">
@@ -2065,12 +2114,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 />
               </div>
 
+              {heroSaveError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{heroSaveError}</p>}
               <button
                 type="button"
-                onClick={handleSaveHeroTitle}
+                onClick={() => void handleSaveHeroTitle()}
+                disabled={heroSaving}
                 className="w-full py-3 rounded-2xl bg-[#FF6B5F] hover:bg-[#e05b50] text-white font-bold text-sm transition active:scale-95 cursor-pointer shadow-md shadow-[#FF6B5F]/20"
               >
-                Salva Modifiche
+                {heroSaving ? 'Salvataggio…' : 'Salva Modifiche'}
               </button>
             </div>
           </div>
