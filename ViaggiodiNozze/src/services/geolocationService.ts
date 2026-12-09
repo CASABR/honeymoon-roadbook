@@ -8,11 +8,20 @@ export interface GeolocationState {
   countryCode: string;
   displayName: string;
   timeZone?: string;
+  /** Epoch milliseconds supplied by the browser for the actual fix, not when it arrived. */
+  capturedAt?: number;
   updatedAt: string; // ISO string o timestamp
   isLiveGps: boolean;
 }
 
 const STORAGE_KEY = 'live_current_location';
+
+/** Missing or invalid browser metadata does not imply a newly captured fix. */
+export function readBrowserGpsCapturedAt(timestamp: unknown): number | undefined {
+  if (typeof timestamp !== 'number' || !Number.isSafeInteger(timestamp)
+      || timestamp <= 0 || timestamp > 8_640_000_000_000_000) return undefined;
+  return timestamp;
+}
 
 /**
  * Mappatura ISO country code (alpha-2) in bandiera emoji
@@ -251,6 +260,7 @@ export async function updateRealLocation(options?: PositionOptions): Promise<Geo
   const lat = pos.coords.latitude;
   const lng = pos.coords.longitude;
   const accuracy = pos.coords.accuracy;
+  const capturedAt = readBrowserGpsCapturedAt(pos.timestamp);
 
   // A slow/unreachable reverse-geocoder must not prevent a valid GPS fix from being shared.
   let geoTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -271,6 +281,7 @@ export async function updateRealLocation(options?: PositionOptions): Promise<Geo
     countryCode: geo.countryCode,
     displayName: geo.displayName,
     timeZone,
+    ...(capturedAt !== undefined ? { capturedAt } : {}),
     updatedAt: new Date().toISOString(),
     isLiveGps: true
   };

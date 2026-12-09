@@ -1,4 +1,5 @@
 import { isTaskTappa } from '../../utils/taskTappa';
+import { usePublicLiveGps } from '../../hooks/usePublicLiveGps';
 import { useLiveMapInitialCenter } from '../../hooks/useLiveMapInitialCenter';
 import { useLivePublicPlannedLocation } from '../../hooks/useLivePublicPlannedLocation';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
@@ -102,6 +103,7 @@ import { auth, db } from '../../firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import LiveEditorialExperience, { type LiveGalleryPhotoItem, type LivePhotoComment } from './LiveEditorialExperience';
 import { describeLiveGpsStartError, liveGpsService, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation, type TripMemberInfo } from '../../services/liveGpsService';
+import { clearLiveGpsStopIntent, hasLiveGpsStopBarrier, hasPendingLiveGpsStopIntent, queueLiveGpsStopIntent, readLiveGpsStopIntent, retryLiveGpsStopIntent, subscribeLiveGpsStopIntent } from '../../services/liveGpsStopIntent';
 import {
   clearSingleGpsWatcher,
   markSharingOptedIn,
@@ -290,11 +292,27 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   // Posizione GPS Reale rilevata da dispositivo (persistita in localStorage)
   const [liveGpsState, setLiveGpsState] = useState<GeolocationState | null>(() => getSavedLiveLocation());
   const [isDetectingGps, setIsDetectingGps] = useState(false);
+  const [gpsStage, setGpsStage] = useState<'acquiring' | 'publishing' | null>(null);
+  const [gpsStopRevision, setGpsStopRevision] = useState(0);
+  useEffect(() => subscribeLiveGpsStopIntent(() => setGpsStopRevision(n => n + 1)), []);
+  const gpsStopIntent = useMemo(() => !isStandaloneExternal && activeTripId && currentUid
+    ? readLiveGpsStopIntent(activeTripId, currentUid) : null, [activeTripId, currentUid, isStandaloneExternal, gpsStopRevision]);
+  const gpsStopPending = gpsStopIntent?.phase === 'pending' || gpsStopIntent?.phase === 'failed';
+  const gpsStopNotice = gpsStopIntent?.phase === 'confirmed'
+    ? gpsStopIntent.status === 'paused' ? 'Pausa confermata dal server.' : 'Stop confermato dal server per questa condivisione.'
+    : gpsStopIntent?.phase === 'superseded'
+      ? 'La guida è cambiata o è scaduta. Non ho fermato una nuova condivisione.'
+      : gpsStopIntent?.phase === 'failed'
+        ? 'Fermato su questo telefono. Il LIVE non ha ancora confermato lo stop.'
+        : gpsStopIntent?.phase === 'pending'
+          ? 'Fermato su questo telefono. In attesa di conferma sul LIVE.'
+          : null;
+  const gpsActionGeneration = useRef(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
   const [fallbackRemoteGpsLease, setFallbackRemoteGpsLease] = useState<LiveGpsLease | null>(null);
   const remoteGpsLease = isContinuityManaged ? continuity.remoteGpsLease : fallbackRemoteGpsLease;
-  const [remoteGpsLocation, setRemoteGpsLocation] = useState<LiveGpsLocation | null>(null);
+  const [organizerRemoteLocation, setRemoteGpsLocation] = useState<LiveGpsLocation | null>(null);
   // Conservazione ultima posizione conosciuta autorizzata (persistita localmente)
   const [lastKnownLocation, setLastKnownLocation] = useState<LiveGpsLocation | null>(() => {
     // External guests must revalidate the cached fix against the public STOP state.
@@ -314,6 +332,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     }
     return null;
   });
+  const publicGpsLocation = usePublicLiveGps(activeTripId, isStandaloneExternal);
+  const remoteGpsLocation = isStandaloneExternal ? publicGpsLocation : organizerRemoteLocation;
   const [gpsDevices, setGpsDevices] = useState<LiveGpsDevice[]>([]);
   const [tripMembers, setTripMembers] = useState<TripMemberInfo[]>([]);
   const remoteLocationRef = useRef<LiveGpsLocation | null>(null);
@@ -336,13 +356,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   useEffect(() => {
     remoteLocationRef.current = remoteGpsLocation;
-    if (activeTripId && remoteGpsLocation) {
+    if (!isStandaloneExternal && activeTripId && remoteGpsLocation) {
       setTripLocationContext(activeTripId, {
         city: remoteGpsLocation.city,
         country: remoteGpsLocation.country
       });
     }
-  }, [activeTripId, remoteGpsLocation]);
+  }, [activeTripId, isStandaloneExternal, remoteGpsLocation]);
 
   useEffect(() => {
     if (continuity.liveGpsState) {
@@ -366,7 +386,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   }, [activeTripId, cloudRole, isStandaloneExternal]);
 
   useEffect(() => {
-    if (!activeTripId) return;
+    if (!activeTripId || isStandaloneExternal) return;
     const isPrivileged = cloudRole === 'owner' || cloudRole === 'copilota';
     const unsubscribeLocation = liveGpsService.subscribeLocation(
       activeTripId,
@@ -473,44 +493,6 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     };
   }, [isOnline, canWriteOffline, activeTripId, currentUid, cloudRole]);
 
-  // A guest opening LIVE on a new device must still see the last authorized position.
-  // Revalidate on visibility/online and periodically to revoke the cached marker after STOP.
-  useEffect(() => {
-    if (!isStandaloneExternal || !activeTripId) return;
-    let mounted = true;
-    let requestNumber = 0;
-    const refresh = async () => {
-      const requestId = ++requestNumber;
-      try {
-        const state = await liveGpsService.fetchPublicLastLocation(activeTripId);
-        if (!mounted || requestId !== requestNumber) return;
-        if (state.stopped || !state.location) {
-          setLastKnownLocation(null);
-          if (state.stopped) {
-            setRemoteGpsLocation(null);
-            try { localStorage.removeItem(`hounigo_live_last_known_loc_${activeTripId}`); } catch {}
-          }
-        } else {
-          setLastKnownLocation(state.location);
-        }
-      } catch {
-        // Temporary network failure must not be mistaken for a GPS STOP.
-      }
-    };
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, 120_000);
-    const onVisibility = () => { if (document.visibilityState === 'visible') void refresh(); };
-    const onOnline = () => { void refresh(); };
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('online', onOnline);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('online', onOnline);
-    };
-  }, [activeTripId, isStandaloneExternal]);
-
   const activeTripCfg = getTripConfig();
   const isTripOwner = Boolean(currentUid && activeTripCfg?.ownerUid && currentUid === activeTripCfg.ownerUid);
   const isOwnerOrCopilota = cloudRole === 'owner' || cloudRole === 'copilota' || isTripOwner;
@@ -595,7 +577,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   const handleStartGps = useCallback(async () => {
     if (!activeTripId || !currentUid || (cloudRole !== 'owner' && cloudRole !== 'copilota')) return;
+    if (hasPendingLiveGpsStopIntent(activeTripId, currentUid)) return;
+    const generation = ++gpsActionGeneration.current;
+    const stillStarting = () => generation === gpsActionGeneration.current
+      && !hasPendingLiveGpsStopIntent(activeTripId, currentUid);
     setIsDetectingGps(true);
+    setGpsStage('acquiring');
     setGpsError(null);
     setGpsFeedback(null);
     setContinuityGpsError(null);
@@ -621,8 +608,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       }
 
       const detected = await updateRealLocation({ enableHighAccuracy: true, timeout: 12_000, maximumAge: 10_000 });
+      if (!stillStarting()) return;
       setLiveGpsState(detected);
       setContinuityLiveGpsState(detected);
+      setGpsStage('publishing');
       setTripLocationContext(activeTripId, {
         city: detected.city,
         country: detected.country
@@ -642,18 +631,23 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       } else {
         throw new Error('L’Organizzatore deve prima delegare la Guida GPS a questo profilo Copilota.');
       }
+      if (!stillStarting()) return;
       await liveGpsService.publishLocation(activeTripId, {
         lat: detected.coords.lat,
         lng: detected.coords.lng,
         accuracy: detected.accuracy,
         city: detected.city,
-        country: detected.country
+        country: detected.country,
+        capturedAt: detected.capturedAt,
       }, { force: true });
+      if (!stillStarting()) return;
       syncPublishedGpsTimestamp(Date.now());
+      clearLiveGpsStopIntent(activeTripId, currentUid);
       markSharingOptedIn(activeTripId);
       startGpsWatcher();
       setGpsFeedback('Posizione condivisa e confermata dal server.');
     } catch (error) {
+      if (!stillStarting()) return;
       const candidate = error as { message?: string; name?: string };
       console.warn('[LiveView] Errore avvio GPS:', error);
       const isQuota = candidate.name === 'QuotaExceededError' ||
@@ -664,7 +658,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         setGpsError(describeLiveGpsStartError(error));
       }
     } finally {
-      setIsDetectingGps(false);
+      if (generation === gpsActionGeneration.current) {
+        setIsDetectingGps(false);
+        setGpsStage(null);
+      }
     }
   }, [activeTripId, cloudRole, currentUid, remoteGpsLease, startGpsWatcher]);
 
@@ -673,6 +670,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   // così navigator.geolocation.watchPosition resta unico e non si interrompe cambiando sezione.
   const autoResumeGpsIfEligible = useCallback(async () => {
     if (!activeTripId || !currentUid || isStandaloneExternal) return false;
+    if (hasLiveGpsStopBarrier(activeTripId, currentUid)) return false;
     let isSharingEnabled = false;
     try {
       isSharingEnabled = localStorage.getItem(`hounigo_live_sharing_enabled_${activeTripId}`) === 'true';
@@ -704,10 +702,14 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     }
   }, [autoResumeGpsIfEligible, isStandaloneExternal]);
 
-  const handlePauseOrStopGps = useCallback(async (status: 'paused' | 'stopped') => {
-    if (!activeTripId) return;
-    setIsDetectingGps(true);
+  const handlePauseOrStopGps = useCallback((status: 'paused' | 'stopped') => {
+    if (!activeTripId || !currentUid || !remoteGpsLease || (cloudRole !== 'owner' && cloudRole !== 'copilota')) return;
+    if (cloudRole !== 'owner' && remoteGpsLease.holderUid !== currentUid) return;
+    ++gpsActionGeneration.current;
+    setIsDetectingGps(false);
+    setGpsStage(null);
     setGpsError(null);
+    setGpsFeedback(null);
     setContinuityGpsError(null);
     clearSingleGpsWatcher(activeTripId);
     if (status === 'paused') {
@@ -719,18 +721,14 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       setLastKnownLocation(null);
       setLiveGpsState(null);
     }
-    try {
-      await liveGpsService.pauseOrStop(activeTripId, status);
-      setGpsFeedback(status === 'paused' ? 'Condivisione in pausa.' : 'Condivisione interrotta.');
-    } catch (error) {
-      setGpsError((error as Error)?.message || 'Impossibile aggiornare la condivisione.');
-    } finally {
-      setIsDetectingGps(false);
+    if (!queueLiveGpsStopIntent(activeTripId, currentUid, status, remoteGpsLease)) {
+      setGpsError('Fermato su questo telefono. Non ho potuto salvare la richiesta: tieni l’app aperta per inviarla.');
     }
-  }, [activeTripId]);
+  }, [activeTripId, currentUid, remoteGpsLease, cloudRole]);
 
   const handleTransferGps = useCallback(async (uid: string, deviceId?: string) => {
     if (!activeTripId || cloudRole !== 'owner') return;
+    if (currentUid && hasPendingLiveGpsStopIntent(activeTripId, currentUid)) return;
     setIsDetectingGps(true);
     setGpsError(null);
     setContinuityGpsError(null);
@@ -1632,8 +1630,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       currentDateTime: now,
       tripStartDate: effectiveTripStartDate,
       tripEndDate: effectiveTripEndDate,
-      realGpsCoords: remoteGpsLocation ? { lat: remoteGpsLocation.lat, lng: remoteGpsLocation.lng } : (liveGpsState?.coords || null),
-      gpsAccuracyMeters: remoteGpsLocation?.accuracy || liveGpsState?.accuracy,
+      realGpsCoords: remoteGpsLocation ? { lat: remoteGpsLocation.lat, lng: remoteGpsLocation.lng } : (isStandaloneExternal ? null : liveGpsState?.coords || null),
+      gpsAccuracyMeters: remoteGpsLocation?.accuracy ?? (isStandaloneExternal ? undefined : liveGpsState?.accuracy),
       isExternalGuest: isStandaloneExternal,
       timeZone: plannedTimeZone
     });
@@ -1664,6 +1662,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   const travelClockResolution = useMemo(() => {
     const isStoppedClock = Boolean(
+      gpsStopPending ||
+      remoteGpsLease?.status === 'paused' ||
       remoteGpsLease?.status === 'stopped' ||
       remoteGpsLocation?.status === 'stopped' ||
       lastKnownLocation?.status === 'stopped'
@@ -1691,6 +1691,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     remoteGpsLease?.status,
     remoteGpsLocation,
     lastKnownLocation,
+    gpsStopPending,
     liveFeedTransports.currentCity,
     liveIntelligence?.plannedLocation,
     liveIntelligence?.tripStatus,
@@ -1701,7 +1702,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   // Reuse the last authorized fix when the live GPS signal becomes stale.
   // A deliberate STOP always suppresses coordinates, including cached ones.
-  const isGpsStopped = remoteGpsLease?.status === 'stopped'
+  const isGpsStopped = gpsStopPending || remoteGpsLease?.status === 'paused' || remoteGpsLease?.status === 'stopped'
     || remoteGpsLocation?.status === 'stopped'
     || lastKnownLocation?.status === 'stopped';
   const effectiveRealLocation = !isGpsStopped
@@ -1718,7 +1719,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     return mapPlannedLocation?.coords || null;
   }, [mapPlannedLocation]);
 
-  const { mapCenterMode, setMapCenterMode, effectiveMapCenter } = useLiveMapInitialCenter(realCoords, plannedCoords);
+  const { mapCenterMode, setMapCenterMode, effectiveMapCenter, isUsingPlannedFallback } = useLiveMapInitialCenter(realCoords, plannedCoords);
 
   const effectiveMapZoom = useMemo(() => {
     if (mapCenterMode !== 'both' || !realCoords || !plannedCoords) return mapZoom;
@@ -2254,6 +2255,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       tileGrid={tileGrid}
       gpsError={gpsError}
       gpsFeedback={gpsFeedback}
+      gpsStage={gpsStage}
+      gpsStopPending={gpsStopPending}
+      gpsStopNotice={gpsStopNotice}
+      onRetryGpsStop={gpsStopIntent?.phase === 'failed' && activeTripId && currentUid && isOnline
+        ? () => retryLiveGpsStopIntent(activeTripId, currentUid) : undefined}
       isDetectingGps={isDetectingGps}
       isOnline={typeof navigator !== 'undefined' ? navigator.onLine : true}
       canControlGps={cloudRole === 'owner' || isTripOwner || isGpsHolder}
@@ -2287,6 +2293,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       travelTimeZoneResolution={travelClockResolution}
       nowMs={now.getTime()}
       mapCenterMode={mapCenterMode}
+      isUsingPlannedFallback={isUsingPlannedFallback}
       onChangeMapCenterMode={setMapCenterMode}
       realMarkerOffset={realMarkerOffset}
       plannedMarkerOffset={plannedMarkerOffset}

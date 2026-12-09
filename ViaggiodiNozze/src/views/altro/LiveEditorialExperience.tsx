@@ -93,6 +93,10 @@ export interface LiveEditorialExperienceProps {
   tileGrid: { tiles: { key: string; url: string }[]; pixelOffset: { x: number; y: number } } | null;
   gpsError: string | null;
   gpsFeedback?: string | null;
+  gpsStage?: 'acquiring' | 'publishing' | null;
+  gpsStopPending?: boolean;
+  gpsStopNotice?: string | null;
+  onRetryGpsStop?: () => void;
   isDetectingGps: boolean;
   isOnline?: boolean;
   canControlGps: boolean;
@@ -123,6 +127,7 @@ export interface LiveEditorialExperienceProps {
   travelTimeZoneResolution?: LiveTravelTimeZoneResolution | null;
   nowMs?: number;
   mapCenterMode?: 'both' | 'real' | 'planned';
+  isUsingPlannedFallback?: boolean;
   onChangeMapCenterMode?: (mode: 'both' | 'real' | 'planned') => void;
   realMarkerOffset?: { dx: number; dy: number } | null;
   plannedMarkerOffset?: { dx: number; dy: number } | null;
@@ -181,6 +186,7 @@ export interface LiveEditorialExperienceProps {
 }
 
 const REACTIONS = ['❤️', '😍', '😂', '👋'];
+const GPS_LIVE_BADGE_MS = 90_000;
 
 export function parseSafeDate(date: any): Date | null {
   return parseSafeGpsDate(date);
@@ -243,7 +249,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   );
 
   // Posizione da visualizzare: se interrotta manualmente è null, altrimenti usa la posizione remota o l'ultima nota autorizzata
-  const displayLocation = isStopped ? null : (props.remoteGpsLocation || props.lastKnownLocation || null);
+  const displayLocation = isStopped || props.gpsStopPending || props.remoteGpsLease?.status === 'paused'
+    ? null : (props.remoteGpsLocation || props.lastKnownLocation || null);
 
   const lastDetectedDate = displayLocation?.updatedAt
     ? parseSafeDate(displayLocation.updatedAt)
@@ -262,26 +269,27 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const isLeasePaused = props.remoteGpsLease?.status === 'paused';
   const isLeaseStopped = isStopped;
 
-  // GPS LIVE: lease attiva, segnale recente (< 15 min), stato active
+  // Public display remains conservative even while the server may authorize a historical last fix.
   const isFreshGps = Boolean(
+    isOnline &&
     isLeaseActive &&
     lastDetectedDate &&
-    ageMs < GPS_STALE_THRESHOLD_MS &&
+    ageMs < GPS_LIVE_BADGE_MS &&
     displayLocation?.status === 'active'
   );
 
-  // ULTIMA POSIZIONE CONOSCIUTA: posizione autorizzata presente ma aggiornamenti non recenti (>= 15 min o disconnessione), non interrotta manualmente
+  // A coordinate can remain useful offline, but must not be labelled in diretta.
   const isStaleGps = Boolean(
     !isStopped &&
     lastDetectedDate &&
     displayLocation &&
-    (ageMs >= GPS_STALE_THRESHOLD_MS || !isLeaseActive)
+    !isFreshGps
   );
 
   // Mostra coordinate reali se live o come ultima posizione nota
   const hasRealLocation = Boolean((isFreshGps || isStaleGps) && displayLocation);
   const positionAgeLabel = hasRealLocation && lastDetectedDate
-    ? formatGpsPositionAge(lastDetectedDate, effectiveNowMs)
+    ? formatGpsPositionAge(lastDetectedDate, effectiveNowMs)?.replace(/^Posizione aggiornata/, 'Segnale ricevuto').replace('0 min fa', 'adesso')
     : null;
 
   const effectiveClockResolution = useMemo<LiveTravelTimeZoneResolution>(() => {
@@ -310,18 +318,21 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const hasPlannedLocation = Boolean(plannedLocation?.coords);
   const showRealMarker = hasRealLocation && props.mapCenterMode !== 'planned';
   const showPlannedMarker = hasPlannedMarkerCheck(hasPlannedLocation, props.mapCenterMode);
-  const permissionDenied = Boolean(props.gpsError && /permess|denied|negat|autorizzat/i.test(props.gpsError));
+  const permissionDenied = Boolean(props.gpsError && /permess|denied|negat|autorizzat|attiva la posizione/i.test(props.gpsError));
 
   function hasPlannedMarkerCheck(hasPlanned: boolean, mode?: 'both' | 'real' | 'planned') {
     return hasPlanned && mode !== 'real';
   }
 
   const gpsVisualState = useMemo(() => {
+    if (props.gpsStopPending) {
+      return { label: 'Stop da confermare', tone: 'text-amber-700 dark:text-amber-300', dot: 'bg-amber-500' };
+    }
     if (!isOnline || permissionDenied) {
-      return { label: 'GPS non disponibile', tone: 'text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' };
+      return { label: permissionDenied ? 'Permesso GPS negato' : isStaleGps ? 'Ultima posizione conosciuta' : 'Offline', tone: 'text-rose-700 dark:text-rose-300', dot: 'bg-rose-500' };
     }
     if (props.isDetectingGps) {
-      return { label: 'Rilevamento…', tone: 'text-sky-700 dark:text-sky-300', dot: 'bg-sky-500 motion-safe:animate-pulse' };
+      return { label: props.gpsStage === 'publishing' ? 'Invio posizione…' : 'Rilevamento…', tone: 'text-sky-700 dark:text-sky-300', dot: 'bg-sky-500 motion-safe:animate-pulse' };
     }
     if (isFreshGps) {
       return { label: 'GPS LIVE attivo', tone: 'text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500 animate-pulse' };
@@ -339,7 +350,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       return { label: 'Posizione non condivisa', tone: 'text-slate-600 dark:text-slate-400', dot: 'bg-slate-400' };
     }
     return { label: 'Condivisione non attiva', tone: 'text-slate-600 dark:text-slate-400', dot: 'bg-slate-400' };
-  }, [isOnline, permissionDenied, props.isDetectingGps, isFreshGps, isStaleGps, isLeasePaused, isStopped, isLeaseStopped, props.isExternal]);
+  }, [isOnline, permissionDenied, props.isDetectingGps, props.gpsStopPending, props.gpsStage, isFreshGps, isStaleGps, isLeasePaused, isStopped, isLeaseStopped, props.isExternal]);
 
   const currentGuideName = useMemo(() => {
     const holderUid = props.remoteGpsLease?.holderUid;
@@ -1559,7 +1570,20 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Posizione</p>
                   <h2 id="live-position-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Dove siamo</h2>
                 </div>
+                {!props.isExternal && !props.gpsStopPending && (isLeaseActive || isLeasePaused)
+                  && (props.isOwner || props.isGpsHolder || props.isDesignatedGuide) && props.onStopGps && (
+                  <button type="button" onClick={props.onStopGps} className="min-h-11 rounded-full border border-rose-300 px-3 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300">
+                    Ferma GPS
+                  </button>
+                )}
               </div>
+              {!props.isExternal && props.gpsStopNotice && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-1 text-xs dark:border-slate-700" data-testid="live-gps-stop-status">
+                  <p role="status">{props.gpsStopNotice}</p>
+                  {props.onRetryGpsStop && <button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={props.onRetryGpsStop}>Riprova</button>}
+                </div>
+              )}
+              {props.isUsingPlannedFallback && <p role="status" className="mb-2 text-xs text-slate-600 dark:text-slate-300">GPS non disponibile. Mostriamo la posizione da programma.</p>}
 
                     <div className="relative mb-2 grid grid-cols-3 gap-1 rounded-full bg-[#172033]/90 p-1 text-[10px] font-bold text-white backdrop-blur" role="group" aria-label="Centra mappa">
                       {(['both', 'real', 'planned'] as const).map(mode => (
@@ -1576,11 +1600,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       ))}
                     </div>
 
-              {!props.isExternal && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
+              {!props.isExternal && !props.gpsStopPending && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
                 <div data-testid="live-gps-recovery" className="mb-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
                   <p className="text-xs font-bold text-[#172033] dark:text-white">{isLeasePaused ? 'Condivisione in pausa.' : isLeaseStopped ? 'Condivisione interrotta.' : isLeaseActive || isStaleGps ? 'Segnale non recente. Il GPS prova a riprendere automaticamente con l’app aperta.' : 'Attiva la condivisione una sola volta per aggiornare automaticamente il LIVE.'}</p>
-                  <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40">
-                    {props.isDetectingGps ? 'Acquisizione GPS…' : isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
+                  <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40">
+                    {props.isDetectingGps ? (props.gpsStage === 'publishing' ? 'Posizione trovata, invio…' : 'Acquisizione GPS…') : isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                   </button>
                   {!isOnline && <p role="status" className="mt-1 text-xs text-slate-500">Connessione assente: riprova quando sei online.</p>}
                   {props.gpsError && <p role="alert" className="mt-1 text-xs font-semibold text-rose-700 dark:text-rose-300">{props.gpsError}</p>}
@@ -1660,6 +1684,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                             ? displayLocation?.city || 'Posizione condivisa'
                             : plannedLocation?.title || 'GPS non condiviso'}
                       </p>
+                      {hasRealLocation && displayLocation && displayLocation.accuracy >= 100 && props.mapCenterMode !== 'planned' && (
+                        <p className="text-[10px] text-white/85">Precisione stimata: {Math.round(displayLocation.accuracy)} m</p>
+                      )}
                       {hasRealLocation && lastDetectedDate && props.mapCenterMode !== 'planned' && (
                         <p data-testid="live-gps-card-age" className="mt-0.5 text-[10px] leading-tight text-white/85">
                           <time data-testid="live-gps-updated-ago">{positionAgeLabel}</time> · {formatLastDetectedTimestamp(lastDetectedDate)?.replace('Aggiornata ', '')}
@@ -2143,33 +2170,32 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </p>
                   {lastDetectedDate && (
                     <p className="mt-0.5 text-[11px] text-slate-500">
-                      {formatGpsPositionAge(lastDetectedDate, effectiveNowMs)} · {formatLastDetectedTimestamp(lastDetectedDate)}
-                      {isStaleGps ? ' · ⚠️ Oltre 15 min' : ''}
+                      {positionAgeLabel} · {formatLastDetectedTimestamp(lastDetectedDate)?.replace('Aggiornata ', '')}
                     </p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {(props.isOwner || props.isDesignatedGuide) && (
-                    <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || !isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">
+                    <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">
                       {isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : permissionDenied || isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                     </button>
                   )}
                   {isLeaseActive && (props.isGpsHolder || props.isDesignatedGuide) && (
                     <>
-                      <button type="button" onClick={props.onPauseGps} disabled={!isOnline} className="min-h-10 rounded-full border border-amber-300 px-3.5 text-xs font-bold text-amber-800 dark:border-amber-800 dark:text-amber-200 cursor-pointer">Pausa</button>
-                      <button type="button" onClick={props.onStopGps} disabled={!isOnline} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Ferma</button>
+                      <button type="button" onClick={props.onPauseGps} disabled={props.gpsStopPending} className="min-h-10 rounded-full border border-amber-300 px-3.5 text-xs font-bold text-amber-800 dark:border-amber-800 dark:text-amber-200 cursor-pointer">Pausa</button>
+                      <button type="button" onClick={props.onStopGps} disabled={props.gpsStopPending} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Ferma</button>
                     </>
                   )}
                   {isLeaseActive && props.isOwner && !props.isGpsHolder && !props.isDesignatedGuide && (
                     <>
-                      <button type="button" onClick={props.onRevokeGps} disabled={!isOnline} className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer">Riprendi guida</button>
-                      <button type="button" onClick={props.onStopGps} disabled={!isOnline} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Ferma</button>
+                      <button type="button" onClick={props.onRevokeGps} disabled={!isOnline || props.gpsStopPending} className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer">Riprendi guida</button>
+                      <button type="button" onClick={props.onStopGps} disabled={props.gpsStopPending} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Ferma</button>
                     </>
                   )}
                   {isLeasePaused && (props.isOwner || props.isDesignatedGuide) && (
                     <>
-                      <button type="button" onClick={props.onResumeGps} disabled={!isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Riprendi GPS</button>
-                      <button type="button" onClick={props.onStopGps} disabled={!isOnline} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Interrompi</button>
+                      <button type="button" onClick={props.onResumeGps} disabled={!isOnline || props.gpsStopPending} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Riprendi GPS</button>
+                      <button type="button" onClick={props.onStopGps} disabled={props.gpsStopPending} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Interrompi</button>
                     </>
                   )}
                 </div>
@@ -2189,7 +2215,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   {props.isOwner && (
                     <div className="space-y-2">
                       {props.remoteGpsLease?.holderUid && props.remoteGpsLease.holderUid !== props.ownerUid && (
-                        <button type="button" disabled={isHandoverLoading || !isOnline} onClick={() => props.onRevokeGps && runHandover(props.onRevokeGps, 'Guida GPS riportata all’Organizzatore.')} className="min-h-10 rounded-full border border-slate-300 px-3.5 text-xs font-bold dark:border-slate-700 cursor-pointer">Riprendi la guida</button>
+                        <button type="button" disabled={isHandoverLoading || props.gpsStopPending || !isOnline} onClick={() => props.onRevokeGps && runHandover(props.onRevokeGps, 'Guida GPS riportata all’Organizzatore.')} className="min-h-10 rounded-full border border-slate-300 px-3.5 text-xs font-bold dark:border-slate-700 cursor-pointer">Riprendi la guida</button>
                       )}
                       {copilots.map(copilot => {
                         const isCurrent = props.remoteGpsLease?.holderUid === copilot.uid;
@@ -2204,7 +2230,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                             {!isCurrent && (
                               <button
                                 type="button"
-                                disabled={isHandoverLoading || !isOnline}
+                                disabled={isHandoverLoading || props.gpsStopPending || !isOnline}
                                 onClick={() => props.onTransferGps && runHandover(() => props.onTransferGps?.(copilot.uid, copilot.deviceId), `Ora ${copilot.name} condivide la posizione.`)}
                                 aria-label={`Delega Guida GPS a ${copilot.name}`}
                                 title="Delega Guida GPS"

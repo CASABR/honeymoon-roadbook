@@ -38,11 +38,13 @@ export function useLiveMapInitialCenter(real: Point | null, planned: Point | nul
     setFixedCenter(point ? { ...point } : null);
   }, [real, planned]);
 
+  const isUsingPlannedFallback = mode === 'real' && !valid(real) && valid(planned);
   return {
-    mapCenterMode: mode,
+    mapCenterMode: (isUsingPlannedFallback ? 'planned' : mode) as Mode,
+    isUsingPlannedFallback,
     setMapCenterMode: selectMode,
-    // A withdrawn/unavailable GPS must retain the existing privacy/no-position fallback.
-    effectiveMapCenter: mode === 'planned'
+    // Show ONLY the planned point if the actual fix is withdrawn or unavailable.
+    effectiveMapCenter: mode === 'planned' || isUsingPlannedFallback
       ? (valid(planned) ? planned : null)
       : mode === 'both'
         ? centerFor(mode, valid(real) ? real : null, valid(planned) ? planned : null)

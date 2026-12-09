@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { auth } from '../firebase';
 import {
   describeLiveGpsStartError,
   liveGpsService,
@@ -6,12 +7,19 @@ import {
 } from './liveGpsService';
 import {
   getSavedLiveLocation,
+  readBrowserGpsCapturedAt,
   updateRealLocation,
   type GeolocationState,
 } from './geolocationService';
 import { persistDeviceSession } from '../utils/deviceSession';
 import type { CloudRole } from '../utils/useAuthIdentity';
 import { canRetryForegroundGps } from '../utils/liveGpsForegroundRetry';
+import {
+  flushLiveGpsStopIntent,
+  hasLiveGpsStopBarrier,
+  readLiveGpsStopIntent,
+  subscribeLiveGpsStopIntent,
+} from './liveGpsStopIntent';
 
 const SHARING_ENABLED_PREFIX = 'hounigo_live_sharing_enabled_';
 const SHARING_PAUSED_PREFIX = 'hounigo_live_sharing_paused_';
@@ -596,6 +604,7 @@ async function publishBrowserPosition(
       accuracy: position.coords.accuracy,
       city: ctx?.city || '',
       country: ctx?.country || '',
+      capturedAt: readBrowserGpsCapturedAt(position.timestamp),
     });
     if (published && continuityState.tripId === tripId) {
       lastPublishAt = now;
@@ -659,6 +668,9 @@ function evaluateCurrentRuntimeDecision(params: {
 }): ContinuityDecision {
   const { tripId, currentUid, cloudRole, isExternalLive, remoteGpsLease, leaseLoaded } = params;
   const flags = readSharingFlags(tripId);
+  if (currentUid && hasLiveGpsStopBarrier(tripId, currentUid)) {
+    return { shouldRun: false, shouldClearWatcher: true, needsLeaseRenewal: false, reason: 'stopped' };
+  }
   return evaluateLiveGpsContinuityDecision({
     tripId,
     currentUid,
@@ -824,6 +836,7 @@ export async function resumeLiveGpsIfEligible(params?: {
           accuracy: detected.accuracy,
           city: detected.city,
           country: detected.country,
+          capturedAt: detected.capturedAt,
         });
         if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
         return true;
@@ -866,6 +879,7 @@ export async function resumeLiveGpsIfEligible(params?: {
           accuracy: detected.accuracy,
           city: detected.city,
           country: detected.country,
+          capturedAt: detected.capturedAt,
         });
         if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
       }
@@ -961,6 +975,29 @@ function acquireCoordinator(
     leaseLoaded: false,
   });
 
+  let stopRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let coordinatorDisposed = false;
+  const retryPendingStop = () => {
+    if (stopRetryTimer !== null) clearTimeout(stopRetryTimer);
+    stopRetryTimer = null;
+    if (coordinatorDisposed) return;
+    const intent = readLiveGpsStopIntent(tripId, currentUid);
+    if (intent?.phase !== 'pending' && intent?.phase !== 'failed') return;
+    clearSingleGpsWatcher(tripId);
+    if (intent.phase !== 'pending' || auth.currentUser?.uid !== currentUid ||
+        typeof document === 'undefined' || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    const delay = Math.max(0, intent.retryAfter - Date.now());
+    if (delay > 0) {
+      stopRetryTimer = setTimeout(retryPendingStop, delay);
+      return;
+    }
+    void flushLiveGpsStopIntent(tripId, currentUid, (status, expectedLease) => {
+      if (auth.currentUser?.uid !== currentUid) return Promise.reject(new Error('Sessione GPS cambiata.'));
+      return liveGpsService.pauseOrStop(tripId, status, expectedLease);
+    });
+  };
+  const unsubscribeStopIntent = subscribeLiveGpsStopIntent(retryPendingStop);
+
   const unsubscribeLease = liveGpsService.subscribeLease(
     tripId,
     (lease) => {
@@ -971,6 +1008,11 @@ function acquireCoordinator(
         remoteGpsLease: lease,
         leaseLoaded: true,
       });
+      if (hasLiveGpsStopBarrier(tripId, currentUid)) {
+        clearSingleGpsWatcher(tripId);
+        retryPendingStop();
+        return;
+      }
       void resumeLiveGpsIfEligible({
         tripId,
         currentUid,
@@ -987,7 +1029,12 @@ function acquireCoordinator(
   let unsupportedRecoveryAttempted = false;
   const handleForegroundOrOnline = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-      void resumeLiveGpsIfEligible();
+      if (hasLiveGpsStopBarrier(tripId, currentUid)) {
+        clearSingleGpsWatcher(tripId);
+        retryPendingStop();
+      } else {
+        void resumeLiveGpsIfEligible();
+      }
     } else {
       unsupportedRecoveryAttempted = false;
     }
@@ -1008,7 +1055,8 @@ function acquireCoordinator(
     const state = continuityState;
     const lease = state.remoteGpsLease;
     const flags = readSharingFlags(tripId);
-    if (state.tripId !== tripId || state.currentUid !== currentUid || !flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped) return;
+    if (state.tripId !== tripId || state.currentUid !== currentUid || !flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped
+        || hasLiveGpsStopBarrier(tripId, currentUid)) return;
     if (lease?.status !== 'active' || lease.holderUid !== currentUid || lease.holderDeviceId !== liveGpsService.getDeviceId()) return;
     if (Date.now() - Math.max(state.lastPublishedAt, lastResumeAttemptAt) < FOREGROUND_RECOVERY_INTERVAL_MS) return;
     // Never repeatedly prompt. Safari can report an unsupported Permissions API
@@ -1022,6 +1070,9 @@ function acquireCoordinator(
   }, 20_000) : null;
 
   const cleanup = () => {
+    coordinatorDisposed = true;
+    if (stopRetryTimer !== null) clearTimeout(stopRetryTimer);
+    unsubscribeStopIntent();
     if (foregroundWatchdog !== null) window.clearInterval(foregroundWatchdog);
     unsubscribeLease();
     if (typeof document !== 'undefined') {
@@ -1043,6 +1094,7 @@ function acquireCoordinator(
     refCount: 1,
     cleanup,
   };
+  retryPendingStop();
 
   return () => {
     if (activeCoordinator && activeCoordinator.key === key) {

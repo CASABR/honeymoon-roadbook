@@ -102,3 +102,9 @@ console.log('✓ [PASS] Simulazione logica: LIVE -> STALE -> STOPPED determinist
 console.log('========================================================================');
 console.log('TUTTI I 5 TEST DI RESTYLING LIVE E GPS AUTOMATICO SUPERATI!');
 console.log('========================================================================');
+
+// Exercise the real transport and continuity helpers, not only the model above.
+for (const name of ['test_live_gps_capture_time.cjs', 'test_live_gps_transaction.cjs',
+  'test_live_gps_stop_intent.cjs', 'test_public_live_gps_service_metadata.cjs']) {
+  require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, name)], { stdio: 'inherit' });
+}
