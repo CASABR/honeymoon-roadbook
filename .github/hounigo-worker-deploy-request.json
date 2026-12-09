@@ -2,7 +2,7 @@
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
-  "requestId": "20261208-live-organizer-messages",
+  "requestId": "20261209-live-insights-worker-pr113",
   "requestedBy": "CASABR",
-  "purpose": "PR 105; exact CI 47998902714 and isolated iPhone/D1 regression suite passed. User authorized fixing LIVE replies and adding named organizer reactions."
+  "purpose": "PR 113, CI 48194147115: endpoint statistiche giornaliere e accesso solo owner. Inizializzazione D1 additiva."
 }
