@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { recordLiveOpening, LIVE_INSIGHTS_OPT_OUT } from '../../services/liveInsightsService';
-import { getVerifiedTripAuth } from '../../utils/useAuthIdentity';
+import { isKnownLiveTeamBrowser, recordLiveOpening, LIVE_INSIGHTS_OPT_OUT } from '../../services/liveInsightsService';
 import LiveView from './LiveView';
 import StartupReady from '../../components/common/StartupReady';
 
@@ -12,8 +11,7 @@ export default function ExternalLiveEntry({ tripId, excludeFromInsights = false 
   useEffect(() => {
     const whenVisible = () => {
       if (excludeFromInsights || document.visibilityState !== 'visible' || !navigator.onLine || lastRecorded.current === tripId) return;
-      const verifiedRole = getVerifiedTripAuth(tripId)?.role;
-      if (verifiedRole === 'owner' || verifiedRole === 'copilota') return;
+      if (isKnownLiveTeamBrowser(tripId)) return;
       lastRecorded.current = tripId;
       void recordLiveOpening(tripId).catch(() => undefined);
     };

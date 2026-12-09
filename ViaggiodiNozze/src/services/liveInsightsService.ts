@@ -10,6 +10,16 @@ function endpoint(tripId: string, action: 'visit' | 'summary') {
   return `${LIVE_PHOTO_ORIGIN}/v1/live-insights/${encodeURIComponent(tripId)}/${action}`;
 }
 
+// This saved role is used to suppress counting only. It never grants access.
+export function isKnownLiveTeamBrowser(tripId: string): boolean {
+  try {
+    const role = JSON.parse(localStorage.getItem('houni_verified_trip_auth') || 'null');
+    return role?.tripId === tripId && (role.role === 'owner' || role.role === 'copilota');
+  } catch {
+    return false;
+  }
+}
+
 export async function recordLiveOpening(tripId: string) {
   const url = endpoint(tripId, 'visit');
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
