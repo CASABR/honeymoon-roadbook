@@ -90,7 +90,7 @@ async function run() {
     const origin='http://127.0.0.1:'+server.address().port;
     const base=origin+prefix;
 
-    const date = '2026-12-06', tomorrow = '2026-12-07', trip = 'synth-oggi-schedule-read';
+    const date = '2026-12-06', tomorrow = '2026-12-07', trip = 'local_oggi-schedule-read';
     const day = value => ({ id: 'day_'+value, date:value, updatedAt:1, createdAt:1, title:'Giornata sintetica' });
     const tappa = (id, value, titolo) => ({ id, titolo, data:value, date:value, dayId:'day_'+value,
       orario:'10:30', timeStatus:'confermato', coordinate:{lat:-41.29,lng:174.78}, updatedAt:1, createdAt:1 });
@@ -125,7 +125,8 @@ async function run() {
         localStorage.setItem('walkthrough_seen','true');
         localStorage.setItem('ios_install_prompt_dismissed_v1','true');
         localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
-        localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'Prova Oggi',startDate:date,endDate:'2026-12-15'}));
+        const cover = 'data:image/svg+xml;base64,'+btoa('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="400" fill="red"/><rect width="600" y="400" height="400" fill="blue"/></svg>');
+        localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'Prova Oggi',startDate:date,endDate:'2026-12-15',headerImageUrl:cover}));
         localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:trip,role:'owner',verifiedAt:Date.now()}));
         const count={};
         const original=IDBObjectStore.prototype.getAll;
@@ -168,6 +169,43 @@ async function run() {
         const card = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'});
         assert.ok(await directions.count() || await card.getByText('Indicazioni',{exact:true}).count(),'Directions stay on the original card');
         const calendar = page.getByRole('region',{name:'Giorni del viaggio'});
+        const cover = page.getByTestId('viaggio-cover');
+        const coverPosition = () => cover.evaluate(el=>getComputedStyle(el).backgroundPosition);
+        const initialImage = await cover.evaluate(el=>el.style.backgroundImage);
+        assert.ok(initialImage.includes('data:image/svg+xml'));
+        const settingsButton = cover.getByRole('button',{name:'Personalizza copertina o titolo'});
+        for (const width of [320,393]) {
+          await page.setViewportSize({width,height:852});
+          assert.ok((await cover.boundingBox()).height <= 82, 'Cover keeps the itinerary close at '+width+'px');
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth),false);
+        }
+        assert.equal(await coverPosition(),'50% 50%','Existing cover defaults to the original centered framing');
+        await settingsButton.click();
+        const header = page.getByRole('dialog',{name:'Personalizza header'});
+        const preview = header.getByRole('img',{name:'Anteprima copertina'});
+        const slider = header.getByRole('slider',{name:'Inquadratura'});
+        await slider.press('Home');
+        assert.equal(await preview.evaluate(el=>getComputedStyle(el).objectPosition),'50% 0%');
+        assert.equal(await coverPosition(),'50% 50%','Draft does not alter the cover before saving');
+        await page.keyboard.press('Escape');
+        await header.waitFor({state:'hidden'});
+        await settingsButton.click();
+        assert.equal(await slider.inputValue(),'50','Closing discards framing changes');
+        await slider.press('End');
+        await header.getByRole('button',{name:'Centra'}).click();
+        assert.equal(await slider.inputValue(),'50','Center button restores the existing default');
+        await slider.press('Home');
+        await header.getByRole('button',{name:'Salva Modifiche'}).click();
+        await header.waitFor({state:'hidden'});
+        assert.equal(await coverPosition(),'50% 0%','Save updates the actual cover');
+        assert.equal(await cover.evaluate(el=>el.style.backgroundImage),initialImage,'Framing never rewrites the uploaded photo');
+        await settingsButton.click();
+        assert.equal(await slider.inputValue(),'0','Reopening starts with the saved framing');
+        await slider.press('End');
+        await header.getByRole('button',{name:'Salva Modifiche'}).click();
+        await header.waitFor({state:'hidden'});
+        assert.equal(await coverPosition(),'50% 100%','Both vertical extremes are reachable');
+
         const stripHeight = await calendar.evaluate(el => el.getBoundingClientRect().height);
         assert.ok(stripHeight <= 105,'Compact day strip on phone: ' + stripHeight);
         assert.equal(await page.getByRole('button',{name:'Vai alla prossima tappa',exact:true}).count(),0,'No separate shortcut row between dates and itinerary');
@@ -203,6 +241,7 @@ async function run() {
         await offline.goto(base);
         assert.equal(await offline.evaluate(()=>navigator.onLine),false);
         await stage(offline,'Prima tappa modificata offline').waitFor();
+        await offline.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="viaggio-cover"]')).backgroundPosition==='50% 100%');
         await offline.getByRole('button',{name:/Vedi giornata/}).click();
         await stage(offline,'Tappa di domani sintetica').waitFor();
         await offline.close();
@@ -215,7 +254,7 @@ async function run() {
       await context.close();
     }
     console.log(JSON.stringify(output));
-    if(!audit) console.log('PASS: lower read count, both days, and saved edit/navigation/restart with the real production service worker offline.');
+    if(!audit) console.log('PASS: compact Viaggio, original cover preserved and framing survives offline restart, both days, and sticky navigation.');
   }finally{
     await browser?.close();
     server.closeAllConnections?.();
