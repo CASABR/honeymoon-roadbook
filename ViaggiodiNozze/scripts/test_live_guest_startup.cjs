@@ -95,6 +95,31 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(visitCalls.length,2,'Opt-out applies to subsequent visits');
     await visitors.close();
 
+    // The public link can also be opened from an organizer's existing browser.
+    for(const role of ['owner','copilota']){
+      const team = await isolatedContext(browser,origin);
+      await team.addInitScript(({role,trip})=>{
+        localStorage.setItem('houni_authenticated','true');
+        localStorage.setItem('houni_trip_id',trip);
+        localStorage.setItem('houni_device_role',role==='owner'?'guida':role);
+        localStorage.setItem('walkthrough_seen','true');
+        localStorage.setItem('roadbook_trip_config',JSON.stringify({id:trip,title:'LIVE test',startDate:'2026-12-01',endDate:'2026-12-31'}));
+        localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:trip,role,uid:`test-${role}`,verifiedAt:Date.now()}));
+      },{role,trip:'insights-synthetic'});
+      let teamCalls=0;
+      await team.route(workerOrigin+'/v1/live-insights/**',route=>{
+        if(route.request().method()==='POST')teamCalls++;
+        return route.abort();
+      });
+      const teamPage=await team.newPage();
+      await teamPage.goto(publicLink,{waitUntil:'domcontentloaded'});
+      await teamPage.getByTestId('live-tab-mappa').waitFor();
+      await teamPage.waitForTimeout(900);
+      assert.equal(teamCalls,0,`The ${role} does not increment visits when opening the public link from a known browser`);
+      await team.close();
+    }
+
+
     const interactions = await isolatedContext(browser, origin);
     const calls = [];
     const trip = 'guest-interactions-test';

@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { recordLiveOpening, LIVE_INSIGHTS_OPT_OUT } from '../../services/liveInsightsService';
+import { getVerifiedTripAuth } from '../../utils/useAuthIdentity';
 import LiveView from './LiveView';
 import StartupReady from '../../components/common/StartupReady';
 
-export default function ExternalLiveEntry({ tripId }: { tripId: string }) {
+export default function ExternalLiveEntry({ tripId, excludeFromInsights = false }: { tripId: string; excludeFromInsights?: boolean }) {
   const [optedOut, setOptedOut] = useState(() => {
     try { return localStorage.getItem(LIVE_INSIGHTS_OPT_OUT) === '1'; } catch { return true; }
   });
   const lastRecorded = useRef<string | null>(null);
   useEffect(() => {
     const whenVisible = () => {
-      if (document.visibilityState !== 'visible' || !navigator.onLine || lastRecorded.current === tripId) return;
+      if (excludeFromInsights || document.visibilityState !== 'visible' || !navigator.onLine || lastRecorded.current === tripId) return;
+      const verifiedRole = getVerifiedTripAuth(tripId)?.role;
+      if (verifiedRole === 'owner' || verifiedRole === 'copilota') return;
       lastRecorded.current = tripId;
       void recordLiveOpening(tripId).catch(() => undefined);
     };
@@ -22,7 +25,7 @@ export default function ExternalLiveEntry({ tripId }: { tripId: string }) {
       document.removeEventListener('visibilitychange',whenVisible);
       window.removeEventListener('online',whenVisible);
     };
-  },[tripId]);
+  },[tripId,excludeFromInsights]);
 
   return (
     <div className="app-safe-shell min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 flex flex-col items-center selection:bg-rose-500 selection:text-white font-sans antialiased live-guest-shell">
