@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "65a800e45b84504b6e27a59947cee4fd5d43cbda",
+  "ref": "22dc3c8ecdcf79fcb7386fb2394f308ed83a9eb5",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-defer-update-pr119",
+  "requestId": "20261209-live-ingresso-diretto-pr120",
   "requestedBy": "CASABR",
-  "note": "PR 119; CI 48374842431 verde; niente reload automatico mentre l'organizzatore usa LIVE."
+  "note": "PR 120; CI 48375868844 verde; ingresso diretto sulla mappa, senza popup, privacy facoltativa separata."
 }
