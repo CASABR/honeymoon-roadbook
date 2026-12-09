@@ -145,7 +145,6 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
       await page.goto(role === 'guest'
         ? origin + '/?live=1&tripId=' + encodeURIComponent(trip)
         : origin + '/' + path.basename(fixtures) + '/');
-      if (role === 'guest') await page.getByRole('button',{name:'Entra nel LIVE',exact:true}).click();
       await page.getByTestId('live-tab-foto').click();
       return {page,ctx};
     }
