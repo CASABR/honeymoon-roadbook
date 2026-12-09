@@ -174,10 +174,32 @@ async function run() {
         const initialImage = await cover.evaluate(el=>el.style.backgroundImage);
         assert.ok(initialImage.includes('data:image/svg+xml'));
         const settingsButton = cover.getByRole('button',{name:'Personalizza copertina o titolo'});
+        await page.evaluate(()=>document.documentElement.style.setProperty('--app-safe-top','59px'));
         for (const width of [320,393]) {
           await page.setViewportSize({width,height:852});
           assert.ok((await cover.boundingBox()).height <= 82, 'Cover keeps the itinerary close at '+width+'px');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth),false);
+          const layout = await cover.evaluate(el=>{
+            const workspace=el.closest('.app-workspace');
+            const toolbar=workspace.previousElementSibling;
+            const day=document.querySelector('#oggi-calendario [aria-current="date"]');
+            const geometry=()=>({
+              gap:Math.round(el.getBoundingClientRect().top-toolbar.getBoundingClientRect().bottom),
+              toolbar:toolbar.getBoundingClientRect().height,
+              day:day.getBoundingClientRect().height,
+            });
+            const compact=geometry();
+            workspace.style.paddingBlockStart='0.75rem';
+            const original=geometry();
+            workspace.style.removeProperty('padding-block-start');
+            return {compact,original};
+          });
+          assert.equal(layout.original.gap-layout.compact.gap,10,'Remove only 10px of workspace padding');
+          assert.ok(layout.compact.gap>=4&&layout.compact.gap<=8,'Keep a small visible gap');
+          assert.equal(layout.compact.toolbar,layout.original.toolbar,'Keep the shared toolbar and simulated Dynamic Island inset unchanged');
+          assert.ok(layout.compact.toolbar>=105,'The simulated top inset is applied');
+          assert.equal(layout.compact.day,layout.original.day,'Do not shrink the day touch target');
+          assert.ok(layout.compact.day>=44);
         }
         assert.equal(await coverPosition(),'50% 50%','Existing cover defaults to the original centered framing');
         await settingsButton.click();
