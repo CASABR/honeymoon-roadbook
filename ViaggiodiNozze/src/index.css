@@ -157,6 +157,12 @@ button, a, input, select {
   padding-right: max(0.75rem, var(--app-safe-right));
 }
 
+/* Viaggio on the phone needs only a small gap below the shared toolbar.
+   The safe area, toolbar and sticky calendar keep their existing dimensions. */
+:is(.app-native-mobile, .app-forced-mobile) > .app-workspace:has(> div > .oggi-view) {
+  padding-block-start: 0.125rem;
+}
+
 .app-mobile-header {
   padding-top: calc(var(--app-safe-top) + 0.625rem);
   padding-left: max(1rem, var(--app-safe-left));
