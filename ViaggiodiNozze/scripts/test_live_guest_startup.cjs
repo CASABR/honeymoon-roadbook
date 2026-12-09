@@ -10,7 +10,7 @@ const variants = [
   '?view=live&tripId=guest-startup-test',
   '?tripId=guest-startup-test#LIVE',
 ];
-const welcomeDialog = page => page.getByRole('dialog',{name:'Benvenuto nel LIVE'});
+const welcomeDialog = page => page.getByRole('dialog',{name:'Segui il nostro viaggio'});
 async function enterLive(page) {
   await welcomeDialog(page).getByRole('button',{name:'Entra nel LIVE',exact:true}).click();
   await welcomeDialog(page).waitFor({state:'hidden'});
@@ -52,7 +52,9 @@ async function isolatedContext(browser, origin, storageState) {
       await welcomeDialog(page).waitFor();
       assert.equal(await welcomeDialog(page).getByRole('checkbox').isChecked(),false,'Consent starts off');
       assert.equal(await welcomeDialog(page).getByLabel('Nome da mostrare').count(),0,'No name needed to enter');
-      assert.match(await welcomeDialog(page).innerText(),/Per commentare, scrivere o lasciare una reazione/);
+      assert.match(await welcomeDialog(page).innerText(),/Guarda senza nome/);
+      assert.match(await welcomeDialog(page).getByRole('checkbox').getAttribute('type'),/checkbox/);
+      assert.match(await welcomeDialog(page).getByRole('link',{name:'Come usiamo i dati delle visite'}).getAttribute('href'),/#statistiche-live$/);
       const bounds=await welcomeDialog(page).boundingBox();
       assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=page.viewportSize().width&&bounds.y+bounds.height<=page.viewportSize().height,'Welcome fits the iPhone viewport');
       await enterLive(page);
@@ -199,7 +201,13 @@ async function isolatedContext(browser, origin, storageState) {
     const calls = [];
     const trip = 'guest-interactions-test';
     const row = { id: 'd1_' + '1'.repeat(32), authorName: 'Ospite fittizio', message: 'Dal registro pubblico', createdAt: Date.now() - 3000 };
-    const messages = [row];
+    const older = Array.from({length: 9}, (_, i) => ({
+      id: 'd1_' + (100 + i).toString(16).padStart(32, '0'), authorName:'Ospite fittizio',
+      message: 'Conversazione precedente ' + i, createdAt: row.createdAt - 1000 - i,
+    }));
+    const firstReply = {...older[0], id:'d1_'+ '3'.repeat(32), replyToId:row.id, message:'Prima risposta visibile'};
+    const secondReply = {...older[0], id:'d1_'+ '4'.repeat(32), createdAt:older[0].createdAt + 1, replyToId:row.id, message:'Seconda risposta da espandere'};
+    const messages = [row,firstReply,secondReply,...older];
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
     await interactions.route(workerOrigin + '/**', async route => {
       const url = new URL(route.request().url());
@@ -242,6 +250,15 @@ async function isolatedContext(browser, origin, storageState) {
     await interactiveGuest.locator('#live-guest-message').fill('Messaggio di collaudo');
     await interactiveGuest.getByRole('button',{name:'Invia',exact:true}).click();
     await interactiveGuest.getByText('Messaggio di collaudo',{exact:true}).waitFor();
+    assert.equal(await interactiveGuest.getByTestId('live-message-thread').count(),6);
+    await interactiveGuest.getByText('Prima risposta visibile',{exact:true}).waitFor();
+    assert.equal(await interactiveGuest.getByText('Seconda risposta da espandere',{exact:true}).count(),0);
+    await interactiveGuest.getByRole('button',{name:'Mostra un’altra risposta'}).click();
+    await interactiveGuest.getByText('Seconda risposta da espandere',{exact:true}).waitFor();
+    await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).click();
+    await interactiveGuest.getByText('Conversazione precedente 8',{exact:true}).waitFor();
+    assert.equal(await interactiveGuest.getByTestId('live-message-thread').count(),11);
+    assert.equal(await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).count(),0);
     const publicThread = interactiveGuest.getByTestId('live-message-thread').filter({ hasText: row.message });
     await publicThread.getByRole('button',{name:/^Reazione /}).first().click();
     await publicThread.locator('button[aria-label^="Reazione "][aria-pressed="true"]').waitFor();

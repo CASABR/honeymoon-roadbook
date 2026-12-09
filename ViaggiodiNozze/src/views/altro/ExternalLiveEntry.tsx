@@ -108,29 +108,29 @@ function GuestLive({ tripId, excludeFromInsights }: { tripId: string; excludeFro
         className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-sm overflow-y-auto overscroll-contain rounded-2xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:bg-slate-900 dark:text-slate-50"
       >
         <form onSubmit={submit} className="space-y-3">
-          <h1 id="live-welcome-title" ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">Benvenuto nel LIVE</h1>
+          <h1 id="live-welcome-title" ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">Segui il nostro viaggio</h1>
           <p id="live-welcome-intro" className="text-sm leading-5">
-            Puoi guardare tutto senza inserire il nome. Per commentare, scrivere o lasciare una reazione, ti chiederemo il nome quando lo fai.
+            Guarda senza nome. Te lo chiediamo solo se scrivi o reagisci.
           </p>
           {allowShare && <>
             <label className="flex min-h-11 items-center gap-3 rounded-xl bg-slate-100 px-3 py-2 text-sm dark:bg-slate-800">
               <input type="checkbox" className="size-5 shrink-0" checked={share} disabled={busy}
                 onChange={event => { setShare(event.currentTarget.checked); setError(''); }} />
-              <span>Mostra il mio nome a chi organizza quando apro il LIVE <span className="text-xs">(facoltativo)</span></span>
+              <span>Mostra il mio nome a chi organizza nelle statistiche <span className="text-xs">(facoltativo)</span></span>
             </label>
             {share && <div className="space-y-1">
               <label className="block text-sm" htmlFor="live-welcome-name">Nome da mostrare</label>
               <input id="live-welcome-name" type="text" value={name} onChange={event => setName(event.currentTarget.value)}
                 maxLength={40} disabled={busy} autoComplete="nickname"
                 className="min-h-11 w-full rounded-lg border border-slate-400 bg-transparent px-3 text-base" />
-              <p className="text-xs leading-4">Solo nelle statistiche, dalle prossime visite. Puoi cambiare scelta in «Privacy delle visite».</p>
+              <p className="text-xs leading-4">Dalle prossime visite. Puoi cambiare scelta quando vuoi.</p>
             </div>}
           </>}
           {error && <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">{error}</p>}
           <button type="submit" disabled={busy} className="min-h-11 w-full rounded-xl bg-slate-900 px-4 font-bold text-white disabled:opacity-60 dark:bg-white dark:text-slate-900">
             {busy ? 'Salvataggio…' : 'Entra nel LIVE'}
           </button>
-          <a className="block w-fit text-xs underline" href={import.meta.env.BASE_URL+'privacy.html#statistiche-live'} target="_blank" rel="noopener noreferrer">Privacy delle visite</a>
+          <a className="block w-fit text-xs underline" href={import.meta.env.BASE_URL+'privacy.html#statistiche-live'} target="_blank" rel="noopener noreferrer">Come usiamo i dati delle visite</a>
         </form>
       </dialog>}
     </div>

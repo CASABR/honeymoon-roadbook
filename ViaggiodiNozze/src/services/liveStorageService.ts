@@ -37,7 +37,7 @@ export async function uploadLivePhoto(tripId: string, source: File | Blob | stri
   const uploadUid = auth?.currentUser?.uid;
   if (!uploadUid || auth.currentUser?.isAnonymous) throw new Error('Accedi come Owner o Copilota per pubblicare foto.');
   if (expectedUid && expectedUid !== uploadUid) throw new Error('Questa foto locale appartiene a un’altra sessione.');
-  const compressed = await compressLivePhoto(source);
+  const compressed = await compressLivePhoto(source, 'upload');
   if (auth.currentUser?.uid !== uploadUid) throw new Error('Sessione cambiata. La foto resta sul dispositivo.');
   const result = await mutate(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${tripId}`, 'POST', compressed);
   photoUrl(tripId, result.downloadUrl);

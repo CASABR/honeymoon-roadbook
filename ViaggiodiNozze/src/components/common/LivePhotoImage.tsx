@@ -1,9 +1,25 @@
-import { useEffect, useState, type ImgHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 
-type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onLoad' | 'onError'> & { src: string };
+type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onLoad' | 'onError'> & { src: string; deferUntilVisible?: boolean };
 const RETRY_DELAYS = [1500, 3000, 6000];
 
-function RetryableImage({ src, ...props }: Props) {
+function RetryableImage({ src, deferUntilVisible, ...props }: Props) {
+  const img = useRef<HTMLImageElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  const canRequest = !deferUntilVisible || nearViewport || typeof IntersectionObserver === 'undefined';
+  useEffect(() => {
+    const node = img.current;
+    if (canRequest || !node) return;
+    const panel = node.closest('.live-tab-panel');
+    const root = panel && getComputedStyle(panel).overflowY === 'auto' ? panel : null;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      setNearViewport(true);
+    }, { root, rootMargin: '100px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canRequest]);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -42,7 +58,8 @@ function RetryableImage({ src, ...props }: Props) {
       }
     } catch {}
   }
-  return <img key={revision} {...props} src={source} onError={() => setFailed(true)} onLoad={() => setFailed(false)}
+  return <img key={revision} ref={img} {...props} src={canRequest ? source : undefined}
+    onError={() => { if (canRequest) setFailed(true); }} onLoad={() => setFailed(false)}
     style={failed ? { ...props.style, visibility: 'hidden' } : props.style} />;
 }
 

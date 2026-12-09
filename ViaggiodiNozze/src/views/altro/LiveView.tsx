@@ -265,12 +265,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates, window) => {
       setLiveUpdates(updates);
       setLiveDiaryHead({ key: diaryScope, window });
-    }, hasPrivateGalleryAccess);
+    }, hasPrivateGalleryAccess, isStandaloneExternal);
     return () => {
       unsubHeader();
       unsubUpdates();
     };
-  }, [activeTripId, hasPrivateGalleryAccess]);
+  }, [activeTripId, hasPrivateGalleryAccess, isStandaloneExternal]);
 
   // Messaggio di stato locale/fallback
   const [statusTimestamp, setStatusTimestamp] = useState<number | undefined>(undefined);
@@ -2252,8 +2252,6 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
             : mapSearchUrl
       }
       tileGrid={tileGrid}
-      tileLoadFailed={tileLoadFailed}
-      onTileError={() => setTileLoadFailed(true)}
       gpsError={gpsError}
       gpsFeedback={gpsFeedback}
       isDetectingGps={isDetectingGps}

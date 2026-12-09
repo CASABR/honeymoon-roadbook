@@ -33,6 +33,10 @@ const updates = [
   {id:'photo-b',title:'Allegato B',text:'Foto collegata alla card: card',photoUrl:image('allegato-b'),timestamp:now-1200},
   ...(organizer ? [{id:'existing',title:'Foto dalla tappa',text:'Didascalia foto: Prima didascalia',photoUrl:'https://demo-photo.invalid/wellington.png',timestamp:now-1250,publicSchemaVersion:2},
     {id:'private',title:'Foto dalla tappa',text:'',photoUrl:'https://demo-photo.invalid/private.png',timestamp:now-1300}] : []),
+  ...(!organizer ? [
+    {id:'spacer-1',title:'Ricordo intermedio uno',text:'Un testo di esempio per spingere la foto successiva davvero fuori dallo schermo.',timestamp:now-1400},
+    {id:'spacer-2',title:'Ricordo intermedio due',text:'Un altro testo di esempio tra gli allegati e la foto successiva nella stessa pagina.',timestamp:now-1500},
+  ] : []),
   {id:'single',title:'Foto autonoma',text:'Didascalia foto: Prova autonoma',photoUrl:image('autonoma'),timestamp:now-2000},
 ];
 createRoot(document.getElementById('root')!).render(
@@ -75,6 +79,7 @@ createRoot(document.getElementById('root')!).render(
       return route.fulfill({status:200,contentType:'image/png',body:pixel});
     });
     const page = await context.newPage();
+    await page.setViewportSize({width:320,height:568});
     page.setDefaultTimeout(10000);
     const cdp = await context.newCDPSession(page);
     const browserPriorities = new Map();
@@ -95,8 +100,16 @@ createRoot(document.getElementById('root')!).render(
     assert.equal(await first.getAttribute('loading'),'eager');
     assert.equal(await first.getAttribute('fetchpriority'),'high');
     assert.equal(await diary.locator('img[fetchpriority="high"]').count(),1);
-    assert.equal(await diary.locator('img[src$="/allegato-b.png"]').getAttribute('loading'),'lazy');
-    assert.equal(await diary.locator('img[src$="/autonoma.png"]').getAttribute('fetchpriority'),'low');
+    assert.equal(await diary.locator('[data-update-id="card"] img').nth(1).getAttribute('loading'),'lazy');
+    const remotePhoto = diary.locator('[data-update-id="single"] img');
+    assert.equal(await remotePhoto.getAttribute('fetchpriority'),'low');
+    await page.waitForFunction(()=>document.querySelector('img[src$="/allegato-a.png"]')?.complete);
+    assert.equal(requested[0],'/synthetic-diary-image/allegato-a.png','First photo has the lead on a cold Diary');
+    assert.equal(await remotePhoto.getAttribute('src'), null, 'Offscreen photo has not joined the network queue');
+    assert.equal(requested.includes('/synthetic-diary-image/autonoma.png'),false,'The distant preview remains unfetched until scroll');
+    await remotePhoto.scrollIntoViewIfNeeded();
+    await page.waitForFunction(()=>document.querySelector('img[src$="/autonoma.png"]')?.complete);
+    await diary.getByRole('button',{name:'Apri foto della card'}).first().scrollIntoViewIfNeeded();
     await page.waitForFunction(()=>document.querySelector('img[src$="/allegato-a.png"]')?.complete);
     assert.equal(browserPriorities.get(origin+'/synthetic-diary-image/allegato-a.png'),'High');
     await diary.getByRole('button',{name:'Apri foto della card'}).first().click();
@@ -130,7 +143,7 @@ createRoot(document.getElementById('root')!).render(
 
     await page.getByRole('button',{name:'Inverti ordine cronologico del diario'}).click();
     await diary.locator('img[src$="/autonoma.png"][fetchpriority="high"]').waitFor();
-    assert.equal(await diary.locator('img[src$="/allegato-a.png"]').getAttribute('loading'),'lazy');
+    assert.equal(await diary.locator('[data-update-id="card"] img').first().getAttribute('loading'),'lazy');
     assert.equal(await diary.locator('img[fetchpriority="high"]').count(),1);
     assert.equal(await diary.getByRole('button',{name:'Scegli una foto già nel LIVE'}).count(),0);
     const organizer = await context.newPage();
@@ -154,6 +167,7 @@ createRoot(document.getElementById('root')!).render(
     assert.equal(await selector.count(),1,'Only public photos, including previously captioned photos, are selectable');
     await selector.first().click();
     await organizer.getByRole('button',{name:'Collega al Diario',exact:true}).click();
+    await chosenCard.scrollIntoViewIfNeeded();
     await organizer.locator('img[src="https://demo-photo.invalid/wellington.png"]').waitFor();
     assert.deepEqual(await organizer.evaluate(()=>window.photoLinkRequests),[['card','existing','https://demo-photo.invalid/wellington.png']]);
     assert.equal(await organizer.locator('img[src="https://demo-photo.invalid/private.png"]').count(),0);
