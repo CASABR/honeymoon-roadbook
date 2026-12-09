@@ -759,7 +759,7 @@ export const liveService = {
    * Sottoscrizione agli updates con classificazione sicura dei record legacy,
    * esclusione automatica di cartoline eliminate/non classificate e fallback v2 su regole restrittive.
    */
-  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[], window?: LiveDiaryWindow) => void, includeUnreviewed = false) {
+  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[], window?: LiveDiaryWindow) => void, includeUnreviewed = false, guestRead = false) {
     const base = collection(db, 'live_feeds', tripId, 'updates');
     let unsubCurrent: (() => void) | null = null;
     let disposed = false;
@@ -796,7 +796,9 @@ export const liveService = {
       });
     };
 
-    attach(false);
+    // Guests can only list approved v2 entries. Avoid a rejected query before
+    // opening their first Diary page; keep the organizer's legacy read path.
+    attach(guestRead && !includeUnreviewed);
     return () => {
       disposed = true;
       unsubCurrent?.();

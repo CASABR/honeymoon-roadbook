@@ -26,8 +26,10 @@ const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
   remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
-  lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[],pixelOffset:{x:0,y:0}}} tileLoadFailed={false}
-  onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
+  lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[
+    {key:'tile0',url:'/mock-map-broken.svg'},
+    {key:'tile1',url:'/mock-map-visible.svg'},
+  ],pixelOffset:{x:0,y:0}}} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
   statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
   updates={updates} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
@@ -50,6 +52,9 @@ createRoot(document.getElementById('root')!).render(guest
     for(const [w,h,guest] of [[393,852,true],[375,667,true],[320,568,true],[393,852,false],[375,667,false]]){
       const ctx=await browser.newContext({...devices['iPhone 15'],viewport:{width:w,height:h},serviceWorkers:'block'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+      await ctx.route('**/mock-map-broken.svg',r=>r.abort());
+      let tilesAvailable = !(guest && w===393);
+      await ctx.route('**/mock-map-visible.svg',r=>!tilesAvailable?r.abort():r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ddd"/></svg>'}));
       await ctx.addInitScript(()=>{
         const vv=new EventTarget();
         vv.height=window.innerHeight;vv.scale=1;vv.offsetTop=0;
@@ -67,6 +72,17 @@ createRoot(document.getElementById('root')!).render(guest
         const shell=document.querySelector('.app-safe-shell');
         return Number.parseInt(shell.style.getPropertyValue('--live-app-nav-height'))===Math.ceil(footer.getBoundingClientRect().height);
       });
+      if(!tilesAvailable) {
+        const retry=p.getByRole('button',{name:'Riprova mappa'});
+        await retry.waitFor();
+        await p.getByTestId('live-map-summary').getByRole('link',{name:/Apri mappa/}).waitFor();
+        tilesAvailable=true;
+        await retry.click();
+      }
+      await p.waitForFunction(()=>document.querySelector('[src="/mock-map-visible.svg"]')?.naturalWidth > 0);
+      assert.equal(await p.getByTestId('live-map-empty-state').count(),0,'One failed tile must not hide the map');
+      assert.equal(await p.getByTestId('live-map-canvas').getByRole('link',{name:/Apri mappa/}).count(),0,'Location summary must not overlay the map');
+      await p.getByTestId('live-map-summary').getByRole('link',{name:/Apri mappa/}).waitFor();
       const fit=await p.evaluate(()=>{
         const box=s=>document.querySelector(s)?.getBoundingClientRect();
         const panel=box('[data-testid="live-tab-panel"]');
@@ -84,7 +100,7 @@ createRoot(document.getElementById('root')!).render(guest
           guestTitle:document.querySelector('.live-guest-brand')&&getComputedStyle(document.querySelector('.live-guest-brand')).display};
       });
       assert.ok(fit.map<=fit.panel+1,JSON.stringify({w,h,guest,fit}));
-      assert.ok(fit.next<=fit.panel+1,JSON.stringify({w,h,guest,fit}));
+      assert.ok(fit.next<=fit.onlyPanel+fit.tabsBottom+1,JSON.stringify({w,h,guest,fit}));
       assert.ok(fit.panel<=(fit.bottom??h)+1,JSON.stringify({w,h,guest,fit}));
       assert.equal(fit.bodyHeight,h);
       assert.ok(fit.scrollWidth<=w);
@@ -170,6 +186,6 @@ createRoot(document.getElementById('root')!).render(guest
     await tablet.getByTestId('live-tab-mappa').waitFor();
     assert.equal(await tablet.getByTestId('live-tab-panel').evaluate(x=>getComputedStyle(x).display),'contents');
     assert.equal(await tablet.getByRole('button',{name:'Dettagli del LIVE'}).isVisible(),false);
-    console.log('PASS iPhone portrait Owner and Guest: map and transport visible above fold, fixed tabs, inner scrolling, safe insets, keyboard and unchanged tablet layout');
+    console.log('PASS iPhone portrait Owner and Guest: map visible, transport reachable, fixed tabs, inner scrolling, safe insets, keyboard and unchanged tablet layout');
   } finally {if(browser)await browser.close();if(server)await server.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

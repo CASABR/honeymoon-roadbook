@@ -19,7 +19,7 @@ import '../src/index.css';
 const noop = ()=>{};
 function Diary() {
   const [updates,setUpdates]=useState([]),[head,setHead]=useState();
-  useEffect(()=>liveService.subscribeToLiveUpdates('qa-diary',(rows,page)=>{setUpdates(rows);setHead(page)}),[]);
+  useEffect(()=>liveService.subscribeToLiveUpdates('qa-diary',(rows,page)=>{setUpdates(rows);setHead(page)},false,true),[]);
   return <LiveEditorialExperience isExternal activeTripId="qa-diary" location={null} realLocation={null}
    mapSearchUrl="" tileGrid={[]} tileLoadFailed={false} onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Ospite"
    statusMessage="" statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus="" onTempStatusChange={noop}
@@ -97,6 +97,9 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(v
       await diary.getByText('Card con anteprime',{exact:true}).filter({visible:true}).first().waitFor();
       assert.equal(await diary.getByTestId('live-diary-entry').count(),5);
       assert.equal(reads.filter(r=>r.kind==='older').length,0,'Head rendered without reading archive');
+      const heads=reads.filter(r=>r.kind==='head');
+      assert.equal(heads.length,1,'Guest avoids an initial query rejected by public rules');
+      assert.deepEqual(heads[0].where,['publicSchemaVersion',2]);
       assert.equal(await diary.getByRole('button',{name:'Apri foto della card'}).count(),3,'Only three previews rendered');
       assert.equal(await diary.getByRole('button',{name:'+2 foto'}).count(),1);
       assert.ok(imagePaths.filter(p=>p.startsWith('/attached')).length<=3,'Only preview images requested');

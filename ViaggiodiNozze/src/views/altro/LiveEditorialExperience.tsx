@@ -58,6 +58,31 @@ export interface LivePhotoComment {
   replyToPreview?: string;
 }
 
+const MESSAGE_THREADS_PER_PAGE = 6;
+
+function LiveMapTiles({ grid }: { grid: NonNullable<LiveEditorialExperienceProps['tileGrid']> }) {
+  const [failedSlots, setFailedSlots] = useState<number[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const allFailed = grid.tiles.length > 0 && failedSlots.length === grid.tiles.length;
+  return <>
+    <div key={attempt} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <div className="absolute left-1/2 top-1/2 grid h-[768px] w-[768px] -translate-x-1/2 -translate-y-1/2 grid-cols-3 grid-rows-3 bg-slate-200 dark:bg-slate-800"
+        style={{ marginLeft: -grid.pixelOffset.x, marginTop: -grid.pixelOffset.y }}>
+        {grid.tiles.map((tile, slot) => <img key={slot + ':' + tile.key} src={tile.url} alt=""
+          className={`h-64 w-64 object-cover ${failedSlots.includes(slot) ? 'invisible' : ''}`}
+          onError={() => setFailedSlots(slots => slots.includes(slot) ? slots : [...slots, slot])} />)}
+      </div>
+    </div>
+    {allFailed && <div className="absolute inset-0 z-20 grid place-content-center justify-items-center gap-1 bg-slate-100/95 px-2 text-center dark:bg-slate-800">
+      <span role="status" className="text-sm font-bold">Mappa non caricata</span>
+      <button type="button" className="min-h-11 rounded-full bg-white px-4 text-sm font-bold text-slate-800" onClick={() => {
+        setFailedSlots([]);
+        setAttempt(n => n + 1);
+      }}>Riprova mappa</button>
+    </div>}
+  </>;
+}
+
 export interface LiveEditorialExperienceProps {
   isExternal: boolean;
   activeTripId?: string | null;
@@ -65,9 +90,7 @@ export interface LiveEditorialExperienceProps {
   location: any;
   realLocation: any;
   mapSearchUrl: string;
-  tileGrid: any;
-  tileLoadFailed: boolean;
-  onTileError: () => void;
+  tileGrid: { tiles: { key: string; url: string }[]; pixelOffset: { x: number; y: number } } | null;
   gpsError: string | null;
   gpsFeedback?: string | null;
   isDetectingGps: boolean;
@@ -508,6 +531,15 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useLivePhoneViewport(phoneFrame);
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
   const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
+  const [messageThreadLimit, setMessageThreadLimit] = useState(MESSAGE_THREADS_PER_PAGE);
+  const [expandedMessageReplies, setExpandedMessageReplies] = useState<Set<string>>(() => new Set());
+  const messageThreads = useMemo(() => groupLiveThreads((props.isExternal
+    ? (props.guestMessages || []).filter(message => !message.hidden)
+    : props.guestMessages) || []), [props.guestMessages, props.isExternal]);
+  useEffect(() => {
+    setMessageThreadLimit(MESSAGE_THREADS_PER_PAGE);
+    setExpandedMessageReplies(new Set());
+  }, [props.activeTripId]);
   const [pendingCommentTarget, setPendingCommentTarget] = useState<{photoId: string; commentId: string} | null>(null);
   const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const seenStorageKey = 'hounigo_live_seen_tabs_v1';
@@ -811,12 +843,21 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const messages = (props.guestMessages || []).filter(m => !m.hidden && !m.deleted);
     const target = pendingMessageTarget === 'latest' ? [...messages].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingMessageTarget;
     if (!target || !messages.some(m => m.id === target)) return;
+    const threadIndex = messageThreads.findIndex(thread => thread.some(row => row.item.id === target));
+    if (threadIndex < 0) return;
+    if (threadIndex >= messageThreadLimit) {
+      setMessageThreadLimit(Math.ceil((threadIndex + 1) / MESSAGE_THREADS_PER_PAGE) * MESSAGE_THREADS_PER_PAGE);
+    }
+    const thread = messageThreads[threadIndex];
+    if (thread.findIndex(row => row.item.id === target) > 1 && !expandedMessageReplies.has(thread[0].item.id)) {
+      setExpandedMessageReplies(previous => new Set(previous).add(thread[0].item.id));
+    }
     const el = document.getElementById(`live-msg-${target}`);
     if (!el) return;
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
     setHighlightedTarget(`msg-${target}`);
     setPendingMessageTarget(null);
-  }, [pendingMessageTarget, activeTab, props.guestMessages]);
+  }, [pendingMessageTarget, activeTab, props.guestMessages, messageThreads, messageThreadLimit, expandedMessageReplies]);
 
   useEffect(() => {
     if (!pendingCommentTarget || pendingDeepLinkPhotoId || !activeLightboxPhotoId) return;
@@ -1148,7 +1189,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const imagePriority = (attachmentId?: string) =>
       diaryPageMedia.first?.entryId === update.id && diaryPageMedia.first.attachmentId === attachmentId
         ? { loading: 'eager', fetchPriority: 'high' } as const
-        : { loading: 'lazy', fetchPriority: 'low' } as const;
+        : { loading: 'lazy', fetchPriority: 'low', deferUntilVisible: true } as const;
     const openArchivePhoto = (photo: LiveUpdate) => {
       const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
       if (index >= 0) setActiveLightboxIndex(index);
@@ -1554,17 +1595,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="font-bold">Posizione programmata non disponibile</p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">In attesa di una posizione indicativa condivisa dall'organizzatore. Il GPS non sostituisce il programma.</p>
                 </div>
-              ) : props.tileGrid && !props.tileLoadFailed && (hasRealLocation || hasPlannedLocation) ? (
-                <div className="live-phone-map relative min-h-[260px] overflow-hidden rounded-3xl border border-slate-200 bg-slate-200 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
-                  <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-                    <div
-                      className="absolute left-1/2 top-1/2 grid h-[768px] w-[768px] -translate-x-1/2 -translate-y-1/2 grid-cols-3 grid-rows-3 opacity-95 dark:opacity-60"
-                      style={{ marginLeft: -(props.tileGrid.pixelOffset?.x || 0), marginTop: -(props.tileGrid.pixelOffset?.y || 0) }}
-                    >
-                      {props.tileGrid.tiles.map((tile: any) => <img key={tile.key} src={tile.url} alt="" onError={props.onTileError} className="h-64 w-64 object-cover" />)}
-                    </div>
-                  </div>
-                  <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(15,23,42,.78),transparent_55%)]" />
+              ) : props.tileGrid && (hasRealLocation || hasPlannedLocation) ? (
+                <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                  <div data-testid="live-map-canvas" className="live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
+                    <LiveMapTiles key={props.tileGrid.tiles.map(tile => tile.key).join('|')} grid={props.tileGrid} />
 
                   {showRealMarker && (
                     <div className={`pointer-events-none absolute left-1/2 top-1/2 z-10 flex flex-col items-center ${shouldSmoothRealMarker ? 'hounigo-live-marker-transition' : ''}`} style={{ transform: props.realMarkerOffset ? `translate(calc(-50% + ${props.realMarkerOffset.dx}px), calc(-50% + ${props.realMarkerOffset.dy}px))` : 'translate(-50%, -50%)' }}>
@@ -1595,7 +1629,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     </div>
                   )}
 
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-2.5 rounded-2xl bg-slate-950/80 p-2.5 sm:p-3 text-white backdrop-blur-md border border-white/15 shadow-xl">
+                                    <span className="pointer-events-none absolute bottom-1 right-2 rounded bg-white/90 px-1 text-[9px] text-slate-800">Mappa © Esri</span>
+                  </div>
+                  <div data-testid="live-map-summary" className="flex items-center justify-between gap-2 rounded-b-2xl bg-slate-900 px-3 py-1.5 text-white">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5">
                         {props.mapCenterMode === 'planned' ? (
@@ -1635,7 +1671,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         href={props.mapSearchUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="min-h-9 shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold text-white transition backdrop-blur-sm border border-white/20 cursor-pointer"
+                        className="min-h-11 shrink-0 flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-bold text-white transition backdrop-blur-sm border border-white/20 cursor-pointer"
                       >
                         <span>Apri mappa</span>
                         <span className="text-[10px]">↗</span>
@@ -1988,11 +2024,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             ))}
 
             {/* Lista messaggi ospiti */}
-            {(props.guestMessages && props.guestMessages.length > 0) ? (
+            {messageThreads.length > 0 ? (
               <div className="space-y-2">
-                {groupLiveThreads(props.guestMessages).map(thread => (
-                  <div key={thread[0].item.id} className="rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
-                  {thread.map(({ item: msg, depth }) => {
+                {messageThreads.slice(0, messageThreadLimit).map(thread => {
+                  const rootId = thread[0].item.id;
+                  const expanded = expandedMessageReplies.has(rootId) || thread.some(row => row.item.id === replyingToGuestMsg?.id);
+                  return <div key={rootId} className="rounded-2xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
+                  {(expanded ? thread : thread.slice(0, 2)).map(({ item: msg, depth }) => {
                     const replyAction = props.onSendGuestMessage && !msg.hidden && !msg.deleted ? (
                       <button type="button" onClick={event => {
                         event.stopPropagation();
@@ -2054,8 +2092,20 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     {replyingToGuestMsg?.id === msg.id && <div className="mt-2">{renderGuestComposer()}</div>}
                   </div>;
                   })}
-                  </div>
-                ))}
+                  {thread.length > 2 && <button type="button" aria-expanded={expanded}
+                    className="min-h-11 px-2 text-xs font-bold text-slate-700 dark:text-slate-200"
+                    onClick={() => setExpandedMessageReplies(previous => {
+                      const next = new Set(previous);
+                      if (next.has(rootId)) next.delete(rootId); else next.add(rootId);
+                      return next;
+                    })}>{expanded ? 'Mostra meno risposte' : thread.length === 3 ? 'Mostra un’altra risposta' : `Mostra altre ${thread.length - 2} risposte`}</button>}
+                  </div>;
+                })}
+                {messageThreads.length > messageThreadLimit && <button type="button"
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  onClick={() => setMessageThreadLimit(limit => limit + MESSAGE_THREADS_PER_PAGE)}>
+                  Carica altri messaggi
+                </button>}
               </div>
             ) : (
               <p className="text-xs text-slate-500">Nessun messaggio dagli ospiti per ora.</p>
