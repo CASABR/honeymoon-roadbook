@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0dcac6be868a766d035c4a1d4767595d1fa40d79",
+  "ref": "cfdedf7e9084f7b866bc25ba86b022d8c7fbe06c",
   "confirm": "CONFERMA",
-  "requestId": "20261208-giorni-fissi-annullamento-visibile-pr112",
+  "requestId": "20261209-live-insights-annullamento-top-pr113",
   "requestedBy": "CASABR",
-  "note": "PR 112; CI 48189084045 verde; verifica mobile striscia date e annullamento. Nessun aggiornamento dati o Worker."
+  "note": "PR 113; CI 48194147115 verde, Worker 48194903489 online, test accesso owner e schede mobile."
 }
