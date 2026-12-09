@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "af045b24dc6e7cacb75c88f17509d4e4a758dcdc",
+  "ref": "40799fcba5e7fe9ad32aae7df1659a864d85eb83",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-welcome-pages-pr115",
+  "requestId": "20261209-viaggio-cover-pages-pr116",
   "requestedBy": "CASABR",
-  "note": "PR 115; CI 48203558483 verde; collaudo primo ingresso, consenso separato e foto con rete instabile."
+  "note": "PR 116; CI 48242846328 verde; header compatto, copertina regolabile e collaudo offline."
 }
