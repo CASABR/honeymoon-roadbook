@@ -904,7 +904,10 @@ export default function App() {
     const activeTripId = tripConfig?.id || externalTripId || '';
     return (
       <Suspense fallback={<StartupStatus label="Apertura LIVE…" />}>
-        <ExternalLiveEntry tripId={activeTripId} />
+        <ExternalLiveEntry tripId={activeTripId} excludeFromInsights={Boolean(
+          isAuthenticated && tripConfig?.id === activeTripId &&
+          (cloudRole === 'owner' || cloudRole === 'copilota' || cloudRole === 'checking')
+        )} />
       </Suspense>
     );
   }

@@ -1,3 +1,4 @@
+import LiveInsightsPanel from '../../components/common/LiveInsightsPanel';
 import LivePhotoImage from '../../components/common/LivePhotoImage';
 import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -80,6 +81,7 @@ export interface LiveEditorialExperienceProps {
   isGpsHolder?: boolean;
   isDesignatedGuide?: boolean;
   isOwner?: boolean;
+  insightScope?: { tripId: string; uid: string };
   isCopilota?: boolean;
   gpsDevices?: LiveGpsDevice[];
   tripMembers?: { uid: string; name: string; role: string }[];
@@ -1452,6 +1454,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           </div>
         </div>}
       </header>
+
+      {!props.isExternal && props.isOwner && props.insightScope && <LiveInsightsPanel
+        key={JSON.stringify(props.insightScope)} tripId={props.insightScope.tripId} uid={props.insightScope.uid}
+      />}
 
       {/* Navigazione principale a 4 tab: Mappa | Foto | Diario | Messaggi */}
       <nav

@@ -498,6 +498,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
   };
 
   const compactEdit = Boolean(initialData?.id);
+  const canManageCancellation = compactEdit && canEdit && canSeePrivateInfo && !isLockedByOther;
   const photoAttachments = attachments.filter((attachment) => attachment.type === 'image' && attachment.purpose === 'photo');
 
   const documentAttachments = compactEdit
@@ -567,9 +568,18 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
   return (
     <form onSubmit={handleSubmit} className={'card-back-compact space-y-2.5 '+(compactEdit ? 'activity-editor' : 'pb-4')} data-testid="activity-back-layout">
-      {cancellation && <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">
-        Annullata{canSeePrivateInfo ? ' · ' + refundStatusLabel(cancellation) : ''}
-      </p>}
+      {(cancellation || canManageCancellation) && <div className="flex flex-wrap items-center gap-x-3 gap-y-0">
+        {cancellation && <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">
+          Annullata{canSeePrivateInfo ? ' · ' + refundStatusLabel(cancellation) : ''}
+        </p>}
+        {canManageCancellation && <button
+          type="button"
+          className="ms-auto min-h-11 rounded-lg px-2 text-sm font-semibold text-slate-700 underline decoration-slate-400 underline-offset-2 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 dark:text-slate-200 dark:hover:text-white"
+          disabled={isGeocoding || isLiveSaving || isUploadingAttachment}
+          aria-haspopup="dialog"
+          onClick={() => setCancellationEditorOpen(true)}
+        >{cancellation ? 'Annullamento e rimborso' : 'Segna come annullata'}</button>}
+      </div>}
       {isLockedByOther && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl font-bold flex gap-2 items-center animate-fade-in">
           <span className="text-base animate-pulse">⚠️</span>
@@ -1208,7 +1218,6 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       <FormActionButtons
         isEditing={Boolean(initialData)}
         compactEdit={compactEdit}
-        activityCancellationAction={compactEdit && canEdit && canSeePrivateInfo && !isLockedByOther ? { label: cancellation ? 'Annullamento e rimborso' : 'Segna come annullata', onClick: () => setCancellationEditorOpen(true) } : undefined}
         quickActions={initialData && compactEdit ? <ActivityQuickActions key={initialData.id} activity={initialData} canSeeTickets={canSeePrivateInfo} compact onOpenTicketEditor={() => setShowTicketEditor(true)} /> : undefined}
           liveShare={initialData?.id && !cancellation ? { cardType: 'attivita', savedPhotos: attachments, cardId: String(initialData.id), title: initialData.title, date: initialData.date || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingAttachment}
@@ -1219,7 +1228,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         onCancel={onCancel}
         onDelete={onDelete}
       />
-      {cancellationEditorOpen && cancellationActivity && canEdit && canSeePrivateInfo && !isLockedByOther && <ActivityCancellationDialog
+      {cancellationEditorOpen && cancellationActivity && canManageCancellation && <ActivityCancellationDialog
         activity={cancellationActivity}
         onClose={() => setCancellationEditorOpen(false)}
         onSaved={(item) => { setCancellationPatch(item); setCancellationEditorOpen(false); }}
