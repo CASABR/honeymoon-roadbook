@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b2790a7c2c4dbfd06d947c3fcea0a794ec85dfe5",
+  "ref": "65a800e45b84504b6e27a59947cee4fd5d43cbda",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-mappa-messaggi-diario-pr118",
+  "requestId": "20261209-live-defer-update-pr119",
   "requestedBy": "CASABR",
-  "note": "PR 118; CI 48369466017 verde; mappa robusta, messaggi paginati, accesso ospiti breve e Diario più leggero."
+  "note": "PR 119; CI 48374842431 verde; niente reload automatico mentre l'organizzatore usa LIVE."
 }
