@@ -306,11 +306,34 @@ export default function App() {
 
     let refreshing = false;
     let pendingReload = false;
+    let liveExitObserver: MutationObserver | undefined;
+    const liveIsOpen = () => Boolean(document.querySelector('[data-testid="live-tab-panel"]'));
+    const stopWatchingLive = () => {
+      liveExitObserver?.disconnect();
+      liveExitObserver = undefined;
+    };
     let previousController = navigator.serviceWorker.controller;
 
     const trySafeReload = () => {
       if (refreshing) return;
       if (typeof window !== 'undefined' && (window as any).__HOUNIGO_DISABLE_SW_RELOAD__) {
+        return;
+      }
+      // A new release must not interrupt GPS acquisition, photos or navigation in an open LIVE.
+      if (liveIsOpen()) {
+        pendingReload = true;
+        if (!liveExitObserver && typeof MutationObserver !== 'undefined') {
+          liveExitObserver = new MutationObserver(() => {
+            if (liveIsOpen()) return;
+            stopWatchingLive();
+            trySafeReload();
+          });
+          liveExitObserver.observe(document.body, { childList: true, subtree: true });
+        }
+        return;
+      }
+      if (!navigator.onLine || document.visibilityState !== 'visible') {
+        pendingReload = true;
         return;
       }
       // Protezione: non interrompere se l'utente ha una modale o un form attivo aperto
@@ -352,12 +375,17 @@ export default function App() {
       }
     };
     document.addEventListener('focusout', handleCheckPendingReload);
+    document.addEventListener('visibilitychange', handleCheckPendingReload);
+    window.addEventListener('online', handleCheckPendingReload);
 
     return () => {
       disposed = true;
+      stopWatchingLive();
       document.removeEventListener('visibilitychange', handleVisibility);
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       document.removeEventListener('focusout', handleCheckPendingReload);
+      document.removeEventListener('visibilitychange', handleCheckPendingReload);
+      window.removeEventListener('online', handleCheckPendingReload);
     };
   }, []);
 
