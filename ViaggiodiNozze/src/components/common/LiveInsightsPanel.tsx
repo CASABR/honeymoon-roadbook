@@ -43,6 +43,12 @@ export default function LiveInsightsPanel({ tripId, uid }: { tripId:string; uid:
           <div><dt className="text-xs">Browser unici stimati</dt><dd className="text-xl font-bold">{day.visitors.toLocaleString('it-IT')}</dd></div>
           <div><dt className="text-xs">Aperture</dt><dd className="text-xl font-bold">{day.openings.toLocaleString('it-IT')}</dd></div>
         </dl>
+        {!!day.names?.length && <details className="mt-2 border-t border-slate-200 dark:border-slate-700">
+          <summary className="min-h-11 cursor-pointer py-3 text-xs font-bold">Nomi condivisi · {day.names.length}</summary>
+          <ul className="mb-1 flex flex-wrap gap-1.5" aria-label="Nomi condivisi per questo giorno">
+            {day.names.map(name=><li key={name} className="max-w-full break-words rounded-lg bg-slate-100 px-2 py-1 text-xs dark:bg-slate-800">{name}</li>)}
+          </ul>
+        </details>}
         <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{day.openings===0?'Nessuna apertura registrata. Il conteggio non è retroattivo.':'Solo visite alla pagina ospiti, nel fuso del tuo dispositivo.'}</p>
       </>}
     </div>}

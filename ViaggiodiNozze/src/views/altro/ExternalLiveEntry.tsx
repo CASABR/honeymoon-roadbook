@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { isKnownLiveTeamBrowser, recordLiveOpening, LIVE_INSIGHTS_OPT_OUT } from '../../services/liveInsightsService';
+import { useEffect, useRef } from 'react';
+import { isKnownLiveTeamBrowser, recordLiveOpening } from '../../services/liveInsightsService';
 import LiveView from './LiveView';
+import LiveVisitPrivacy from '../../components/common/LiveVisitPrivacy';
 import StartupReady from '../../components/common/StartupReady';
 
 export default function ExternalLiveEntry({ tripId, excludeFromInsights = false }: { tripId: string; excludeFromInsights?: boolean }) {
-  const [optedOut, setOptedOut] = useState(() => {
-    try { return localStorage.getItem(LIVE_INSIGHTS_OPT_OUT) === '1'; } catch { return true; }
-  });
   const lastRecorded = useRef<string | null>(null);
   useEffect(() => {
     const whenVisible = () => {
@@ -42,22 +40,7 @@ export default function ExternalLiveEntry({ tripId, excludeFromInsights = false 
 
       <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-10">
         <LiveView isStandaloneExternal tripId={tripId} />
-        <details className="mt-4 text-xs text-slate-500 dark:text-slate-400">
-          <summary className="min-h-11 cursor-pointer py-3">Privacy delle statistiche LIVE</summary>
-          <p>HouniGo conta le aperture di questa pagina e stima il numero di browser diversi con un codice casuale dedicato al viaggio, usato per 7 giorni. L’organizzatore vede solo totali per giorno. Il codice non è collegato a nomi, account, messaggi o visite ad altri siti. <a className="font-semibold underline" href={import.meta.env.BASE_URL + 'privacy.html#statistiche-live'}>Informativa completa</a>.</p>
-          <label className="mt-1 flex min-h-11 items-center gap-2">
-            <input type="checkbox" checked={optedOut} onChange={(event) => {
-              const next=event.currentTarget.checked;
-              try {
-                if (next) {
-                  localStorage.setItem(LIVE_INSIGHTS_OPT_OUT,'1');
-                  localStorage.removeItem(`hounigo_live_visit_v1:${tripId}`);
-                } else localStorage.removeItem(LIVE_INSIGHTS_OPT_OUT);
-                setOptedOut(next);
-              } catch {}
-            }} /> Escludi le mie visite future
-          </label>
-        </details>
+        <LiveVisitPrivacy key={tripId} tripId={tripId} excluded={excludeFromInsights} />
       </main>
     </div>
   );

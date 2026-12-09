@@ -3,9 +3,55 @@ import { LIVE_PHOTO_ORIGIN } from './liveStorageService';
 
 export const LIVE_INSIGHTS_OPT_OUT = 'hounigo_live_visit_opt_out_v1';
 
-export interface LiveInsightDay { date: string; visitors: number; openings: number; }
+export interface LiveInsightDay { date: string; visitors: number; openings: number; names?: string[]; }
+export interface LiveNameChoice { token: string; name: string; expiresAt: number; removing?: boolean; }
 
-function endpoint(tripId: string, action: 'visit' | 'summary') {
+const validToken = /^[a-f0-9]{32}$/;
+const nameKey = (tripId: string) => `hounigo_live_name_choice_v1:${tripId}`;
+
+export function liveStatsPrivacyRestricted() {
+  const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+  return Boolean(nav.globalPrivacyControl || nav.doNotTrack === '1');
+}
+
+export function readLiveNameChoice(tripId: string): LiveNameChoice | null {
+  try {
+    const choice = JSON.parse(localStorage.getItem(nameKey(tripId)) || 'null');
+    if (!choice || !validToken.test(choice.token) || typeof choice.name !== 'string' ||
+      !Number.isSafeInteger(choice.expiresAt) || (!choice.removing && choice.expiresAt <= Date.now())) return null;
+    return choice;
+  } catch { return null; }
+}
+
+export async function grantLiveNameChoice(tripId: string, name: string) {
+  const url = endpoint(tripId,'name-consent');
+  if (!url || liveStatsPrivacyRestricted() || isKnownLiveTeamBrowser(tripId) ||
+    localStorage.getItem(LIVE_INSIGHTS_OPT_OUT)==='1' || readLiveNameChoice(tripId)) throw new Error('Scelta non disponibile');
+  const token=crypto.randomUUID().replace(/-/g,'');
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({nameToken:token,name,enabled:true}),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if (!res.ok) throw new Error('Scelta non salvata');
+  const {expiresAt}=await res.json();
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new Error('Scelta non salvata');
+  const choice:LiveNameChoice={token,name,expiresAt};
+  localStorage.setItem(nameKey(tripId),JSON.stringify(choice));
+  return choice;
+}
+
+export async function removeLiveNameChoice(tripId: string) {
+  const choice=readLiveNameChoice(tripId);
+  if (!choice) return;
+  const url=endpoint(tripId,'name-consent');
+  localStorage.setItem(nameKey(tripId),JSON.stringify({...choice,removing:true}));
+  if (!url) throw new Error('Rimozione in attesa');
+  const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({nameToken:choice.token,enabled:false}),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if (!res.ok) throw new Error('Rimozione in attesa');
+  const current=readLiveNameChoice(tripId);
+  if (current?.token===choice.token && current.removing) localStorage.removeItem(nameKey(tripId));
+}
+
+function endpoint(tripId: string, action: 'visit' | 'summary' | 'name-consent') {
   if (!LIVE_PHOTO_ORIGIN || !/^[A-Za-z0-9_-]{1,128}$/.test(tripId)) return null;
   return `${LIVE_PHOTO_ORIGIN}/v1/live-insights/${encodeURIComponent(tripId)}/${action}`;
 }
@@ -22,8 +68,7 @@ export function isKnownLiveTeamBrowser(tripId: string): boolean {
 
 export async function recordLiveOpening(tripId: string) {
   const url = endpoint(tripId, 'visit');
-  const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
-  if (!url || nav.globalPrivacyControl || nav.doNotTrack === '1') return;
+  if (!url || liveStatsPrivacyRestricted()) return;
   // Separate from the guest identity used for messages: no name, login or cross-trip link.
   const key = `hounigo_live_visit_v1:${tripId}`;
   let browser: string;
@@ -38,8 +83,11 @@ export async function recordLiveOpening(tripId: string) {
       localStorage.setItem(key,JSON.stringify({browser,expires:now+7*86400000}));
     }
   } catch { return; }
+  // A separate token is sent only after the guest's explicit choice, never the name itself.
+  const choice=readLiveNameChoice(tripId);
+  const payload=choice && !choice.removing ? {browser,nameToken:choice.token} : {browser};
   // Fire-and-forget only once per opening; failures never interrupt the LIVE.
-  await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({browser}),
+  await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
     cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', keepalive:true });
 }
 
@@ -56,6 +104,7 @@ export async function loadLiveInsights(tripId: string, ownerUid: string, signal:
   const {days}=await resp.json();
   if (!Array.isArray(days) || days.length!==7 || days.some(row=>!row ||
     !/^\d{4}-\d{2}-\d{2}$/.test(row.date) ||
-    !Number.isSafeInteger(row.visitors) || row.visitors<0 || !Number.isSafeInteger(row.openings) || row.openings<row.visitors)) throw new Error('Statistiche non disponibili');
+    !Number.isSafeInteger(row.visitors) || row.visitors<0 || !Number.isSafeInteger(row.openings) || row.openings<row.visitors ||
+    (row.names!==undefined && (!Array.isArray(row.names) || row.names.length>100 || row.names.some((name:unknown)=>typeof name!=='string' || name.length>40))))) throw new Error('Statistiche non disponibili');
   return days as LiveInsightDay[];
 }
