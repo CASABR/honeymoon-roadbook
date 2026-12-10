@@ -68,7 +68,7 @@ function LiveMapTiles({ grid }: { grid: NonNullable<LiveEditorialExperienceProps
     <div key={attempt} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <div className="absolute left-1/2 top-1/2 grid h-[768px] w-[768px] -translate-x-1/2 -translate-y-1/2 grid-cols-3 grid-rows-3 bg-slate-200 dark:bg-slate-800"
         style={{ marginLeft: -grid.pixelOffset.x, marginTop: -grid.pixelOffset.y }}>
-        {grid.tiles.map((tile, slot) => <img key={slot + ':' + tile.key} src={tile.url} alt=""
+        {grid.tiles.map((tile, slot) => <img key={slot + ':' + tile.key} src={tile.url} alt="" decoding="async"
           className={`h-64 w-64 object-cover ${failedSlots.includes(slot) ? 'invisible' : ''}`}
           onError={() => setFailedSlots(slots => slots.includes(slot) ? slots : [...slots, slot])} />)}
       </div>
@@ -91,6 +91,8 @@ export interface LiveEditorialExperienceProps {
   realLocation: any;
   mapSearchUrl: string;
   tileGrid: { tiles: { key: string; url: string }[]; pixelOffset: { x: number; y: number } } | null;
+  mapZoom?: number;
+  onChangeMapZoom?: (step: number) => void;
   gpsError: string | null;
   gpsFeedback?: string | null;
   gpsStage?: 'acquiring' | 'publishing' | null;
@@ -1352,7 +1354,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
 
   return (
-    <div ref={phoneFrame} className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
+    <div ref={phoneFrame} data-swipe-navigation="ignore" className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
       {/* A. INTESTAZIONE ESSENZIALE + ORARI ITALIA / LOCALE */}
       <header
         data-testid="live-section-header"
@@ -1623,6 +1625,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                   <div data-testid="live-map-canvas" className="live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
                     <LiveMapTiles key={props.tileGrid.tiles.map(tile => tile.key).join('|')} grid={props.tileGrid} />
+
+                  {props.onChangeMapZoom && props.mapZoom !== undefined && (
+                    <div className="absolute right-2 top-2 z-30 flex flex-col divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-300 bg-white text-slate-900 shadow-sm" role="group" aria-label="Zoom mappa">
+                      <button type="button" aria-label="Ingrandisci mappa" disabled={props.mapZoom >= 16} onClick={() => props.onChangeMapZoom?.(1)} className="h-11 w-11 touch-manipulation text-2xl leading-none disabled:opacity-35">+</button>
+                      <button type="button" aria-label="Riduci mappa" disabled={props.mapZoom <= 2} onClick={() => props.onChangeMapZoom?.(-1)} className="h-11 w-11 touch-manipulation text-2xl leading-none disabled:opacity-35">−</button>
+                    </div>
+                  )}
 
                   {showRealMarker && (
                     <div className={`pointer-events-none absolute left-1/2 top-1/2 z-10 flex flex-col items-center ${shouldSmoothRealMarker ? 'hounigo-live-marker-transition' : ''}`} style={{ transform: props.realMarkerOffset ? `translate(calc(-50% + ${props.realMarkerOffset.dx}px), calc(-50% + ${props.realMarkerOffset.dy}px))` : 'translate(-50%, -50%)' }}>

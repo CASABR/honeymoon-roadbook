@@ -76,11 +76,15 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
   });
 
   useEffect(() => {
+    // The menu status is not shown in a subview; avoid repeatedly scanning IndexedDB during LIVE.
+    if (activeSubView !== null) return;
+    let current = true;
     const refreshSyncSummary = () => {
       const cfg = getTripConfig();
       setCurrentTripConfig(cfg);
       getPreActivationSyncReport(cfg?.id || '0000')
         .then((rep) => {
+          if (!current) return;
           setSyncSummary({
             status: rep.userFriendlyStatus || 'In attesa di attivazione',
             pendingCount: rep.pendingCount,
@@ -98,13 +102,14 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
     window.addEventListener('online', refreshSyncSummary);
     window.addEventListener('offline', refreshSyncSummary);
     return () => {
+      current = false;
       window.removeEventListener('trip_config_changed', refreshSyncSummary);
       window.removeEventListener('roadbook_sync_status_changed', refreshSyncSummary);
       window.removeEventListener('roadbook_cloud_synced', refreshSyncSummary);
       window.removeEventListener('online', refreshSyncSummary);
       window.removeEventListener('offline', refreshSyncSummary);
     };
-  }, []);
+  }, [activeSubView]);
 
   useEffect(() => {
     const handleOpenDiagnostic = () => setShowDiagnosticModal(true);

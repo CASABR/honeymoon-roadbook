@@ -804,11 +804,7 @@ export async function resumeLiveGpsIfEligible(params?: {
           sessionPromptAttemptedTrips.add(tripId);
         }
         lastResumeAttemptAt = Date.now();
-        const detected = await updateRealLocation({
-          enableHighAccuracy: true,
-          timeout: 10_000,
-          maximumAge: 15_000,
-        });
+        const detected = await updateRealLocation();
         const postGeoSnap = continuityState;
         const postDecision = evaluateCurrentRuntimeDecision({
           tripId,
@@ -850,11 +846,7 @@ export async function resumeLiveGpsIfEligible(params?: {
       const elapsedSincePublish = Date.now() - lastPublishAt;
       if (elapsedSincePublish >= MIN_RESUME_LOCATION_INTERVAL_MS) {
         lastResumeAttemptAt = Date.now();
-        const detected = await updateRealLocation({
-          enableHighAccuracy: true,
-          timeout: 10_000,
-          maximumAge: 15_000,
-        });
+        const detected = await updateRealLocation();
         const postGeoSnap = continuityState;
         const postDecision = evaluateCurrentRuntimeDecision({
           tripId,

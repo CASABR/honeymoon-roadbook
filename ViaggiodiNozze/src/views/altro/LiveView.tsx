@@ -346,7 +346,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   const [weatherLoading, setWeatherLoading] = useState(false);
 
   // Stato interattivo della mappa (pan, drag, zoom)
-  const [mapZoom, setMapZoom] = useState(12);
+  const [mapZoom, setMapZoom] = useState(12); // Legacy map only.
+  const [manualMapZoom, setManualMapZoom] = useState<number | null>(null);
   const [mapPan, setMapPan] = useState({ x: 0, y: 0 });
   const [isDraggingMap, setIsDraggingMap] = useState(false);
   const [tileLoadFailed, setTileLoadFailed] = useState(false);
@@ -548,11 +549,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     try {
       if (!isSilent) setIsDetectingGps(true);
       setGpsError(null);
-      const res = await updateRealLocation({
-        enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 30000
-      });
+      const res = await updateRealLocation();
       setLiveGpsState(res);
     } catch (err: unknown) {
       console.warn('[LiveView] Errore acquisizione GPS:', err);
@@ -607,7 +604,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         throw new Error('Un altro dispositivo sta condividendo la posizione.');
       }
 
-      const detected = await updateRealLocation({ enableHighAccuracy: true, timeout: 12_000, maximumAge: 10_000 });
+      const detected = await updateRealLocation();
       if (!stillStarting()) return;
       setLiveGpsState(detected);
       setContinuityLiveGpsState(detected);
@@ -1330,8 +1327,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
+    }, 5000); // Keep clock and freshness live without rerendering the whole LIVE every second.
+    const refreshVisible = () => { if (document.visibilityState === 'visible') setNow(new Date()); };
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refreshVisible); };
   }, []);
 
   // Calcola data odierna YYYY-MM-DD
@@ -1346,9 +1345,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
   const [tripRange, setTripRange] = useState<{ minTripDate: string; maxTripDate: string } | null>(null);
 
   // Caricamento dati da IndexedDB
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isCancelled: () => boolean) => {
     try {
-      setLoading(true);
       const [dList, accList, trList, tpList, actList, range] = await Promise.all([
         storageService.getDays(),
         storageService.getAccommodations(),
@@ -1358,6 +1356,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
         getTripDateRange()
       ]);
 
+      if (isCancelled()) return;
       setDays(dList || []);
       setAccommodations(accList || []);
       setTransports(trList || []);
@@ -1372,32 +1371,48 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
       if (targetDate) {
         const items = await storageService.getTimelineForDate(targetDate);
-        setTimelineItems(items || []);
+        if (!isCancelled()) setTimelineItems(items || []);
       }
     } catch (err) {
       console.error('Errore nel caricamento dei dati Live:', err);
     } finally {
-      setLoading(false);
+      if (!isCancelled()) setLoading(false);
     }
   }, [todayStr]);
 
+  // Sync may emit several mutations for a single action. Read once per burst, never in parallel.
   useEffect(() => {
-    if (!isStandaloneExternal) {
-      loadData();
-    } else {
-      setLoading(false); // Esterni non caricano IndexedDB
+    if (isStandaloneExternal || !activeTripId) {
+      setLoading(false);
+      return;
     }
-  }, [loadData, isStandaloneExternal]);
-
-  // Ascolta l'evento unificato di mutazione dati per ricaricare istantaneamente LiveView
-  useEffect(() => {
-    if (isStandaloneExternal) return;
-    const handleDataMutated = () => {
-      loadData();
+    let disposed = false;
+    let running = false;
+    let dirty = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      if (disposed || running) return;
+      running = true;
+      dirty = false;
+      try { await loadData(() => disposed); }
+      finally {
+        running = false;
+        if (dirty && !disposed) timer = setTimeout(() => void run(), 180);
+      }
     };
-    window.addEventListener('roadbook_data_mutated', handleDataMutated);
-    return () => window.removeEventListener('roadbook_data_mutated', handleDataMutated);
-  }, [loadData]);
+    const onMutation = () => {
+      dirty = true;
+      clearTimeout(timer);
+      if (!running) timer = setTimeout(() => void run(), 180);
+    };
+    void run();
+    window.addEventListener('roadbook_data_mutated', onMutation);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      window.removeEventListener('roadbook_data_mutated', onMutation);
+    };
+  }, [activeTripId, loadData, isStandaloneExternal]);
 
   // Verifica se il viaggio è già iniziato rispetto a oggi
   const tripCountdown = useMemo(() => {
@@ -1721,7 +1736,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
 
   const { mapCenterMode, setMapCenterMode, effectiveMapCenter, isUsingPlannedFallback } = useLiveMapInitialCenter(realCoords, plannedCoords);
 
-  const effectiveMapZoom = useMemo(() => {
+  const autoMapZoom = useMemo(() => {
     if (mapCenterMode !== 'both' || !realCoords || !plannedCoords) return mapZoom;
     const span = Math.max(
       Math.abs(realCoords.lat - plannedCoords.lat),
@@ -1737,6 +1752,14 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
     if (span > 0.4) return 9;
     return Math.min(mapZoom, 10);
   }, [mapCenterMode, mapZoom, plannedCoords, realCoords]);
+  const effectiveMapZoom = manualMapZoom ?? autoMapZoom;
+  const changeMapZoom = (step: number) => {
+    setManualMapZoom(current => Math.max(2, Math.min(16, (current ?? autoMapZoom) + step)));
+  };
+  const changeMapCenter = (mode: typeof mapCenterMode) => {
+    setManualMapZoom(null);
+    setMapCenterMode(mode);
+  };
 
   const getPixelOffset = (target: { lat: number; lng: number } | null, center: { lat: number; lng: number }, zoom: number) => {
     if (!target) return null;
@@ -2253,6 +2276,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
             : mapSearchUrl
       }
       tileGrid={tileGrid}
+      mapZoom={effectiveMapZoom}
+      onChangeMapZoom={changeMapZoom}
       gpsError={gpsError}
       gpsFeedback={gpsFeedback}
       gpsStage={gpsStage}
@@ -2294,7 +2319,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId 
       nowMs={now.getTime()}
       mapCenterMode={mapCenterMode}
       isUsingPlannedFallback={isUsingPlannedFallback}
-      onChangeMapCenterMode={setMapCenterMode}
+      onChangeMapCenterMode={changeMapCenter}
       realMarkerOffset={realMarkerOffset}
       plannedMarkerOffset={plannedMarkerOffset}
       statusMessage={statusMessage}

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
 
 (async () => {
@@ -24,12 +24,14 @@ window.blocksMainNavigationSwipe=blocksMainNavigationSwipe;
 liveService.getReactionNames=async (...args)=>{window.reportRequests.push(args.slice(0,5));if(window.failReactionReport){window.failReactionReport=false;throw new Error('Il LIVE non ha risposto in tempo. Riprova.');}return {names:[{name:'Ospite test',source:'declared'}],truncated:false};};
 const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
-const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
+function Shell() {
+const [zoom, setZoom] = React.useState(12);
+return <LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
   remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
   lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[
-    {key:'tile0',url:'/mock-map-broken.svg'},
-    {key:'tile1',url:'/mock-map-visible.svg'},
-  ],pixelOffset:{x:0,y:0}}} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
+    {key:'tile0-'+zoom,url:'/mock-map-broken.svg'},
+    {key:'tile1-'+zoom,url:'/mock-map-visible.svg?zoom='+zoom},
+  ],pixelOffset:{x:0,y:0}}} mapZoom={zoom} onChangeMapZoom={step=>setZoom(z=>Math.max(2,Math.min(16,z+step)))} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
   statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
   updates={updates} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
@@ -41,6 +43,8 @@ const shell=<LiveEditorialExperience isExternal={guest} activeTripId="qa-screen"
     ...updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp})),
   ]}
   nextImportantTransport={{id:'ferry',type:'traghetto',typeLabel:'Traghetto',icon:'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+8*3600000}} />;
+}
+const shell=<Shell/>;
 createRoot(document.getElementById('root')!).render(guest
   ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">{shell}</main></div>
   : <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip"><div className="flex-1 min-h-screen flex flex-col"><div data-main-scroll-container="true" className="flex-1 flex flex-col min-h-[100svh]"><header className="app-mobile-header sticky top-0 pb-1.5"><button className="min-h-11">HouniGo</button></header><main className="app-workspace flex-1 py-3 pb-24"><div>{shell}</div></main><nav className="app-bottom-nav fixed bottom-0 flex min-h-14 pt-2 pb-[max(0.75rem,var(--app-safe-bottom))]"><button className="min-h-12">Oggi</button></nav></div></div></div>);
@@ -48,13 +52,13 @@ createRoot(document.getElementById('root')!).render(guest
     server=await createServer({root,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-phone-layout'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:0}});
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
+    browser=process.env.TEST_WEBKIT==='1' ? await webkit.launch() : await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
     for(const [w,h,guest] of [[393,852,true],[375,667,true],[320,568,true],[393,852,false],[375,667,false]]){
       const ctx=await browser.newContext({...devices['iPhone 15'],viewport:{width:w,height:h},serviceWorkers:'block'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
       await ctx.route('**/mock-map-broken.svg',r=>r.abort());
       let tilesAvailable = !(guest && w===393);
-      await ctx.route('**/mock-map-visible.svg',r=>!tilesAvailable?r.abort():r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ddd"/></svg>'}));
+      await ctx.route('**/mock-map-visible.svg?zoom=*',r=>!tilesAvailable?r.abort():r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ddd"/></svg>'}));
       await ctx.addInitScript(()=>{
         const vv=new EventTarget();
         vv.height=window.innerHeight;vv.scale=1;vv.offsetTop=0;
@@ -79,7 +83,7 @@ createRoot(document.getElementById('root')!).render(guest
         tilesAvailable=true;
         await retry.click();
       }
-      await p.waitForFunction(()=>document.querySelector('[src="/mock-map-visible.svg"]')?.naturalWidth > 0);
+      await p.waitForFunction(()=>document.querySelector('[src^="/mock-map-visible.svg?zoom="]')?.naturalWidth > 0);
       assert.equal(await p.getByTestId('live-map-empty-state').count(),0,'One failed tile must not hide the map');
       assert.equal(await p.getByTestId('live-map-canvas').getByRole('link',{name:/Apri mappa/}).count(),0,'Location summary must not overlay the map');
       await p.getByTestId('live-map-summary').getByRole('link',{name:/Apri mappa/}).waitFor();
@@ -105,6 +109,24 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(fit.bodyHeight,h);
       assert.ok(fit.scrollWidth<=w);
       if(guest)assert.equal(fit.guestTitle,'none');
+      const canvas=p.getByTestId('live-map-canvas');
+      assert.equal(await canvas.evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'LIVE map swipes never navigate the organizer workspace');
+      assert.equal(await p.getByTestId('live-section-header').evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'Whole LIVE prevents accidental outer navigation');
+      assert.equal(await p.evaluate(()=>window.blocksMainNavigationSwipe(document.body)),false,'Outside LIVE, swipe handling is unchanged');
+      const plus=canvas.getByRole('button',{name:'Ingrandisci mappa'});
+      const minus=canvas.getByRole('button',{name:'Riduci mappa'});
+      await plus.tap();
+      await canvas.locator('[src$="zoom=13"]').waitFor();
+      await minus.tap();
+      await canvas.locator('[src$="zoom=12"]').waitFor();
+      const bounds=await plus.boundingBox();
+      assert.ok(bounds.width>=44 && bounds.height>=44,'Zoom keeps a phone-sized touch target');
+      if(w===393) {
+        for(let z=12; z<16; z++) await plus.tap();
+        assert.equal(await plus.isDisabled(),true);
+        await minus.tap();
+        await canvas.locator('[src$="zoom=15"]').waitFor();
+      }
       const detail=p.getByRole('button',{name:guest?/Dettagli del LIVE/:/Controlli GPS e dettagli/});
       await detail.click();
       assert.equal(await detail.getAttribute('aria-expanded'),'true');
