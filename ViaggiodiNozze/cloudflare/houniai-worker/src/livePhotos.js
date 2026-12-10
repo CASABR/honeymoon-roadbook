@@ -1,6 +1,7 @@
 import { hashIdentity, readFirestoreFields, validateTripId } from './core.js';
 
 export const PHOTO_MAX_BYTES = 512000;
+const PHOTO_PREVIEW_MAX_BYTES = 61440;
 export const PHOTO_TOTAL_LIMIT = 400; // Lifetime reservations, including failed/deleted uploads: <= 205 MB.
 export const PHOTO_DAY_LIMIT = 80;
 export const PHOTO_UID_DAY_LIMIT = 20;
@@ -454,7 +455,11 @@ export async function handleLivePhotoRequest(request, env, security) {
     if (read) {
       const row = await database.prepare('SELECT status FROM live_photo_objects WHERE id=?1 AND trip_id=?2').bind(id, tripId).first();
       if (row?.status !== 'published') throw error(404, 'Foto non disponibile.');
-      const data = await env.LIVE_PHOTOS.get(key, { type: 'arrayBuffer' });
+      const wantPreview = url.searchParams.get('preview') === '1';
+      const preview = wantPreview
+        ? await env.LIVE_PHOTOS.get(`${key}:preview`, { type: 'arrayBuffer' }).catch(() => null)
+        : null;
+      const data = preview ?? await env.LIVE_PHOTOS.get(key, { type: 'arrayBuffer' });
       if (!data) throw error(404, 'Foto in propagazione o non disponibile. Riprova tra poco.');
       const current = await database.prepare('SELECT status FROM live_photo_objects WHERE id=?1 AND trip_id=?2').bind(id, tripId).first();
       if (current?.status !== 'published') throw error(404, 'Foto non disponibile.');
@@ -792,8 +797,19 @@ export async function handleLivePhotoRequest(request, env, security) {
       return reply(200, { updated: true, id: messageId });
     }
     if (request.method === 'POST' && !id) {
-      if (request.headers.get('Content-Type') !== 'image/jpeg') throw error(415, 'Formato richiesto: JPEG.');
-      const image = sanitizeJpeg(await boundedBody(request));
+      const type = request.headers.get('Content-Type');
+      if (type !== 'image/jpeg' && type !== 'application/octet-stream') throw error(415, 'Formato richiesto: JPEG.');
+      const bytes = await boundedBody(request);
+      let image, preview = null;
+      if (type === 'application/octet-stream') {
+        if (bytes.length < 44) throw error(415, 'Pacchetto foto incompleto.');
+        const fullLength = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+        const previewLength = bytes.length - 4 - fullLength;
+        if (fullLength < 20 || previewLength < 20 || previewLength > PHOTO_PREVIEW_MAX_BYTES) throw error(415, 'Anteprima non valida.');
+        image = sanitizeJpeg(bytes.subarray(4, 4 + fullLength));
+        try { preview = sanitizeJpeg(bytes.subarray(4 + fullLength)); }
+        catch { /* The full image is enough to publish. */ }
+      } else image = sanitizeJpeg(bytes);
       const photoId = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
       // One atomic conditional insert: no eventually-consistent KV counters.
       // Reservations are NEVER refunded, including failed uploads or deletion.
@@ -803,10 +819,11 @@ export async function handleLivePhotoRequest(request, env, security) {
         (SELECT COUNT(*) FROM live_photo_objects WHERE created_at >= ?6) < 80 AND
         (SELECT COUNT(*) FROM live_photo_objects WHERE owner_hash=?3 AND created_at >= ?6) < 20 AND
         (SELECT COUNT(*) FROM live_photo_objects WHERE owner_hash=?3 AND created_at >= ?7) < 3 RETURNING id`)
-        .bind(photoId, tripId, await hashIdentity(uid), image.length, now, Date.parse(day + 'T00:00:00Z'), now - 60000).first();
+        .bind(photoId, tripId, await hashIdentity(uid), image.length + (preview?.length ?? 0), now, Date.parse(day + 'T00:00:00Z'), now - 60000).first();
       if (!reserved) throw error(429, 'Spazio o quota foto gratuita esauriti (massimo 400 caricamenti). La foto resta sul dispositivo.');
       try { await env.LIVE_PHOTOS.put(`photo:${tripId}:${photoId}`, image, { expirationTtl: 90 * 86400 }); }
       catch { await database.prepare("UPDATE live_photo_objects SET status='failed' WHERE id=?1").bind(photoId).run(); throw error(503, 'Archivio foto gratuito non disponibile o esaurito. La foto resta sul dispositivo.'); }
+      if (preview) await env.LIVE_PHOTOS.put(`photo:${tripId}:${photoId}:preview`, preview, { expirationTtl: 90 * 86400 }).catch(() => {});
       await database.prepare('DELETE FROM live_photo_requests WHERE expires_at < ?1').bind(now).run();
       return reply(201, { photoId, downloadUrl: `${url.origin}/v1/live-photos/${tripId}/${photoId}`, path: `photo:${tripId}:${photoId}` });
     }
@@ -816,7 +833,9 @@ export async function handleLivePhotoRequest(request, env, security) {
     if (request.method === 'DELETE' && !action) {
       await database.prepare("UPDATE live_photo_objects SET status='deleted' WHERE id=?1 AND trip_id=?2").bind(id, tripId).run();
       let storageCleanupPending = false;
-      try { await env.LIVE_PHOTOS.delete(key); } catch { storageCleanupPending = true; }
+      for (const target of [key, `${key}:preview`]) {
+        try { await env.LIVE_PHOTOS.delete(target); } catch { storageCleanupPending = true; }
+      }
       return reply(200, { revoked: true, storageCleanupPending });
     }
     if (request.method === 'POST' && action === 'publish') {

@@ -136,5 +136,5 @@ test('PWA: rimuove listener e timer alla chiusura del componente',
 test('LIVE: libera risorse fotografiche e limita anteprime contemporanee',
   liveImages.includes('canvas.width = 0; canvas.height = 0') &&
   liveImages.includes("decoded.removeAttribute('src')") &&
-  editorial.includes('pendingPreviewUrls.current.clear()') && editorial.includes("preload.removeAttribute('src')") &&
+  editorial.includes('pendingPreviewUrls.current.clear()') && !editorial.includes('new Image(') &&
   editorial.includes('5 - pendingUploadItems.length'));

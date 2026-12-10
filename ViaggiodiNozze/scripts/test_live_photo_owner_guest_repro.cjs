@@ -151,7 +151,7 @@ function loadTs(source, deps = {}, globals = {}) {
       {
         '../firebase': { auth },
         '../config/freeArchitecture': { HOUNIAI_WORKER_URL: base },
-        '../utils/livePhotoImage': { MAX_COMPRESSED_LIVE_BYTES: 512000, compressLivePhoto: async () => new Blob([jpeg], { type: 'image/jpeg' }) },
+        '../utils/livePhotoImage': { MAX_COMPRESSED_LIVE_BYTES: 512000, prepareLivePhotoUpload: async () => ({ full: new Blob([jpeg], { type: 'image/jpeg' }) }) },
         '../utils/fileAttachment': {}
       },
       { fetch: async (u, o) => handleRequest(new Request(u, { ...o, headers: { ...o.headers, Origin: origin, 'CF-Connecting-IP': '192.0.2.10' } }), f.env) }
@@ -179,7 +179,7 @@ function loadTs(source, deps = {}, globals = {}) {
       {
         '../firebase': { auth },
         '../config/freeArchitecture': { HOUNIAI_WORKER_URL: base },
-        '../utils/livePhotoImage': { MAX_COMPRESSED_LIVE_BYTES: 512000, compressLivePhoto: async () => new Blob([jpeg], { type: 'image/jpeg' }) },
+        '../utils/livePhotoImage': { MAX_COMPRESSED_LIVE_BYTES: 512000, prepareLivePhotoUpload: async () => ({ full: new Blob([jpeg], { type: 'image/jpeg' }) }) },
         '../utils/fileAttachment': {}
       },
       { fetch: workerFetch }

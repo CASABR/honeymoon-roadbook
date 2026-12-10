@@ -190,6 +190,11 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await guest.page.keyboard.press('Escape');
     await guest.page.getByRole('button',{name:'Apri galleria (3)'}).waitFor();
     await guest.page.waitForFunction(()=>{const img=document.querySelector('[data-testid="live-latest-photo-trigger"] img');return !!(img?.naturalWidth&&img.getBoundingClientRect().width);});
+    assert.match(await guest.page.locator('[data-testid="live-latest-photo-trigger"] img').getAttribute('src'), /\?preview=1$/);
+    await guest.page.getByTestId('live-latest-photo-trigger').click();
+    const displaySource = await guest.page.getByRole('dialog',{name:'Foto a schermo intero'}).locator('img[fetchpriority=high]').getAttribute('src');
+    assert.doesNotMatch(displaySource, /[?&]preview=/);
+    await guest.page.keyboard.press('Escape');
     console.log('PASS lost write acknowledgement and interrupted activation, one public image per photo');
     // Already-published card: every file is queued before the first network request.
     addCard(cardId,'Card sintetica');
