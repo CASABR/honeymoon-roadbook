@@ -2,7 +2,7 @@
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-name-choice-worker-pr114",
+  "requestId": "20261211-live-photo-previews-worker-pr125",
   "requestedBy": "CASABR",
-  "purpose": "PR 114, CI 48196455574: scelta esplicita e revoca nome, visibilità privata, tabelle additive."
+  "purpose": "PR 125, CI 48618336020: anteprima automatica, JPEG compatibile, revoca invariata."
 }
