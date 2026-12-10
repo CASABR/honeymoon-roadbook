@@ -96,6 +96,14 @@ async function run() {
   const { createServer } = await import(pathToFileURL(path.join(projectRoot, 'node_modules/vite/dist/node/index.js')).href);
   const server = await createServer({
     root: projectRoot,
+    plugins: [{
+      name: 'expose-local-schedule-for-regression-test',
+      transform(code, id) {
+        if (id.endsWith('/src/storage/storageService.ts')) {
+          return code + '\nObject.defineProperty(window, "__testScheduleStorage", { value: storageService, configurable: true });';
+        }
+      },
+    }],
     define: {
       'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify('demo-hounigo-test'),
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify('demo-key'),
@@ -118,6 +126,10 @@ async function run() {
     const date='2026-12-01';
     const FIXTURES={
       giorni:[{id:'day_'+date,date,title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}],
+      tappe: ['02','03','04'].map(day => ({
+        id: 'day-switch-'+day, titolo:'Tappa QA del '+day, data:'2026-12-'+day,
+        orario:'19:00', categoria:'Visita', createdAt:1, updatedAt:1,
+      })),
       spese:[{id:'uncertain-day-expense',title:'Importo da controllare',amount:0,originalCost:35,originalCurrency:'NZD',
         currencyUncertain:true,category:'altro',status:'da_saldare',date:'2026-12-02'}]
     };
@@ -227,6 +239,42 @@ async function run() {
     assert.equal(await dayExpenses.getByText('0,00 €',{exact:true}).count(),0);
     assert.match(await dayExpenses.locator('summary').innerText(),/≈.*28,50/);
     assert.equal(await dayExpenses.getByText('Spesa per il 4',{exact:true}).count(),0);
+    // Delay one day deterministically, then switch again before it resolves.
+    const card = (day) => page.locator('#timeline-card-day-switch-' + day);
+    await card('02').waitFor();
+    await page.evaluate(() => {
+      const storageService = window.__testScheduleStorage;
+      const original = storageService.getTimelineForDate.bind(storageService);
+      window.daySwitchHeld = 0;
+      const gate = new Promise(resolve => { window.releaseDaySwitch = resolve; });
+      storageService.getTimelineForDate = async (target, source) => {
+        if (target === '2026-12-03') {
+          window.daySwitchHeld++;
+          await gate;
+        }
+        return original(target, source);
+      };
+    });
+    await calendar.fill('2026-12-03');
+    await page.waitForFunction(() => window.daySwitchHeld > 0);
+    assert.equal(await calendar.inputValue(), '2026-12-03');
+    assert.equal(await card('02').count(), 0, 'old day must never be shown below the new date');
+    await page.getByRole('status').filter({ hasText: 'Caricamento giornata' }).waitFor();
+    await calendar.fill('2026-12-04');
+    await card('04').waitFor();
+    assert.equal(await card('02').count(), 0);
+    await page.evaluate(() => window.releaseDaySwitch());
+    // The test is local-only, including when a sync event races with the switch.
+    await page.evaluate(() => window.dispatchEvent(new Event('roadbook_cloud_synced')));
+    await card('04').waitFor();
+    await page.waitForTimeout(100);
+    assert.equal(await calendar.inputValue(), '2026-12-04');
+    assert.equal(await card('03').count(), 0, 'delayed result cannot replace the selected day');
+    await calendar.fill('2026-12-03');
+    await card('03').waitFor();
+    assert.equal(await card('04').count(), 0);
+    console.log('PASS day switch: previous cards hidden while loading, stale response ignored, revisit works.');
+
     await page.evaluate(()=>{
       sessionStorage.setItem('houni_dev_simulated_role','viewer');
       window.dispatchEvent(new CustomEvent('houni_simulated_role_changed',{detail:{role:'viewer'}}));
