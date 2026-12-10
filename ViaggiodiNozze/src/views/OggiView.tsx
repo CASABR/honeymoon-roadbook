@@ -116,6 +116,8 @@ function heroCoverKey(url: string | null): string {
   return `${url.length}:${hash >>> 0}`;
 }
 
+const EMPTY_TIMELINE: TimelineItem[] = [];
+
 export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const { canEdit } = useDeviceRole();
       const tripConfig = getTripConfig();
@@ -156,7 +158,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     const endDate = tripConfig?.endDate || (isMasterTrip ? TRIP_END_DATE : startDate);
     return { startDate, endDate };
   });
-  const [timelineLoadedDate, setTimelineLoadedDate] = useState<string | null>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const hasUserSelectedDateRef = useRef(false);
   const hasAutoFocusedOnOpenRef = useRef(false);
@@ -239,9 +240,21 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
-  const [timeline, setTimeline] = useState<import('../types').TimelineItem[]>([]);
+  // Only render results belonging to the selected date and trip. Keeping the last
+  // result visible during a same-day refresh is fine; reusing it for another day isn't.
+  const [daySchedule, setDaySchedule] = useState<{
+    tripId: string; date: string; items: TimelineItem[]; collision: TimeCollision | null;
+  } | null>(null);
+  const loadedSchedule = daySchedule?.date === selectedDate && daySchedule.tripId === tripId ? daySchedule : null;
+  const timeline = loadedSchedule?.items ?? EMPTY_TIMELINE;
+  const timelineLoadedDate = loadedSchedule?.date ?? null;
+  const activeCollision = loadedSchedule?.collision ?? null;
+  const clearActiveCollision = () => setDaySchedule(prev => prev?.date === selectedDate && prev.tripId === tripId && prev.collision
+    ? { ...prev, collision: null } : prev);
   const possibleDuplicateGroups = useMemo(() => findPossibleTimelineDuplicates(timeline), [timeline]);
-  const [tomorrowTimeline, setTomorrowTimeline] = useState<import('../types').TimelineItem[]>([]);
+  const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; date: string; items: TimelineItem[] } | null>(null);
+  const tomorrowTimeline = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId
+    ? tomorrowSchedule.items : EMPTY_TIMELINE;
   const [dynamicCountries, setDynamicCountries] = useState<string>(tripConfig?.title || 'Il mio Viaggio');
   const [heroBgImage, setHeroBgImage] = useState<string | null>(() => {
     if (typeof localStorage !== 'undefined') {
@@ -315,7 +328,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     };
   }, [copilotPopoverActivity, isHeroEditOpen]);
 
-  const [dayMapsRoutes, setDayMapsRoutes] = useState<DayMapsRoutes>({});
+  const [dayMapsSnapshot, setDayMapsSnapshot] = useState<{ tripId: string; date: string; routes: DayMapsRoutes } | null>(null);
+  const dayMapsRoutes = dayMapsSnapshot?.date === selectedDate && dayMapsSnapshot.tripId === tripId ? dayMapsSnapshot.routes : null;
 
   // Quick-expense modal (rapido da OggiView)
   const [isQuickExpenseOpen, setIsQuickExpenseOpen] = useState(false);
@@ -443,7 +457,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     width: number;
     openAbove: boolean;
   } | null>(null);
-  const [activeCollision, setActiveCollision] = useState<TimeCollision | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
 
   const showFeedbackBanner = useCallback((msg: string) => {
@@ -519,11 +532,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     overviewRequestRef.current++;
   }, []);
 
-  const fetchTimeline = useCallback(async (dateToFetch?: string) => {
-    const target = dateToFetch || selectedDate;
+  const fetchTimeline = useCallback(async () => {
+    const target = selectedDateRef.current;
     const activeTripId = storageService.getCurrentTripId();
     const request = ++timelineRequestRef.current;
-    const isCurrent = () => request === timelineRequestRef.current && activeTripId === storageService.getCurrentTripId();
+    const isCurrent = () => request === timelineRequestRef.current && target === selectedDateRef.current && activeTripId === storageService.getCurrentTripId();
     const source = readSchedule();
     const items = await storageService.getTimelineForDate(target, source);
     if (!isCurrent()) return;
@@ -533,8 +546,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     // sono già stati riconciliati con tombstone dal manifest 0000.)
     const filteredItems = items;
 
-    setTimeline(prev => (JSON.stringify(prev) === JSON.stringify(filteredItems) ? prev : filteredItems));
-    setTimelineLoadedDate(target);
+    let foundCollision: TimeCollision | null = null;
 
     // Rilevamento collisioni orarie mediante motore intervalli temporali
     try {
@@ -547,11 +559,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         return true;
       });
 
-      let foundCollision: TimeCollision | null = null;
       for (let i = 0; i < validItems.length; i++) {
         const itemA = validItems[i];
         const rawA = itemA.originalData || itemA;
-        const intA = extractTimeInterval({ ...rawA, date: selectedDate, time: itemA.time, timeIsDefault: itemA.timeIsDefault }, itemA.type);
+        const intA = extractTimeInterval({ ...rawA, date: target, time: itemA.time, timeIsDefault: itemA.timeIsDefault }, itemA.type);
 
         for (let j = i + 1; j < validItems.length; j++) {
           const itemB = validItems[j];
@@ -568,7 +579,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           }
 
           const rawB = itemB.originalData || itemB;
-          const intB = extractTimeInterval({ ...rawB, date: selectedDate, time: itemB.time, timeIsDefault: itemB.timeIsDefault }, itemB.type);
+          const intB = extractTimeInterval({ ...rawB, date: target, time: itemB.time, timeIsDefault: itemB.timeIsDefault }, itemB.type);
 
           if (areIntervalsOverlapping(intA, intB)) {
             const pairKey = getCollisionPairKey(itemA.id, itemB.id, 'oggi');
@@ -589,26 +600,28 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         }
         if (foundCollision) break;
       }
-      setActiveCollision(prev => (JSON.stringify(prev) === JSON.stringify(foundCollision) ? prev : foundCollision));
     } catch (collErr) {
       console.warn('[OggiView] Collision check error:', collErr);
     }
     
-    // Day maps routes (Auto & Piedi con retrocompatibilità)
-    const routes = await storageService.getDayMapsRoutes(target);
-    if (!isCurrent()) return;
-    setDayMapsRoutes(prev => (JSON.stringify(prev) === JSON.stringify(routes) ? prev : routes));
+    const nextSchedule = { tripId: activeTripId, date: target, items: filteredItems, collision: foundCollision };
+    setDaySchedule(prev => JSON.stringify(prev) === JSON.stringify(nextSchedule) ? prev : nextSchedule);
 
-    // Carica anche la timeline di domani
+    // Independent secondary panels must not block the selected day's cards.
     const tomorrowStr = getTomorrowDateStr(target);
-    if (tomorrowStr) {
-      const tItems = await storageService.getTimelineForDate(tomorrowStr, source);
-      if (!isCurrent()) return;
-      setTomorrowTimeline(prev => (JSON.stringify(prev) === JSON.stringify(tItems) ? prev : tItems));
-    } else {
-      setTomorrowTimeline(prev => (prev.length === 0 ? prev : []));
-    }
-  }, [selectedDate, readSchedule]);
+    await Promise.all([
+      storageService.getDayMapsRoutes(target).then(routes => {
+        if (!isCurrent()) return;
+        const next = { tripId: activeTripId, date: target, routes };
+        setDayMapsSnapshot(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+      }),
+      (tomorrowStr ? storageService.getTimelineForDate(tomorrowStr, source) : Promise.resolve(EMPTY_TIMELINE)).then(items => {
+        if (!isCurrent()) return;
+        const next = { tripId: activeTripId, date: target, items };
+        setTomorrowSchedule(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+      }),
+    ]);
+  }, [readSchedule]);
 
   const fetchDailyCopilotNote = useCallback(async (dateOverride?: string) => {
     const targetDate = (dateOverride ?? selectedDateRef.current).trim();
@@ -787,8 +800,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   }, [loadData]);
 
   useEffect(() => {
-    fetchTimeline();
-  }, [fetchTimeline]);
+    void fetchTimeline();
+  }, [selectedDate, tripId, fetchTimeline]);
 
   useEffect(() => {
     void fetchDailyCopilotNote(selectedDate);
@@ -898,7 +911,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     await storageService.deleteActivity(editingActivityItem.id);
     setEditingActivityItem(null);
     await loadData();
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
   };
 
   const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
@@ -930,7 +943,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
 
     await loadData();
-    await fetchTimeline(targetDate || selectedDate);
+    await fetchTimeline();
   };
 
   const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
@@ -951,7 +964,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Trasporto aggiornato con successo ✓');
   };
 
@@ -965,7 +978,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Trasporto eliminato ✓');
   };
 
@@ -979,7 +992,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Tappa eliminata ✓');
   };
 
@@ -1014,7 +1027,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
 
     await loadData(false);
-    await fetchTimeline(cleanDate || selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Tappa aggiornata con successo ✓');
   };
 
@@ -1036,7 +1049,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Alloggio aggiornato con successo ✓');
   };
 
@@ -1050,7 +1063,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Alloggio eliminato ✓');
   };
 
@@ -1072,7 +1085,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Ristorante aggiornato con successo ✓');
   };
 
@@ -1094,7 +1107,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Shopping aggiornato con successo ✓');
   };
 
@@ -1108,7 +1121,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Ristorante eliminato ✓');
   };
 
@@ -1123,7 +1136,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }));
     }
     await loadData(false);
-    await fetchTimeline(selectedDate);
+    await fetchTimeline();
     showFeedbackBanner('Shopping eliminato ✓');
   };
 
@@ -1420,14 +1433,12 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
     if (direction === 'right') {
       if (currentIndex > 0) {
-        hasUserSelectedDateRef.current = true;
-        setSelectedDate(tripDays[currentIndex - 1].dateStr);
+        selectDateManually(tripDays[currentIndex - 1].dateStr);
       }
       return;
     }
     if (currentIndex >= 0 && currentIndex < tripDays.length - 1) {
-      hasUserSelectedDateRef.current = true;
-      setSelectedDate(tripDays[currentIndex + 1].dateStr);
+      selectDateManually(tripDays[currentIndex + 1].dateStr);
     }
   };
 
@@ -1747,7 +1758,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
       <div className="space-y-3">
         {/* ─── LIVELLO 1: HERO PROSSIMA ATTIVITÀ / FOCUS TEMPORALE REALE ─── */}
-        {(() => {
+        {loadedSchedule && (() => {
           const todayStr = getLocalIsoDate();
           const startDateStr = tripConfig?.startDate || tripDays[0]?.dateStr || (isMasterTrip ? '2026-11-28' : todayStr);
           const endDateStr = tripConfig?.endDate || (isMasterTrip ? '2027-01-10' : startDateStr);
@@ -2161,20 +2172,24 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         </div>
 
         {/* Card Link Google Maps Giornata - Travel Editorial (Auto & Piedi con Gestione Limite 10 Tappe) */}
-        <DayMapsCard
+        {dayMapsRoutes && <DayMapsCard
+          key={`${tripId}:${selectedDate}`}
           date={selectedDate}
           routes={dayMapsRoutes}
           canEdit={canEdit}
           onSaveRoutes={async (newRoutes) => {
             await storageService.saveDayMapsRoutes(selectedDate, newRoutes);
-            setDayMapsRoutes(newRoutes);
+            if (selectedDateRef.current !== selectedDate || storageService.getCurrentTripId() !== tripId) return;
+            setDayMapsSnapshot({ tripId, date: selectedDate, routes: newRoutes });
           }}
-        />
+        />}
 
 
 
         {/* Sequenza Unificata: timeline con sezioni chiare + alloggio fisso in fondo */}
-        {(() => {
+        {!loadedSchedule ? (
+          <p role="status" className="px-1 py-3 text-xs text-slate-500 dark:text-slate-400">Caricamento giornata…</p>
+        ) : (() => {
           const todayStr = getLocalIsoDate();
           // Prepara gli elementi di percorso sequenziali
           const dayItems: {
@@ -3082,7 +3097,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             const sig = getPairSignature(intA.signature, intB.signature);
             persistCollisionDecision(activeCollision.itemA.id, activeCollision.itemB.id, 'keep', sig, 'oggi');
           }
-          setActiveCollision(null);
+          clearActiveCollision();
         }}
         onDeleteItem={async (itemId, itemType) => {
           try {
@@ -3101,7 +3116,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               const sig = getPairSignature(intA.signature, intB.signature);
               persistCollisionDecision(activeCollision.itemA.id, activeCollision.itemB.id, 'resolved', sig, 'oggi');
             }
-            setActiveCollision(null);
+            clearActiveCollision();
             await fetchTimeline();
           } catch (err) {
             console.error('Errore eliminazione collisione:', err);
@@ -3219,7 +3234,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               const sig = getPairSignature(intA.signature, intB.signature);
               persistCollisionDecision(activeCollision.itemA.id, activeCollision.itemB.id, 'resolved', sig, 'oggi');
             }
-            setActiveCollision(null);
+            clearActiveCollision();
             await fetchTimeline();
           } catch (err) {
             console.error('Errore modifica orario collisione:', err);
@@ -3239,7 +3254,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           } else if (item.type === 'shopping' && item.originalData) {
             setEditingShoppingItem(item.originalData);
           }
-          setActiveCollision(null);
+          clearActiveCollision();
         }}
         onDismiss={() => {
           if (activeCollision) {
@@ -3250,7 +3265,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             const sig = getPairSignature(intA.signature, intB.signature);
             persistCollisionDecision(activeCollision.itemA.id, activeCollision.itemB.id, 'dismissed', sig, 'oggi');
           }
-          setActiveCollision(null);
+          clearActiveCollision();
         }}
       />
 
