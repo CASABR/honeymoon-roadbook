@@ -35,7 +35,7 @@ const { chromium } = require('playwright');
       const raw = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
       const normalized = await exports.compressLivePhotoToDataUrl(raw);
       const legacy = await exports.compressLivePhoto(normalized);
-      const wire = await exports.compressLivePhoto(normalized, 'upload');
+      const { full: wire, packet } = await exports.prepareLivePhotoUpload(normalized);
       const dimensions = async blob => {
         const url = URL.createObjectURL(blob);
         try {
@@ -43,14 +43,22 @@ const { chromium } = require('playwright');
           return [image.naturalWidth, image.naturalHeight];
         } finally { URL.revokeObjectURL(url); }
       };
-      return { before: legacy.size, after: wire.size, type: wire.type, dims: await dimensions(wire),
+      const body = await packet?.arrayBuffer();
+      const fullBytes = body && new DataView(body).getUint32(0);
+      const preview = body && new Blob([body.slice(4+fullBytes)], { type:'image/jpeg' });
+      return { previewBytes: preview?.size, previewDimensions: preview && await dimensions(preview),
+        packetBytes: packet?.size, prefixedLength: fullBytes, before: legacy.size, after: wire.size, type: wire.type, dims: await dimensions(wire),
         equivalentIdentity: normalized === await exports.compressLivePhotoToDataUrl(raw) };
     }, code);
     assert.equal(result.type, 'image/jpeg');
     assert.ok(result.after <= 307200 && result.after < result.before);
     assert.ok(Math.max(...result.dims) <= 1440);
     assert.ok(Math.abs(result.dims[1] / result.dims[0] - 0.7) < 0.003);
+    assert.ok(result.previewBytes > 0 && result.previewBytes <= 61440 && result.previewBytes < result.after * .7);
+    assert.ok(Math.max(...result.previewDimensions) <= 720);
+    assert.equal(result.prefixedLength, result.after);
+    assert.equal(result.packetBytes, 4 + result.after + result.previewBytes);
     assert.equal(result.equivalentIdentity, true, 'Published transport optimization does not change the normalized photo identity');
-    console.log(`PASS: synthetic textured photo ${result.before} → ${result.after} bytes, ${result.dims.join('×')}, same staged identity`);
+    console.log(`PASS: synthetic textured photo ${result.before} → ${result.after} bytes, ${result.dims.join('×')}, preview ${result.previewBytes} bytes, same staged identity`);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

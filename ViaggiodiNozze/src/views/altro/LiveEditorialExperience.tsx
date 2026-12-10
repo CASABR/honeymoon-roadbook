@@ -765,22 +765,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     };
   }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex]);
 
-  // Start warming the next photo in the photo tab, before the gallery opens.
-  // Depend on its URL, not the live array: unrelated updates must not restart the request.
-  const photoPreloadIndex = activeLightboxIndex ?? 0;
-  const photoPreloadUrl = activeLightboxIndex !== null || activeTab === 'foto'
-    ? (displayPhotos[photoPreloadIndex + 1] || displayPhotos[photoPreloadIndex - 1])?.url
-    : undefined;
-  useEffect(() => {
-    if (!isOnline || typeof Image === 'undefined' || !photoPreloadUrl || !/^https?:/i.test(photoPreloadUrl)) return;
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (connection?.saveData) return;
-    const preload = new Image();
-    preload.decoding = 'async';
-    preload.setAttribute('fetchpriority', 'low');
-    preload.src = photoPreloadUrl;
-    return () => { preload.removeAttribute('src'); };
-  }, [photoPreloadUrl, isOnline]);
+  // A full image should not compete with the first preview or the image being opened.
+  // Load the next full image on demand when the viewer swipes.
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
   const activeLightboxPhotoId = activeLightboxPhoto?.id || null;
@@ -1275,7 +1261,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
-          <LivePhotoImage src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" {...imagePriority()} decoding="async" />
+          <LivePhotoImage preview src={update.photoUrl} alt={update.title} className="h-40 w-full object-cover sm:h-52" {...imagePriority()} decoding="async" />
         </button>
       )}
       {isExplicitSharedCard(update) && (
@@ -1284,7 +1270,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="mt-2 grid grid-cols-2 gap-2">
               {cardPhotos.slice(0, 3).map(photo => (
                 <button key={photo.id} type="button" aria-label="Apri foto della card" className="self-start overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-900" onClick={() => openArchivePhoto(photo)}>
-                  <LivePhotoImage src={photo.photoUrl ?? ''} alt={update.title} {...imagePriority(photo.id)} decoding="async" className="h-24 w-full object-cover sm:h-36" />
+                  <LivePhotoImage preview src={photo.photoUrl ?? ''} alt={update.title} {...imagePriority(photo.id)} decoding="async" className="h-24 w-full object-cover sm:h-36" />
                   {editablePhotoCaption(photo.text) && <span className="block truncate px-2 py-1 text-left text-xs">{editablePhotoCaption(photo.text)}</span>}
                 </button>
               ))}
@@ -1308,7 +1294,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                             aria-label={'Foto ' + (index + 1) + ', ' + formatUpdateDate(photo.timestamp,effectiveClockResolution.timeZone ?? undefined)}
                             onClick={() => setExistingPhotoPicker({parentId:update.id,selectedId:photo.id})}
                             className={'rounded-lg border-2 p-1 text-[10px] ' + (picker.selectedId === photo.id ? 'border-[#C83E31]' : 'border-transparent')}>
-                            <LivePhotoImage src={photo.photoUrl!} alt="" loading="lazy" decoding="async" className="h-16 w-full rounded-md object-cover" />
+                            <LivePhotoImage preview src={photo.photoUrl!} alt="" loading="lazy" decoding="async" className="h-16 w-full rounded-md object-cover" />
                             {formatUpdateDate(photo.timestamp,effectiveClockResolution.timeZone ?? undefined)}
                           </button>
                         ))}
@@ -1868,6 +1854,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   aria-label="Apri galleria fotografica a schermo intero"
                 >
                   <LivePhotoImage
+                    preview
                     src={latestPhoto.url}
                     loading="eager"
                     fetchPriority="high"

@@ -1,6 +1,6 @@
 import { auth } from '../firebase';
 import { HOUNIAI_WORKER_URL } from '../config/freeArchitecture';
-import { compressLivePhoto, MAX_COMPRESSED_LIVE_BYTES } from '../utils/livePhotoImage';
+import { prepareLivePhotoUpload, MAX_COMPRESSED_LIVE_BYTES } from '../utils/livePhotoImage';
 export { dataUrlToBlob } from '../utils/fileAttachment';
 
 export const MAX_LIVE_PHOTO_BYTES = MAX_COMPRESSED_LIVE_BYTES;
@@ -23,7 +23,7 @@ async function mutate(url: string, method: string, body?: Blob): Promise<any> {
   const token = await user.getIdToken();
   if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione cambiata. La foto resta sul dispositivo.');
   const response = await fetch(url, { method, body, signal: AbortSignal.timeout(30000),
-    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'image/jpeg' } : {}) } });
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': body.type || 'image/jpeg' } : {}) } });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw Object.assign(new Error(result.error || 'Foto non pubblicata. La foto resta sul dispositivo; riprova online.'), { status: response.status });
@@ -37,9 +37,20 @@ export async function uploadLivePhoto(tripId: string, source: File | Blob | stri
   const uploadUid = auth?.currentUser?.uid;
   if (!uploadUid || auth.currentUser?.isAnonymous) throw new Error('Accedi come Owner o Copilota per pubblicare foto.');
   if (expectedUid && expectedUid !== uploadUid) throw new Error('Questa foto locale appartiene a un’altra sessione.');
-  const compressed = await compressLivePhoto(source, 'upload');
+  const { full, packet } = await prepareLivePhotoUpload(source);
   if (auth.currentUser?.uid !== uploadUid) throw new Error('Sessione cambiata. La foto resta sul dispositivo.');
-  const result = await mutate(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${tripId}`, 'POST', compressed);
+  const endpoint = `${LIVE_PHOTO_ORIGIN}/v1/live-photos/${tripId}`;
+  let result;
+  if (packet) {
+    try { result = await mutate(endpoint, 'POST', packet); }
+    catch (err) {
+      // Old Worker deployments reject the encoding before storing anything.
+      // Never retry here on timeout or other ambiguous results.
+      if ((err as { status?: number }).status !== 415) throw err;
+      if (auth.currentUser?.uid !== uploadUid) throw new Error('Sessione cambiata. La foto resta sul dispositivo.');
+      result = await mutate(endpoint, 'POST', full);
+    }
+  } else result = await mutate(endpoint, 'POST', full);
   photoUrl(tripId, result.downloadUrl);
   return result;
 }
