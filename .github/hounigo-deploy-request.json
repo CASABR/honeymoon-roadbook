@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "206dbb882d3451fec99c2a7bedbefc91c44ad87e",
+  "ref": "c1a152ee7cdd3b1a0e7c55b94fb00c06b0968bf9",
   "confirm": "CONFERMA",
-  "requestId": "20261210-day-switch-pr122",
+  "requestId": "20261210-flight-front-pr123",
   "requestedBy": "CASABR",
-  "note": "PR 122; CI 48450767927 verde; data e schede coerenti nei cambi rapidi."
+  "note": "PR 123; CI 48460868516 verde; durata volo, layout compatto e biglietti collaudati."
 }
