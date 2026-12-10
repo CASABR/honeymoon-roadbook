@@ -1,7 +1,7 @@
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import { createPortal } from 'react-dom';
 import React, { useState } from 'react';
-import { Handshake, Check, Clock, Armchair, Plane, TrainFront, Ship, Bus, Car, Luggage, Ticket, Copy, CalendarClock, DoorOpen, FileText } from 'lucide-react';
+import { Handshake, Check, Clock, Armchair, Plane, TrainFront, Ship, Bus, Car, Luggage, Ticket, Copy, CalendarClock, ChevronDown, DoorOpen, FileText } from 'lucide-react';
 import type { Trasporto, TipoTrasporto, TransportSegmentContext } from '../../types';
 import TrasportoTicketsModal from '../modals/TrasportoTicketsModal';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
@@ -15,6 +15,7 @@ import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { findFlightContinuation, type FlightContinuation } from '../../utils/flightContinuation';
+import { formatFlightDuration, getFlightCardTiming } from '../../utils/flightCardTiming';
 
 export interface TrasportoCardProps {
   transport: Trasporto;
@@ -349,14 +350,16 @@ export default function TrasportoCard({
   };
 
   const isFlight = transport.type === 'volo';
+  const routeArrivalTime = isFlight ? transport.arrivalTime : transport.dropoffTime || transport.arrivalTime;
 
   // Regola FASE 5.A: codici aeroportuali usati SOLO per i voli, mai per stazioni ferroviarie o altri mezzi
   const extractFlightEndpoint = (locationStr: string, explicitIata?: string): string => {
-    if (!locationStr) return 'Aeroporto';
-    const cleanName = locationStr.replace(/\([A-Z]{3,4}\)/gi, '').trim() || locationStr.trim();
+    if (!locationStr) return explicitIata?.trim().toUpperCase() || 'Aeroporto';
+    const compact = (value: string) => value.replace(/\s+(?:international|internazionale)(?: airport| aeroporto)?$/i, '').trim();
+    const cleanName = compact(locationStr.replace(/\([A-Z]{3,4}\)/gi, '').trim()) || locationStr.trim();
     if (explicitIata && explicitIata.trim()) {
       const code = explicitIata.trim().toUpperCase();
-      return cleanName.toUpperCase() === code ? code : `${code} · ${cleanName}`;
+      return cleanName.toUpperCase() === code || cleanName.toUpperCase().startsWith(`${code} ·`) ? cleanName : `${code} · ${cleanName}`;
     }
     const match = locationStr.match(/\(([A-Z]{3,4})\)/i);
     if (match && match[1]) {
@@ -378,19 +381,22 @@ export default function TrasportoCard({
   };
   const currentType = typeConfig[transport.type] || typeConfig.transfer;
 
-  const isNextDayArrival = Boolean(
+  const flightTiming = isFlight ? getFlightCardTiming(transport) : null;
+  const flightDuration = flightTiming?.elapsedMinutes ? formatFlightDuration(flightTiming.elapsedMinutes) : '';
+  const flightDayOffset = flightTiming?.dayOffset || 0;
+  const flightOffsetLabel = flightDayOffset ? `${flightDayOffset > 0 ? '+' : '−'}${Math.abs(flightDayOffset)}` : '';
+  const isNextDayArrival = !isFlight && Boolean(
     (transport.arrivalDate && transport.date && transport.arrivalDate > transport.date) ||
     (transport.arrivalTime && transport.departureTime && transport.arrivalTime < transport.departureTime && !transport.dropoffDate)
   );
 
   const checkinInfo = getCheckinDisplayInfo(transport);
-  // Keep the recorded cutoff verbatim. Avoid repeating an airport recommendation
-  // only when the same time is explicitly present after a clear arrival instruction.
-  const airportRecommendationAlreadyPresent = Boolean(
-    isFlight && checkinInfo.airportArrivalTime && checkinInfo.cutoffTime &&
-    /(?:presentarsi|arrivare|arrivo|in aeroporto)(?:[^\d\n]{0,60})\d{1,2}:\d{2}/i.test(checkinInfo.cutoffTime) &&
-    checkinInfo.cutoffTime.match(/(?:presentarsi|arrivare|arrivo|in aeroporto)[^\d\n]{0,60}(\d{1,2}:\d{2})/i)?.[1] === checkinInfo.airportArrivalTime
-  );
+  const flightCutoff = isFlight ? checkinInfo.cutoffTime?.match(
+    /^(?:Banchi chiudono ore )?(\d{1,2}:\d{2})(?: \(presentarsi entro le ore (\d{1,2}:\d{2})\))?$/i,
+  ) : null;
+  const showFlightHeaderTime = !isFlight || !transport.departureTime?.trim() || !transport.arrivalTime?.trim()
+    || transport.timeStatus === 'indicativo' || transport.timeStatus === 'confermato';
+  const flightDetailFields = [transport.terminalGate?.trim() && 'Terminal / Gate', transport.posti?.trim() && 'Posti'].filter(Boolean);
 
   const hasTicket = Boolean(
     transport.ticketUrl?.trim() ||
@@ -411,7 +417,7 @@ export default function TrasportoCard({
     : isRental && isDropoffDay
     ? ((transport.dropoffTime || transport.arrivalTime) ? `Entro ore ${transport.dropoffTime || transport.arrivalTime}` : '')
     : transport.departureTime && (transport.arrivalTime || transport.dropoffTime)
-    ? `${transport.departureTime} → ${transport.arrivalTime || transport.dropoffTime}${isNextDayArrival ? ' (+1)' : ''}`
+    ? `${transport.departureTime} → ${transport.arrivalTime || transport.dropoffTime}${flightOffsetLabel ? ` (${flightOffsetLabel})` : isNextDayArrival ? ' (+1)' : ''}`
     : transport.departureTime
     ? `Ore ${transport.departureTime}`
     : '';
@@ -467,7 +473,7 @@ export default function TrasportoCard({
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
               } : undefined}
-              label={headerTimeSummary}
+              label={showFlightHeaderTime ? headerTimeSummary : undefined}
               status={resolvedTimeSummary && transport.timeStatus === 'indicativo' ? 'indicativo' : resolvedTimeSummary && transport.timeStatus === 'confermato' ? 'confermato' : undefined}
               title={resolvedTimeSummary ? 'Orario trasporto' : undefined}
             />
@@ -479,9 +485,11 @@ export default function TrasportoCard({
                 <div className="flight-front-notice">
                   <CalendarClock aria-hidden="true" className="flight-front-notice-icon" />
                   <div className="flight-front-notice-content">
-                    <span className="flight-front-notice-label">{transport.checkinCutoff?.trim() ? 'Chiusura check-in' : 'Chiusura check-in stimata'}</span>
-                    <strong className="flight-front-notice-text">{checkinInfo.cutoffTime}</strong>
-                    {checkinInfo.airportArrivalTime && !airportRecommendationAlreadyPresent && <span className="flight-front-notice-arrival">In aeroporto consigliato: {checkinInfo.airportArrivalTime}</span>}
+                    <span className="flight-front-notice-label">{transport.checkinCutoff?.trim() ? 'Chiusura check-in' : 'Chiusura check-in stimata'}</span>{' '}
+                    <strong className="flight-front-notice-text">{flightCutoff?.[1] || checkinInfo.cutoffTime}</strong>
+                    {flightCutoff?.[2]
+                      ? <span className="flight-front-notice-arrival">Presentarsi entro {flightCutoff[2]}</span>
+                      : checkinInfo.airportArrivalTime && <span className="flight-front-notice-arrival">In aeroporto consigliato: {checkinInfo.airportArrivalTime}</span>}
                   </div>
                 </div>
               ) : (
@@ -588,39 +596,52 @@ export default function TrasportoCard({
                     {transport.departureTime.trim()}
                   </div>
                 )}
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.departureLocation : undefined}>
                   {isFlight
                     ? extractFlightEndpoint(transport.departureLocation, transport.departureIata)
                     : (transport.departureLocation || 'Origine')}
                 </div>
               </div>
 
-              <div className="shrink-0 flex items-center gap-1 px-1 self-center" aria-hidden="true">
-                <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
-                {transport.type === 'volo' ? (
-                  <Plane className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                ) : transport.type === 'treno' || transport.type === 'metro' ? (
-                  <TrainFront className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                ) : transport.type === 'traghetto' ? (
-                  <Ship className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                ) : transport.type === 'auto' || transport.type === 'camper' || transport.type === 'taxi' ? (
-                  <Car className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                ) : (
-                  <Bus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
-                )}
-                <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
-              </div>
+              {isFlight ? (
+                <div className="flight-front-center">
+                  <Plane aria-hidden="true" size={16} />
+                  {flightDuration && (
+                    <span className="flight-front-duration" data-testid="flight-card-duration">
+                      <span className="sr-only">{transport.layover ? 'Durata totale con scalo: ' : 'Durata del volo: '}</span>
+                      {flightDuration}
+                    </span>
+                  )}
+                  {flightDuration && transport.layover && <span className="flight-front-duration-kind">con scalo</span>}
+                </div>
+              ) : (
+                <div className="shrink-0 flex items-center gap-1 px-1 self-center" aria-hidden="true">
+                  <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
+                  {transport.type === 'treno' || transport.type === 'metro' ? (
+                    <TrainFront className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  ) : transport.type === 'traghetto' ? (
+                    <Ship className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  ) : transport.type === 'auto' || transport.type === 'camper' || transport.type === 'taxi' ? (
+                    <Car className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  ) : (
+                    <Bus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                  )}
+                  <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
+                </div>
+              )}
 
               <div className="min-w-0 text-right">
-                {(transport.dropoffTime || transport.arrivalTime)?.trim() && (
+                {routeArrivalTime?.trim() && (
                   <div className="inline-flex items-baseline justify-end gap-1 font-mono tabular-nums text-base sm:text-[17px] font-extrabold leading-none text-slate-900 dark:text-white mb-1">
-                    {isNextDayArrival && (
-                      <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">+1g</span>
+                    {(isNextDayArrival || flightOffsetLabel) && (
+                      <span aria-label={flightOffsetLabel ? `${flightOffsetLabel} giorni rispetto alla partenza` : 'Giorno successivo'} className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                        {flightOffsetLabel || '+1'}g
+                      </span>
                     )}
-                    <span>{(transport.dropoffTime || transport.arrivalTime)!.trim()}</span>
+                    <span>{routeArrivalTime.trim()}</span>
                   </div>
                 )}
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.arrivalLocation : undefined}>
                   {isFlight
                     ? extractFlightEndpoint(transport.arrivalLocation, transport.arrivalIata)
                     : (transport.dropoffLocation || transport.arrivalLocation || 'Destinazione')}
@@ -630,26 +651,33 @@ export default function TrasportoCard({
           )}
 
           {/* Casellario Tecnico Operativo (Zero emoji decorative) */}
-          {hasSpecCells && (
-            <div className={`hounigo-ds-spec-grid ${isFlight ? 'flight-front-spec-grid' : ''}`}>
-              {isFlight ? (
-                <>
-                  {transport.terminalGate && <div className="hounigo-ds-spec-cell flight-front-spec">
-                    <DoorOpen aria-hidden="true" className="flight-front-spec-icon" />
-                    <div className="flight-front-spec-content">
-                      <span className="hounigo-ds-spec-label">Terminal / Gate</span>
-                      <span className="hounigo-ds-spec-value flight-front-terminal-value" title={transport.terminalGate}>{transport.terminalGate.replace(/\s+\|\s+/g, '\n')}</span>
-                    </div>
-                  </div>}
-                  {transport.posti && <div className="hounigo-ds-spec-cell flight-front-spec flight-front-seats" title={transport.posti} aria-label={`Posti assegnati: ${transport.posti}`}>
-                    <Armchair aria-hidden="true" className="flight-front-spec-icon" />
-                    <div className="flight-front-spec-content">
-                      <span className="hounigo-ds-spec-label">Posti</span>
-                      <span className="hounigo-ds-spec-value flight-front-seat-value">{transport.posti.replace(/\s+\|\s+/g, '\n')}</span>
-                    </div>
-                  </div>}
-                </>
-              ) : <>
+          {isFlight && flightDetailFields.length > 0 && (
+            <details className="flight-front-details" onClick={event => event.stopPropagation()}>
+              <summary>
+                <DoorOpen aria-hidden="true" size={15} />
+                <span>{flightDetailFields.join(' · ')}</span>
+                <ChevronDown aria-hidden="true" size={15} />
+              </summary>
+              <div className="hounigo-ds-spec-grid flight-front-spec-grid">
+                {transport.terminalGate?.trim() && <div className="hounigo-ds-spec-cell flight-front-spec">
+                  <DoorOpen aria-hidden="true" className="flight-front-spec-icon" />
+                  <div className="flight-front-spec-content">
+                    <span className="hounigo-ds-spec-label">Terminal / Gate</span>
+                    <span className="hounigo-ds-spec-value flight-front-terminal-value">{transport.terminalGate.replace(/\s+\|\s+/g, '\n')}</span>
+                  </div>
+                </div>}
+                {transport.posti?.trim() && <div className="hounigo-ds-spec-cell flight-front-spec flight-front-seats">
+                  <Armchair aria-hidden="true" className="flight-front-spec-icon" />
+                  <div className="flight-front-spec-content">
+                    <span className="hounigo-ds-spec-label">Posti</span>
+                    <span className="hounigo-ds-spec-value flight-front-seat-value">{transport.posti.replace(/\s+\|\s+/g, '\n')}</span>
+                  </div>
+                </div>}
+              </div>
+            </details>
+          )}
+          {!isFlight && hasSpecCells && (
+            <div className="hounigo-ds-spec-grid">
               {transport.terminalGate && !isRental && (
                 <div className="hounigo-ds-spec-cell">
                   <span className="hounigo-ds-spec-label">{terminalGateLabel}</span>
@@ -689,8 +717,6 @@ export default function TrasportoCard({
                 </div>
               )}
 
-              </>}
-              {/* PNR spostato nel footer con pulsante dedicato */}
             </div>
           )}
 
@@ -712,6 +738,7 @@ export default function TrasportoCard({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setIsBagagliOpen(true); }}
+              data-action-color="bags"
               className={`hounigo-ds-action-btn ${transport.bagagli?.trim() ? 'hounigo-ds-action-btn-active-green' : ''}`}
               title={transport.bagagli?.trim() ? `Bagagli registrati: ${transport.bagagli}` : 'Gestisci informazioni bagagli'}
               aria-label="Informazioni bagagli"
@@ -724,6 +751,7 @@ export default function TrasportoCard({
               <button
                 type="button"
                 onClick={handleCopyPnr}
+                data-action-color="code"
                 className={`hounigo-ds-action-btn font-mono transition-all ${
                   pnrCopied
                     ? 'hounigo-ds-action-btn-active-green scale-105'
@@ -750,6 +778,7 @@ export default function TrasportoCard({
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); setIsCopilotOpen(true); }}
+                data-action-color="copilot"
                 className={`hounigo-ds-action-btn ${hasCopilotNotes ? 'hounigo-ds-action-btn-active-green' : ''}`}
                 title="Note per il Copilota"
                 aria-label="Note per il Copilota"
@@ -765,6 +794,7 @@ export default function TrasportoCard({
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setIsTicketsOpen(true); }}
+              data-action-color="ticket"
               className={`hounigo-ds-action-btn ${hasTicket ? 'hounigo-ds-action-btn-highlight' : ''}`}
               title={`Biglietti e QR · ${currentType.ticketLabel}`}
               aria-label={currentType.ticketLabel}
@@ -777,6 +807,7 @@ export default function TrasportoCard({
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+                data-action-color="duplicate"
                 className="hounigo-ds-action-btn hounigo-ds-duplicate-icon hidden md:inline-flex"
                 title="Duplica questo trasporto"
                 aria-label="Duplica trasporto"
@@ -792,6 +823,7 @@ export default function TrasportoCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
+                data-action-color="maps"
                 className="hounigo-ds-action-btn"
                 title="Apri navigazione su Google Maps"
                 aria-label="Apri navigazione su Google Maps"

@@ -104,6 +104,14 @@ async function run() {
 
   let browser;
   try {
+    const {getFlightCardTiming} = await server.ssrLoadModule('/src/utils/flightCardTiming.ts');
+    const base = {type:'volo', date:'2027-01-10', departureTime:'16:00', arrivalTime:'21:00', departureIata:'AKL', arrivalIata:'RAR'};
+    assert.deepEqual(getFlightCardTiming({...base, arrivalDate:'2027-01-09'}), {elapsedMinutes:240, dayOffset:-1}, 'Attraversamento della linea del cambio data');
+    assert.deepEqual(getFlightCardTiming({...base, arrivalDate:'2027-01-10', arrivalIata:'WLG', arrivalTime:'08:15'}), {elapsedMinutes:null, dayOffset:0}, 'Data esplicita incoerente: niente durata inventata');
+    assert.deepEqual(getFlightCardTiming({...base, arrivalIata:'WLG', departureTime:'23:45', arrivalTime:'00:55'}), {elapsedMinutes:70, dayOffset:1}, 'Volo notturno legacy con fusi noti');
+    assert.deepEqual(getFlightCardTiming({...base, departureIata:'XXX'}), {elapsedMinutes:null, dayOffset:0}, 'Fuso sconosciuto: niente durata');
+    assert.deepEqual(getFlightCardTiming({...base, departureTimeZone:'Pacific/Auckland', dropoffTimeZone:'Pacific/Rarotonga', departureIata:'XXX', arrivalIata:'YYY'}), {elapsedMinutes:240, dayOffset:-1}, 'Usa i fusi espliciti registrati');
+
     browser = await chromium.launch({
       ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}),
       headless: true,
@@ -114,7 +122,10 @@ async function run() {
     const TRIP_ID = 'synth-flight-1729';
     const DB_NAME = `ViaggiodiNozzeDB_${encodeURIComponent(TRIP_ID)}`;
     const FIXTURES = {
-      giorni: [{ id: 'day-1', date: '2026-12-01', title: 'Giorno 1', location: 'Roma', createdAt: 1, updatedAt: 1 }],
+      giorni: [
+        { id: 'day-1', date: '2026-12-01', title: 'Giorno 1', location: 'Roma', createdAt: 1, updatedAt: 1 },
+        { id: 'day-3', date: '2026-12-03', title: 'Giorno 3', location: 'Christchurch', createdAt: 1, updatedAt: 1 },
+      ],
       attivita: [],
       tappe: [],
       ristoranti: [],
@@ -145,6 +156,17 @@ async function run() {
           status: 'prenotato',
           createdAt: 1,
           updatedAt: 1,
+        },
+        {
+          id: 'tr-half-hour-zone', type: 'volo', carrier: 'Collaudo NZ261',
+          date: '2026-12-03', departureTime: '15:25', departureIata: 'CHC',
+          departureLocation: 'Christchurch International',
+          arrivalDate: '2026-12-03', arrivalTime: '17:35', arrivalIata: 'ADL',
+          arrivalLocation: 'Adelaide International',
+          checkinCutoff: 'Banchi chiudono ore 14:25 (presentarsi entro le ore 13:30)',
+          terminalGate: 'Partenza: CHC Terminal Internazionale | Arrivo: ADL Terminal Internazionale',
+          posti: 'Da scegliere al check-in', ticketUrl: 'https://example.test/ticket',
+          status: 'prenotato', createdAt: 1, updatedAt: 1,
         },
         {
           id: 'tr-layover',
@@ -208,6 +230,29 @@ async function run() {
     const front = page.locator('[data-transport-type="volo"]').filter({has:page.locator('h3').filter({hasText:'Air China CA950'})}).first();
     await front.waitFor({state:'visible'});
     assert.equal(await front.locator('.hounigo-ds-duplicate-icon:visible').count(),0,'iPhone: nessuna icona Duplica sul fronte');
+    const days = page.getByRole('region',{name:'Giorni del viaggio'}).getByRole('button');
+    await days.nth(2).click();
+    const halfHour = page.locator('[data-transport-type="volo"]').filter({hasText:'Collaudo NZ261'}).first();
+    assert.equal((await halfHour.getByTestId('flight-card-duration').innerText()).replace(/\s+/g,' ').trim(), 'Durata del volo: 4 h 40 min', 'I fusi NZDT/ACDT non sono una sottrazione fra orari locali');
+    assert.equal(await halfHour.getByTestId('flight-card-duration').evaluate(el => {
+      const duration = el.getBoundingClientRect();
+      const icon = el.previousElementSibling.getBoundingClientRect();
+      return duration.width + 1 >= el.scrollWidth && Math.abs(duration.x + duration.width/2 - icon.x - icon.width/2) < 2;
+    }), true, 'Durata leggibile e centrata sotto l’aereo');
+    assert.match(await halfHour.innerText(), /Presentarsi entro 13:30/);
+    assert.doesNotMatch(await halfHour.innerText(), /In aeroporto consigliato: 12:25/);
+    assert.equal(await halfHour.locator('.hounigo-ds-time-stamp').count(), 0, 'Niente doppione degli orari sopra la tratta');
+    assert.equal(await halfHour.locator('.flight-front-terminal-value').isVisible(), false);
+    await halfHour.locator('summary').click();
+    assert.equal(await halfHour.locator('.flight-front-terminal-value').isVisible(), true);
+    assert.equal(await page.getByTestId('flight-back-layout').count(), 0, 'Aprire i dettagli non gira la card');
+    await halfHour.locator('summary').click();
+    await halfHour.getByRole('button',{name:'Carta imbarco'}).click();
+    assert.equal(await page.getByTestId('flight-back-layout').count(), 0, 'I biglietti non girano la card');
+    assert.equal(await page.getByRole('dialog').filter({hasText:'Biglietti, Pass & QR Code'}).isVisible(),true);
+    await page.getByRole('button', { name: 'Chiudi', exact: true }).last().click();
+    await days.first().click();
+    await front.locator('summary').click();
     const mobileFront = await front.evaluate(el => {
       const savedWidth = el.style.width;
       const results = [];
@@ -220,6 +265,8 @@ async function run() {
           results.push({
             width:outer.width,
             overflow:measured.some(n=>n.getBoundingClientRect().right>outer.right+1 || n.getBoundingClientRect().left<outer.left-1),
+            actionColors:new Set(actions.map(n=>getComputedStyle(n).color)).size,
+            smallerTile:actions.every(n=>getComputedStyle(n,'::before').top==='6px'),
             hitTargets:actions.every(n=>n.getBoundingClientRect().width>=43 && n.getBoundingClientRect().height>=43),
             actionSizes:actions.map(n=>({label:n.getAttribute('aria-label'),width:n.getBoundingClientRect().width,height:n.getBoundingClientRect().height})),
             specColumns:getComputedStyle(el.querySelector('.flight-front-spec-grid')).gridTemplateColumns.split(' ').length,
@@ -234,11 +281,14 @@ async function run() {
     for (const m of mobileFront) {
       assert.equal(m.overflow,false,'Card mobile senza overflow: '+JSON.stringify(m));
       assert.equal(m.hitTargets,true,'Azioni mobile raggiungibili: '+JSON.stringify(m));
+      assert.ok(m.actionColors>=3,'Azioni con colori distinguibili');
+      assert.equal(m.smallerTile,true,'Riquadro visivo ridotto senza restringere il tocco');
       assert.equal(m.cutoffText,FIXTURES.trasporti[0].checkinCutoff);
       assert.equal(m.seats,FIXTURES.trasporti[0].posti);
       assert.equal(m.terminal,FIXTURES.trasporti[0].terminalGate.replace(/\s+\|\s+/g,'\n'));
       if(m.width>=340) assert.equal(m.specColumns,2,'Terminal e posti affiancati quando c’è spazio');
     }
+    await front.locator('summary').click();
     // 1. Apri volo diretto e verifica auto-IATA, quadro economico sempre aperto, dettagli volo collassati, modali condivise e conservazione modifiche
     await page.locator('h3:visible').filter({ hasText: 'Air China CA950' }).first().click();
     await page.getByTestId('flight-back-layout').waitFor({ state: 'visible' });

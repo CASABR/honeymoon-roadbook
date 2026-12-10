@@ -2100,8 +2100,6 @@ html.dark [data-testid="flight-back-layout"] { --flight-blue-bg:#1b3047; --fligh
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-heading h3 { min-width:min(8rem,100%); font-size:1rem; font-weight:750; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-heading button { min-height:2rem; font-weight:650; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-route { gap:0.35rem; padding:0.6rem; align-items:start; }
-  .hounigo-ds-card[data-transport-type="volo"] .flight-front-route > div:nth-child(2) { padding-inline:0; gap:0.15rem; }
-  .hounigo-ds-card[data-transport-type="volo"] .flight-front-route > div:nth-child(2) > span { width:0.3rem; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-route > div:first-child > div:last-child,
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-route > div:last-child > div:last-child { font-size:0.8125rem; font-weight:600; line-height:1.3; overflow-wrap:anywhere; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-route .font-mono { font-size:1.15rem; font-weight:750; }
@@ -2161,7 +2159,6 @@ html.dark .flight-front-spec-icon { color:#7dd3fc; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice { padding:0.32rem 0.4rem; gap:0.3rem; border-radius:0.6rem; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-content { display:block; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-label { display:inline; font-weight:750; }
-  .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-label::after { content:": "; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-text { font-size:0.75rem; line-height:1.25; font-weight:500; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-arrival { font-size:0.7rem; margin-top:0.1rem; }
   .hounigo-ds-card[data-transport-type="volo"] .flight-front-notice-icon { width:0.95rem; height:0.95rem; }
@@ -2380,3 +2377,82 @@ html.dark .card-back-compact {
   .live-phone-frame [data-testid="live-clock-italy-period"] { display: none; }
 }
 
+
+/* Flight front: readable times and duration, with optional operational detail. */
+.flight-front-center {
+  display:flex; flex-direction:column; align-items:center; align-self:center;
+  gap:0.12rem; color:#075985; white-space:nowrap;
+}
+.flight-front-duration { font-size:0.875rem; font-weight:800; line-height:1.1; }
+.flight-front-duration-kind { font-size:0.6875rem; font-weight:600; }
+html.dark .flight-front-center { color:#bae6fd; }
+.flight-front-notice-label { display:inline; }
+.flight-front-notice-label::after { content:":"; }
+.flight-front-notice-content { display:block; }
+.flight-front-details { min-width:0; color:#334155; }
+.flight-front-details summary {
+  list-style:none; cursor:pointer; display:flex; align-items:center; gap:0.3rem;
+  min-height:2rem; padding:0.2rem 0.35rem; font-size:0.8125rem; font-weight:650;
+  border-radius:0.4rem;
+}
+.flight-front-details summary::-webkit-details-marker { display:none; }
+.flight-front-details summary svg { flex:none; color:#0369a1; }
+.flight-front-details summary svg:last-child { margin-left:auto; }
+.flight-front-details[open] summary svg:last-child { transform:rotate(180deg); }
+.flight-front-details summary:active { background:#e0f2fe; }
+html.dark .flight-front-details { color:#e2e8f0; }
+html.dark .flight-front-details summary svg { color:#7dd3fc; }
+html.dark .flight-front-details summary:active { background:#1e3a5f; }
+
+/* Transport quick actions: color by purpose, stronger when pressed. */
+[data-transport-type] .hounigo-ds-action-btn[data-action-color] {
+  --action-ink:#075985; --action-fill:#e0f2fe; --action-line:#bae6fd; --action-pressed:#bae6fd;
+  --action-dark-ink:#bae6fd; --action-dark-fill:#172f46; --action-dark-line:#31536d; --action-dark-pressed:#244c66;
+  position:relative; isolation:isolate;
+  color:var(--action-ink); background-color:var(--action-fill); border-color:var(--action-line);
+}
+[data-transport-type] .hounigo-ds-action-btn[data-action-color="code"] {
+  --action-ink:#854d0e; --action-fill:#fef9c3; --action-line:#fde68a; --action-pressed:#fef08a;
+  --action-dark-ink:#fde68a; --action-dark-fill:#392e17; --action-dark-line:#674f1b; --action-dark-pressed:#5b4218;
+}
+[data-transport-type] .hounigo-ds-action-btn[data-action-color="ticket"] {
+  --action-ink:#9f1239; --action-fill:#fff1f2; --action-line:#fecdd3; --action-pressed:#fecdd3;
+  --action-dark-ink:#fecdd3; --action-dark-fill:#402633; --action-dark-line:#75334d; --action-dark-pressed:#633047;
+}
+[data-transport-type] .hounigo-ds-action-btn:is([data-action-color="copilot"], .hounigo-ds-action-btn-highlight[data-action-color], .hounigo-ds-action-btn-active-green[data-action-color]) {
+  --action-ink:#065f46; --action-fill:#ecfdf5; --action-line:#a7f3d0; --action-pressed:#a7f3d0;
+  --action-dark-ink:#a7f3d0; --action-dark-fill:#19392f; --action-dark-line:#2d6756; --action-dark-pressed:#215543;
+}
+html.dark [data-transport-type] .hounigo-ds-action-btn[data-action-color] {
+  color:var(--action-dark-ink); background-color:var(--action-dark-fill); border-color:var(--action-dark-line);
+}
+[data-transport-type] .hounigo-ds-action-btn[data-action-color]:is(:active, :focus-visible) {
+  background-color:var(--action-pressed);
+}
+html.dark [data-transport-type] .hounigo-ds-action-btn[data-action-color]:is(:active, :focus-visible) {
+  background-color:var(--action-dark-pressed);
+}
+@container flight-front (max-width:440px) {
+  .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-card-footer { padding-block:0; }
+  .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-card-footer > div:last-child { gap:0; }
+  .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color] {
+    background:transparent; border-color:transparent; box-shadow:none;
+  }
+  .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color]::before {
+    content:""; position:absolute; inset:6px; z-index:-1;
+    border-radius:0.45rem; border:1px solid var(--action-line); background:var(--action-fill);
+    pointer-events:none;
+  }
+  .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color]:is(:active,:focus-visible)::before {
+    background:var(--action-pressed);
+  }
+  html.dark .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color] {
+    background:transparent; border-color:transparent;
+  }
+  html.dark .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color]::before {
+    border-color:var(--action-dark-line); background:var(--action-dark-fill);
+  }
+  html.dark .hounigo-ds-card[data-transport-type="volo"] .hounigo-ds-action-btn[data-action-color]:is(:active,:focus-visible)::before {
+    background:var(--action-dark-pressed);
+  }
+}
