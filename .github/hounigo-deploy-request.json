@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c2dc84281a73a79eeea766e52d14212150cb4e0a",
+  "ref": "206dbb882d3451fec99c2a7bedbefc91c44ad87e",
   "confirm": "CONFERMA",
-  "requestId": "20261209-live-gps-reliable-pr121",
+  "requestId": "20261210-day-switch-pr122",
   "requestedBy": "CASABR",
-  "note": "PR 121; CI 48381442876 verde; Stop durevole, mappa GPS coerente, segnale recente e programma di riserva."
+  "note": "PR 122; CI 48450767927 verde; data e schede coerenti nei cambi rapidi."
 }
