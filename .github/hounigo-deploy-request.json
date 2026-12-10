@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c1a152ee7cdd3b1a0e7c55b94fb00c06b0968bf9",
+  "ref": "ea9b615e384aff65a1e1c1265f89a4ba8c07c817",
   "confirm": "CONFERMA",
-  "requestId": "20261210-flight-front-pr123",
+  "requestId": "20261210-live-ios-pr124",
   "requestedBy": "CASABR",
-  "note": "PR 123; CI 48460868516 verde; durata volo, layout compatto e biglietti collaudati."
+  "note": "PR 124; CI 48507324286 verde; zoom, navigazione e GPS provati in locale senza dati reali."
 }
