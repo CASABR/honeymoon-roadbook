@@ -12,7 +12,9 @@ const compiled = ts.transpileModule(source, {
 async function run() {
   const now = Date.parse('2026-12-09T18:45:00Z');
   // The browser is allowed to supply a cached reading within maximumAge.
-  let timestamp = now - 29_000;
+  let timestamp = now - 9_000;
+  let requests = 0;
+  let failNext = false;
   let positionOptions;
   class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
@@ -22,19 +24,28 @@ async function run() {
   const localStorage = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) };
   const exports = {};
   vm.runInNewContext(compiled, {
-    exports, Date: Clock, Intl, setTimeout, clearTimeout, console, window: {},
+    exports, Date: Clock, Intl, setTimeout, clearTimeout, AbortController, console, window: {},
     localStorage,
     navigator: { geolocation: {
       getCurrentPosition(resolve, _reject, options) {
+        requests++;
         positionOptions = options;
+        if (failNext) { failNext = false; _reject(new Error('permission denied')); return; }
         resolve({ timestamp, coords: { latitude: -41, longitude: 174, accuracy: 80 } });
       },
     } },
     fetch: async () => ({ ok: true, json: async () => ({ address: { country_code: 'nz' } }) }),
   });
-  const options = { maximumAge: 30_000, timeout: 12_000, enableHighAccuracy: true };
-  const fix = await exports.updateRealLocation(options);
-  assert.equal(positionOptions.maximumAge, 30_000);
+  const tap = exports.updateRealLocation();
+  const foreground = exports.updateRealLocation();
+  assert.equal(tap, foreground, 'A tap and a simultaneous wake share the native request');
+  const fix = await tap;
+  assert.equal(requests, 1);
+  assert.equal(positionOptions.maximumAge, 10_000);
+  failNext = true;
+  await assert.rejects(exports.updateRealLocation(), /permission denied/);
+  await exports.updateRealLocation();
+  assert.equal(requests, 3, 'A denial does not leave acquisition locked');
   assert.equal(fix.capturedAt, timestamp, 'Cached GPS fix keeps the original browser acquisition time');
   assert.equal(Date.parse(fix.updatedAt), now, 'Legacy local receipt timestamp remains compatible');
   assert.equal(exports.getSavedLiveLocation().capturedAt, timestamp, 'Capture time survives local storage');
@@ -43,7 +54,7 @@ async function run() {
   for (const invalid of [undefined, null, '', String(now), 0, -1, now + 0.5, NaN, Infinity, 8_640_000_000_000_001]) {
     timestamp = invalid;
     assert.equal(exports.readBrowserGpsCapturedAt(timestamp), undefined);
-    const result = await exports.updateRealLocation(options);
+    const result = await exports.updateRealLocation();
     assert.equal(Object.hasOwn(result, 'capturedAt'), false, 'Never manufacture a capture time');
     assert.equal(Object.hasOwn(exports.getSavedLiveLocation(), 'capturedAt'), false);
   }

@@ -81,7 +81,7 @@ export function getTimezoneFromCoordinates(lat: number, lng: number, countryCode
 /**
  * Reverse Geocoding via Nominatim OpenStreetMap (con Accept-Language it)
  */
-export async function reverseGeocode(lat: number, lng: number): Promise<{
+export async function reverseGeocode(lat: number, lng: number, signal?: AbortSignal): Promise<{
   city: string;
   country: string;
   countryCode: string;
@@ -91,6 +91,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<{
 
   try {
     const res = await fetch(url, {
+      signal,
       headers: {
         'Accept-Language': 'it',
         'User-Agent': 'HoneymoonRoadbook/1.0'
@@ -135,7 +136,7 @@ export async function reverseGeocode(lat: number, lng: number): Promise<{
       displayName
     };
   } catch (err) {
-    console.warn('[geolocationService] Errore reverse geocoding OSM, fallback:', err);
+    if (!signal?.aborted) console.warn('[geolocationService] Errore reverse geocoding OSM, fallback:', err);
     return {
       city: '',
       country: '',
@@ -255,20 +256,34 @@ export function safeLocalStorageSet(key: string, value: string): boolean {
 /**
  * Rileva la posizione GPS reale, esegue reverse geocoding e salva su localStorage
  */
-export async function updateRealLocation(options?: PositionOptions): Promise<GeolocationState> {
-  const pos = await getCurrentDevicePosition(options);
+let liveLocationInFlight: Promise<GeolocationState> | null = null;
+
+/** A foreground/lease wake can coincide with a tap, especially while iOS shows its GPS prompt. */
+export function updateRealLocation(): Promise<GeolocationState> {
+  if (liveLocationInFlight) return liveLocationInFlight;
+  liveLocationInFlight = acquireLiveLocation().finally(() => { liveLocationInFlight = null; });
+  return liveLocationInFlight;
+}
+
+async function acquireLiveLocation(): Promise<GeolocationState> {
+  const pos = await getCurrentDevicePosition({ enableHighAccuracy: true, timeout: 12_000, maximumAge: 10_000 });
   const lat = pos.coords.latitude;
   const lng = pos.coords.longitude;
   const accuracy = pos.coords.accuracy;
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180
+      || !Number.isFinite(accuracy) || accuracy < 0) {
+    throw new Error('Il telefono non ha restituito una posizione GPS valida.');
+  }
   const capturedAt = readBrowserGpsCapturedAt(pos.timestamp);
 
   // A slow/unreachable reverse-geocoder must not prevent a valid GPS fix from being shared.
   let geoTimeout: ReturnType<typeof setTimeout> | undefined;
   const fallbackGeo = { city: '', country: '', countryCode: '', displayName: `${lat.toFixed(4)}, ${lng.toFixed(4)}` };
+  const lookup = new AbortController();
   const geo = await Promise.race([
-    reverseGeocode(lat, lng),
+    reverseGeocode(lat, lng, lookup.signal),
     new Promise<typeof fallbackGeo>(resolve => {
-      geoTimeout = setTimeout(() => resolve(fallbackGeo), 2500);
+      geoTimeout = setTimeout(() => { resolve(fallbackGeo); lookup.abort(); }, 2500);
     })
   ]).finally(() => { if (geoTimeout !== undefined) clearTimeout(geoTimeout); });
   const timeZone = getTimezoneFromCoordinates(lat, lng, geo.countryCode);
