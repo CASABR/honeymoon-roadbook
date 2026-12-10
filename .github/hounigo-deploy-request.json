@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ea9b615e384aff65a1e1c1265f89a4ba8c07c817",
+  "ref": "9d6951ee34c8c43d44e594e30a4ba05486ca8730",
   "confirm": "CONFERMA",
-  "requestId": "20261210-live-ios-pr124",
+  "requestId": "20261211-live-photo-previews-pages-pr125",
   "requestedBy": "CASABR",
-  "note": "PR 124; CI 48507324286 verde; zoom, navigazione e GPS provati in locale senza dati reali."
+  "note": "PR 125; CI 48618336020 e Worker 48619358833 verificati. Solo foto LIVE, nessun dato migrato."
 }
