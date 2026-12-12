@@ -12,6 +12,17 @@ const dataUrl = 'data:application/pdf;base64,' + pdf.toString('base64');
   let browser,server;
   try {
     fs.writeFileSync(path.join(dir,'index.html'),'<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="./entry.tsx"></script>');
+    const attachment=(id,name,local=true)=>({id,name,type:'pdf',dataUrl:local?dataUrl:'',createdAt:'2026-12-01',size:pdf.length});
+    const fixture=[
+      {id:'seg-a',title:'Volo prova',type:'trasporto',originalData:{id:'flight',attachments:[attachment('local','Pass già salvato.pdf'), {...attachment('remote','Voucher da scaricare.pdf',false),isChunked:true,totalChunks:2}, {...attachment('photo','Solo foto.pdf'),purpose:'photo'}]}},
+      {id:'seg-b',title:'Secondo segmento',type:'trasporto',originalData:{id:'flight',attachments:[attachment('local','Pass già salvato.pdf')]}},
+      {id:'ferry',title:'Traghetto prova',type:'trasporto',originalData:{id:'ferry',ticketUrl:'https://provider.test/booking'}},
+      {id:'cancel',title:'Non visibile: annullato',type:'trasporto',originalData:{id:'cancel',status:'annullato',attachments:[attachment('cancelled','Vecchio biglietto.pdf')]}},
+    ];
+    const docs=[
+      {id:'linked',title:'Camera collegata',linkedEntityType:'trasporto',linkedEntityId:'flight',attachments:[attachment('hotel','Conferma collegata.pdf')]},
+      {id:'foreign',title:'Documento estraneo',linkedEntityType:'trasporto',linkedEntityId:'other',attachments:[attachment('personal','Non elencare.pdf')]},
+    ];
     fs.writeFileSync(path.join(dir,'entry.tsx'),`
 import React, {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -25,23 +36,13 @@ function Screen() {
     window.addEventListener('offline',sync);window.addEventListener('online',sync);
     return()=>{window.removeEventListener('offline',sync);window.removeEventListener('online',sync);};
   },[]);
-  return <Readiness date={location.search.includes('other-day')?'2026-12-08':'2026-12-07'} online={online}/>;
+  const otherDay=location.search.includes('other-day');
+  return <Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/>;
 }
 createRoot(document.getElementById('root')!).render(<Screen/>);
 `);
-    const attachment=(id,name,local=true)=>({id,name,type:'pdf',dataUrl:local?dataUrl:'',createdAt:'2026-12-01',size:pdf.length});
-    const fixture=[
-      {id:'seg-a',title:'Volo prova',type:'trasporto',originalData:{id:'flight',attachments:[attachment('local','Pass già salvato.pdf'), {...attachment('remote','Voucher da scaricare.pdf',false),isChunked:true,totalChunks:2}, {...attachment('photo','Solo foto.pdf'),purpose:'photo'}]}},
-      {id:'seg-b',title:'Secondo segmento',type:'trasporto',originalData:{id:'flight',attachments:[attachment('local','Pass già salvato.pdf')]}},
-      {id:'ferry',title:'Traghetto prova',type:'trasporto',originalData:{id:'ferry',ticketUrl:'https://provider.test/booking'}},
-      {id:'cancel',title:'Non visibile: annullato',type:'trasporto',originalData:{id:'cancel',status:'annullato',attachments:[attachment('cancelled','Vecchio biglietto.pdf')]}},
-    ];
-    const docs=[
-      {id:'linked',title:'Camera collegata',linkedEntityType:'trasporto',linkedEntityId:'flight',attachments:[attachment('hotel','Conferma collegata.pdf')]},
-      {id:'foreign',title:'Documento estraneo',linkedEntityType:'trasporto',linkedEntityId:'other',attachments:[attachment('personal','Non elencare.pdf')]},
-    ];
     const mocks={
-      'qa-ready-storage':`export const storageService={ getTimelineForDate:async date=>date==='2026-12-07'?${JSON.stringify(fixture)}:[],getDocuments:async()=>${JSON.stringify(docs)}};`,
+      'qa-ready-storage':`export const storageService={ getDocuments:async()=>${JSON.stringify(docs)}};`,
       'qa-ready-identity':`const uid=()=>localStorage.getItem('qa-uid')||'owner';
         const verified=()=>uid()!=='viewer';
         export const useAuthIdentity=()=>({currentUid:uid(),cloudRole:verified()?'owner':'viewer'});
