@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1a24b256e592f0311e6b992d696991661e42f08e",
+  "ref": "166bc06278a0c82aa57f4797c144abaec7bbe802",
   "confirm": "CONFERMA",
-  "requestId": "20261212-viaggio-swipe-pages-pr126",
+  "requestId": "20261213-live-commenti-foto-pr127",
   "requestedBy": "CASABR",
-  "note": "PR 126, CI 48947825433 verificata. Solo performance Viaggio, nessuna migrazione o modifica ai dati."
+  "note": "PR 127, CI push e PR verdi. Solo visualizzatore foto, nessuna migrazione o modifica ai dati."
 }
