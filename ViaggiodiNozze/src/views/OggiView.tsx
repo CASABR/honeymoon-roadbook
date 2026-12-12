@@ -135,18 +135,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   });
 
   const [tripDays, setTripDays] = useState<TripDayItem[]>(() => generateTripDays());
-  const selectedDateStorageKey = `hounigo_oggi_selected_date_${tripConfig?.id || '0000'}`;
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        const saved = sessionStorage.getItem(`hounigo_oggi_selected_date_${tripConfig?.id || '0000'}`);
-        if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) return saved;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return getDefaultSelectedDate(tripConfig?.startDate, tripConfig?.endDate, tripConfig?.id);
-  });
+  // The chosen day is local to this visit. A new entry starts on the trip's current day.
+  const [selectedDate, setSelectedDate] = useState(() =>
+    getDefaultSelectedDate(tripConfig?.startDate, tripConfig?.endDate, tripConfig?.id)
+  );
   const selectedDateRef = useRef(selectedDate);
   selectedDateRef.current = selectedDate;
   const dailyCopilotReqSeqRef = useRef(0);
@@ -161,18 +153,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
   const hasUserSelectedDateRef = useRef(false);
   const hasAutoFocusedOnOpenRef = useRef(false);
+  const entryScrollCancelledRef = useRef(false);
+  const [entryRevision, setEntryRevision] = useState(0);
   const lastTimelineLocalDateRef = useRef(getLocalIsoDate(new Date(nowTickMs)));
   const selectDateManually = useCallback((nextDate: string) => {
     hasUserSelectedDateRef.current = true;
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(selectedDateStorageKey, nextDate);
-      }
-    } catch {
-      // ignore storage errors
-    }
     setSelectedDate(nextDate);
-  }, [selectedDateStorageKey]);
+  }, []);
 
   bumpUiDebugCounter('oggiRenders');
   useEffect(() => {
@@ -400,7 +387,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     return () => observer.disconnect();
   }, []);
 
-  const revealTimelineCard = useCallback((target: HTMLElement) => {
+  const revealTimelineCard = useCallback((target: HTMLElement, behavior: ScrollBehavior = 'smooth') => {
     const root = oggiRootRef.current;
     const scrollPane = root?.closest<HTMLElement>('[data-main-scroll-container][data-view-mode="desktop"]');
     const viewportHeight = scrollPane?.clientHeight || window.innerHeight;
@@ -408,7 +395,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     const topInset = (Number.parseFloat(styles?.getPropertyValue('--oggi-shell-header-height') || '') || 0)
       + (Number.parseFloat(styles?.getPropertyValue('--oggi-day-strip-height') || '') || 0);
     target.scrollIntoView({
-      behavior: 'smooth',
+      behavior,
       block: target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
     });
   }, []);
@@ -1303,7 +1290,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const daySwipeStartRef = useRef<{ x: number; y: number; axis: 'x' | 'y' | null } | null>(null);
   const suppressNextSwipeClickUntilRef = useRef<number>(0);
 
-  const hasOpenDayOverlay = () => Boolean(
+  const isDayEditorOpen = Boolean(
     isHeroEditOpen ||
     copilotPopoverActivity ||
     isDailyCopilotOpen ||
@@ -1318,9 +1305,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     isCategoryPickerOpen ||
     creatingCategory ||
     insertMenuAfterId ||
-    activeCollision ||
-    (typeof document !== 'undefined' && document.querySelector('[role="dialog"][aria-modal="true"], .modal-backdrop-layer'))
+    activeCollision
   );
+  const hasOpenDayOverlay = () => isDayEditorOpen ||
+    (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"][aria-modal="true"], .modal-backdrop-layer')));
 
   useEffect(() => {
     // Keep the clock alive even before departure or on a different day:
@@ -1360,32 +1348,84 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     if (nextDate) setSelectedDate(nextDate);
   }, [activeTimelineFocus.localTodayStr, nowTickMs, selectedDate, tripDateBounds.startDate, tripDateBounds.endDate]);
 
-  // Scorrimento una sola volta all'apertura dell'app durante il viaggio verso la card pertinente
+  const overlayIsOpen = isDayEditorOpen;
+  const entryOverlayRef = useRef(overlayIsOpen);
+  entryOverlayRef.current = overlayIsOpen;
+
   useEffect(() => {
-    if (hasAutoFocusedOnOpenRef.current) return;
-    if (!activeTimelineFocus.isDuringTrip || !activeTimelineFocus.isCurrentDay) return;
-    if (hasUserSelectedDateRef.current) return;
-    if (timelineLoadedDate !== selectedDate) return;
-    const targetId = activeTimelineFocus.scrollItemId;
-    if (!targetId) return;
-    if (hasOpenDayOverlay()) return;
-
-    const timer = window.setTimeout(() => {
-      if (hasAutoFocusedOnOpenRef.current || hasUserSelectedDateRef.current || hasOpenDayOverlay()) return;
-      const targetEl =
-        timelineItemRefs.current[targetId] ||
-        document.getElementById(`timeline-card-${targetId}`);
-      if (!targetEl) return;
-      const mainEl = document.querySelector<HTMLElement>('[data-main-scroll-container]');
-      const verticalOffset = Math.max(window.scrollY || 0, mainEl?.scrollTop || 0);
-      hasAutoFocusedOnOpenRef.current = true;
-      if (verticalOffset < 40) {
-        revealTimelineCard(targetEl);
+    let wentToBackground = document.visibilityState === 'hidden';
+    let lastResumeAt: number | null = null;
+    const cancelOnManualScroll = () => { entryScrollCancelledRef.current = true; };
+    const cancelOnScrollKey = (event: KeyboardEvent) => {
+      if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) cancelOnManualScroll();
+    };
+    const resumeEntry = () => {
+      const now = new Date();
+      const today = getLocalIsoDate(now);
+      if ((lastResumeAt !== null && now.getTime() - lastResumeAt < 100) || entryOverlayRef.current
+          || document.querySelector('[role="dialog"][aria-modal="true"], .modal-backdrop-layer')
+          || today < tripDateBounds.startDate || today > tripDateBounds.endDate) return;
+      lastResumeAt = now.getTime();
+      hasUserSelectedDateRef.current = false;
+      hasAutoFocusedOnOpenRef.current = false;
+      entryScrollCancelledRef.current = false;
+      setSelectedDate(today);
+      setNowTickMs(now.getTime());
+      setEntryRevision(revision => revision + 1);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') wentToBackground = true;
+      else if (wentToBackground) {
+        wentToBackground = false;
+        resumeEntry();
       }
-    }, 300);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        wentToBackground = false;
+        resumeEntry();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('wheel', cancelOnManualScroll, { passive: true });
+    window.addEventListener('touchmove', cancelOnManualScroll, { passive: true });
+    window.addEventListener('keydown', cancelOnScrollKey);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('wheel', cancelOnManualScroll);
+      window.removeEventListener('touchmove', cancelOnManualScroll);
+      window.removeEventListener('keydown', cancelOnScrollKey);
+    };
+  }, [tripDateBounds.startDate, tripDateBounds.endDate]);
 
-    return () => window.clearTimeout(timer);
-  }, [activeTimelineFocus, selectedDate, timelineLoadedDate, revealTimelineCard]);
+  // One reveal per entry into Viaggio. Use the same fallback already labelled
+  // “Prossima tappa”, even outside the one-hour active-card highlight window.
+  const entryTargetId = activeTimelineFocus.isDuringTrip && activeTimelineFocus.isCurrentDay
+    ? activeTimelineFocus.scrollItemId ?? (focalInTimeline && !focalResult.allCompleted ? nextEventItem?.id : null)
+    : null;
+  useEffect(() => {
+    if (!entryTargetId || timelineLoadedDate !== selectedDate || overlayIsOpen ||
+        hasAutoFocusedOnOpenRef.current || hasUserSelectedDateRef.current || entryScrollCancelledRef.current) return;
+
+    let secondFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => {
+        if (document.visibilityState === 'hidden' || hasAutoFocusedOnOpenRef.current ||
+            hasUserSelectedDateRef.current || entryScrollCancelledRef.current || entryOverlayRef.current ||
+            document.querySelector('[role="dialog"][aria-modal="true"], .modal-backdrop-layer')) return;
+        const target = timelineItemRefs.current[entryTargetId];
+        if (!target?.isConnected || !target.getClientRects().length) return;
+        hasAutoFocusedOnOpenRef.current = true;
+        revealTimelineCard(target, 'instant');
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (secondFrame) cancelAnimationFrame(secondFrame);
+    };
+  }, [entryRevision, entryTargetId, selectedDate, timelineLoadedDate, overlayIsOpen, revealTimelineCard]);
 
   const handleDaySwipeStart = (event: React.TouchEvent<HTMLDivElement>) => {
     if (event.touches.length !== 1 || hasOpenDayOverlay()) {
