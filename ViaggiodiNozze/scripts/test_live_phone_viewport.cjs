@@ -15,10 +15,12 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
 import NavBar from '../src/components/NavBar';
+import LiveVisitPrivacy from '../src/components/common/LiveVisitPrivacy';
 import '../src/index.css';
 import {liveService} from '../src/services/liveService';
 import {blocksMainNavigationSwipe} from '../src/utils/mainNavigation';
 const guest=location.search.includes('guest');
+const flightSoon=location.search.includes('flight-soon');
 const noop=()=>{};
 window.navigationCalls=[];window.moderationCalls=[]; window.messageRequests=[]; window.reactionRequests=[]; window.reportRequests=[];
 window.blocksMainNavigationSwipe=blocksMainNavigationSwipe;
@@ -27,7 +29,7 @@ const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 function Shell() {
 const [zoom, setZoom] = React.useState(12);
-return <LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" location={null} realLocation={null}
+return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVisitPrivacy tripId="qa-screen" excluded /> : undefined} activeTripId="qa-screen" location={null} realLocation={null}
   remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
   lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[
     {key:'tile0-'+zoom,url:'/mock-map-broken.svg'},
@@ -43,7 +45,7 @@ return <LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" loca
     {id:'d1_'+ 'b'.repeat(32),authorName:'Organizzatore',message:'Grazie!',createdAt:now,replyToId:'d1_'+ 'a'.repeat(32)},
     ...updates.map(x=>({id:x.id,authorName:'Amico',message:x.text,createdAt:x.timestamp})),
   ]}
-  nextImportantTransport={{id:'ferry',type:'traghetto',typeLabel:'Traghetto',icon:'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+8*3600000}} />;
+  nextImportantTransport={{id:'test-transport',type:flightSoon?'volo':'traghetto',typeLabel:flightSoon?'Volo':'Traghetto',icon:flightSoon?'✈️':'⛴️',fromLabel:'Wellington',toLabel:'Picton',routeLabel:'Wellington → Picton',date:'2026-12-06',dateLabel:'6 dic',departureTime:'14:00',timeZone:'Pacific/Auckland',departureUtcMs:now+(flightSoon?15*60000:36*3600000),serviceNumber:'TEST123'}} />;
 }
 const shell=<Shell/>;
 createRoot(document.getElementById('root')!).render(guest
@@ -70,7 +72,9 @@ createRoot(document.getElementById('root')!).render(guest
       await p.goto(origin+'/'+path.basename(dir)+'/'+(guest?'?guest':'')); 
       await p.getByTestId('live-tab-mappa').waitFor();
       await p.addStyleTag({content:':root {--app-safe-top: '+(h>=800?54:20)+'px; --app-safe-bottom: '+(h>=800?34:0)+'px;}'});
+      await p.getByTestId('live-tab-panel').waitFor();
       await p.getByTestId('live-next-transport-card').waitFor();
+      assert.equal(await p.getByTestId('live-departure-soon').count(),0,'Distant departures are not emphasized');
       await p.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="live-tab-panel"]')).overflowY==='auto');
       if(!guest) await p.waitForFunction(()=>{
         const footer=document.querySelector('.app-bottom-nav');
@@ -97,7 +101,7 @@ createRoot(document.getElementById('root')!).render(guest
         const bottom=box('.app-bottom-nav');
         const workspace=document.querySelector('.app-workspace');
         const rootShell=document.querySelector('.app-safe-shell');
-        return {panel:panel.bottom,tabs:tabs.top,tabsBottom:tabs.bottom,map:map?.bottom,next:next.bottom,viewport:innerHeight,
+        return {panel:panel.bottom,tabs:tabs.top,tabsBottom:tabs.bottom,map:map?.bottom,next:next?.bottom,viewport:innerHeight,
           bodyHeight:document.documentElement.scrollHeight,scrollWidth:document.documentElement.scrollWidth,bottom:bottom?.top,
           workspaceBottom:workspace&&workspace.getBoundingClientRect().bottom,workspacePad:workspace&&getComputedStyle(workspace).paddingBottom,
           navVar:rootShell.style.getPropertyValue('--live-app-nav-height'),
@@ -131,6 +135,10 @@ createRoot(document.getElementById('root')!).render(guest
       const detail=p.getByRole('button',{name:guest?/Dettagli del LIVE/:/Controlli GPS e dettagli/});
       await detail.click();
       assert.equal(await detail.getAttribute('aria-expanded'),'true');
+      if(guest) {
+        assert.equal(await p.getByText('Cosa vedono gli ospiti',{exact:true}).count(),0,'Do not repeat the organizer-only disclosure to guests');
+        await p.getByText('Privacy posizione',{exact:true}).waitFor();
+      } else await p.getByText('Cosa vedono gli ospiti',{exact:true}).waitFor();
       await p.getByTestId('live-tab-diario').click();
       const atDiaryOpen=await p.getByRole('tablist').boundingBox();
       assert.ok(atDiaryOpen.y < fit.tabs,'Diary uses its own shorter header');
@@ -190,8 +198,16 @@ createRoot(document.getElementById('root')!).render(guest
           await report.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
         }
       }
-      if (guest) assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
-      else {
+      if (guest) {
+        assert.equal(await thread.getByLabel('Opzioni messaggio').count(),0);
+        const footer=p.getByTestId('live-guest-footer');
+        assert.equal(await pane.locator('footer').count(),1,'Privacy grows with the after-list content rather than shrinking the viewport');
+        const panelBottom=await pane.boundingBox();
+        assert.ok(panelBottom.y + panelBottom.height >= h - (h>=800?35:10),'Messages reach the safe bottom with no reserved footer band');
+        await footer.getByText('Privacy delle visite',{exact:true}).click();
+        await footer.getByLabel('Escludi le mie visite future').waitFor();
+        await footer.getByText('Privacy delle visite',{exact:true}).click();
+      } else {
         const hide = thread.getByRole('button',{name:'Nascondi',exact:true});
         assert.equal(await hide.isVisible(),false,'Moderation does not occupy space beside the text');
         await thread.getByLabel('Opzioni messaggio').first().click();
@@ -232,8 +248,10 @@ createRoot(document.getElementById('root')!).render(guest
     await mini.close();
     const tablet=await browser.newPage({viewport:{width:1133,height:744}});
     await tablet.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
-    await tablet.goto(origin+'/'+path.basename(dir)+'/?guest');
+    await tablet.goto(origin+'/'+path.basename(dir)+'/?guest&flight-soon');
     await tablet.getByTestId('live-tab-mappa').waitFor();
+    await tablet.getByTestId('live-next-transport-card').waitFor();
+    await tablet.getByTestId('live-departure-soon').getByText('Partenza entro 24 ore').waitFor();
     assert.equal(await tablet.getByTestId('live-tab-panel').evaluate(x=>getComputedStyle(x).display),'contents');
     assert.equal(await tablet.getByRole('button',{name:'Dettagli del LIVE'}).isVisible(),false);
     console.log('PASS iPhone portrait Owner and Guest: map visible, transport reachable, fixed tabs, inner scrolling, safe insets, keyboard and unchanged tablet layout');

@@ -44,9 +44,9 @@ function GuestLive({ tripId, excludeFromInsights }: { tripId: string; excludeFro
         </div>
       </header>
 
-      <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-10">
-        <LiveView isStandaloneExternal tripId={tripId} />
-        <LiveVisitPrivacy tripId={tripId} excluded={excludeFromInsights} />
+      <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-4">
+        <LiveView isStandaloneExternal tripId={tripId}
+          guestFooter={<LiveVisitPrivacy tripId={tripId} excluded={excludeFromInsights} />} />
       </main>
 
     </div>

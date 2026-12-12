@@ -64,7 +64,7 @@ export default function LiveVisitPrivacy({tripId, excluded}:{tripId:string; excl
       const open=event.currentTarget.open;
       setDisclosureOpen(open);
       if (open && !choice && !name) setName(cleanGuestName(readGuestName()));
-    }} className="mt-4 text-xs text-slate-500 dark:text-slate-400" data-swipe-navigation="ignore">
+    }} className="text-xs text-slate-500 dark:text-slate-400" data-swipe-navigation="ignore">
     <summary className="min-h-11 cursor-pointer py-3">Privacy delle visite</summary>
     {disclosureOpen && <div className="space-y-2 pb-2">
       <p>HouniGo conta le aperture di questa pagina e stima il numero di browser diversi con un codice casuale dedicato al viaggio, usato per 7 giorni. I totali giornalieri sono visibili solo a chi organizza. <a className="font-semibold underline" href={import.meta.env.BASE_URL+'privacy.html#statistiche-live'}>Informativa completa</a>.</p>
