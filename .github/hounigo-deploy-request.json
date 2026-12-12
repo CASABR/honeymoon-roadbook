@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "283ac6148b079d1b434922bfbc821fdb633216d7",
+  "ref": "8536165f0d8581e0300a7e5bb08ea1fd798d42b1",
   "confirm": "CONFERMA",
-  "requestId": "20261213-viaggio-tappa-rientro-pr129",
+  "requestId": "20261213-live-spazio-partenze-pr130",
   "requestedBy": "CASABR",
-  "note": "PR 129, CI push e PR verdi. Solo navigazione Viaggio, nessuna migrazione o modifica ai dati."
+  "note": "PR 130, CI push e PR verdi. Solo interfaccia LIVE, nessuna migrazione o modifica ai dati."
 }
