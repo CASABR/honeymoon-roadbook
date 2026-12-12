@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9d6951ee34c8c43d44e594e30a4ba05486ca8730",
+  "ref": "1a24b256e592f0311e6b992d696991661e42f08e",
   "confirm": "CONFERMA",
-  "requestId": "20261211-live-photo-previews-pages-pr125",
+  "requestId": "20261212-viaggio-swipe-pages-pr126",
   "requestedBy": "CASABR",
-  "note": "PR 125; CI 48618336020 e Worker 48619358833 verificati. Solo foto LIVE, nessun dato migrato."
+  "note": "PR 126, CI 48947825433 verificata. Solo performance Viaggio, nessuna migrazione o modifica ai dati."
 }
