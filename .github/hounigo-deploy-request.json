@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b71ce719b49e57cf8fb95120c25b3d5c9341bcb7",
+  "ref": "283ac6148b079d1b434922bfbc821fdb633216d7",
   "confirm": "CONFERMA",
-  "requestId": "20261213-dock-app-reazioni-pr128",
+  "requestId": "20261213-viaggio-tappa-rientro-pr129",
   "requestedBy": "CASABR",
-  "note": "PR 128, CI push e PR verdi. Solo interfaccia, nessuna migrazione o modifica ai dati."
+  "note": "PR 129, CI push e PR verdi. Solo navigazione Viaggio, nessuna migrazione o modifica ai dati."
 }
