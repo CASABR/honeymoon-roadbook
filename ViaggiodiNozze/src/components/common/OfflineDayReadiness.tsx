@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { auth } from '../../firebase';
-import type { TransportAttachment } from '../../types';
+import type { TimelineItem, TransportAttachment } from '../../types';
 import { getAuthorizedLocalEditorRole, isCloudAuthorized, useAuthIdentity } from '../../utils/useAuthIdentity';
 import { storageService } from '../../storage/storageService';
 import { readOfflineDayFiles, saveOfflineDayFile } from '../../storage/offlineDayFilesCache';
@@ -19,7 +19,7 @@ function validLocalFile(file?: TransportAttachment): file is TransportAttachment
   return file.type !== 'pdf' || bytes.startsWith('JVBERi0');
 }
 
-export default function OfflineDayReadiness({ date, online }: { date: string; online: boolean }) {
+export default function OfflineDayReadiness({ date, online, timeline }: { date: string; online: boolean; timeline: TimelineItem[] }) {
   const tripId = getActiveTripId();
   const { currentUid, cloudRole } = useAuthIdentity();
   const eligible = Boolean(currentUid && getAuthorizedLocalEditorRole(tripId, currentUid));
@@ -44,7 +44,8 @@ export default function OfflineDayReadiness({ date, online }: { date: string; on
     const load = async () => {
       const current = ++sequence;
       try {
-        const [timeline, docs] = await Promise.all([storageService.getTimelineForDate(date), storageService.getDocuments()]);
+        const docs = await storageService.getDocuments();
+        if (!active || current !== sequence || !allowed()) return;
         const files = collectOfflineDayFiles(timeline, docs);
         const cached = await readOfflineDayFiles(tripId, currentUid,
           files.filter(row => !validLocalFile(row.attachment)).map(row => row.key)).catch(() => new Map<string, TransportAttachment>());
@@ -69,7 +70,7 @@ export default function OfflineDayReadiness({ date, online }: { date: string; on
       window.removeEventListener('roadbook_cloud_synced', refresh);
     };
   // The trip and UID embedded in scope gate every asynchronous completion.
-  }, [scope, eligible, cloudRole]);
+  }, [scope, eligible, cloudRole, timeline]);
 
   useEffect(() => { setIsOpen(false); setPreview(undefined); setFeedback(''); }, [scope, eligible]);
   const files = inventory?.scope === scope ? inventory.files : [];

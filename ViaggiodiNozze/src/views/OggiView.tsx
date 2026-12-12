@@ -253,8 +253,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     ? { ...prev, collision: null } : prev);
   const possibleDuplicateGroups = useMemo(() => findPossibleTimelineDuplicates(timeline), [timeline]);
   const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; date: string; items: TimelineItem[] } | null>(null);
-  const tomorrowTimeline = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId
-    ? tomorrowSchedule.items : EMPTY_TIMELINE;
+  const loadedTomorrow = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId
+    ? tomorrowSchedule : null;
+  const tomorrowTimeline = loadedTomorrow?.items ?? EMPTY_TIMELINE;
   const [dynamicCountries, setDynamicCountries] = useState<string>(tripConfig?.title || 'Il mio Viaggio');
   const [heroBgImage, setHeroBgImage] = useState<string | null>(() => {
     if (typeof localStorage !== 'undefined') {
@@ -511,19 +512,19 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
-  // Coalesce overlapping reads for this screen only. There is deliberately no
-  // persistent cache: edits/sync invalidate the in-flight snapshot immediately.
-  const sourceReadRef = useRef<{ tripId: string; promise: Promise<TripScheduleSource> } | null>(null);
+  // Recent day switches share one local snapshot. No disk cache is added: edits
+  // and sync discard it immediately, and the short expiry bounds idle reuse.
+  const sourceReadRef = useRef<{ tripId: string; expiresAt: number; promise: Promise<TripScheduleSource> } | null>(null);
   const timelineRequestRef = useRef(0);
   const overviewRequestRef = useRef(0);
   const readSchedule = useCallback(() => {
     const activeTripId = storageService.getCurrentTripId();
-    if (sourceReadRef.current?.tripId === activeTripId) return sourceReadRef.current.promise;
+    const cached = sourceReadRef.current;
+    if (cached?.tripId === activeTripId && Date.now() < cached.expiresAt) return cached.promise;
     const promise = storageService.readTripScheduleSource();
-    const read = { tripId: activeTripId, promise };
+    const read = { tripId: activeTripId, expiresAt: Date.now() + 30_000, promise };
     sourceReadRef.current = read;
-    const release = () => { if (sourceReadRef.current === read) sourceReadRef.current = null; };
-    void promise.then(release, release);
+    void promise.catch(() => { if (sourceReadRef.current === read) sourceReadRef.current = null; });
     return promise;
   }, []);
   const invalidateSchedule = useCallback(() => {
@@ -2858,10 +2859,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           )}
         </div>
 
-        {nextDayMeta && <OfflineDayReadiness date={nextDayMeta.dateStr} online={isOnline} />}
+        {nextDayMeta && loadedTomorrow && nextDayMeta.dateStr === getTomorrowDateStr(selectedDate) && (
+          <OfflineDayReadiness date={nextDayMeta.dateStr} online={isOnline} timeline={tomorrowTimeline} />
+        )}
 
         {/* Carosello orizzontale eventi di domani */}
-        {tomorrowTimeline && tomorrowTimeline.length > 0 ? (
+        {nextDayMeta && !loadedTomorrow ? (
+          <p role="status" className="px-1 text-xs text-slate-500 dark:text-slate-400">Caricamento anteprima…</p>
+        ) : tomorrowTimeline.length > 0 ? (
           <div className="flex gap-3 overflow-x-auto snap-x no-scrollbar px-1 pb-2 pt-1 -mx-1">
             {tomorrowTimeline.map((item, idx) => {
               const isLodging = item.type === 'alloggio';
