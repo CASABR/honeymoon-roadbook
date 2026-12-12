@@ -46,6 +46,7 @@ interface NavBarProps {
   onOpenCategorie?: () => void;
   onOpenSmartInsert?: () => void;
   isCategorieActive?: boolean;
+  floating?: boolean;
 }
 
 export default function NavBar({
@@ -53,7 +54,8 @@ export default function NavBar({
   onTabChange,
   onOpenCategorie,
   onOpenSmartInsert,
-  isCategorieActive = false
+  isCategorieActive = false,
+  floating = true
 }: NavBarProps) {
   const tabDetails = {
     oggi: {
@@ -88,8 +90,8 @@ export default function NavBar({
   };
 
   return (
-    <nav style={{ WebkitTransform: "translate3d(0,0,0)", transform: "translate3d(0,0,0)", WebkitBackfaceVisibility: "hidden", backfaceVisibility: "hidden" }} className="app-bottom-nav fixed bottom-0 left-0 right-0 z-40 flex justify-center bg-[#F8F7F3]/95 dark:bg-[#172033]/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(23,32,51,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]">
-      <div className="w-full max-w-md mx-auto flex items-center justify-around gap-2 font-sans">
+    <nav style={{ WebkitTransform: "translate3d(0,0,0)", transform: "translate3d(0,0,0)", WebkitBackfaceVisibility: "hidden", backfaceVisibility: "hidden" }} aria-label="Navigazione del viaggio" className={`app-bottom-nav ${floating ? "app-bottom-nav--floating" : ""} fixed bottom-0 left-0 right-0 z-40 flex justify-center bg-[#F8F7F3]/95 dark:bg-[#172033]/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(23,32,51,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]`}>
+      <div className="app-bottom-nav-dock w-full max-w-md mx-auto flex items-center justify-around gap-2 font-sans">
         {tabs.slice(0, 2).map((tab) => {
           const isSelected = tab.id === 'categorie'
             ? (activeTab === 'categorie' || isCategorieActive)
@@ -106,8 +108,9 @@ export default function NavBar({
             <button
               key={tab.id}
               type="button"
+              aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}
-              className={"flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
+              className={"app-bottom-nav-tab flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
             >
               <div className={"transition-transform duration-200 " + iconScale}>
                 {tab.icon(isSelected)}
@@ -121,10 +124,10 @@ export default function NavBar({
         <button
           type="button"
           onClick={() => onOpenSmartInsert && onOpenSmartInsert()}
-          className="flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-2xl transition-all duration-200 cursor-pointer shrink-0 min-h-[48px] active:scale-95 text-slate-500 hover:text-[#172033] dark:text-slate-400 dark:hover:text-white font-medium group"
+          className="app-bottom-nav-ai flex flex-col items-center justify-center gap-1 py-1 px-3 rounded-2xl transition-all duration-200 cursor-pointer shrink-0 min-h-[48px] active:scale-95 text-slate-500 hover:text-[#172033] dark:text-slate-400 dark:hover:text-white font-medium group"
           title="Apri HouniAI"
         >
-          <div className="w-10 h-10 rounded-2xl bg-[#FF6B5F] text-white flex items-center justify-center shadow-md shadow-[#FF6B5F]/25 group-hover:scale-105 transition-transform">
+          <div className="app-bottom-nav-ai-badge w-10 h-10 rounded-2xl bg-[#FF6B5F] text-white flex items-center justify-center shadow-md shadow-[#FF6B5F]/25 group-hover:scale-105 transition-transform">
             <TrailAi size={22} active />
           </div>
           <span className="text-[10px] tracking-tight leading-tight font-extrabold text-[#FF6B5F]">HouniAI</span>
@@ -144,8 +147,9 @@ export default function NavBar({
             <button
               key={tab.id}
               type="button"
+              aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}
-              className={"flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
+              className={"app-bottom-nav-tab flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
             >
               <div className={"transition-transform duration-200 " + iconScale}>
                 {tab.icon(isSelected)}

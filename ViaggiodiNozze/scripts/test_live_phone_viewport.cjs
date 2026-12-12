@@ -14,12 +14,13 @@ const root = path.resolve(__dirname, '..');
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
+import NavBar from '../src/components/NavBar';
 import '../src/index.css';
 import {liveService} from '../src/services/liveService';
 import {blocksMainNavigationSwipe} from '../src/utils/mainNavigation';
 const guest=location.search.includes('guest');
 const noop=()=>{};
-window.moderationCalls=[]; window.messageRequests=[]; window.reactionRequests=[]; window.reportRequests=[];
+window.navigationCalls=[];window.moderationCalls=[]; window.messageRequests=[]; window.reactionRequests=[]; window.reportRequests=[];
 window.blocksMainNavigationSwipe=blocksMainNavigationSwipe;
 liveService.getReactionNames=async (...args)=>{window.reportRequests.push(args.slice(0,5));if(window.failReactionReport){window.failReactionReport=false;throw new Error('Il LIVE non ha risposto in tempo. Riprova.');}return {names:[{name:'Ospite test',source:'declared'}],truncated:false};};
 const now=Date.now();
@@ -47,7 +48,7 @@ return <LiveEditorialExperience isExternal={guest} activeTripId="qa-screen" loca
 const shell=<Shell/>;
 createRoot(document.getElementById('root')!).render(guest
   ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">{shell}</main></div>
-  : <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip"><div className="flex-1 min-h-screen flex flex-col"><div data-main-scroll-container="true" className="flex-1 flex flex-col min-h-[100svh]"><header className="app-mobile-header sticky top-0 pb-1.5"><button className="min-h-11">HouniGo</button></header><main className="app-workspace flex-1 py-3 pb-24"><div>{shell}</div></main><nav className="app-bottom-nav fixed bottom-0 flex min-h-14 pt-2 pb-[max(0.75rem,var(--app-safe-bottom))]"><button className="min-h-12">Oggi</button></nav></div></div></div>);
+  : <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip"><div className="flex-1 min-h-screen flex flex-col"><div data-main-scroll-container="true" className="flex-1 flex flex-col min-h-[100svh]"><header className="app-mobile-header sticky top-0 pb-1.5"><button className="min-h-11">HouniGo</button></header><main className="app-workspace flex-1 py-3 pb-24"><div>{shell}</div></main><NavBar activeTab="mappa" onTabChange={section=>window.navigationCalls.push(section)} onOpenCategorie={()=>window.navigationCalls.push("aggiungi")} onOpenSmartInsert={()=>window.navigationCalls.push("ai")}/></div></div></div>);
 `);
     server=await createServer({root,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-phone-layout'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:0}});
     await server.listen();
@@ -145,6 +146,14 @@ createRoot(document.getElementById('root')!).render(guest
       await thread.waitFor();
       const reaction=thread.getByRole('button',{name:/^(Vedi chi ha reagito|Reazione) ❤️/}).first();
       const reply=thread.getByRole('button',{name:'Rispondi',exact:true}).first();
+      const visualReaction = thread.locator('button.live-message-reaction').first();
+      const reactionSizes = await visualReaction.evaluate(el=>{
+        const target = el.getBoundingClientRect();
+        const art = getComputedStyle(el, '::before');
+        return {height:target.height,width:target.width,verticalInset:Number.parseFloat(art.top)+Number.parseFloat(art.bottom)};
+      });
+      assert.ok(reactionSizes.height>=44 && reactionSizes.width>=44,'The reaction is still easy to tap');
+      assert.ok(reactionSizes.height-reactionSizes.verticalInset<=30,'The visible reaction outline is compact');
       if (!guest && w>=375) {
         const [reactionBox,replyBox,threadBox]=await Promise.all([reaction.boundingBox(),reply.boundingBox(),thread.boundingBox()]);
         console.log('Compact Messages',w,'two-message thread height =',threadBox.height);
@@ -202,6 +211,25 @@ createRoot(document.getElementById('root')!).render(guest
       }
       await ctx.close();
     }
+    const mini=await browser.newContext({...devices['iPhone 15'],viewport:{width:320,height:568},serviceWorkers:'block'});
+    await mini.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    const mp=await mini.newPage();
+    await mp.goto(origin+'/'+path.basename(dir)+'/?owner');
+    const dock=mp.getByRole('navigation',{name:'Navigazione del viaggio'});
+    await dock.waitFor();
+    assert.deepEqual(await dock.getByRole('button').allTextContents(),['Viaggio','Aggiungi','HouniAI','Mappa','Altro']);
+    assert.equal(await dock.getByRole('button',{name:'Mappa',exact:true}).getAttribute('aria-current'),'page');
+    const dockLayout=await dock.evaluate(el=>{
+      const pill=el.firstElementChild, box=pill.getBoundingClientRect(), style=getComputedStyle(pill);
+      return {left:box.left,right:box.right,radius:parseFloat(style.borderRadius),background:style.backgroundColor,
+        buttons:[...pill.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return [r.width,r.height,r.left,r.right];})};
+    });
+    assert.ok(dockLayout.left>=8 && dockLayout.right<=312 && dockLayout.radius>50,'The dock floats on the smallest phone');
+    assert.match(dockLayout.background,/^rgb\(/,'The bar itself is opaque');
+    assert.ok(dockLayout.buttons.every(([w,h,l,r])=>w>=44 && h>=44 && l>=dockLayout.left && r<=dockLayout.right),'All targets fit');
+    for (const label of ['Viaggio','Aggiungi','HouniAI','Mappa','Altro']) await dock.getByRole('button',{name:label,exact:true}).tap();
+    assert.deepEqual(await mp.evaluate(()=>window.navigationCalls),['oggi','aggiungi','ai','mappa','altro']);
+    await mini.close();
     const tablet=await browser.newPage({viewport:{width:1133,height:744}});
     await tablet.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
     await tablet.goto(origin+'/'+path.basename(dir)+'/?guest');
