@@ -275,6 +275,43 @@ async function run() {
     assert.equal(await card('04').count(), 0);
     console.log('PASS day switch: previous cards hidden while loading, stale response ignored, revisit works.');
 
+    await page.evaluate(() => {
+      const storage = window.__testScheduleStorage;
+      const read = storage.readTripScheduleSource.bind(storage);
+      window.scheduleSourceReads = 0;
+      storage.readTripScheduleSource = (...args) => {
+        window.scheduleSourceReads++;
+        return read(...args);
+      };
+    });
+    const swipe = direction => page.locator('.oggi-view').evaluate((root, direction) => {
+      const start = direction === 'left' ? 270 : 110;
+      const end = direction === 'left' ? 110 : 270;
+      const startTouch = new Touch({ identifier: 42, target: root, clientX: start, clientY: 430 });
+      const endTouch = new Touch({ identifier: 42, target: root, clientX: end, clientY: 430 });
+      root.dispatchEvent(new TouchEvent('touchstart', { touches: [startTouch], bubbles: true }));
+      root.dispatchEvent(new TouchEvent('touchmove', { touches: [endTouch], bubbles: true }));
+      root.dispatchEvent(new TouchEvent('touchend', { changedTouches: [endTouch], bubbles: true }));
+    }, direction);
+    await swipe('left');
+    await card('04').waitFor();
+    assert.equal(await card('03').count(), 0);
+    await swipe('right');
+    await card('03').waitFor();
+    assert.equal(await card('04').count(), 0);
+    assert.equal(await page.evaluate(() => window.scheduleSourceReads), 0,
+      'a warm swipe must not re-read and normalize the whole trip');
+
+    await seedIndexedDB(page, DB_NAME, {
+      tappe: [{ ...FIXTURES.tappe[1], titolo: 'Tappa QA del 03 aggiornata' }],
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event('roadbook_cloud_synced')));
+    await card('03').getByText('Tappa QA del 03 aggiornata', {exact: true}).first().waitFor();
+    assert.equal(await page.evaluate(() => window.scheduleSourceReads), 1,
+      'a sync must invalidate the snapshot and trigger one new read');
+    console.log('PASS swipe: warm navigation shares the snapshot, sync refreshes the selected day.');
+
+
     await page.evaluate(()=>{
       sessionStorage.setItem('houni_dev_simulated_role','viewer');
       window.dispatchEvent(new CustomEvent('houni_simulated_role_changed',{detail:{role:'viewer'}}));
