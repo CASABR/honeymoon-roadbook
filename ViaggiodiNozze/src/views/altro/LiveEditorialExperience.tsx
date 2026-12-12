@@ -523,10 +523,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [guestMsgSuccess, setGuestMsgSuccess] = useState<string | null>(null);
   const [photoTools, setPhotoTools] = useState<{ id: string; mode: 'comments' | 'reactions' } | null>(null);
   const [photoDrafts, setPhotoDrafts] = useState(() => new Map<string, string>());
-  const photoCommentTrigger = useRef<HTMLButtonElement | null>(null);
   const photoCommentNameRef = useRef<HTMLInputElement | null>(null);
   const photoViewerRef = useRef<HTMLDivElement | null>(null);
-  const photoReactionTrigger = useRef<HTMLButtonElement | null>(null);
   const [isSendingPhotoComment, setIsSendingPhotoComment] = useState(false);
   const photoCommentSubmitBusy = useRef(false);
   const [photoCommentError, setPhotoCommentError] = useState<string | null>(null);
@@ -758,12 +756,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     const handleKeyDown = (event: KeyboardEvent) => {
       if (activeLightboxIndex === null) return;
       if (event.key === 'Escape') {
-        if (photoTools) {
-          const trigger = photoTools.mode === 'comments' ? photoCommentTrigger : photoReactionTrigger;
-          setPendingCommentTarget(null);
-          setPhotoTools(null);
-          trigger.current?.focus({ preventScroll: true });
-        } else setActiveLightboxIndex(null);
+        setPendingCommentTarget(null);
+        setActiveLightboxIndex(null);
         return;
       }
       if (event.target instanceof HTMLElement && (event.target.closest('input, textarea, [contenteditable="true"]'))) return;
@@ -777,7 +771,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         document.body.style.overflow = prevOverflow;
       }
     };
-  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, photoTools, setActiveLightboxIndex]);
+  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex]);
 
   // A full image should not compete with the first preview or the image being opened.
   // Load the next full image on demand when the viewer swipes.
@@ -2591,7 +2585,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <div className="mt-2 flex items-center gap-1 rounded-full bg-white/10 p-1" aria-label="Interazioni della foto">
                 {props.onAddPhotoComment && (
                   <button
-                    ref={photoCommentTrigger}
                     type="button"
                     aria-expanded={activeCommentPanel}
                     aria-controls={activeCommentPanel ? 'live-photo-comments' : undefined}
@@ -2613,7 +2606,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 )}
                 {activePhotoInteractionUpdate && (
                   <button
-                    ref={photoReactionTrigger}
                     type="button"
                     aria-label="Reazioni alla foto"
                     aria-expanded={activeReactionPanel}
