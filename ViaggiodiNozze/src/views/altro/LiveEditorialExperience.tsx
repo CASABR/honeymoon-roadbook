@@ -84,6 +84,7 @@ function LiveMapTiles({ grid }: { grid: NonNullable<LiveEditorialExperienceProps
 }
 
 export interface LiveEditorialExperienceProps {
+  guestFooter?: React.ReactNode;
   isExternal: boolean;
   activeTripId?: string | null;
   onBack?: () => void;
@@ -1402,6 +1403,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     </article>;
   };
 
+  const hasDepartureWithin24Hours = [
+    ...(props.upcomingTransports || []),
+    ...(props.nextImportantTransport ? [props.nextImportantTransport] : []),
+  ].some(transport => transport.departureUtcMs > effectiveNowMs &&
+    transport.departureUtcMs - effectiveNowMs <= 24 * 60 * 60_000);
+
   return (
     <div ref={phoneFrame} data-swipe-navigation="ignore" className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
       {/* A. INTESTAZIONE ESSENZIALE + ORARI ITALIA / LOCALE */}
@@ -1808,8 +1815,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="min-w-0 lg:col-span-5 space-y-2">
             <div className="flex flex-col gap-2">
              {(props.nextImportantTransport || Boolean(props.upcomingTransports?.length)) && (
-               <div className={`space-y-1 ${[...(props.upcomingTransports || []), ...(props.nextImportantTransport ? [props.nextImportantTransport] : [])].some(t => t.departureUtcMs > effectiveNowMs && t.departureUtcMs - effectiveNowMs <= 24 * 60 * 60_000) ? '-order-1' : 'order-1'}`} aria-label="Prossimi trasporti">
-                 <h2 className="text-sm font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
+               <div aria-label="Prossimi trasporti"
+                 className={`space-y-1 ${hasDepartureWithin24Hours ? '-order-1 rounded-2xl border border-[#FF6B5F]/35 bg-[#FFF2EF] p-2 dark:bg-[#38262a]' : 'order-1'}`}>
+                 <div className="flex flex-wrap items-center justify-between gap-1">
+                   <h2 className="text-sm font-extrabold text-[#172033] dark:text-white">Prossimi trasporti</h2>
+                   {hasDepartureWithin24Hours && <span data-testid="live-departure-soon"
+                     className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#9A3126] dark:bg-[#201a20] dark:text-[#FFAE9F]">Partenza entro 24 ore</span>}
+                 </div>
                  <LiveNextTransportCard item={props.nextImportantTransport} items={props.upcomingTransports} nowMs={effectiveNowMs} />
                </div>
              )}
@@ -2408,10 +2420,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p className="max-w-xl leading-5 text-slate-500">Vedi solo la posizione condivisa dai viaggiatori; quando termina, il marker scompare.</p>
                 </details>
               )}
-              <details>
+              {!props.isExternal && <details>
                 <summary className="min-h-9 cursor-pointer py-1 font-bold text-slate-700 dark:text-slate-200">Cosa vedono gli ospiti</summary>
                 <p className="max-w-xl leading-5 text-slate-500">Posizione condivisa, ricordi pubblici, reazioni e auguri. Itinerario, documenti, spese e contatti restano privati.</p>
-              </details>
+              </details>}
             </div>
 
           </div>
@@ -2419,6 +2431,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </section>
       )}
 
+      {props.isExternal && props.guestFooter && <footer data-testid="live-guest-footer" className="mt-2 border-t border-slate-200 dark:border-slate-800">{props.guestFooter}</footer>}
       </div>
 
       {canSeeInteractionReport && reactionDetail && typeof document !== 'undefined' && createPortal(
