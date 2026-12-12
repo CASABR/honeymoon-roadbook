@@ -180,6 +180,85 @@ button, a, input, select {
   padding-right: max(1rem, var(--app-safe-right));
   padding-bottom: max(0.75rem, var(--app-safe-bottom));
 }
+/* The organizer's phone dock floats, without changing its safe-area footprint. */
+.app-bottom-nav--floating {
+  pointer-events: none;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding-inline: max(0.625rem, var(--app-safe-left)) max(0.625rem, var(--app-safe-right));
+  padding-bottom: max(0.5rem, calc(var(--app-safe-bottom) + 0.125rem));
+}
+
+.app-bottom-nav--floating .app-bottom-nav-dock {
+  pointer-events: auto;
+  background: #fffdf9;
+  border: 1px solid #e6e3de;
+  border-radius: 999px;
+  padding: 0.1875rem;
+  gap: 0.125rem;
+  box-shadow: 0 2px 6px #17203312, 0 8px 20px #17203316;
+}
+
+.dark .app-bottom-nav--floating .app-bottom-nav-dock {
+  background: #172033;
+  border-color: #394257;
+  box-shadow: 0 6px 22px #03071265;
+}
+
+.app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai) {
+  min-width: 44px;
+  min-height: 48px;
+  border-radius: 999px;
+  gap: 2px;
+  padding: 3px 4px;
+  color: #475569;
+  white-space: nowrap;
+}
+
+.dark .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai) { color: #cbd5e1; }
+.app-bottom-nav--floating .app-bottom-nav-tab[aria-current="page"] { color: #972e24; background: #fce8e3; }
+.dark .app-bottom-nav--floating .app-bottom-nav-tab[aria-current="page"] { color: #ffb3a5; background: #40272e; }
+.app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai):focus-visible {
+  outline: 2px solid #a4352a;
+  outline-offset: -2px;
+}
+.dark .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai):focus-visible { outline-color: #ffb3a5; }
+
+.app-bottom-nav--floating .app-bottom-nav-ai-badge {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  box-shadow: none;
+}
+.app-bottom-nav--floating .app-bottom-nav-ai-badge svg { width: 1rem; height: 1rem; }
+.app-bottom-nav--floating .app-bottom-nav-ai > span { color: #972e24; font-size: 11px; }
+.dark .app-bottom-nav--floating .app-bottom-nav-ai > span { color: #ffb3a5; }
+
+/* Visually smaller message reactions, with the original 44px touch targets. */
+.live-message-actions .live-message-reaction {
+  position: relative;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 5px;
+  background: transparent;
+  border-color: transparent;
+  font-size: 0.8125rem;
+}
+.live-message-actions .live-message-reaction::before {
+  position: absolute;
+  inset: 8px 3px;
+  content: "";
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.dark .live-message-actions .live-message-reaction::before { border-color: #475569; }
+.live-message-actions .live-message-reaction[aria-pressed="true"]::before { border-color: #e06354; }
+.live-message-actions .live-message-reaction:focus-visible { outline: 2px solid #cf4e41; outline-offset: -2px; }
+
 .app-forced-mobile .app-workspace { padding-bottom: calc(6rem + var(--app-safe-bottom)); }
 @media (max-width: 767px) {
   .app-workspace { padding-bottom: calc(6rem + var(--app-safe-bottom)); }
