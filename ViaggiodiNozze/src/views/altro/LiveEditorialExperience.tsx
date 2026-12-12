@@ -2,9 +2,9 @@ import LiveInsightsPanel from '../../components/common/LiveInsightsPanel';
 import LivePhotoImage from '../../components/common/LivePhotoImage';
 import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
-import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, X } from 'lucide-react';
+import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, X } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
@@ -521,7 +521,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const guestSubmitBusy = useRef(false);
   const [guestMsgError, setGuestMsgError] = useState<string | null>(null);
   const [guestMsgSuccess, setGuestMsgSuccess] = useState<string | null>(null);
-  const [photoCommentInput, setPhotoCommentInput] = useState('');
+  const [photoTools, setPhotoTools] = useState<{ id: string; mode: 'comments' | 'reactions' } | null>(null);
+  const [photoDrafts, setPhotoDrafts] = useState(() => new Map<string, string>());
+  const photoCommentTrigger = useRef<HTMLButtonElement | null>(null);
+  const photoCommentNameRef = useRef<HTMLInputElement | null>(null);
+  const photoViewerRef = useRef<HTMLDivElement | null>(null);
+  const photoReactionTrigger = useRef<HTMLButtonElement | null>(null);
   const [isSendingPhotoComment, setIsSendingPhotoComment] = useState(false);
   const photoCommentSubmitBusy = useRef(false);
   const [photoCommentError, setPhotoCommentError] = useState<string | null>(null);
@@ -752,7 +757,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (activeLightboxIndex === null) return;
-      if (event.key === 'Escape') setActiveLightboxIndex(null);
+      if (event.key === 'Escape') {
+        if (photoTools) {
+          const trigger = photoTools.mode === 'comments' ? photoCommentTrigger : photoReactionTrigger;
+          setPendingCommentTarget(null);
+          setPhotoTools(null);
+          trigger.current?.focus({ preventScroll: true });
+        } else setActiveLightboxIndex(null);
+        return;
+      }
+      if (event.target instanceof HTMLElement && (event.target.closest('input, textarea, [contenteditable="true"]'))) return;
       if (event.key === 'ArrowLeft') setActiveLightboxIndex(index => index !== null && index > 0 ? index - 1 : index);
       if (event.key === 'ArrowRight') setActiveLightboxIndex(index => index !== null && index < displayPhotos.length - 1 ? index + 1 : index);
     };
@@ -763,14 +777,60 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         document.body.style.overflow = prevOverflow;
       }
     };
-  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex]);
+  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, photoTools, setActiveLightboxIndex]);
 
   // A full image should not compete with the first preview or the image being opened.
   // Load the next full image on demand when the viewer swipes.
 
   const activeLightboxPhoto = activeLightboxIndex !== null ? displayPhotos[activeLightboxIndex] || null : null;
+  const photoViewerOpen = Boolean(activeLightboxPhoto);
+  useEffect(() => {
+    const node = photoViewerRef.current;
+    const viewport = window.visualViewport;
+    if (!photoViewerOpen || !node || !viewport) return;
+    const fitKeyboard = () => {
+      const field = document.activeElement;
+      const editing = field && node.contains(field) && field.matches('input, textarea');
+      if (editing && viewport.scale === 1 && window.innerHeight - viewport.height > 100) {
+        node.style.setProperty('--live-photo-viewport', Math.floor(viewport.height) + 'px');
+        node.style.top = Math.round(viewport.offsetTop) + 'px';
+      } else {
+        node.style.removeProperty('--live-photo-viewport');
+        node.style.removeProperty('top');
+      }
+    };
+    const afterBlur = () => queueMicrotask(fitKeyboard);
+    fitKeyboard();
+    node.addEventListener('focusin', fitKeyboard);
+    node.addEventListener('focusout', afterBlur);
+    viewport.addEventListener('resize', fitKeyboard);
+    viewport.addEventListener('scroll', fitKeyboard);
+    return () => {
+      node.removeEventListener('focusin', fitKeyboard);
+      node.removeEventListener('focusout', afterBlur);
+      viewport.removeEventListener('resize', fitKeyboard);
+      viewport.removeEventListener('scroll', fitKeyboard);
+    };
+  }, [photoViewerOpen]);
   const activeLightboxPhotoId = activeLightboxPhoto?.id || null;
   const activeLightboxIsPublic = Boolean(activeLightboxPhoto && !activeLightboxPhoto.isCustom && !activeLightboxPhoto.pendingSync);
+  const activeCommentPanel = Boolean(activeLightboxPhotoId && photoTools?.id === activeLightboxPhotoId && photoTools.mode === 'comments');
+  const activeReactionPanel = Boolean(activeLightboxPhotoId && photoTools?.id === activeLightboxPhotoId && photoTools.mode === 'reactions');
+  const activePhotoInteractionUpdate = activeLightboxIsPublic && activeLightboxPhoto
+    ? sortedUpdates.find(u => u.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhotoId) || u.photoUrl === activeLightboxPhoto.url)
+    : undefined;
+  const activePhotoCommentCount = activeLightboxPhotoId ? props.photoComments?.[activeLightboxPhotoId]?.length || 0 : 0;
+  const activePhotoScope = activeLightboxPhotoId ? JSON.stringify([props.activeTripId, activeLightboxPhotoId]) : null;
+  const photoCommentInput = activePhotoScope ? photoDrafts.get(activePhotoScope) || '' : '';
+  const activePhotoScopeRef = useRef(activePhotoScope);
+  activePhotoScopeRef.current = activePhotoScope;
+  useEffect(() => {
+    setPhotoDrafts(new Map());
+    setPhotoTools(null);
+  }, [props.activeTripId]);
+  useEffect(() => {
+    setPhotoTools(previous => previous?.id === activeLightboxPhotoId ? previous : null);
+  }, [activeLightboxPhotoId]);
   const captionTarget = activeLightboxIsPublic && activeLightboxPhoto
     ? archivedMedia.find(update => update.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhoto.id) && update.photoUrl === activeLightboxPhoto.url)
     : undefined;
@@ -861,6 +921,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useEffect(() => {
     if (!pendingCommentTarget || pendingDeepLinkPhotoId || !activeLightboxPhotoId) return;
     if (pendingCommentTarget.photoId !== activeLightboxPhotoId && pendingCommentTarget.photoId !== activeLightboxPhoto?.liveUpdateId) return;
+    if (!activeCommentPanel) {
+      setPhotoTools({id: activeLightboxPhotoId, mode: 'comments'});
+      return;
+    }
     const comments = props.photoComments?.[activeLightboxPhotoId] || [];
     const target = pendingCommentTarget.commentId === 'latest' ? [...comments].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingCommentTarget.commentId;
     if (!target || !comments.some(c => c.id === target)) return;
@@ -869,12 +933,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     setHighlightedTarget(`comment-${target}`);
     setPendingCommentTarget(null);
-  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, props.photoComments]);
+  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, activeCommentPanel, props.photoComments]);
 
   const handlePhotoCommentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!activeLightboxPhotoId || !activeLightboxIsPublic || !props.onAddPhotoComment || photoCommentSubmitBusy.current) return;
-    const cleanAuthor = rememberGuestName(guestAuthorInput);
+    const cleanAuthor = organizerName || rememberGuestName(guestAuthorInput);
     const cleanText = photoCommentInput.trim();
     if (!cleanAuthor || !cleanText) {
       setPhotoCommentError('Inserisci il tuo nome e un commento.');
@@ -885,11 +949,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setIsSendingPhotoComment(true);
     try {
       await props.onAddPhotoComment(activeLightboxPhotoId, cleanAuthor, cleanText, replyingToPhotoComment);
-      setGuestAuthorInput(cleanAuthor);
-      setPhotoCommentInput('');
-      setReplyingToPhotoComment(null);
+      if (!organizerName) setGuestAuthorInput(cleanAuthor);
+      setPhotoDrafts(previous => {
+        if (!activePhotoScope || previous.get(activePhotoScope) !== photoCommentInput) return previous;
+        const next = new Map(previous);
+        next.delete(activePhotoScope);
+        return next;
+      });
+      if (activePhotoScopeRef.current === activePhotoScope) setReplyingToPhotoComment(null);
     } catch (err: any) {
-      setPhotoCommentError(err?.message || 'Impossibile inviare il commento.');
+      if (activePhotoScopeRef.current === activePhotoScope) setPhotoCommentError(err?.message || 'Impossibile inviare il commento.');
     } finally {
       photoCommentSubmitBusy.current = false;
       setIsSendingPhotoComment(false);
@@ -2386,13 +2455,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {activeLightboxIndex !== null && displayPhotos[activeLightboxIndex] && typeof document !== 'undefined' && createPortal(
         <div
+          ref={photoViewerRef}
+          style={{ height: 'var(--live-photo-viewport, 100dvh)' }}
           className="app-lightbox-overlay fixed inset-0 z-[9999] flex flex-col justify-between bg-black/95 backdrop-blur-md text-white select-none"
           role="dialog"
           aria-modal="true"
           aria-label="Foto a schermo intero"
           data-swipe-navigation="ignore"
           onClick={() => setActiveLightboxIndex(null)}
-
         >
           <div className="relative z-10 flex shrink-0 items-center justify-between" onClick={event => event.stopPropagation()}>
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold tabular-nums">{activeLightboxIndex + 1} / {displayPhotos.length}</span>
@@ -2454,7 +2524,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               decoding="async"
               alt={displayPhotos[activeLightboxIndex].caption || 'Foto del viaggio'}
               onClick={event => event.stopPropagation()}
-              className="block h-auto w-auto max-h-[calc(100dvh-19rem)] max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-8rem)] mx-auto my-auto object-contain rounded-xl shadow-2xl"
+              className="block h-auto w-auto max-h-full max-w-[calc(100vw-1.5rem)] sm:max-w-[calc(100vw-8rem)] mx-auto my-auto object-contain rounded-xl shadow-2xl"
             />
 
             <button
@@ -2517,12 +2587,50 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               )
             )}
 
-            {activeLightboxIsPublic && (()=> {
-              const update=sortedUpdates.find(u=>u.id===(activeLightboxPhoto?.liveUpdateId||activeLightboxPhotoId)||u.photoUrl===activeLightboxPhoto?.url);
-              return update?renderReactionButtons(update,true):null;
-            })()}
-            {activeLightboxIsPublic && props.onAddPhotoComment && (
-              <div data-testid="live-photo-comments-panel" className="mt-2.5 rounded-2xl bg-white/10 p-2.5 backdrop-blur-md">
+            {activeLightboxIsPublic && activeLightboxPhotoId && (props.onAddPhotoComment || activePhotoInteractionUpdate) && (
+              <div className="mt-2 flex items-center gap-1 rounded-full bg-white/10 p-1" aria-label="Interazioni della foto">
+                {props.onAddPhotoComment && (
+                  <button
+                    ref={photoCommentTrigger}
+                    type="button"
+                    aria-expanded={activeCommentPanel}
+                    aria-controls={activeCommentPanel ? 'live-photo-comments' : undefined}
+                    onClick={() => {
+                      if (activeCommentPanel) {
+                        setPendingCommentTarget(null);
+                        setPhotoTools(null);
+                        return;
+                      }
+                      flushSync(() => setPhotoTools({id: activeLightboxPhotoId, mode: 'comments'}));
+                      (interactionName ? photoCommentInputRef : photoCommentNameRef).current?.focus({ preventScroll: true });
+                    }}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-left text-sm font-semibold text-white hover:bg-white/10"
+                  >
+                    <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 truncate">Commenta…</span>
+                    {activePhotoCommentCount > 0 && <span className="ml-auto shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs tabular-nums" aria-label={activePhotoCommentCount === 1 ? '1 commento' : `${activePhotoCommentCount} commenti`}>{activePhotoCommentCount}</span>}
+                  </button>
+                )}
+                {activePhotoInteractionUpdate && (
+                  <button
+                    ref={photoReactionTrigger}
+                    type="button"
+                    aria-label="Reazioni alla foto"
+                    aria-expanded={activeReactionPanel}
+                    aria-controls={activeReactionPanel ? 'live-photo-reactions' : undefined}
+                    onClick={() => setPhotoTools(activeReactionPanel ? null : {id: activeLightboxPhotoId, mode: 'reactions'})}
+                    className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-white/10"
+                  >
+                    <SmilePlus className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {activeLightboxIsPublic && activeReactionPanel && activePhotoInteractionUpdate && (
+              <div id="live-photo-reactions">{renderReactionButtons(activePhotoInteractionUpdate,true)}</div>
+            )}
+            {activeLightboxIsPublic && activeCommentPanel && props.onAddPhotoComment && (
+              <div id="live-photo-comments" data-testid="live-photo-comments-panel" className="mt-2 max-h-[calc(var(--live-photo-viewport,100dvh)*0.45)] overflow-y-auto overscroll-contain rounded-2xl bg-white/10 p-2.5 backdrop-blur-md">
                 <div className="max-h-28 space-y-1.5 overflow-y-auto pr-1 text-left">
                   {(props.offlineQueueItems || [])
                     .filter(q => q.kind === 'photo_comment' && q.photoId === displayPhotos[activeLightboxIndex].id)
@@ -2621,7 +2729,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 )}
 
                 <form onSubmit={handlePhotoCommentSubmit} className="mt-2 flex flex-wrap gap-1.5">
-                  <input
+                  {!organizerName && <input
+                    ref={photoCommentNameRef}
                     type="text"
                     maxLength={40}
                     required
@@ -2631,23 +2740,26 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     autoComplete="nickname"
                     placeholder="Tuo nome"
                     aria-label="Il tuo nome"
-                    className="min-h-9 w-28 shrink-0 rounded-xl bg-white/15 px-2.5 text-xs text-white placeholder:text-white/55 focus:outline-none focus:ring-1 focus:ring-white/40"
-                  />
+                    className="min-h-11 w-full rounded-xl bg-white/15 px-2.5 text-base text-white placeholder:text-white/55 focus:outline-none focus:ring-1 focus:ring-white/40"
+                  />}
                   <input
                     ref={photoCommentInputRef}
                     type="text"
                     maxLength={280}
                     required
                     value={photoCommentInput}
-                    onChange={e => setPhotoCommentInput(e.target.value)}
+                    onChange={e => {
+                      const value = e.target.value;
+                      if (activePhotoScope) setPhotoDrafts(previous => new Map(previous).set(activePhotoScope, value));
+                    }}
                     placeholder={replyingToPhotoComment ? `Rispondi a ${replyingToPhotoComment.authorName}…` : 'Scrivi un commento…'}
                     aria-label="Scrivi un commento"
-                    className="min-h-9 min-w-0 flex-1 rounded-xl bg-white/15 px-2.5 text-xs text-white placeholder:text-white/55 focus:outline-none focus:ring-1 focus:ring-white/40"
+                    className="min-h-11 min-w-0 flex-1 rounded-xl bg-white/15 px-2.5 text-base text-white placeholder:text-white/55 focus:outline-none focus:ring-1 focus:ring-white/40"
                   />
                   <button
                     type="submit"
                     disabled={isSendingPhotoComment || (!isOnline && !props.canWriteOffline)}
-                    className="min-h-9 shrink-0 rounded-xl bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+                    className="min-h-11 shrink-0 rounded-xl bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
                   >
                     {isSendingPhotoComment ? '…' : 'Invia'}
                   </button>
