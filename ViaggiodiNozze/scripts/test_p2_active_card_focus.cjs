@@ -182,7 +182,7 @@ function runUnitTests() {
     assert.equal(follow('2026-12-03', '2026-12-03', '2026-12-03'), null);
   });
 
-  check('6. No highlight or automatic scroll for dinner five hours ahead', () => {
+  check('6. A dinner five hours ahead is not an active card', () => {
     const options = { now: new Date('2026-11-28T14:21:00+01:00'), tripStartDate: '2026-11-28', tripEndDate: '2027-01-10', activeTimeZone: 'Europe/Rome' };
     const dinner = { id: 'dinner', type: 'ristorante', time: '19:30', timeStatus: 'confermato', title: 'Cena', location: 'Milano' };
     const far = focus.resolveTripActiveCard([dinner], '2026-11-28', options);
@@ -501,7 +501,42 @@ async function runBrowserTests() {
         const mainEl = document.querySelector('[data-main-scroll-container]');
         return Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0, mainEl?.scrollTop || 0);
       });
-      assert.equal(scrollAfterReturn, 0, 'Lo scroll automatico deve avvenire UNA SOLA volta all apertura e mai dopo navigazione manuale');
+      assert.equal(scrollAfterReturn, 0, 'Non riscorre durante la navigazione manuale della stessa visita');
+
+      // Outside the highlight window the same "Prossima tappa" card is revealed,
+      // both on a section re-entry and on a real visibility lifecycle.
+      await page.clock.setSystemTime(new Date('2026-12-03T16:45:00+13:00'));
+      const dock = page.getByRole('navigation', {name:'Navigazione del viaggio'});
+      const assertNextInView = () => page.waitForFunction(() => {
+        const card = document.getElementById('timeline-card-d6_07');
+        const dock = document.querySelector('.app-bottom-nav-dock');
+        const strip = document.getElementById('oggi-calendario');
+        if (!card || !dock || !strip) return false;
+        const top = card.getBoundingClientRect().top;
+        return window.scrollY > 50 && top >= strip.getBoundingClientRect().bottom - 2 && top + 44 < dock.getBoundingClientRect().top;
+      }, undefined, {timeout:8000});
+      await dock.getByRole('button', {name:'Altro',exact:true}).tap();
+      await page.locator('#timeline-card-d6_07').waitFor({state:'detached'});
+      await dock.getByRole('button', {name:'Viaggio',exact:true}).tap();
+      await assertNextInView();
+      await nextStop.getByText('Prossima tappa', {exact:true}).waitFor();
+      assert.equal(await nextStop.getAttribute('data-active-card'), null, 'A distant stop is not presented as ongoing');
+
+      await strip.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i }).tap();
+      await page.locator('#timeline-card-d7_01').waitFor();
+      await page.evaluate(() => {
+        const setVisibility = value => {
+          Object.defineProperty(document,'visibilityState',{configurable:true,value});
+          document.dispatchEvent(new Event('visibilitychange'));
+        };
+        setVisibility('hidden');
+        setVisibility('visible');
+        delete document.visibilityState;
+      });
+      await assertNextInView();
+      await page.reload({waitUntil:'domcontentloaded'});
+      await assertNextInView();
+      console.log('[PASS E2E B2] Prossima tappa lontana, ritorno da Altro, riapertura app e ricarica.');
 
       await Promise.race([ctxTrip.close().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
       console.log('[PASS E2E B] Durante il viaggio: giorno locale corretto, evidenziazione discreta, scroll singolo non invasivo.');
