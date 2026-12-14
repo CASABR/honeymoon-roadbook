@@ -29,7 +29,7 @@ const now=Date.now();
 const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+i,text:'Riga di prova. '.repeat(11),timestamp:now-i*1000}));
 function Shell() {
 const [zoom, setZoom] = React.useState(12);
-return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVisitPrivacy tripId="qa-screen" excluded /> : undefined} activeTripId="qa-screen" location={null} realLocation={null}
+return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVisitPrivacy tripId="qa-screen" excluded={false} /> : undefined} activeTripId="qa-screen" location={null} realLocation={null}
   remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
   lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[
     {key:'tile0-'+zoom,url:'/mock-map-broken.svg'},
@@ -205,7 +205,7 @@ createRoot(document.getElementById('root')!).render(guest
         const panelBottom=await pane.boundingBox();
         assert.ok(panelBottom.y + panelBottom.height >= h - (h>=800?35:10),'Messages reach the safe bottom with no reserved footer band');
         await footer.getByText('Privacy delle visite',{exact:true}).click();
-        await footer.getByLabel('Escludi le mie visite future').waitFor();
+        assert.equal(await footer.getByLabel('Condividi le statistiche delle mie visite').isChecked(),false);
         await footer.getByText('Privacy delle visite',{exact:true}).click();
       } else {
         const hide = thread.getByRole('button',{name:'Nascondi',exact:true});
