@@ -614,8 +614,10 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       // Spesa.date is the entered date of a standalone expense. Booking/event dates
       // are not payment dates; undocumented payments stay outside the cumulative total.
       const paymentDay = item.source === 'standalone' && raw?.status === 'saldato' ? raw.date : undefined;
-      const rawOriginalPaid = raw?.originalDepositPaid ?? (item.paid ? raw?.originalCost : undefined);
-      const originalCurrency = typeof raw?.originalCurrency === 'string' ? raw.originalCurrency.toUpperCase() : '';
+      const money = item.currencyProjection ?? raw;
+      const rawOriginalPaid = money?.originalDepositPaid ?? (item.paid ? money?.originalCost : undefined);
+      const originalCurrency = typeof money?.originalCurrency === 'string' ? money.originalCurrency.toUpperCase() : '';
+
       let originalAmountLabel: string | undefined;
       if (!item.cancellation && /^[A-Z]{3}$/.test(originalCurrency) && originalCurrency !== 'EUR' &&
           typeof rawOriginalPaid === 'number' && Number.isFinite(rawOriginalPaid) && rawOriginalPaid > 0) {
@@ -948,7 +950,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
               {item.date && <span>{formatDate(item.date)}</span>}
               {item.isEstimatedConversion && (
                 <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-md bg-sky-50 text-sky-700 border border-sky-200">
-                  ~ Stima BCE
+                  ≈ Cambio stimato
                 </span>
               )}
               {item.conversionSummary && (
@@ -1235,7 +1237,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
 
             {displayStats.estimatedCount > 0 && (
               <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2.5">
-                Include {displayStats.estimatedCount} {displayStats.estimatedCount === 1 ? 'voce convertita a cambio stimato' : 'voci convertite a cambio stimato'} (~ Stima BCE).
+                Include {displayStats.estimatedCount} {displayStats.estimatedCount === 1 ? 'voce convertita a cambio stimato' : 'voci convertite a cambio stimato'}.
               </p>
             )}
 

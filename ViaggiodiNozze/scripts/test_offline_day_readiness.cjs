@@ -3,7 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
-const pdf = Buffer.from('%PDF-1.4\n% synthetic local fixture\n%%EOF\n');
+const { jsPDF } = require('jspdf');
+const document = new jsPDF();
+document.text('Synthetic ticket',20,20);
+const pdf = Buffer.from(document.output('arraybuffer'));
 const dataUrl = 'data:application/pdf;base64,' + pdf.toString('base64');
 
 (async()=>{
@@ -27,6 +30,7 @@ const dataUrl = 'data:application/pdf;base64,' + pdf.toString('base64');
 import React, {useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import Readiness from '../src/components/common/OfflineDayReadiness';
+import Tickets from '../src/components/modals/TrasportoTicketsModal';
 import '../src/components/common/LightboxCarousel';
 import '../src/index.css';
 function Screen() {
@@ -37,7 +41,8 @@ function Screen() {
     return()=>{window.removeEventListener('offline',sync);window.removeEventListener('online',sync);};
   },[]);
   const otherDay=location.search.includes('other-day');
-  return <Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/>;
+  const [tickets,setTickets]=useState(false);
+  return <><button onClick={()=>setTickets(true)}>Apri biglietti del traghetto</button><Tickets isOpen={tickets} showPrivateTicketUrl transport={{id:'ferry',carrier:'Traghetto prova',ticketUrl:'https://provider.test/booking'}} onUpdateTransport={()=>{}} onClose={()=>setTickets(false)}/><Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/></>;
 }
 createRoot(document.getElementById('root')!).render(<Screen/>);
 `);
@@ -80,6 +85,9 @@ createRoot(document.getElementById('root')!).render(<Screen/>);
     assert.deepEqual(downloads,[['qa-travel','remote']]);
     // The provider link is not fetched, uploaded or disguised as an offline copy.
     assert.equal(await check.getByRole('link',{name:'Apri link'}).getAttribute('href'),'https://provider.test/booking');
+    await check.locator('input[type=file]').setInputFiles({name:'Troncato.pdf',mimeType:'application/pdf',buffer:pdf.subarray(0,256)});
+    await check.getByText('Il file non è leggibile o non è più disponibile.').waitFor();
+    assert.equal(await check.getByText('3/4 sul dispositivo').isVisible(),true);
     await check.locator('input[type=file]').setInputFiles({name:'Biglietto salvato.pdf',mimeType:'application/pdf',buffer:pdf});
     await check.getByText('4/4 sul dispositivo').waitFor();
     assert.deepEqual(external,[]);
@@ -88,11 +96,24 @@ createRoot(document.getElementById('root')!).render(<Screen/>);
     await context.setOffline(true);
     await check.getByRole('button',{name:/Pronti offline/}).click();
     assert.equal(await check.getByRole('button',{name:'Apri',exact:true}).count(),4);
+    await page.getByRole('button',{name:'Apri biglietti del traghetto'}).click();
+    const modal=page.getByRole('dialog',{name:'Biglietti, Pass & QR Code'});
+    await modal.getByText('Copia disponibile offline qui sotto.',{exact:false}).waitFor();
+    // The checkout's Vite dev server is not a precached installation; the
+    // production offline rendering browser test covers the PDF worker itself.
+    assert.equal(await modal.getByText('Offline',{exact:true}).count(),1);
+    assert.equal(await modal.getByRole('link',{name:'Biglietto sul sito del fornitore'}).count(),0);
+    await context.setOffline(false);
+    await modal.getByText('Biglietto salvato.pdf',{exact:true}).click();
+    await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="1"]').waitFor();
     assert.deepEqual(downloads,[['qa-travel','remote']]);
     await context.setOffline(false);
     await page.evaluate(()=>localStorage.setItem('qa-uid','copilot'));
     await page.reload();
     await check.getByText('2/4 sul dispositivo').waitFor();
+    await page.getByRole('button',{name:'Apri biglietti del traghetto'}).click();
+    await page.getByText('Nessun file salvato offline',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Biglietto salvato.pdf',{exact:true}).count(),0);
     await page.evaluate(()=>{localStorage.removeItem('qa-uid');localStorage.setItem('qa-trip','different-trip');});
     await page.reload();
     await check.getByText('2/4 sul dispositivo').waitFor();

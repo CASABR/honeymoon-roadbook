@@ -84,6 +84,11 @@ export default function OfflineDayReadiness({ date, online, timeline }: { date: 
   const downloadable = files.filter(row => !fileFor(row) && canFetchOfflineAttachment(row.attachment));
   const persist = async (row: OfflineDayFile, attachment: TransportAttachment) => {
     if (!currentUid || !allowed() || !validLocalFile(attachment)) throw new Error('Il file non è leggibile o non è più disponibile.');
+    if (attachment.type === 'pdf') {
+      try { await (await import('../../utils/verifyOfflinePdf')).verifyOfflinePdf(attachment.dataUrl); }
+      catch { throw new Error('Il PDF non si apre. Nessuna copia precedente è stata modificata.'); }
+    }
+    if (!allowed()) throw new Error('Sessione cambiata: nessun file salvato.');
     await saveOfflineDayFile(tripId, currentUid, row.key, attachment, allowed);
     if (!allowed()) return;
     setStored(prev => ({ scope, files: new Map([...(prev?.scope === scope ? prev.files.entries() : []), [row.key, attachment]]) }));

@@ -15,6 +15,20 @@
       ]
     },
     {
+      "collectionGroup": "updates",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "publicSchemaVersion",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "text",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "guest_messages",
       "queryScope": "COLLECTION",
       "fields": [

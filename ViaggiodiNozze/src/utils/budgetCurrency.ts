@@ -7,6 +7,7 @@ import {
   type ExchangeRateQuote,
 } from '../services/currencyService';
 import { restaurantPaidAmount, restaurantRecordedCost } from './restaurantMoney';
+import { legacyQuickExpenseFx } from './quickExpenseFx';
 
 export type BudgetCurrencyCollections = Record<'spese' | 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping', any[]>;
 const CACHE_TTL = 12 * 60 * 60 * 1000;
@@ -75,7 +76,8 @@ export async function prepareBudgetCurrencySnapshot(
       if (!cost.isForeign && !deposit.isForeign) {
         // Already EUR, including historical conversions: never apply another exchange rate.
         if (item.currencyUncertain && cost.isExplicitEur) return { ...item, currencyUncertain: false, __budgetOriginalItem: item };
-        return item;
+        const legacy = category === 'spese' ? legacyQuickExpenseFx(item) : undefined;
+        return legacy ? { ...item, ...legacy, __budgetOriginalItem: item } : item;
       }
       const fullyPaid = item.paymentStatus === 'saldato' || item.status === 'saldato';
       const depositIsKnownEur = deposit.isExplicitEur || (!item.currencyUncertain && !deposit.isForeign && !deposit.isAmbiguous && item.depositConversionType === 'definitiva');

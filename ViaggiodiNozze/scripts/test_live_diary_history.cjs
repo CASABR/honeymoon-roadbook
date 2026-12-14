@@ -33,7 +33,9 @@ createRoot(document.getElementById('root')!).render(<Diary/>);
 export * from 'firebase/firestore';
 export const collection=(_db,...path)=>({path});
 export const orderBy=(field,direction)=>({direction});
-export const where=(field,op,value)=>({where:[field,value]});
+export const where=(field,op,value)=>({where:[field,value,op]});
+export const and=(...parts)=>parts[1].ranges?{where:parts[0].where,ranges:parts[1].ranges}:{ranges:[parts.map(part=>part.where)]};
+export const or=(...groups)=>({ranges:groups.flatMap(group=>group.ranges)});
 export const limit=max=>({max});
 export const startAfter=doc=>({after:doc.id});
 export const query=(base,...clauses)=>Object.assign({},base,...clauses);
@@ -41,10 +43,18 @@ const reply=async(q,kind)=>{
   const result=await window.fixtureQuery(q,kind);
   if(result.missingIndex)throw Object.assign(new Error('Missing inverse index'),{code:'failed-precondition'});
   const docs=result.rows.map(({id,...data})=>({id,data:()=>data}));
-  return {docs,forEach:cb=>docs.forEach(cb)};
+  return {docs,metadata:{fromCache:false},forEach:cb=>docs.forEach(cb)};
 };
 export const getDocsFromServer=q=>reply(q,'older');
-export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q,'head').then(value=>{if(listening)cb(value)},error);window.refreshFixtureHead=emit;window.failFixtureHead=()=>{if(listening)error(new Error('Synthetic watch failure'))};emit();return ()=>{listening=false}};
+export const onSnapshot=(q,options,cb,error)=>{
+  let listening=true;
+  if(typeof options==='function'){error=cb;cb=options;}
+  const kind=q.ranges?'attachments':'head';
+  const emit=()=>reply(q,kind).then(value=>{if(listening)cb(value)},error);
+  if(q.ranges)window.refreshFixtureAttachments=emit;
+  else{window.refreshFixtureHead=emit;window.failFixtureHead=()=>{if(listening)error(new Error('Synthetic watch failure'))};}
+  emit();return ()=>{listening=false}
+};
 `;
     server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
       name:'fake-diary-history', enforce:'pre',
@@ -70,7 +80,16 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q
       {id:'recent-card',title:'Card con anteprime',text:"Card condivisa dall'itinerario",timestamp:110},
       ...Array.from({length:5},(_,i)=>({id:'attached-'+i,title:'Allegato',text:'Foto collegata alla card: recent-card',photoUrl:origin+'/attached-'+i+'.jpg',timestamp:111+i}))
     ].map(row=>({...row,publicSchemaVersion:2}));
-    for(const forceFallback of [false,true]){
+    for(const [attachmentMode,forceFallback] of [['',false],['',true],['indexed',false],['fallback',false]]){
+      const attachmentRows = attachmentMode ? [
+        {id:'visible-second',title:'Seconda card visibile',text:"Card condivisa dall'itinerario",timestamp:109},
+        ...Array.from({length:27},(_,i)=>({id:'filler-'+i,title:'Foto dal viaggio',photoUrl:origin+'/test-photo-filler.jpg',timestamp:61+i})),
+        {id:'linked-another-parent',title:'Foto altro genitore',text:'Foto collegata alla card: visible-second-extra\n\nDidascalia foto: Altro genitore',photoUrl:origin+'/attached-neighbor.jpg',timestamp:6},
+        {id:'linked-without-caption',title:'Collegata senza testo',text:'Foto collegata alla card: visible-second',photoUrl:origin+'/attached-no-caption.jpg',timestamp:5},
+        {id:'linked-with-caption',title:'Collegata con testo',text:'Foto collegata alla card: visible-second\n\nDidascalia foto: Didascalia storica',photoUrl:origin+'/attached-old.jpg',timestamp:4},
+        {id:'linked-private',title:'Foto privata',text:'Foto collegata alla card: visible-second\n\nDidascalia foto: Testo privato',photoUrl:origin+'/attached-private.jpg',timestamp:3,publicSchemaVersion:0},
+      ].map(row=>({publicSchemaVersion:2,...row})) : [];
+
       const context=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
       const page=await context.newPage();
       page.setDefaultTimeout(9000);
@@ -87,23 +106,68 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q
       await page.exposeFunction('fixtureQuery',(q,kind)=>{
         reads.push({kind,...q});
         if(kind==='older'&&q.direction==='asc'&&forceFallback)return {missingIndex:true};
+        if(kind==='attachments'&&attachmentMode==='fallback')return {missingIndex:true};
         const sign=q.direction==='asc'?1:-1;
-        const candidates=(shiftedHead?[...rows,...laterGalleryOnly]:rows).filter(it=>!q.where||it[q.where[0]]===q.where[1])
-          .sort((a,b)=>sign*((a.timestamp-b.timestamp)||(a.id<b.id?-1:a.id>b.id?1:0)));
+        const candidates=[...rows,...attachmentRows,...(shiftedHead?laterGalleryOnly:[])]
+          .map(row=>deletedIds.has(row.id)? {...row,title:'[Eliminato]',text:'',photoUrl:'',deleted:true}:row)
+          .filter(it=>!q.where||it[q.where[0]]===q.where[1])
+          .filter(it=>!q.ranges||q.ranges.some(range=>range.every(([field,value,op])=>op==='>='?it[field]>=value:it[field]<value)))
+          .sort((a,b)=>kind==='attachments'?a.text.localeCompare(b.text):sign*((a.timestamp-b.timestamp)||(a.id<b.id?-1:a.id>b.id?1:0)));
         const offset=q.after?candidates.findIndex(it=>it.id===q.after)+1:0;
-        return {rows:candidates.slice(offset,offset+q.max).map(row=>deletedIds.has(row.id)
-          ? {...row,title:'[Eliminato]',text:'',photoUrl:'',deleted:true}:row)};
+        return {rows:candidates.slice(offset,offset+q.max)};
       });
       await page.goto(origin+'/'+path.basename(fixture)+'/');
+      await page.getByTestId('live-tab-mappa').waitFor();
+      if(attachmentMode){
+        await page.waitForFunction(()=>!!window.observedDiaryHead);
+        assert.equal(reads.filter(r=>r.kind!=='head').length,0,'Map never opens an attachment lookup or fallback');
+      }
       await page.getByTestId('live-tab-diario').click();
       const diary=page.getByTestId('live-section-diary');
       const nav=page.getByRole('navigation',{name:'Paginazione diario in basso'});
       await diary.getByText('Card con anteprime',{exact:true}).filter({visible:true}).first().waitFor();
+      if(attachmentMode){
+        const card=diary.locator('[data-update-id="visible-second"]');
+        const caption=card.getByText('Didascalia storica',{exact:true});
+        await caption.waitFor();
+        assert.equal(await card.getByRole('button',{name:'Apri foto della card'}).count(),2);
+        assert.equal(await page.getByText('Testo privato',{exact:true}).count(),0);
+        assert.equal(await page.getByText('Altro genitore',{exact:true}).count(),0);
+        assert.equal(await diary.getByTestId('live-diary-entry').count(),5);
+        assert.equal(await diary.getByRole('button',{name:'Apri foto della card'}).count(),5);
+        assert.equal(await nav.getByText('Pagina 1',{exact:true}).count(),1);
+        assert.ok(imagePaths[0]?.startsWith('/attached-4'),'Known first photo starts before the archival lookup');
+        const attachmentQuery=reads.find(r=>r.kind==='attachments');
+        assert.deepEqual(attachmentQuery.where,['publicSchemaVersion',2,'==']);
+        assert.equal(attachmentQuery.ranges.length,2,'One single scoped lookup for two visible cards');
+        assert.equal(attachmentQuery.max,60);
+        assert.equal(reads.filter(r=>r.kind==='older').length,attachmentMode==='fallback'?2:0);
+        assert.equal(await card.locator('img[loading="eager"]').count(),0,'Old previews do not steal first-photo priority');
+        await caption.click();
+        const lightbox=page.locator('.app-lightbox-overlay');
+        await lightbox.locator('img[src$="/attached-old.jpg"]').waitFor();
+        assert.equal(await lightbox.locator('img').getAttribute('alt'),'Didascalia storica');
+        if(attachmentMode==='indexed'){
+          deletedIds.add('linked-with-caption');
+          await page.evaluate(()=>window.refreshFixtureAttachments());
+          await lightbox.waitFor({state:'hidden'});
+          await caption.waitFor({state:'hidden'});
+        }else{
+          await page.keyboard.press('Escape');
+          await page.getByTestId('live-tab-mappa').click();
+          await page.getByTestId('live-tab-diario').click();
+          await caption.waitFor();
+          assert.equal(reads.filter(r=>r.kind==='attachments').length,1,'Missing index is remembered');
+          assert.equal(reads.filter(r=>r.kind==='older').length,2,'Fallback cursor window shared across cards/revisits');
+        }
+        await context.close();
+        continue;
+      }
       assert.equal(await diary.getByTestId('live-diary-entry').count(),5);
       assert.equal(reads.filter(r=>r.kind==='older').length,0,'Head rendered without reading archive');
       const heads=reads.filter(r=>r.kind==='head');
       assert.equal(heads.length,1,'Guest avoids an initial query rejected by public rules');
-      assert.deepEqual(heads[0].where,['publicSchemaVersion',2]);
+      assert.deepEqual(heads[0].where,['publicSchemaVersion',2,'==']);
       assert.equal(await diary.getByRole('button',{name:'Apri foto della card'}).count(),3,'Only three previews rendered');
       assert.equal(await diary.getByRole('button',{name:'+2 foto'}).count(),1);
       assert.ok(imagePaths.filter(p=>p.startsWith('/attached')).length<=3,'Only preview images requested');
@@ -114,7 +178,7 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q
         await diary.getByText('Messaggio più vecchio',{exact:true}).waitFor();
         assert.equal(await diary.getByText('Non visibile: eliminato',{exact:true}).count(),0);
         const first=reads.find(r=>r.kind==='older');
-        assert.equal(first.max,25);assert.ok(first.after);assert.deepEqual(first.where,['publicSchemaVersion',2]);
+        assert.equal(first.max,25);assert.ok(first.after);assert.deepEqual(first.where,['publicSchemaVersion',2,'==']);
         await nav.getByRole('button',{name:'← Prima'}).click();
         await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
         const visiblePost = diary.getByText('Post recente 4',{exact:true});
@@ -147,6 +211,6 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q
       if(forceFallback)assert.ok(reads.some(r=>r.kind==='older'&&r.direction==='desc'&&!r.after));
       await context.close();
     }
-    console.log('PASS five initial entries, limited photo previews, true cursor pagination beyond 50, oldest ordering, remote deletion after archival and head shift/failure, lightbox closure, and fallback without inverse index');
+    console.log('PASS five initial entries, limited photo previews, true cursor pagination beyond 50, oldest ordering, remote deletion after archival and head shift/failure, lightbox closure, fallback without inverse index, and linked older photos with/without attachment index');
   } finally { if(browser)await browser.close(); if(server)await server.close(); fs.rmSync(fixture,{recursive:true,force:true}); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

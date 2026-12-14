@@ -14,7 +14,7 @@ export function canFetchOfflineAttachment(file?: DayAttachment): file is DayAtta
     && Number.isInteger(file.totalChunks) && file.totalChunks! > 0 && file.totalChunks! <= 12);
 }
 
-export function collectOfflineDayFiles(timeline: TimelineItem[], documents: TravelDocument[]): OfflineDayFile[] {
+export function collectOfflineDayFiles(timeline: Pick<TimelineItem, 'type' | 'title' | 'originalData'>[], documents: TravelDocument[]): OfflineDayFile[] {
   const sources = new Map<string, { title: string; data: { id: string; attachments?: DayAttachment[]; ticketUrl?: string } }>();
   for (const item of timeline) {
     const data = item.originalData;

@@ -1,5 +1,5 @@
 import { readLiveReactionNames } from '../utils/liveReactionDetails';
-import { collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { and, or, collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit, livePhotoCaptionText } from '../utils/liveSharedCards';
 import { getTripConfig } from '../utils/tripConfig';
@@ -811,6 +811,36 @@ export const liveService = {
       disposed = true;
       unsubCurrent?.();
     };
+  },
+
+  /** Bounded public PHOTO lookup for the currently visible Diary page only. */
+  subscribeToDiaryCardPhotos(tripId: string, cardIds: readonly string[],
+    callback: (updates: LiveUpdate[], complete: boolean) => void, onError: (error: unknown) => void) {
+    const parents = [...new Set(cardIds.filter(id => /^[A-Za-z0-9_-]{1,128}$/.test(id)))].slice(0, 5);
+    if (!parents.length) return () => {};
+    const ranges = parents.map(id => {
+      const marker = sharedCardPhotoText(id);
+      // A bare marker or its newline-prefixed caption, never another card ID
+      // with the same prefix (every legal ID character sorts above U+000B).
+      return and(where('text', '>=', marker), where('text', '<', marker + '\u000b'));
+    });
+    const maxResults = 60;
+    const q = query(collection(db, 'live_feeds', tripId, 'updates'),
+      and(where('publicSchemaVersion', '==', 2), ranges.length === 1 ? ranges[0] : or(...ranges)),
+      orderBy('text', 'asc'), limit(maxResults));
+    return onSnapshot(q, { includeMetadataChanges:true }, snap => {
+      if (snap.metadata.fromCache) return;
+      const allowed = new Set(parents);
+      const removed = this.getLocalUpdateTombstones(tripId);
+      const photos = snap.docs.flatMap((doc): LiveUpdate[] => {
+        const row = doc.data();
+        const parent = sharedCardPhotoParent(row.text);
+        if (removed.has(doc.id) || row.publicSchemaVersion !== 2
+            || classifyLegacyLiveUpdate(row) !== 'v2_verified' || !parent || !allowed.has(parent) || !row.photoUrl?.trim()) return [];
+        return [{ ...row, id: doc.id } as LiveUpdate];
+      });
+      callback(photos, snap.docs.length < maxResults);
+    }, onError);
   },
 
   /** Load only the next raw slice. Advance past gallery-only and hidden posts too. */

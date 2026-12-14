@@ -1,10 +1,15 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import type { Trasporto, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import LightboxCarousel from '../common/LightboxCarousel';
 import DropZone from '../common/DropZone';
 import AttachmentListRow from '../common/AttachmentListRow';
 import { processFileForAttachment, openAttachmentInNewTab, attachmentAvailability, remoteAttachmentUrl } from '../../utils/fileAttachment';
+import { auth } from '../../firebase';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { readOfflineDayFiles } from '../../storage/offlineDayFilesCache';
+import { getAuthorizedLocalEditorRole, useAuthIdentity } from '../../utils/useAuthIdentity';
+import { collectOfflineDayFiles } from '../../utils/offlineDayFiles';
 import { storageService } from '../../storage/storageService';
 
 interface TrasportoTicketsModalProps {
@@ -43,6 +48,39 @@ export default function TrasportoTicketsModal({
   }, []);
 
 
+  const { currentUid, cloudRole } = useAuthIdentity();
+  const tripId = getActiveTripId();
+  const sourcesMissingOffline = useMemo(() => isOpen && showPrivateTicketUrl && transport
+    ? collectOfflineDayFiles([{ type: 'trasporto', title: transport.carrier || '', originalData: transport }], [])
+      .filter(source => attachmentAvailability(source.attachment?.dataUrl) !== 'offline')
+    : [], [isOpen, showPrivateTicketUrl, transport]);
+  const cacheScope = JSON.stringify([tripId, currentUid, transport?.id, sourcesMissingOffline.map(source => source.key)]);
+  const [cachedTickets, setCachedTickets] = useState<{ scope: string;
+    rows: TransportAttachment[]; links: Set<string> }>();
+  const mayReadCache = Boolean(isOpen && showPrivateTicketUrl && currentUid && auth.currentUser?.uid === currentUid
+    && getAuthorizedLocalEditorRole(tripId, currentUid));
+  useEffect(() => {
+    if (!mayReadCache || !currentUid || !transport) return;
+    let alive = true;
+    const scopeValid = () => alive && getActiveTripId() === tripId && auth.currentUser?.uid === currentUid
+      && getAuthorizedLocalEditorRole(tripId, currentUid);
+    if (!sourcesMissingOffline.length) return;
+    void readOfflineDayFiles(tripId, currentUid, sourcesMissingOffline.map(source => source.key)).then(files => {
+      if (!scopeValid()) return;
+      const rows: TransportAttachment[] = [];
+      const links = new Set<string>();
+      for (const source of sourcesMissingOffline) {
+        const file = files.get(source.key);
+        if (file && attachmentAvailability(file.dataUrl) === 'offline') {
+          rows.push({ ...file, id: 'offline:' + source.key });
+          if (source.link) links.add(source.link);
+        }
+      }
+      setCachedTickets({ scope: cacheScope, rows, links });
+    }).catch(() => { if (scopeValid()) setCachedTickets(undefined); });
+    return () => { alive = false; };
+  }, [mayReadCache, transport, currentUid, tripId, cacheScope, cloudRole, sourcesMissingOffline]);
+
   if (!transport) return null;
 
   const attachments = transport.attachments || [];
@@ -51,7 +89,8 @@ export default function TrasportoTicketsModal({
     && !attachments.some(item => item.dataUrl === privateTicket)
     ? { id: '__transport_ticket_preview__', name: privateTicket.startsWith('data:image/') ? 'Biglietto salvato' : 'Biglietto salvato.pdf', type: privateTicket.startsWith('data:image/') ? 'image' as const : 'pdf' as const, dataUrl: privateTicket, size: Math.floor((privateTicket.length - privateTicket.indexOf(',') - 1) * 0.75), createdAt: '' }
     : undefined;
-  const rows = legacyEmbedded ? [...attachments, legacyEmbedded] : attachments;
+  const cached = mayReadCache && cachedTickets?.scope === cacheScope ? cachedTickets : undefined;
+  const rows = [...attachments, ...(legacyEmbedded ? [legacyEmbedded] : []), ...(cached?.rows ?? [])];
   const offlineFiles = rows.filter(item => attachmentAvailability(item.dataUrl) === 'offline');
   const providerLink = remoteAttachmentUrl(privateTicket);
   const localRows = rows.filter(item => attachmentAvailability(item.dataUrl) !== 'online');
@@ -205,7 +244,10 @@ export default function TrasportoTicketsModal({
               {links.map(([href, label]) => online
                 ? <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="block font-bold underline">{label}</a>
                 : <p key={href} className="font-bold">{label}</p>)}
-              <p>{online ? 'Richiede Internet. Per averlo offline, aggiungi il PDF scaricato.' : 'Richiede Internet: ora sei offline.'}</p>
+              <p>{links.every(([href]) => cached?.links.has(href))
+                ? 'Copia disponibile offline qui sotto. Il link originale apre il sito del fornitore.'
+                : online ? 'Richiede Internet per i link senza copia salvata. Per averli offline, aggiungi il PDF scaricato.'
+                : 'Richiede Internet: ora sei offline.'}</p>
             </section>
           )}
 
@@ -227,7 +269,7 @@ export default function TrasportoTicketsModal({
                   attachment={att}
                   onView={() => { const index = offlineFiles.findIndex(item => item === att); if (index >= 0) setZoomedIndex(index); }}
                   onOpenExternal={() => handleOpenPdf(att.dataUrl, att.name)}
-                  onDelete={att === legacyEmbedded ? undefined : () => handleDeleteAttachment(att.id)}
+                  onDelete={att === legacyEmbedded || cached?.rows.includes(att) ? undefined : () => handleDeleteAttachment(att.id)}
                 />
               ))}
             </div>

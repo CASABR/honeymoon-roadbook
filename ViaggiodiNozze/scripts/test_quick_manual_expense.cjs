@@ -320,6 +320,43 @@ async function run() {
     console.log('PASS swipe: warm navigation shares the snapshot, sync refreshes the selected day.');
 
 
+    await page.clock.setFixedTime(new Date('2026-12-01T10:00:05Z'));
+    await open.click();
+    await title.fill('Spesa neozelandese nuova');
+    await dialog.getByRole('combobox',{name:'Valuta spesa rapida'}).selectOption('NZD');
+    await amount.fill('43.50');
+    await expenseDate.fill('2026-12-03');
+    await save.click();
+    await dialog.waitFor({ state:'hidden' });
+    const freshNz = (await readExpenses(page, DB_NAME)).find(row=>row.title==='Spesa neozelandese nuova');
+    assert.equal(freshNz.amount,25);
+    assert.equal(freshNz.originalCost,43.5);
+    assert.equal(freshNz.originalCurrency,'NZD');
+    assert.equal(freshNz.conversionType,'stimata');
+    const oldNz={id:'spesa_quick_1796119199000',title:'Spesa neozelandese precedente',category:'altro',amount:25,notes:'43.50 NZD',status:'saldato',date:'2026-12-03'};
+    await seedIndexedDB(page,DB_NAME,{spese:[oldNz]});
+    await page.evaluate(()=>window.dispatchEvent(new Event('roadbook_cloud_synced')));
+    await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
+    await page.getByRole('button',{name:/Spese & Budget/}).click();
+    const oldRow=page.locator(`[data-expense-id="${oldNz.id}"]`);
+    await oldRow.getByText('≈ Cambio stimato',{exact:true}).waitFor();
+    assert.match(await oldRow.innerText(),/43,50 NZD/);
+    await page.locator(`[data-expense-id="${freshNz.id}"]`).getByText('≈ Cambio stimato',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Per giorno',exact:true}).click();
+    const paidByDay=page.getByRole('region',{name:'Pagamenti per giorno'});
+    for(const name of [oldNz.title,freshNz.title]) {
+      const row = paidByDay.locator('li').filter({hasText:name});
+      await row.waitFor();
+      assert.match(await row.innerText(),/43,50.*NZ\$|43,50.*NZD|NZ\$.*43,50/);
+      assert.match(await row.innerText(),/≈[\s\S]*25,00/);
+    }
+    const rawOld = (await readExpenses(page,DB_NAME)).find(row=>row.id===oldNz.id);
+    assert.deepEqual(rawOld,oldNz,'viewing totals never rewrites legacy data');
+    console.log('PASS NZD quick expense: historical and fresh FX estimates labeled in both Budget views; original EUR and NZD kept.');
+    await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
+    await calendar.fill('2026-12-03');
+    await dayExpenses.waitFor();
+
     await page.evaluate(()=>{
       sessionStorage.setItem('houni_dev_simulated_role','viewer');
       window.dispatchEvent(new CustomEvent('houni_simulated_role_changed',{detail:{role:'viewer'}}));

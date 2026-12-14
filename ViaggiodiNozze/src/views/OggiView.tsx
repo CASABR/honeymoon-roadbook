@@ -16,6 +16,7 @@ import Modal from '../components/common/Modal';
 import ExpenseCategoryChip from '../components/budget/ExpenseCategoryChip';
 import DayExpenses from '../components/budget/DayExpenses';
 import { manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../utils/manualExpenseCategory';
+import { QUICK_EXPENSE_RATES, quickExpenseFx, type QuickExpenseCurrency } from '../utils/quickExpenseFx';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import AttivitaForm from '../components/forms/AttivitaForm';
 import TrasportoForm from '../components/forms/TrasportoForm';
@@ -336,13 +337,12 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const quickExpenseCategory = resolveManualExpenseCategory(quickExpenseTitle, quickExpenseCategoryChoice);
   const [quickExpenseAmount, setQuickExpenseAmount] = useState('');
   const [quickExpenseDate, setQuickExpenseDate] = useState('');
-  const [quickExpenseCurrency, setQuickExpenseCurrency] = useState<'EUR'|'NZD'|'AUD'|'PHP'>('EUR');
+  const [quickExpenseCurrency, setQuickExpenseCurrency] = useState<QuickExpenseCurrency>('EUR');
   const [quickExpenseSaving, setQuickExpenseSaving] = useState(false);
 
   // Tasso di cambio approssimativo per preview live (NZD base aggiornato)
-  const QUICK_RATES: Record<string, number> = { EUR: 1, NZD: 1.74, AUD: 1.62, PHP: 61.5 };
   const quickAmountNum = parseFloat(quickExpenseAmount) || 0;
-  const quickEur = quickExpenseCurrency === 'EUR' ? quickAmountNum : quickAmountNum / QUICK_RATES[quickExpenseCurrency];
+  const quickEur = quickExpenseCurrency === 'EUR' ? quickAmountNum : quickAmountNum / QUICK_EXPENSE_RATES[quickExpenseCurrency];
 
   const hasValidQuickExpenseDate = /^\d{4}-\d{2}-\d{2}$/.test(quickExpenseDate) && !Number.isNaN(Date.parse(quickExpenseDate)) && new Date(quickExpenseDate).toISOString().slice(0, 10) === quickExpenseDate;
 
@@ -356,6 +356,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         id,
         title: quickExpenseTitle.trim(),
         amount: parseFloat(quickEur.toFixed(2)),
+        ...quickExpenseFx(quickAmountNum, quickExpenseCurrency),
         ...manualExpenseCategoryFields(quickExpenseCategory),
         status: 'saldato',
         date: quickExpenseDate,
@@ -3519,7 +3520,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             <div className="flex gap-2">
               <select
                 value={quickExpenseCurrency}
-                onChange={e => setQuickExpenseCurrency(e.target.value as 'EUR'|'NZD'|'AUD'|'PHP')}
+                aria-label="Valuta spesa rapida"
+                onChange={e => setQuickExpenseCurrency(e.target.value as QuickExpenseCurrency)}
                 className="px-2 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-bold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-[#FF6B5F] shrink-0"
               >
                 <option value="EUR">🇪🇺 EUR</option>
@@ -3542,7 +3544,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             {quickExpenseCurrency !== 'EUR' && quickAmountNum > 0 && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 px-1 font-medium">
                 ≈ <span className="font-bold text-[#FF6B5F]">{quickEur.toFixed(2)} €</span>
-                <span className="opacity-70"> (tasso approx. 1€ = {QUICK_RATES[quickExpenseCurrency]} {quickExpenseCurrency})</span>
+                <span className="opacity-70"> (tasso approx. 1€ = {QUICK_EXPENSE_RATES[quickExpenseCurrency]} {quickExpenseCurrency})</span>
               </p>
             )}
           </div>
