@@ -46,7 +46,7 @@ jobs:
 
       - name: Test - Budget e pagamenti multivaluta
         working-directory: ViaggiodiNozze
-        run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs && node scripts/test_budget_strict_db.cjs
+        run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs && node scripts/test_budget_strict_db.cjs && node scripts/test_deposit_tracker.cjs
 
       - name: Test - Importazione sicura delle card
         working-directory: ViaggiodiNozze

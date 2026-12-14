@@ -11,7 +11,7 @@ const fixture = {
   trasporti: [
     { id: 'flight', carrier: 'Volo sintetico', type: 'volo', cost: '100 EUR', paymentStatus: 'saldato', departureIata: 'CHC', arrivalIata: 'ADL' },
   ],
-  alloggi: [{ id: 'hotel', name: 'Hotel sintetico', location: 'Adelaide', cost: '200 EUR', depositPaid: '50 EUR' }],
+  alloggi: [{ id: 'zero', name: 'Senza cauzione', cauzione: 'AUD 0 (equivalente € 0,00)' }, { id: 'hotel', name: 'Hotel sintetico', location: 'Adelaide', cost: '200 EUR', depositPaid: '50 EUR', cauzione: 'AUD 100 (stima)' }],
   attivita: [{ id: 'uncertain', title: 'Valuta test', cost: '10 AUD', currencyUncertain: true }],
   ristoranti: [],
   shopping: [{ id: 'undated', nome: 'Acquisto senza data', budget: '30 EUR' }],
@@ -30,7 +30,7 @@ const fixture = {
     const assetDir = path.join(project, 'dist/assets');
     const styleFile = fs.existsSync(assetDir) && fs.readdirSync(assetDir).find(name => /^index-.+\.css$/.test(name));
     const inlineCss = styleFile ? `<style>${fs.readFileSync(path.join(assetDir, styleFile), 'utf8')}</style>` : '';
-    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});window.budgetMock.reads=0;window.budgetMock.data.spese[0].amount=5000;createRoot(document.getElementById('root')).render(<Budget/>);`);
+    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});window.budgetMock.reads=0;window.budgetMock.deposits=[];window.budgetMock.data.spese[0].amount=5000;createRoot(document.getElementById('root')).render(<Budget/>);`);
     const virtual = '\0budget-test-storage';
     const sync = '\0budget-test-sync';
     server = await createServer({
@@ -46,7 +46,7 @@ const fixture = {
           load(id) {
             if (id === sync) return 'export const getActiveSyncService=()=>({getPendingFullSync:()=>window.budgetMock.waitOnSync});';
             if (id !== virtual) return;
-            return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=> 'guida',getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget)};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
+            return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=> 'guida',getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget),getDepositTracker:async()=>{if(window.budgetMock.failDeposits)throw new Error('Deposit read failed');return structuredClone(window.budgetMock.deposits);},saveDepositTracker:async(_trip,row,update)=>{const saved={id:row.id,bookingId:row.bookingId,category:row.category,title:row.title,rawText:row.rawText,recordKind:'deposit_tracker',...update,createdAt:Date.now(),updatedAt:Date.now()};const m=window.budgetMock;m.deposits=m.deposits.filter(d=>d.id!==saved.id).concat(saved);return structuredClone(saved);}};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
 
           },
           configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head>${inlineCss}<meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
@@ -168,6 +168,45 @@ const fixture = {
     await page.getByRole('button', { name: 'Riepilogo', exact: true }).click();
     assert.match(await summary.innerText(), /170,00/);
     assert.equal(await summary.innerText(), before);
+    await page.evaluate(() => {
+      window.budgetMock.failDeposits = true;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.getByText('Cauzioni non aggiornate.', { exact: false }).waitFor();
+    assert.match(await paid.innerText(), /170,00/, 'Tracker failure must not block base expenses');
+    await page.evaluate(() => { window.budgetMock.failDeposits = false; });
+    await page.getByRole('button', { name: 'Riprova cauzioni' }).click();
+    await page.getByText('Cauzioni non aggiornate.', { exact: false }).waitFor({ state: 'hidden' });
+    const deposits = page.locator('details').filter({ has: page.locator('summary').getByText('Cauzioni', { exact: false }) });
+    // The main tab starts compact, and a €/$ 0 bond is not counted.
+    const depositSummary = deposits.locator('summary').first();
+    assert.match(await depositSummary.innerText(), /1 previste o da verificare/);
+    await depositSummary.click();
+    await deposits.getByRole('button', { name: /Hotel sintetico.*Da verificare/ }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Stato della cauzione').selectOption('bloccata');
+    await dialog.getByLabel('Importo della cauzione').fill('100');
+    await dialog.getByRole('button', { name: 'Salva cauzione' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await depositSummary.innerText(), /1 aperta/);
+    assert.match(await deposits.getByLabel('Totali da recuperare per valuta').innerText(), /100,00\s+AUD/);
+    assert.match(await paid.innerText(), /170,00/, 'A hold must never be added to expenses');
+    await deposits.getByRole('button', { name: /Hotel sintetico.*Bloccata sulla carta/ }).click();
+    await dialog.getByLabel('Stato della cauzione').selectOption('trattenuta');
+    await dialog.getByLabel(/Quota trattenuta/).fill('12,50');
+    await dialog.getByLabel(/Addebito in euro/).fill('7,50');
+    await dialog.getByRole('button', { name: 'Salva cauzione' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await paid.innerText(), /177,50/);
+    assert.equal(await page.locator('[data-expense-source="deposit-tracker"]').count(), 1);
+    await deposits.getByText('Storico (1)', { exact: true }).click();
+    await deposits.getByRole('button', { name: /Hotel sintetico.*Chiusa con trattenuta/ }).click();
+    await dialog.getByRole('checkbox', { name: /Ho già registrato/ }).check();
+    await dialog.getByRole('button', { name: 'Salva cauzione' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await paid.innerText(), /170,00/, 'A previously recorded charge must not be added again');
+    assert.equal(await page.locator('[data-expense-source="deposit-tracker"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.budgetMock.deposits.length), 1);
     assert.deepEqual(errors, []);
     console.log('PASS mobile country totals, details, tab navigation, and no mutations');
   } finally {

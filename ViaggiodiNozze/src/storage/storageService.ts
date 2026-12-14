@@ -1,3 +1,4 @@
+import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdate, type DepositRecord, type DepositTerms, type DepositUpdate } from '../utils/depositTracker';
 import { validateCancellation } from '../utils/activityCancellation';
 import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
@@ -8,6 +9,7 @@ import {
   idbGet,
   idbGetForTrip,
   idbPut,
+  idbPutPrivateMetadataAtRevision,
   idbPutExistingAtRevision,
   idbPatchExisting,
   idbApplyDayStopBatch,
@@ -18,6 +20,7 @@ import {
   MASTER_TRIP_ID
 } from './indexedDB';
 import { formatDateIT, normalizeTimestamp } from '../utils/tripDates';
+import { getTripConfig } from '../utils/tripConfig';
 import { assertCanMutate, getAuthorizedLocalEditorRole } from '../utils/useAuthIdentity';
 import { isProtectedStop, matchingStops, type DayPlanRow, type DayPlan } from '../utils/dayPlanImport';
 import { previewTypedDay, buildTypedDayOperations, type TypedDayPreview } from '../utils/typedDayPlan';
@@ -1651,6 +1654,40 @@ class StorageService {
     notifyDataChanged('spese', 'delete', { id });
   }
 
+  private canAccessDepositTracker(tripId: string): boolean {
+    if (getActiveTripId() !== tripId || (getTripConfig()?.id ?? MASTER_TRIP_ID) !== tripId) return false;
+    try {
+      assertCanMutate('note');
+      return true;
+    } catch { return false; }
+  }
+
+  async getDepositTracker(tripId: string): Promise<DepositRecord[]> {
+    if (!this.canAccessDepositTracker(tripId)) return [];
+    // Same private collection and authorization as the trip budget. Never exposed to LIVE.
+    const [notes] = await idbReadCollectionsForTrip(tripId, [STORES.NOTE]);
+    return this.canAccessDepositTracker(tripId) ? notes.filter(isDepositRecord) : [];
+  }
+
+  async saveDepositTracker(tripId: string, deposit: DepositTerms, update: DepositUpdate, revision: number | null): Promise<DepositRecord> {
+    assertCanMutate('note');
+    const uid = auth?.currentUser?.uid;
+    const mayContinue = () => auth?.currentUser?.uid === uid && this.canAccessDepositTracker(tripId);
+    if (!mayContinue()) throw new Error('Sessione cambiata.');
+    const clean = validateDepositUpdate(update);
+    const { category, bookingId, title, rawText } = deposit;
+    const id = depositId(category, bookingId);
+    const previous = await idbGetForTrip<DepositRecord>(tripId, STORES.NOTE, id);
+    if ((previous?.updatedAt ?? null) !== revision) throw new Error('La cauzione è cambiata. Riaprila e riprova.');
+    const next: DepositRecord = {
+      id, recordKind: 'deposit_tracker', category, bookingId, title: title.slice(0, 180), rawText: rawText.slice(0, 1600),
+      ...clean, ...computeMonotonicUpdatedAt(previous), createdAt: previous?.createdAt ?? Date.now(),
+    };
+    await idbPutPrivateMetadataAtRevision(tripId, STORES.NOTE, revision, next, mayContinue);
+    if (mayContinue()) notifyDataChanged('note', 'save', next);
+    return next;
+  }
+
   async getTripBudget(): Promise<TripBudgetGoal | null> {
     try {
       // Notes already use a privileged, trip-scoped collection and the persistent Sync queue.
@@ -1689,8 +1726,8 @@ class StorageService {
   // --- NOTE DI VIAGGIO (Post-it) ---
   async getNote(): Promise<NotaViaggio[]> {
     try {
-      const records = await idbGetAll<NotaViaggio | Scadenza | PrivateTripBudgetRecord>(STORES.NOTE);
-      const items = records.filter((item): item is NotaViaggio => item.id !== PRIVATE_TRIP_BUDGET_ID && item.recordKind !== 'scadenza' && item.recordKind !== 'budget_goal');
+      const records = await idbGetAll<NotaViaggio | Scadenza | PrivateTripBudgetRecord | DepositRecord>(STORES.NOTE);
+      const items = records.filter((item): item is NotaViaggio => item.id !== PRIVATE_TRIP_BUDGET_ID && !String(item.id ?? '').startsWith(DEPOSIT_RECORD_PREFIX) && item.recordKind !== 'scadenza' && item.recordKind !== 'budget_goal' && item.recordKind !== 'deposit_tracker');
       return items.sort((a, b) => {
         const orderA = Number.isFinite(a.order) ? Number(a.order) : null;
         const orderB = Number.isFinite(b.order) ? Number(b.order) : null;

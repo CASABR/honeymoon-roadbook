@@ -3,6 +3,7 @@ import { resolveReliableIataTimeZone, resolveUnambiguousPlaceTimeZone } from './
 
 export interface CountryExpense extends DisplayExpense {
   date?: string;
+  countryReferenceDate?: string | null;
   source?: 'standalone' | 'shopping';
   rawItem?: {
     countryCode?: string; location?: string; address?: string; luogo?: string;
@@ -59,7 +60,7 @@ function fromDate(date?: string) {
 
 export function countryForExpense(expense: CountryExpense, tripId: string): string {
   const raw = expense.rawItem ?? {};
-  const date = fromDate(expense.date);
+  const date = fromDate(expense.countryReferenceDate === undefined ? expense.date : expense.countryReferenceDate ?? undefined);
   const historic = tripId === '0000';
   if (!expense.source && expense.category === 'trasporti') {
     const start = fromZone(resolveReliableIataTimeZone(raw.departureIata)) ?? fromPlace(raw.departureLocation) ?? fromZone(raw.departureTimeZone);

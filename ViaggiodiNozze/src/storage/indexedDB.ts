@@ -213,6 +213,30 @@ export async function idbGetForTrip<T>(tripId: string, storeName: StoreName, id:
   });
 }
 
+/** Private metadata upsert pinned to one trip, including an atomic create check. */
+export async function idbPutPrivateMetadataAtRevision<T extends { id: string; updatedAt: number }>(
+  tripId: string, storeName: StoreName, expectedRevision: number | null, item: T, mayContinue: () => boolean,
+): Promise<void> {
+  const db = await openDatabase(tripId);
+  if (!mayContinue() || getActiveTripId() !== tripId) throw new Error('Sessione cambiata.');
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const current = store.get(item.id);
+    let error = 'Salvataggio non completato.';
+    current.onsuccess = () => {
+      if (!mayContinue() || getActiveTripId() !== tripId || (current.result?.updatedAt ?? null) !== expectedRevision) {
+        error = 'La cauzione è cambiata. Riaprila e riprova.';
+        tx.abort();
+        return;
+      }
+      store.put(item);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(new Error(error));
+  });
+}
+
 export async function idbPut<T>(storeName: StoreName, item: T): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
