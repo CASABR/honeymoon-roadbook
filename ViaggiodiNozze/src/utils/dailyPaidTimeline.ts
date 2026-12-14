@@ -1,6 +1,7 @@
 export interface DailyPaidRow {
   id: string;
   title: string;
+  editable?: boolean;
   /** Amount actually recorded as paid, in EUR (not the planned/remaining cost). */
   paidAmount: number;
   /** Local payment calendar date, YYYY-MM-DD. Never infer from itinerary dates. */
