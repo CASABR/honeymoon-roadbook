@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "e8c6d47403482c8fb17a570b45d82c8f33f8e6aa",
+  "ref": "ff53572eff7e7b7dfe8812ad832732bf3388ace6",
   "confirm": "CONFERMA",
-  "requestId": "tracker-cauzioni-pr139",
+  "requestId": "modifica-per-giorno-pr140",
   "requestedBy": "CASABR",
-  "note": "PR 139: CI push e PR verdi. Tracker privato, idempotenza delle quote trattenute, compatibilità sync lenta e test di persistenza sintetici. Nessuna modifica ai dati esistenti."
+  "note": "PR 140: suite CI push e PR verdi; collaudo mobile della modifica in Per giorno con fixture e verifica anti-duplicati."
 }
