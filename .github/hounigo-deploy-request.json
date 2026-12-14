@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "181a235020d83921fe9448fa1d7a092cd189f46f",
+  "ref": "941aa9d0ea018d3e38ba2fdaa2cbbd6279eb246d",
   "confirm": "CONFERMA",
-  "requestId": "budget-non-bloccante-pr141",
+  "requestId": "nome-spesa-pr142",
   "requestedBy": "CASABR",
-  "note": "Test CI push e PR verdi. Verifica fase finanziaria separata da documenti e mantenimento ultimo totale coerente."
+  "note": "CI push e PR verdi. Nome spesa verificato senza variazione degli importi, categoria o data."
 }
