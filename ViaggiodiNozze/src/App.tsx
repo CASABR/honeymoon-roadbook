@@ -164,6 +164,7 @@ export default function App() {
     !isExternalLive && !isAdminRoute && !getInitialTripConfig()
   );
   const [initError, setInitError] = useState<string | null>(null);
+  const [openAccountRecovery, setOpenAccountRecovery] = useState(false);
 
   useEffect(() => {
     if (!isInitializing) return;
@@ -175,7 +176,7 @@ export default function App() {
         if (!session.isAuthenticated) {
           const { restorePersistedSessionFromIndexedDB } = await import('./utils/deviceSession');
           let restoreAllowed = true;
-          await withTimeout(restorePersistedSessionFromIndexedDB(() => restoreAllowed && !cancelled), 1000, undefined);
+          await withTimeout(restorePersistedSessionFromIndexedDB(() => restoreAllowed && !cancelled), 2000, undefined);
           restoreAllowed = false;
           session = getPersistedSession();
         }
@@ -845,7 +846,7 @@ export default function App() {
         </button>
         {isAuthenticated && (
           <button
-            onClick={() => { setInitError(null); setIsAuthenticated(false); }}
+            onClick={() => { setOpenAccountRecovery(true); setInitError(null); setIsAuthenticated(false); }}
             className="mt-3 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
           >
             Accedi al tuo viaggio
@@ -897,7 +898,9 @@ export default function App() {
       <DeferredAppSection label="configurazione">
         <StartupReady />
         <OnboardingView
+          openAccountRecovery={openAccountRecovery}
           onComplete={(newCfg) => {
+            setOpenAccountRecovery(false);
             setIsAuthenticated(true);
             const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
             setTripConfig(finalCfg);

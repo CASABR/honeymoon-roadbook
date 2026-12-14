@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { createServer } = require('node:http');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 const projectRoot = path.resolve(__dirname, '..');
 
 async function seedIndexedDB(page, dbName, fixtures) {
@@ -69,7 +69,9 @@ async function run() {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
+    browser = process.env.HOUNIGO_TEST_WEBKIT_PATH
+      ? await webkit.launch({executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH})
+      : await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
     const origin='http://127.0.0.1:'+server.address().port;
     const base=origin+prefix;
     const id='fixture-offline-config';
@@ -155,8 +157,19 @@ async function run() {
     await page.getByRole('button',{name:/Crea il tuo viaggio/}).waitFor();
     assert.equal((await inspect()).quick,null);
     assert.deepEqual((await inspect()).backup,backup);
+    await seedIndexedDB(page,dbName,{settings:[other]});
+    await page.evaluate(({configKey,other})=>{
+      localStorage.removeItem('houni_explicit_logout');
+      localStorage.setItem(configKey,JSON.stringify(other.value));
+    },{configKey,other});
+    await page.reload();
+    await page.getByRole('button',{name:'Accedi al tuo viaggio',exact:true}).click();
+    await page.getByRole('heading',{name:'Accedi al tuo Account',exact:true}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Continua il viaggio',exact:true}).count(),0);
+    assert.deepEqual((await inspect()).backup,other);
+
     await context.close();
-    console.log('PASS: offline reopen, intact backup and role, cross-trip rejection, in-place retry, explicit logout.');
+    console.log('PASS: offline reopen, intact backup and role, cross-trip rejection, in-place retry, logout and account recovery.');
   } finally {
     await browser?.close();
     server.closeAllConnections?.();

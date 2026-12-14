@@ -99,6 +99,7 @@ jobs:
       - name: Test - Recupero del primo avvio PWA su iPhone
         working-directory: ViaggiodiNozze
         run: node scripts/test_startup_recovery.cjs
+
       - name: Test - Ripristino offline della configurazione del viaggio
         working-directory: ViaggiodiNozze
         run: node scripts/test_offline_trip_config_recovery.cjs
