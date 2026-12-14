@@ -78,11 +78,11 @@ test('Livello 3: Emergenze e SOS rapido', () => {
   assert.ok(content.includes('assicurazione'), 'Collegamento tab emergenze/assicurazione');
 });
 
-test('Livello 3: Carosello anteprima "Cosa farai domani" con navigazione', () => {
-  assert.ok(content.includes('Cosa farai domani'), 'Sezione anteprima domani presente');
+test('Livello 3: Anteprima compatta con navigazione e documenti offline', () => {
+  assert.ok(content.includes('<NextDayPreview'), 'Anteprima del giorno seguente presente');
   assert.ok(content.includes('tomorrowTimeline'), 'Timeline di domani collegata');
-  assert.ok(content.includes('Vedi giornata ➔'), 'Pulsante shortcut per passare al giorno successivo');
-  assert.ok(content.includes('dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800'), 'Sezione domani con styling dark mode');
+  assert.ok(content.includes('selectDateManually(nextDayMeta.dateStr)'), 'Apertura del giorno successivo');
+  assert.ok(content.includes('<OfflineDayReadiness date={nextDayMeta.dateStr}'), 'Documenti offline ancora accessibili');
 });
 
 // 4. STATI DA CURARE
