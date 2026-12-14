@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f687ed9dd60e4b5d19f1e90a8f2843d57d63d345",
+  "ref": "e8c6d47403482c8fb17a570b45d82c8f33f8e6aa",
   "confirm": "CONFERMA",
-  "requestId": "spese-sync-lenta-pr138",
+  "requestId": "tracker-cauzioni-pr139",
   "requestedBy": "CASABR",
-  "note": "PR 138: CI push e PR verdi; lista locale con totale in attesa, nessuno zero durante la prima lettura e recupero dopo sync. Dati invariati."
+  "note": "PR 139: CI push e PR verdi. Tracker privato, idempotenza delle quote trattenute, compatibilità sync lenta e test di persistenza sintetici. Nessuna modifica ai dati esistenti."
 }
