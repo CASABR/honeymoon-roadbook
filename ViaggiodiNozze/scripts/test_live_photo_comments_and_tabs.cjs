@@ -174,6 +174,7 @@ const projectId = 'demo-hounigo-comments';
     await ctx.route('**/*', r => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${port}/honeymoon-roadbook/?live=1&tripId=synth-c&view=live`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button',{name:'Entra nel LIVE'}).click();
     await page.waitForSelector('[data-testid="live-tab-mappa"]', { timeout: 8000 });
 
     for (const vp of [{ width: 320, height: 568 }, { width: 393, height: 852 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }]) {

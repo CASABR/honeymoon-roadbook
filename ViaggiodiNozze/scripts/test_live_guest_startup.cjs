@@ -43,10 +43,17 @@ async function isolatedContext(browser, origin, storageState) {
       const requests = [];
       page.on('request', request => requests.push(request.url()));
       await page.goto(home + suffix, { waitUntil: 'domcontentloaded' });
+      const entry = page.getByTestId('live-first-entry');
+      await entry.waitFor();
+      assert.equal(await entry.innerText(), 'Entra nel LIVE\nPrivacy e condizioni');
+      const policy = entry.getByRole('link',{name:'Privacy e condizioni'});
+      assert.match(await policy.getAttribute('href'), /privacy\.html#privacy-e-condizioni-live$/);
+      assert.equal(await page.getByRole('checkbox').count(),0,'Entry is not a privacy consent form');
       const map = page.getByTestId('live-tab-mappa');
+      assert.equal(await map.count(),0);
+      await entry.getByRole('button',{name:'Entra nel LIVE'}).click();
       await map.waitFor({ timeout: 15000 });
-      assert.equal(await page.getByRole('dialog').count(),0,'A first-time guest never has to dismiss an entry gate');
-      assert.equal(await page.getByRole('checkbox').count(),0,'No initial consent control obstructs the public view');
+      assert.equal(await entry.count(),0);
       await page.getByText('Privacy delle visite',{exact:true}).waitFor();
       assert.equal(await map.getAttribute('aria-selected'), 'true', 'Map stays the opening tab');
       assert.equal(await page.evaluate(() => window.startupSawLogo), false, 'Guest never sees an intro');
@@ -89,7 +96,26 @@ async function isolatedContext(browser, origin, storageState) {
       assert.equal(visitCalls.length,count);
     };
     await visiting.goto(publicLink,{waitUntil:'domcontentloaded'});
+    const firstEntry=visiting.getByTestId('live-first-entry');
+    await firstEntry.waitFor();
+    await visiting.waitForTimeout(750);
+    assert.equal(visitCalls.length,0,'No visit before entering');
+    await firstEntry.getByRole('button',{name:'Entra nel LIVE'}).click();
     await visiting.getByTestId('live-tab-mappa').waitFor();
+    await visiting.waitForTimeout(750);
+    assert.equal(visitCalls.length,0,'Entry is not opt-in');
+    assert.equal(await visiting.evaluate(()=>localStorage.getItem('hounigo_live_visit_v1:insights-synthetic')),null);
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await visiting.getByTestId('live-tab-mappa').waitFor();
+    assert.equal(await firstEntry.count(),0,'Entry choice is remembered for this trip');
+    assert.equal(visitCalls.length,0,'Returning guest is still not opted in');
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
+    const stats=visiting.getByLabel('Condividi le statistiche delle mie visite');
+    assert.equal(await stats.isChecked(),false);
+    assert.equal(await visiting.getByLabel('Nome da mostrare').count(),0);
+    await stats.check();
+    assert.equal(visitCalls.length,0,'Opt-in is not itself a visit');
+    await visiting.reload({waitUntil:'domcontentloaded'});
     await waitForOpenings(1);
     assert.match(visitCalls[0].browser,/^[a-f0-9]{32}$/);
     assert.match(visitCalls[0].url,/insights-synthetic\/visit$/);
@@ -125,11 +151,25 @@ async function isolatedContext(browser, origin, storageState) {
     await waitForOpenings(4);
     assert.equal(visitCalls[3].nameToken,undefined);
     await visiting.getByText('Privacy delle visite',{exact:true}).click();
-    await visiting.getByLabel('Escludi le mie visite future').check();
+    await stats.uncheck();
     await visiting.reload({waitUntil:'domcontentloaded'});
     await visiting.getByTestId('live-tab-mappa').waitFor();
     await visiting.waitForTimeout(800);
     assert.equal(visitCalls.length,4,'Opt-out applies to subsequent visits');
+    // Choices from the previous opt-out flow are not a new stats or name opt-in.
+    await visiting.evaluate(() => {
+      localStorage.setItem('hounigo_live_name_choice_v1:insights-synthetic',
+        JSON.stringify({token:'5'.repeat(32),name:'Nome precedente',expiresAt:Date.now()+3600000}));
+    });
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await visiting.getByTestId('live-tab-mappa').waitFor();
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
+    await stats.check();
+    await visiting.reload({waitUntil:'domcontentloaded'});
+    await waitForOpenings(5);
+    assert.equal(visitCalls[4].nameToken,undefined,'Opting into statistics does not reconfirm a legacy name');
+    await visiting.getByText('Privacy delle visite',{exact:true}).click();
+    assert.equal(await shareName.isChecked(),false);
     await visitors.close();
 
     // The public link can also be opened from an organizer's existing browser.
@@ -151,7 +191,7 @@ async function isolatedContext(browser, origin, storageState) {
       const teamPage=await team.newPage();
       await teamPage.goto(publicLink,{waitUntil:'domcontentloaded'});
       await teamPage.getByTestId('live-tab-mappa').waitFor();
-      assert.equal(await teamPage.getByRole('dialog').count(),0,'Known organizers see no guest popup');
+      assert.equal(await teamPage.getByTestId('live-first-entry').count(),0,'Known organizers see no guest entry panel');
       await teamPage.waitForTimeout(900);
       assert.equal(teamCalls,0,`The ${role} does not increment visits when opening the public link from a known browser`);
       await team.close();
@@ -200,6 +240,7 @@ async function isolatedContext(browser, origin, storageState) {
     });
     const interactiveGuest = await interactions.newPage();
     await interactiveGuest.goto(home + '?live=1&tripId=' + trip, {waitUntil:'domcontentloaded'});
+    await interactiveGuest.getByRole('button',{name:'Entra nel LIVE'}).click();
     await interactiveGuest.getByTestId('live-tab-foto').click();
     await interactiveGuest.getByTestId('live-section-photos').waitFor();
     assert.equal(await interactiveGuest.getByText('Bozza da non mostrare').count(), 0);

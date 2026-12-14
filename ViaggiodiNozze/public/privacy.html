@@ -155,9 +155,15 @@
     </header>
 
     <main>
+      <section class="card" id="privacy-e-condizioni-live">
+        <h2>Privacy e condizioni del LIVE</h2>
+        <p>Entrare nel LIVE non attiva le statistiche facoltative e non condivide il tuo nome. Le funzioni di visualizzazione non richiedono questa scelta.</p>
+        <p><a href="#statistiche-live">Privacy delle visite</a> · <a href="./termini.html">Termini di utilizzo</a></p>
+      </section>
+
       <section class="card">
         <h1>Informativa sulla Privacy (GDPR)</h1>
-        <p class="meta">Applicazione: <strong>HOUNIGO</strong> · Aggiornamento: 9 dicembre 2026</p>
+        <p class="meta">Applicazione: <strong>HOUNIGO</strong> · Aggiornamento: 14 dicembre 2026</p>
 
         <p>
           <strong>HOUNIGO è un progetto digitale indipendente, personale, gratuito e sperimentale</strong>,
@@ -265,14 +271,14 @@
       <section class="card">
         <h2>9. Cookie, archiviazione locale sul dispositivo e Service Worker</h2>
         <p>
-          HOUNIGO non utilizza cookie di profilazione o pubblicitari e non imposta cookie HTTP propri. La pagina pubblica LIVE dispone del conteggio aggregato di visite descritto qui sotto.
+          HOUNIGO non utilizza cookie di profilazione o pubblicitari e non imposta cookie HTTP propri. La pagina pubblica LIVE offre, soltanto su scelta dell’ospite, il conteggio aggregato descritto qui sotto.
         </p>
         <ul>
           <li><strong>Cookie tecnici di terze parti (solo su azione dell'utente)</strong>: quando avvii volontariamente l'accesso con Google o Google Drive Picker, Google (<code>accounts.google.com</code>, <code>docs.google.com</code>, <code>firebaseapp.com</code>) può impostare cookie tecnici o di sicurezza sui propri domini, strettamente necessari per completare l'autenticazione o la selezione dei file richiesta dall'utente.</li>
           <li><strong>IndexedDB (persistente sul dispositivo fino a rimozione manuale)</strong>: conserva i dati offline del viaggio (<code>ViaggiodiNozzeDB</code> / <code>ViaggiodiNozzeDB_&lt;id&gt;</code>), la coda modifiche offline (<code>HounigoLocalQueueDB</code>), l'archivio conflitti (<code>HounigoConflictArchiveDB</code>), la sessione locale Firebase Auth (<code>firebaseLocalStorageDb</code>), la cache offline Firestore e i metadati tecnici SDK (<code>firebase-heartbeat-database</code>).</li>
           <li><strong>localStorage e sessionStorage</strong>: memorizzano esclusivamente impostazioni e stati tecnici dell'app (tema chiaro/scuro, sessione e configurazione del viaggio corrente, registrazione locale Web Push, cooldown anti-spam di 30 secondi per il test push, stato splash di sessione in <code>sessionStorage</code>, stato temporaneo del rientro OAuth e flag di accettazione dell'informativa HouniAI).</li>
           <li><strong>Service Worker e Cache Storage (PWA)</strong>: i file <code>sw.js</code> e <code>push-sw.js</code> memorizzano in Cache Storage esclusivamente le risorse statiche dell'applicazione (HTML, CSS, JavaScript, icone) per consentire il funzionamento offline e gestire le notifiche Web Push eventualmente attivate dall'utente; il Service Worker non intercetta né altera queste pagine informative statiche.</li>
-          <li id="statistiche-live"><strong>Statistiche della pagina pubblica LIVE</strong>: per stimare i browser distinti, HouniGo usa in <code>localStorage</code> un codice casuale separato per viaggio, valido per 7 giorni. Cloudflare D1 conserva l’impronta del codice e conteggi per fascia di 15 minuti per produrre esclusivamente totali giornalieri del singolo viaggio, visibili al suo Owner. Il conteggio non è associato a nomi, account, messaggi, posizione o navigazione su altri siti. Le righe più vecchie di 9 giorni sono rimosse dalla pulizia periodica; un contatore tecnico separato usa temporaneamente un’impronta della rete troncata per limitare abusi. In fondo alla pagina LIVE puoi scegliere <em>Privacy delle visite</em> → <em>Escludi le mie visite future</em>. Vengono rispettate le preferenze di non tracciamento del browser quando disponibili. Nella stessa sezione puoi acconsentire separatamente a mostrare all’Owner il nome che scegli, soltanto per le nuove aperture. La scelta è legata a questo browser e a questo viaggio ed è valida per un massimo di 60 giorni. L’elenco visibile all’Owner riguarda gli ultimi 7 giorni; le righe fuori dalla finestra di conservazione di 9 giorni sono rimosse dalla pulizia periodica. Puoi togliere la spunta in qualsiasi momento: la revoca rimuove il nome dal report senza alterare i totali aggregati. Se sei offline, la rimozione viene inviata alla prima connessione utile. La scelta non incide sull’accesso al LIVE e non è collegata alle reazioni o ai messaggi.</li>
+          <li id="statistiche-live"><strong>Statistiche della pagina pubblica LIVE</strong>: solo dopo l’attivazione, per stimare i browser distinti, HouniGo usa in <code>localStorage</code> un codice casuale separato per viaggio, valido per 7 giorni. Cloudflare D1 conserva l’impronta del codice e conteggi per fascia di 15 minuti per produrre esclusivamente totali giornalieri del singolo viaggio, visibili al suo Owner. Il conteggio non è associato a nomi, account, messaggi, posizione o navigazione su altri siti. Le righe più vecchie di 9 giorni sono rimosse dalla pulizia periodica; un contatore tecnico separato usa temporaneamente un’impronta della rete troncata per limitare abusi. La raccolta è disattivata al primo ingresso. In fondo al LIVE, sotto <em>Privacy delle visite</em>, puoi attivare o disattivare <em>Condividi le statistiche delle mie visite</em>. La scelta vale per questo viaggio e per questo browser, a partire dalle aperture successive. Vengono rispettate le preferenze di non tracciamento del browser quando disponibili. Nella stessa sezione puoi acconsentire separatamente a mostrare all’Owner il nome che scegli, soltanto per le nuove aperture. La scelta è legata a questo browser e a questo viaggio ed è valida per un massimo di 60 giorni. L’elenco visibile all’Owner riguarda gli ultimi 7 giorni; le righe fuori dalla finestra di conservazione di 9 giorni sono rimosse dalla pulizia periodica. Puoi togliere la spunta in qualsiasi momento: la revoca rimuove il nome dal report senza alterare i totali aggregati. Se sei offline, la rimozione viene inviata alla prima connessione utile. La scelta non incide sull’accesso al LIVE e non è collegata alle reazioni o ai messaggi.</li>
         </ul>
       </section>
     </main>
