@@ -1110,11 +1110,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
             <ChevronLeft size={22} aria-hidden="true" />
           </button>
-          <h1 className="min-w-0 flex-1 text-[1.05rem] font-black leading-tight text-slate-900 dark:text-white">Spese &amp; Budget</h1>
+          <h1 className="min-w-0 flex-1 text-base font-black leading-tight text-slate-900 dark:text-white">Spese &amp; Budget</h1>
           {canEdit && (
-            <button type="button" onClick={openNewExpense}
+            <button type="button" onClick={openNewExpense} aria-label="+ Nuova spesa"
               className="min-h-11 shrink-0 whitespace-nowrap rounded-xl bg-[#172033] px-2.5 text-xs font-bold text-white dark:bg-slate-700">
-              + Nuova spesa
+              + Spesa
             </button>
           )}
         </header>
