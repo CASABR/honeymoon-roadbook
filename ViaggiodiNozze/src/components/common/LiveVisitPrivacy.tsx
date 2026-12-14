@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cleanGuestName, readGuestName } from '../../utils/liveGuestIdentity';
 import {
-  grantLiveNameChoice, isKnownLiveTeamBrowser, liveStatsPrivacyRestricted, LIVE_INSIGHTS_OPT_OUT,
+  grantLiveNameChoice, isKnownLiveTeamBrowser, liveStatsPrivacyRestricted, isLiveStatsEnabled, setLiveStatsEnabled,
   readLiveNameChoice, removeLiveNameChoice,
 } from '../../services/liveInsightsService';
 
@@ -9,9 +9,7 @@ export default function LiveVisitPrivacy({tripId, excluded}:{tripId:string; excl
   const [disclosureOpen,setDisclosureOpen]=useState(false);
   const [choice,setChoice]=useState(()=>readLiveNameChoice(tripId));
   const [name,setName]=useState(()=>cleanGuestName(readGuestName()));
-  const [optedOut,setOptedOut]=useState(()=>{
-    try {return localStorage.getItem(LIVE_INSIGHTS_OPT_OUT)==='1';} catch {return true;}
-  });
+  const [statsEnabled,setStatsEnabled]=useState(()=>isLiveStatsEnabled(tripId));
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
   const inFlight=useRef(false);
@@ -48,8 +46,8 @@ export default function LiveVisitPrivacy({tripId, excluded}:{tripId:string; excl
   },[tripId]);
 
   const grant=async () => {
-    const cleaned=cleanGuestName(name);
-    if (!cleaned || !allowed || optedOut || inFlight.current) return;
+    const cleaned=cleanGuestName(choice?.name ?? name);
+    if (!cleaned || !allowed || !statsEnabled || inFlight.current) return;
     inFlight.current=true;
     setBusy(true);
     setMessage('');
@@ -67,35 +65,33 @@ export default function LiveVisitPrivacy({tripId, excluded}:{tripId:string; excl
     }} className="text-xs text-slate-500 dark:text-slate-400" data-swipe-navigation="ignore">
     <summary className="min-h-11 cursor-pointer py-3">Privacy delle visite</summary>
     {disclosureOpen && <div className="space-y-2 pb-2">
-      <p>HouniGo conta le aperture di questa pagina e stima il numero di browser diversi con un codice casuale dedicato al viaggio, usato per 7 giorni. I totali giornalieri sono visibili solo a chi organizza. <a className="font-semibold underline" href={import.meta.env.BASE_URL+'privacy.html#statistiche-live'}>Informativa completa</a>.</p>
-      {(allowed || choice) && <div className="rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700">
-        {!choice && allowed && !optedOut && <label className="block font-semibold">Nome da mostrare
+      <p>Se lo scegli, HouniGo conta le tue aperture e stima i browser diversi con un codice casuale valido 7 giorni, solo per questo viaggio. Solo chi organizza vede i totali. <a className="font-semibold underline" href={import.meta.env.BASE_URL+'privacy.html#statistiche-live'}>Informativa completa</a>.</p>
+      {allowed && <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={statsEnabled} disabled={busy} onChange={event=>{
+          try {
+            setLiveStatsEnabled(tripId,event.currentTarget.checked);
+            setStatsEnabled(isLiveStatsEnabled(tripId));
+            setChoice(readLiveNameChoice(tripId));
+            setMessage(event.currentTarget.checked ? 'Statistiche attive dalle prossime aperture.' : 'Non conteremo le tue prossime aperture.');
+          } catch {setMessage('Non riesco a salvare la scelta su questo dispositivo.');}
+        }} /> Condividi le statistiche delle mie visite
+      </label>}
+      {(allowed && statsEnabled || choice) && <div className="rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700">
+        {!choice && allowed && statsEnabled && <label className="block font-semibold">Nome da mostrare
           <input type="text" maxLength={40} autoComplete="off" value={name} onChange={event=>setName(event.target.value)}
             className="mt-1 block min-h-11 w-full rounded-lg border border-slate-300 bg-transparent px-2 text-base" />
         </label>}
         <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-          <input type="checkbox" checked={Boolean(choice && !choice.removing)}
-            disabled={busy || Boolean(choice?.removing) || (!choice && (!allowed || optedOut || !cleanGuestName(name)))}
+          <input type="checkbox" checked={Boolean(statsEnabled && choice?.confirmedForStats && !choice.removing)}
+            disabled={busy || Boolean(choice?.removing) || !allowed || !statsEnabled || !cleanGuestName(choice?.name ?? name)}
             onChange={event=>event.target.checked?void grant():void remove()} />
           Mostra il mio nome a chi organizza quando apro il LIVE
         </label>
-        <p>{choice && !choice.removing ? `Nome condiviso: ${choice.name}.` : 'Facoltativo. Vale per le prossime aperture di questo viaggio su questo browser.'}</p>
+        <p>{statsEnabled && choice?.confirmedForStats && !choice.removing ? `Nome condiviso: ${choice.name}.` : choice && !choice.removing ? `Nome disponibile: ${choice.name}. Non sarà condiviso senza una scelta esplicita.` : 'Facoltativo. Vale per le prossime aperture di questo viaggio su questo browser.'}</p>
+        {choice && !choice.removing && (!statsEnabled || !choice.confirmedForStats) && <button type="button" className="min-h-11 font-bold underline" disabled={busy} onClick={()=>void remove()}>Rimuovi nome dalle statistiche</button>}
         {choice?.removing && <button type="button" className="min-h-11 font-bold underline" disabled={busy} onClick={()=>void remove()}>Riprova la rimozione</button>}
       </div>}
       {message && <p role="status">{message}</p>}
-      <label className="mt-1 flex min-h-11 items-center gap-2">
-        <input type="checkbox" checked={optedOut} disabled={busy} onChange={(event)=>{
-          const next=event.currentTarget.checked;
-          try {
-            if (next) {
-              localStorage.setItem(LIVE_INSIGHTS_OPT_OUT,'1');
-              localStorage.removeItem(`hounigo_live_visit_v1:${tripId}`);
-              if (readLiveNameChoice(tripId)) void remove();
-            } else localStorage.removeItem(LIVE_INSIGHTS_OPT_OUT);
-            setOptedOut(next);
-          } catch {}
-        }} /> Escludi le mie visite future
-      </label>
     </div>}
   </details>;
 }

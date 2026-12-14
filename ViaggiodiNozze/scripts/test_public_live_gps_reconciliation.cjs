@@ -45,6 +45,7 @@ const { chromium, devices } = require('playwright');
     await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.clock.install();
     await page.goto(origin + '/?live=1&tripId=gps-audit-synthetic');
+    await page.getByRole('button',{name:'Entra nel LIVE'}).click();
     const requests = length => page.waitForFunction(count => window.testGpsFeed?.requests.length >= count, length);
     const refresh = async length => {
       await page.evaluate(() => window.dispatchEvent(new Event('online')));

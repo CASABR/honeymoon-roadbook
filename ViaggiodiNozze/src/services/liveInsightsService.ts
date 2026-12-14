@@ -1,17 +1,36 @@
 import { auth } from '../firebase';
 import { LIVE_PHOTO_ORIGIN } from './liveStorageService';
 
-export const LIVE_INSIGHTS_OPT_OUT = 'hounigo_live_visit_opt_out_v1';
+const statsKey = (tripId: string) => `hounigo_live_visit_opt_in_v2:${tripId}`;
+const visitKey = (tripId: string) => `hounigo_live_visit_v1:${tripId}`;
 
 export interface LiveInsightDay { date: string; visitors: number; openings: number; names?: string[]; }
-export interface LiveNameChoice { token: string; name: string; expiresAt: number; removing?: boolean; }
+export interface LiveNameChoice { token: string; name: string; expiresAt: number; removing?: boolean; confirmedForStats?: boolean; }
 
 const validToken = /^[a-f0-9]{32}$/;
 const nameKey = (tripId: string) => `hounigo_live_name_choice_v1:${tripId}`;
 
 export function liveStatsPrivacyRestricted() {
+  if (typeof navigator === 'undefined') return true;
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
   return Boolean(nav.globalPrivacyControl || nav.doNotTrack === '1');
+}
+
+export function isLiveStatsEnabled(tripId: string): boolean {
+  if (liveStatsPrivacyRestricted() || isKnownLiveTeamBrowser(tripId)) return false;
+  try { return localStorage.getItem(statsKey(tripId)) === '1'; } catch { return false; }
+}
+
+export function setLiveStatsEnabled(tripId: string, enabled: boolean) {
+  if (enabled) {
+    if (liveStatsPrivacyRestricted() || isKnownLiveTeamBrowser(tripId)) throw new Error('Scelta non disponibile');
+    localStorage.setItem(statsKey(tripId), '1');
+  } else {
+    localStorage.removeItem(statsKey(tripId));
+    localStorage.removeItem(visitKey(tripId));
+    const previous = readLiveNameChoice(tripId);
+    if (previous?.confirmedForStats) localStorage.setItem(nameKey(tripId), JSON.stringify({ ...previous, confirmedForStats: false }));
+  }
 }
 
 export function readLiveNameChoice(tripId: string): LiveNameChoice | null {
@@ -25,15 +44,21 @@ export function readLiveNameChoice(tripId: string): LiveNameChoice | null {
 
 export async function grantLiveNameChoice(tripId: string, name: string) {
   const url = endpoint(tripId,'name-consent');
-  if (!url || liveStatsPrivacyRestricted() || isKnownLiveTeamBrowser(tripId) ||
-    localStorage.getItem(LIVE_INSIGHTS_OPT_OUT)==='1' || readLiveNameChoice(tripId)) throw new Error('Scelta non disponibile');
+  if (!url || !isLiveStatsEnabled(tripId)) throw new Error('Scelta non disponibile');
+  const previous = readLiveNameChoice(tripId);
+  if (previous) {
+    if (previous.removing || previous.name !== name) throw new Error('Rimuovi prima il nome precedente');
+    const choice = { ...previous, confirmedForStats: true };
+    localStorage.setItem(nameKey(tripId), JSON.stringify(choice));
+    return choice;
+  }
   const token=crypto.randomUUID().replace(/-/g,'');
   const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({nameToken:token,name,enabled:true}),credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(10000)});
   if (!res.ok) throw new Error('Scelta non salvata');
   const {expiresAt}=await res.json();
   if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) throw new Error('Scelta non salvata');
-  const choice:LiveNameChoice={token,name,expiresAt};
+  const choice:LiveNameChoice={token,name,expiresAt,confirmedForStats:isLiveStatsEnabled(tripId)};
   localStorage.setItem(nameKey(tripId),JSON.stringify(choice));
   return choice;
 }
@@ -68,12 +93,11 @@ export function isKnownLiveTeamBrowser(tripId: string): boolean {
 
 export async function recordLiveOpening(tripId: string, includeName = true) {
   const url = endpoint(tripId, 'visit');
-  if (!url || liveStatsPrivacyRestricted()) return;
+  if (!url || !isLiveStatsEnabled(tripId)) return;
   // Separate from the guest identity used for messages: no name, login or cross-trip link.
-  const key = `hounigo_live_visit_v1:${tripId}`;
+  const key = visitKey(tripId);
   let browser: string;
   try {
-    if (localStorage.getItem(LIVE_INSIGHTS_OPT_OUT) === '1') return;
     const now = Date.now();
     const cache = JSON.parse(localStorage.getItem(key) || 'null');
     if (/^[a-f0-9]{32}$/.test(cache?.browser || '') && cache.expires > now && cache.expires <= now+7*86400000) {
@@ -85,7 +109,7 @@ export async function recordLiveOpening(tripId: string, includeName = true) {
   } catch { return; }
   // A separate token is sent only after the guest's explicit choice, never the name itself.
   const choice=includeName ? readLiveNameChoice(tripId) : null;
-  const payload=choice && !choice.removing ? {browser,nameToken:choice.token} : {browser};
+  const payload=choice?.confirmedForStats && !choice.removing ? {browser,nameToken:choice.token} : {browser};
   // Fire-and-forget only once per opening; failures never interrupt the LIVE.
   await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
     cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', keepalive:true });
