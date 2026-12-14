@@ -626,7 +626,7 @@ class StorageService {
       try { assertCanMutate('attivita'); return true; } catch { return false; }
     };
     const signature = (value?: ActivityCancellation | null) =>
-      value ? [value.reason, value.refundStatus, value.refundEurCents ?? 0].join(':') : '';
+      value ? [value.reason, value.refundStatus, value.refundEurCents ?? 0, value.paidEurCents ?? 0].join(':') : '';
     const item = await idbPatchExisting<Attivita>(tripId, STORES.ATTIVITA, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
           this.isTombstoneActiveSync('attivita', opened.id)) {
@@ -1576,8 +1576,18 @@ class StorageService {
     }
   }
 
-  async saveSpesa(spesa: Spesa): Promise<void> {
+  async saveSpesa(spesa: Spesa, existing?: { tripId: string; revision?: number }): Promise<void> {
     assertCanMutate('spese');
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (existing?.tripId !== getActiveTripId() || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('spese'); return true; } catch { return false; }
+    };
+    const previous = existing && mayContinue() ? await idbGetForTrip<Spesa>(existing.tripId, STORES.SPESE, spesa.id) : undefined;
+    if (existing) {
+      if (!previous || !mayContinue() || previous.updatedAt !== existing.revision) throw new Error('La spesa è cambiata. Riaprila e riprova.');
+      spesa = { ...previous, ...spesa, id: previous.id, createdAt: previous.createdAt, updatedAt: previous.updatedAt };
+    }
     const now = Date.now();
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(spesa);
     const item: Spesa = {
@@ -1587,6 +1597,13 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     if (!await this.validateSaveAgainstTombstone('spese', item.id, item.createdAt)) {
+      if (existing) throw new Error('La spesa non è più disponibile.');
+      return;
+    }
+    if (existing && previous) {
+      type Revision = Spesa & { createdAt: number; updatedAt: number };
+      await idbPutExistingAtRevision(existing.tripId, STORES.SPESE, previous as Revision, item as Revision, mayContinue);
+      if (mayContinue()) notifyDataChanged('spese', 'save', item);
       return;
     }
     await idbPut(STORES.SPESE, item);

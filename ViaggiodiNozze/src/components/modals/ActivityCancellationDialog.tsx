@@ -7,6 +7,7 @@ import Modal from '../common/Modal';
 
 const fieldClass = 'block w-full mt-1 min-h-11 px-3 rounded-xl hounigo-card-subtle text-sm';
 const buttonClass = 'min-h-11 px-3 rounded-xl font-semibold text-sm';
+const formatCents = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
 export default function ActivityCancellationDialog({ activity, onClose, onSaved }: {
   activity: Attivita;
@@ -17,11 +18,20 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
   const previous = opened.cancellation;
   const [reason, setReason] = useState<ActivityCancellation['reason']>(previous?.reason ?? 'organizzatore');
   const [status, setStatus] = useState<ActivityCancellation['refundStatus']>(previous?.refundStatus ?? 'in_attesa');
-  const [refund, setRefund] = useState(previous?.refundEurCents ? (previous.refundEurCents / 100).toFixed(2).replace('.', ',') : '');
+  const [refund, setRefund] = useState(previous?.refundEurCents ? formatCents(previous.refundEurCents) : '');
+  const [paidBeforeRefund, setPaidBeforeRefund] = useState(previous?.paidEurCents ? formatCents(previous.paidEurCents) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [restoring, setRestoring] = useState(false);
   const payment = cancellationPayment(activity);
+  const canUseEuroPayment = !payment.isCurrencyUnresolved && !payment.isEstimatedConversion;
+  const recordedPaidCents = canUseEuroPayment ? Math.round(payment.paidNum * 100) : 0;
+  const needsPaidAmount = canUseEuroPayment && !recordedPaidCents && !payment.isFree && !payment.isPackageIncluded;
+  const fullRefundCents = recordedPaidCents || parseRefundCents(paidBeforeRefund);
+  const chooseRefundStatus = (next: ActivityCancellation['refundStatus']) => {
+    setStatus(next);
+    if (next === 'ricevuto' && !refund && fullRefundCents > 0) setRefund(formatCents(fullRefundCents));
+  };
   const chooseReason = (next: ActivityCancellation['reason']) => {
     setReason(next);
     if (!previous && status !== 'ricevuto') setStatus(next === 'organizzatore' ? 'in_attesa' : 'non_previsto');
@@ -49,7 +59,10 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
       {restoring
         ? <button type="button" disabled={saving} className={buttonClass+' bg-slate-900 text-white'} onClick={() => void save(null)}>Conferma ripristino</button>
         : <button type="button" disabled={saving} className={buttonClass+' bg-slate-900 text-white'}
-          onClick={() => void save({ reason, refundStatus: status, ...(status === 'ricevuto' ? { refundEurCents: parseRefundCents(refund) } : {}) })}>
+          onClick={() => void save({ reason, refundStatus: status, ...(status === 'ricevuto' ? {
+            refundEurCents: parseRefundCents(refund),
+            ...(needsPaidAmount ? { paidEurCents: parseRefundCents(paidBeforeRefund) } : {}),
+          } : {}) })}>
           {previous ? 'Salva rimborso' : 'Segna come annullata'}
         </button>}
     </div>}>
@@ -66,18 +79,27 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
             </select>
           </label>
           <label className="block font-semibold">Rimborso
-            <select aria-label="Rimborso" className={fieldClass} value={status} onChange={e => setStatus(e.target.value as ActivityCancellation['refundStatus'])}>
+            <select aria-label="Rimborso" className={fieldClass} value={status} onChange={e => chooseRefundStatus(e.target.value as ActivityCancellation['refundStatus'])}>
               <option value="in_attesa">In attesa</option>
               <option value="non_previsto">Non previsto</option>
               <option value="ricevuto">Ricevuto</option>
             </select>
           </label>
-          {status === 'ricevuto' && <label className="block font-semibold">Totale accreditato (€)
-            <input aria-label="Totale accreditato (€)" className={fieldClass} type="text" inputMode="decimal" value={refund} onChange={e => setRefund(e.target.value)} placeholder="Es. 25,50" />
-            <span className="block mt-1 text-xs font-normal">
-              {payment.isCurrencyUnresolved || payment.isEstimatedConversion ? 'Verifica prima l’addebito in EUR.' : `Pagato in totale: ${formatEuroExact(payment.paidNum)}. Inserisci solo quanto hai ricevuto, anche se parziale.`}
-            </span>
-          </label>}
+          {status === 'ricevuto' && <>
+            {needsPaidAmount && <label className="block font-semibold">Quanto avevi pagato (€)
+              <input className={fieldClass} type="text" inputMode="decimal" value={paidBeforeRefund} onChange={e => setPaidBeforeRefund(e.target.value)} placeholder="Importo dell’addebito" />
+            </label>}
+            <label className="block font-semibold">Totale accreditato (€)
+              <input aria-label="Totale accreditato (€)" className={fieldClass} type="text" inputMode="decimal" value={refund} onChange={e => setRefund(e.target.value)} placeholder="Es. 25,50" />
+              <span className="block mt-1 text-xs font-normal">
+                {!canUseEuroPayment ? 'Verifica prima l’addebito in EUR.' : recordedPaidCents
+                  ? `Pagato: ${formatEuroExact(recordedPaidCents / 100)}. Correggi l’importo se il rimborso è parziale.`
+                  : 'Inserisci solo quello che ti è stato accreditato.'}
+              </span>
+            </label>
+            {needsPaidAmount && fullRefundCents > 0 && <button type="button" disabled={saving}
+              className={buttonClass+' underline'} onClick={() => setRefund(formatCents(fullRefundCents))}>Usa il totale pagato</button>}
+          </>}
           {previous && <button type="button" disabled={saving} className={buttonClass+' underline'} onClick={() => { setError(''); setRestoring(true); }}>Ripristina attività</button>}
         </>}
         {error && <p role="alert" className="text-rose-700 dark:text-rose-300">{error}</p>}

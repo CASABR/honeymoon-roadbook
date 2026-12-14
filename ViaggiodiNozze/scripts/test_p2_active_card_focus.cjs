@@ -486,6 +486,11 @@ async function runBrowserTests() {
       assert.equal(await page.locator('[data-active-card="true"]').count(), 0, 'Altro giorno non deve mostrare evidenziazione attiva');
       const firstStop = page.locator('#timeline-card-d7_01');
       await firstStop.getByText('Prima tappa', {exact:true}).waitFor();
+      assert.equal(await page.getByText('Prima tappa', {exact:true}).count(), 1, 'No duplicate first-stop announcement');
+      const firstStopActions = firstStop.getByTestId('first-stop-actions');
+      if (await firstStopActions.count()) {
+        assert.equal(await firstStopActions.getByRole('button',{name:'Aggiungi',exact:true}).count(),1);
+      }
       assert.equal(await firstStop.locator('.hounigo-card-upcoming-label').count(), 1);
       assert.equal(await firstStop.locator('.hounigo-card-active-now').count(), 0);
 

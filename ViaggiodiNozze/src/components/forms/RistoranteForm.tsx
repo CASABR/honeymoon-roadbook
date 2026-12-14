@@ -37,6 +37,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
   const [budget, setBudget] = useState('');
   const [paidAmount, setPaidAmount] = useState('');
   const [moneyTouched, setMoneyTouched] = useState(false);
+  const [totalTouched, setTotalTouched] = useState(false);
+  const [actualConfirmed, setActualConfirmed] = useState(false);
   const [noteCopilota, setNoteCopilota] = useState('');
   const [coordinate, setCoordinate] = useState<Coordinate | undefined>(() => initialData?.coordinate);
   
@@ -71,6 +73,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       setBudget(previousCost);
       setPaidAmount(previousPaid !== undefined ? String(previousPaid) : (initialData.paymentStatus === 'saldato' || initialData.status === 'saldato' || initialData.completed) && /\d/.test(previousCost) ? previousCost : '');
       setMoneyTouched(false);
+      setTotalTouched(false);
+      setActualConfirmed(initialData?.costEstimated === false);
       const existingNotes = [initialData.noteCopilota, initialData.nota, (initialData as any).notes].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join('\n\n');
       setNoteCopilota(existingNotes);
       setCoordinate(initialData.coordinate);
@@ -86,6 +90,8 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       setBudget('');
       setPaidAmount('');
       setMoneyTouched(false);
+      setTotalTouched(false);
+      setActualConfirmed(false);
       setNoteCopilota('');
       setCoordinate(undefined);
     }
@@ -161,6 +167,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
 
     // A non-financial edit must carry the original values and conversion evidence unchanged.
     const moneyKeys = [
+      'costEstimated',
       'budget', 'costo', 'cost', 'depositPaid', 'acconto', 'amountPaid', 'paymentStatus', 'status', 'completed',
       'originalCurrency', 'originalCost', 'originalRemaining', 'exchangeRate', 'exchangeRateDate',
       'exchangeRateSource', 'convertedAt', 'conversionType', 'originalDepositCurrency',
@@ -176,7 +183,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       const paidRaw = paidAmount.trim();
       let nextStatus: 'da_saldare' | 'saldato' = 'da_saldare';
       const hasNumericTotal = /\d/.test(costRaw);
-      if (paidRaw && !hasNumericTotal) {
+      if (detectCurrencyFromValue(paidRaw).amount > 0 && (!hasNumericTotal || (replaceUntouchedEstimate && !actualConfirmed))) {
         costRaw = paidRaw;
         nextStatus = 'saldato';
       }
@@ -208,6 +215,7 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
         moneyPatch = {
           ...normMeta,
           budget: finalCost || undefined,
+          costEstimated: finalCost ? !actualConfirmed && typedPaid.amount <= 0 : undefined,
           costo: finalCost || undefined,
           ...(initialData && Object.hasOwn(initialData, 'cost') ? { cost: finalCost || undefined } : {}),
           depositPaid: finalCost || paidRaw ? finalPaid : undefined,
@@ -269,6 +277,21 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
     }
   };
 
+  const replaceUntouchedEstimate = Boolean(initialData && !totalTouched &&
+    initialData.costEstimated !== false && initialData.paymentStatus !== 'saldato' && initialData.status !== 'saldato' &&
+    !initialData.completed && detectCurrencyFromValue(restaurantPaidAmount(initialData)).amount <= 0);
+  const draftPaid = detectCurrencyFromValue(paidAmount);
+  const draftTotal = detectCurrencyFromValue(budget);
+  const draftHasTotal = /\d/.test(budget);
+  const draftCurrencyKnown = !draftPaid.isAmbiguous && (!draftHasTotal || (
+    !draftTotal.isAmbiguous && (!draftPaid.currency || !draftTotal.currency || draftPaid.currency === draftTotal.currency)
+  ));
+  const paymentLabel = (!moneyTouched && Boolean((initialData as {currencyUncertain?: boolean} | null)?.currencyUncertain)) || !draftCurrencyKnown
+    ? null
+    : draftPaid.amount > 0
+      ? (!draftHasTotal || (replaceUntouchedEstimate && !actualConfirmed) || draftPaid.amount >= draftTotal.amount - 0.005 ? 'Saldato' : 'Pagato in parte')
+      : draftTotal.amount > 0 ? actualConfirmed ? 'Da saldare' : 'Costo previsto' : null;
+
   const isStreetFood = sottocategoria === 'Street Food';
   const locationField = (
       <div>
@@ -291,11 +314,18 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
     <>
         <div>
           <label htmlFor="restaurant-total-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Costo totale / previsto (facoltativo)</label>
-          <CurrencyAmountInput id="restaurant-total-amount" value={!BUDGET_OPTIONS.includes(budget) ? budget : ''} onValueChange={value => { setBudget(value); setMoneyTouched(true); }} placeholder="es. 40,00" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta costo ristorante" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
+          <CurrencyAmountInput id="restaurant-total-amount" value={!BUDGET_OPTIONS.includes(budget) ? budget : ''} onValueChange={value => { setBudget(value); setMoneyTouched(true); setTotalTouched(true); }} placeholder="es. 40,00" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta costo ristorante" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
         </div>
+        {/\d/.test(budget) && (
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <input type="checkbox" checked={actualConfirmed} className="h-4 w-4 accent-emerald-600"
+              onChange={event => { setActualConfirmed(event.target.checked); setMoneyTouched(true); }} />
+            Conferma importo effettivo
+          </label>
+        )}
         {!/\d/.test(budget) && !paidAmount && <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-slate-500 dark:text-slate-400">Fascia indicativa:</span>
-          {BUDGET_OPTIONS.map(opt => <button key={opt} type="button" onClick={() => { setBudget(budget === opt ? '' : opt); setMoneyTouched(true); }} className={`min-h-10 rounded-xl border px-3 text-xs font-bold ${budget === opt ? 'bg-[#172033] text-white border-[#172033]' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'}`}>{opt}</button>)}
+          {BUDGET_OPTIONS.map(opt => <button key={opt} type="button" onClick={() => { setBudget(budget === opt ? '' : opt); setMoneyTouched(true); setTotalTouched(true); }} className={`min-h-10 rounded-xl border px-3 text-xs font-bold ${budget === opt ? 'bg-[#172033] text-white border-[#172033]' : 'bg-white text-slate-600 border-slate-200 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-200'}`}>{opt}</button>)}
         </div>}
     </>
   );
@@ -412,10 +442,20 @@ export default function RistoranteForm({ initialData, defaultDate, defaultTime, 
       )}
       <CardBackSection title="Spesa" icon={Wallet} tone="finance" testId="restaurant-economic-section">
         <div>
-          <label htmlFor="restaurant-paid-amount" className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Quanto hai pagato</label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="restaurant-paid-amount" className="text-xs font-bold text-slate-700 dark:text-slate-200">Quanto hai pagato</label>
+            {paymentLabel && <span data-testid="restaurant-back-payment" className={`text-[11px] font-semibold ${paymentLabel === 'Saldato' ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>{paymentLabel}</span>}
+          </div>
           <CurrencyAmountInput id="restaurant-paid-amount" value={paidAmount} onValueChange={value => {
             setPaidAmount(value); setMoneyTouched(true);
           }} placeholder="es. 35,50" className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white" currencyLabel="Valuta importo pagato" uncertain={Boolean((initialData as {currencyUncertain?:boolean}|null|undefined)?.currencyUncertain)} />
+          {paymentLabel && paymentLabel !== 'Saldato' && draftTotal.amount > 0 && !draftTotal.isAmbiguous && (
+            <button type="button" className="min-h-11 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+              title="Usa il totale indicato come importo pagato; il dato viene registrato quando salvi"
+              onClick={() => { setPaidAmount(budget); setActualConfirmed(true); setMoneyTouched(true); }}>
+              Segna saldato
+            </button>
+          )}
         </div>
         <CardBackSection title="Costo previsto" icon={Wallet} tone="finance" collapsible
           status={budget.trim() && budget !== paidAmount ? 'Presente' : undefined}
