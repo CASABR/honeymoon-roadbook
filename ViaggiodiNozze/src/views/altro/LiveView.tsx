@@ -164,7 +164,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
 
   // Live Feed Data from Firestore
   const [liveUpdates, setLiveUpdates] = useState<LiveUpdate[]>([]);
-  const [liveDiaryHead, setLiveDiaryHead] = useState<{ key: string; window?: LiveDiaryWindow } | null>(null);
+  const [liveDiaryHead, setLiveDiaryHead] = useState<{ key: string; tripId: string; window?: LiveDiaryWindow } | null>(null);
   const diaryScope = JSON.stringify([activeTripId, hasPrivateGalleryAccess]);
   const [olderReactionCounts, setOlderReactionCounts] = useState<Record<string, LiveUpdate['reactionCounts']>>({});
   const [olderDiaryCaptions, setOlderDiaryCaptions] = useState<Record<string, string>>({});
@@ -267,7 +267,17 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     });
     const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates, window) => {
       setLiveUpdates(updates);
-      setLiveDiaryHead({ key: diaryScope, window });
+      setLiveDiaryHead(previous => {
+        // Keep observed removals across a same-trip resubscribe (e.g. identity
+        // restoration), without carrying IDs over to a different trip.
+        const removedIds = previous?.tripId === activeTripId
+          ? [...new Set([...(previous.window?.removedIds ?? []), ...(window?.removedIds ?? [])])]
+          : window?.removedIds;
+        return {
+          key: diaryScope, tripId: activeTripId,
+          window: removedIds?.length ? { ...(window ?? { cursor: null, boundary: null, hasMore: false }), removedIds } : window,
+        };
+      });
     }, hasPrivateGalleryAccess, isStandaloneExternal);
     return () => {
       unsubHeader();

@@ -22,9 +22,13 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
   const archive = stored?.key === key ? stored : null;
   const loading = Boolean(archive?.loading);
   const findingOldest = order === 'oldest' && archive?.scanOrder === 'newest' && archive.hasMore;
-  const updates = useMemo(() => !enabled ? recent : order === 'newest'
-    ? mergeUpdates(archive?.updates ?? [], recent)
-    : findingOldest ? [] : archive?.updates ?? [], [archive?.updates, recent, order, enabled, findingOldest]);
+  const removedIds = useMemo(() => new Set([...(head?.removedIds ?? []), ...(archive?.removedIds ?? [])]),
+    [head?.removedIds, archive?.removedIds]);
+  const updates = useMemo(() => {
+    const rows = !enabled ? recent : order === 'newest' ? mergeUpdates(archive?.updates ?? [], recent)
+      : findingOldest ? [] : archive?.updates ?? [];
+    return removedIds.size ? rows.filter(row => !removedIds.has(row.id)) : rows;
+  }, [archive?.updates, recent, order, enabled, findingOldest, removedIds]);
   const hasMore = enabled && Boolean(archive ? archive.hasMore : order === 'oldest' || head?.hasMore);
   const boundary = archive?.boundary ?? (order === 'newest' ? head?.boundary : null);
 
@@ -37,9 +41,10 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
       key, updates: archive?.updates ?? (order === 'newest' ? recent : []),
       cursor: archive?.cursor ?? (order === 'newest' ? head?.cursor ?? null : null),
       boundary: boundary ?? null, hasMore, loading: true, error: null, scanOrder: archive?.scanOrder ?? order,
+      removedIds: archive?.removedIds,
     };
     setStored(next);
-    let count = next.updates.filter(isDiaryUpdate).length;
+    let count = next.updates.filter(row => !removedIds.has(row.id) && isDiaryUpdate(row)).length;
     try {
       for (let i = 0; i < MAX_SCANS_PER_ACTION && next.hasMore; i++) {
         let chunk;
@@ -55,8 +60,10 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
           chunk = await liveService.fetchLiveDiaryChunk(tripId, 'newest', null, includeUnreviewed);
         }
         if (!isCurrent()) return 0;
-        const combined = mergeUpdates(next.updates, chunk.updates);
-        next = { ...next, ...chunk, boundary: chunk.boundary ?? next.boundary, updates: combined };
+        const chunkRemoved = [...new Set([...(next.removedIds ?? []), ...(chunk.removedIds ?? [])])];
+        const excluded = new Set([...removedIds, ...chunkRemoved]);
+        const combined = mergeUpdates(next.updates, chunk.updates).filter(row => !excluded.has(row.id));
+        next = { ...next, ...chunk, boundary: chunk.boundary ?? next.boundary, updates: combined, removedIds: chunkRemoved };
         count = combined.filter(isDiaryUpdate).length;
         if (count >= minimumDiaryItems && (order === next.scanOrder || !next.hasMore)) break;
       }
@@ -68,5 +75,5 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
     }
     return scope.current === key && (order === next.scanOrder || !next.hasMore) ? count : 0;
   }
-  return { updates, hasMore, boundary, loading, error: archive?.error, findingOldest, load, started: Boolean(archive), pageSize: PAGE_SIZE };
+  return { updates, removedIds, hasMore, boundary, loading, error: archive?.error, findingOldest, load, started: Boolean(archive), pageSize: PAGE_SIZE };
 }
