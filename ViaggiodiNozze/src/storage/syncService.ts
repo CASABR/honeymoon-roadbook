@@ -1185,6 +1185,11 @@ export class SyncService {
     }, 300);
   }
 
+  /** Budget waits for a coordinated pull, rather than reading midway through its store updates. */
+  public getPendingFullSync(tripId: string): Promise<void> | null {
+    return this.tripId === tripId ? this.inFlightSyncPromise : null;
+  }
+
   public async syncBidirectional(options: { force?: boolean; reason?: string } = {}): Promise<void> {
     if (this.isDestroyed) return;
     if (this.inFlightSyncPromise) {

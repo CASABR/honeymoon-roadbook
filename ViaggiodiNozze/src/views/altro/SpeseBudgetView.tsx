@@ -8,17 +8,19 @@ import CurrencyAmountInput from '../../components/common/CurrencyAmountInput';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { storageService, notifyDataChanged, type TripBudgetGoal } from "../../storage/storageService";
 import type { Spesa, StatoSpesa, CategoriaSpesa } from "../../types";
-import { Search, ChevronRight } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight } from "lucide-react";
 import Modal from "../../components/common/Modal";
 
 import { formatDate } from '../../utils/tripDates';
 import { resolvePaymentInfo, resolveCauzioneInfo } from '../../utils/priceHelper';
-import { buildEurSavePatch, normalizeFinancialFieldsToEur, roundEur } from '../../services/currencyService';
+import { buildEurSavePatch, fetchEcbExchangeRate, normalizeFinancialFieldsToEur, roundEur } from '../../services/currencyService';
 import { prepareBudgetCurrencySnapshot } from '../../utils/budgetCurrency';
 import { restaurantPaidAmount, restaurantRecordedCost } from '../../utils/restaurantMoney';
 import { budgetActualPrice } from '../../utils/budgetActualPrice';
 import { canHideFreePhotoSpot } from '../../utils/budgetPhotoSpot';
 import { getActiveTripId } from '../../storage/indexedDB';
+import { getActiveSyncService } from '../../storage/syncService';
+import { withTimeout } from '../../utils/withTimeout';
 import { SUPPORTED_CURRENCIES, type ExchangeRateQuote } from '../../services/currencyService';
 import { groupCountryExpenses } from '../../utils/budgetCountry';
 import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRate } from '../../utils/budgetDisplay';
@@ -115,7 +117,11 @@ interface Props {
   onBack?: () => void;
 }
 
-export default function SpeseBudgetView({ onBack: _onBack }: Props) {
+export default function SpeseBudgetView(props: Props) {
+  return <TripBudgetContent key={getActiveTripId()} {...props} />;
+}
+
+function TripBudgetContent({ onBack: _onBack }: Props) {
   const [deviceRole] = useState(() => storageService.getDeviceRole());
   const canEdit = deviceRole === 'guida' || deviceRole === 'copilota' || (deviceRole as any) === 'sposi';
 
@@ -170,12 +176,14 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
   const [cloudSyncFailed, setCloudSyncFailed] = useState(false);
   const expenseLoadSequence = useRef(0);
-  const isExpenseSummaryPending = isLoadingExpenses || expenseLoadFailed || !hasLoadedExpenses;
+  const hasPublished = useRef(false);
+  const lastReadFailed = useRef(false);
+  const isExpenseSummaryPending = !hasLoadedExpenses;
   const displayReady = displayCurrency === 'EUR' || (!displayRateLoading && displayQuote?.currency === displayCurrency);
   const displayRate = displayCurrency === 'EUR' ? 1 : displayReady ? displayQuote!.rate : 0;
   const formatDisplayValue = (amount: number) => displayReady ? new Intl.NumberFormat('it-IT', { style: 'currency', currency: displayCurrency }).format(amount) : '—';
   const convertDisplay = (amount: number) => currencyUnits(amount * displayRate, displayCurrency);
-  const formatSummary = (amount: number) => isExpenseSummaryPending ? '…' : formatDisplayValue(amount);
+  const formatSummary = (amount: number) => isExpenseSummaryPending ? (expenseLoadFailed ? '—' : '…') : formatDisplayValue(amount);
   useEffect(() => {
     let cancelled = false;
     if (displayCurrency === 'EUR') { setDisplayRateLoading(false);setDisplayQuote(null);return; }
@@ -189,18 +197,26 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     setIsLoadingExpenses(true);
     setExpenseLoadFailed(false);
     try {
-      const [expenses, transports, accommodations, activities, restaurants, shopping, budget] = await Promise.all([
-        storageService.getSpese(),
-        storageService.getTransports(),
-        storageService.getAccommodations(),
-        storageService.getActivities(),
-        storageService.getRistoranti ? storageService.getRistoranti() : Promise.resolve([]),
-        (storageService as any).getShoppingItems ? (storageService as any).getShoppingItems() : (storageService as any).getShopping ? (storageService as any).getShopping() : Promise.resolve([]),
-        storageService.getTripBudget(),
-      ]);
-      if (sequence !== expenseLoadSequence.current) return;
-      const eur = await prepareBudgetCurrencySnapshot({ spese: expenses, trasporti: transports, alloggi: accommodations, attivita: activities, ristoranti: restaurants, shopping }, { tripId: getActiveTripId() });
-      if (sequence !== expenseLoadSequence.current) return;
+      const tripId = getActiveTripId();
+      const pendingSync = getActiveSyncService()?.getPendingFullSync(tripId);
+      if (pendingSync && !await withTimeout(pendingSync.then(() => true), 5000, false)) {
+        throw new Error('Pending cloud sync');
+      }
+      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
+      const snapshot = await withTimeout(
+        Promise.all([storageService.getBudgetCollections(tripId), storageService.getTripBudget()]), 4000, null,
+      );
+      if (!snapshot) throw new Error('Incomplete budget read');
+      const [collections, budget] = snapshot;
+      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
+      const eur = await prepareBudgetCurrencySnapshot(collections, {
+        tripId, quoteResolver: currency => fetchEcbExchangeRate(currency, 1800),
+      });
+      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
+      if (getActiveSyncService()?.getPendingFullSync(tripId)) {
+        // Sync began during the read; discard this candidate, not the last displayed snapshot.
+        throw new Error('Cloud sync started while reading budget');
+      }
       setSpese(eur.spese);
       setTrasporti(eur.trasporti);
       setAlloggi(eur.alloggi);
@@ -208,9 +224,14 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       setRistoranti(eur.ristoranti);
       setShoppingItemsList(eur.shopping);
       setTargetBudget(budget);
+      hasPublished.current = true;
+      lastReadFailed.current = false;
       setHasLoadedExpenses(true);
     } catch {
-      if (sequence === expenseLoadSequence.current) setExpenseLoadFailed(true);
+      if (sequence === expenseLoadSequence.current) {
+        lastReadFailed.current = true;
+        setExpenseLoadFailed(true);
+      }
     } finally {
       if (sequence === expenseLoadSequence.current) setIsLoadingExpenses(false);
     }
@@ -226,9 +247,19 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       setIsLoadingExpenses(true);
       timeoutId = setTimeout(() => { void loadAllData(); }, 250);
     };
+    const handleDataMutation = (event: Event) => {
+      const entity = (event as CustomEvent).detail?.entityType;
+      if (!entity || ['all', 'spese', 'trasporti', 'alloggi', 'attivita', 'ristoranti', 'shopping', 'note', 'settings'].includes(entity)) {
+        handleStorageChange();
+      }
+    };
     const handleCloudSynced = () => {
       setCloudSyncFailed(false);
       handleStorageChange();
+    };
+    const handleCloudIdle = () => {
+      setCloudSyncFailed(false);
+      if (!hasPublished.current || lastReadFailed.current) handleStorageChange();
     };
     const handleCloudSyncError = () => setCloudSyncFailed(true);
     const handleOffline = () => setIsOffline(true);
@@ -237,9 +268,9 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       handleStorageChange();
     };
     window.addEventListener('storage', handleStorageChange);
-    window.addEventListener('roadbook_data_mutated', handleStorageChange);
+    window.addEventListener('roadbook_data_mutated', handleDataMutation);
     window.addEventListener('roadbook_cloud_synced', handleCloudSynced);
-    window.addEventListener('roadbook_cloud_sync_idle', handleCloudSynced);
+    window.addEventListener('roadbook_cloud_sync_idle', handleCloudIdle);
     window.addEventListener('roadbook_cloud_sync_error', handleCloudSyncError);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
@@ -247,9 +278,9 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
       expenseLoadSequence.current += 1;
       clearTimeout(timeoutId);
       window.removeEventListener('storage', handleStorageChange);
-      window.removeEventListener('roadbook_data_mutated', handleStorageChange);
+      window.removeEventListener('roadbook_data_mutated', handleDataMutation);
       window.removeEventListener('roadbook_cloud_synced', handleCloudSynced);
-      window.removeEventListener('roadbook_cloud_sync_idle', handleCloudSynced);
+      window.removeEventListener('roadbook_cloud_sync_idle', handleCloudIdle);
       window.removeEventListener('roadbook_cloud_sync_error', handleCloudSyncError);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
@@ -1073,49 +1104,34 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   // ============================================================================
   return (
     <div className="flex flex-col h-full animate-fade-in pb-20">
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-        
-        {/* Header di navigazione con pulsante di ritorno ad Altro e Nuova Spesa */}
-        <header className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={_onBack || (() => window.history.back())}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all active:scale-95 cursor-pointer shadow-2xs border border-slate-200/60"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 19l-7-7 7-7" />
-              </svg>
-              <span>Torna ad Altro</span>
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-1.5 truncate">
-                <span>💳</span> Spese &amp; Budget
-              </h1>
-            </div>
-          </div>
+      <div data-testid="budget-page" className="flex-1 overflow-y-auto px-3 py-2 space-y-2 sm:px-4">
+        <header className="flex items-center gap-1">
+          <button type="button" onClick={_onBack || (() => window.history.back())} aria-label="Torna ad Altro"
+            className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
+            <ChevronLeft size={22} aria-hidden="true" />
+          </button>
+          <h1 className="min-w-0 flex-1 text-[1.05rem] font-black leading-tight text-slate-900 dark:text-white">Spese &amp; Budget</h1>
           {canEdit && (
-            <button
-              type="button"
-              onClick={openNewExpense}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#172033] hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
-            >
-              <span>+</span>
-              <span>Nuova spesa</span>
+            <button type="button" onClick={openNewExpense}
+              className="min-h-11 shrink-0 whitespace-nowrap rounded-xl bg-[#172033] px-2.5 text-xs font-bold text-white dark:bg-slate-700">
+              + Nuova spesa
             </button>
           )}
         </header>
-        <p role="status" aria-live="polite" className="text-xs leading-5 text-slate-500 dark:text-slate-400">
-          {isLoadingExpenses
-            ? 'Caricamento importi… I totali non sono ancora completi.'
-            : expenseLoadFailed
-              ? 'Caricamento non completato. Gli eventuali importi mostrati sono quelli già disponibili nel dispositivo.'
-              : isOffline
-                ? 'Offline: totali dei dati salvati nel dispositivo, non verificati con il cloud.'
-                : cloudSyncFailed
-                  ? 'Sincronizzazione non completata: i totali si riferiscono solo ai dati locali disponibili.'
-                  : 'Totali dei dati locali disponibili. Si aggiornano con la sincronizzazione.'}
-        </p>
+        <div className={isLoadingExpenses || expenseLoadFailed || isOffline || cloudSyncFailed ? 'flex items-center justify-between gap-2 px-1 text-xs text-slate-600 dark:text-slate-300' : 'sr-only'}>
+          <p role="status" aria-live="polite">
+            {isLoadingExpenses
+              ? hasLoadedExpenses ? 'Aggiornamento… Importi precedenti visibili.' : 'Caricamento spese…'
+              : expenseLoadFailed
+                ? hasLoadedExpenses ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : 'Spese non disponibili. Riprova.'
+                : isOffline
+                  ? 'Offline · importi salvati sul dispositivo.'
+                  : cloudSyncFailed
+                    ? 'Sincronizzazione non completata · dati locali.'
+                    : 'Totali dei dati locali disponibili.'}
+          </p>
+          {expenseLoadFailed && !isLoadingExpenses && <button type="button" onClick={() => void loadAllData()} className="min-h-11 shrink-0 px-2 font-bold underline">Riprova</button>}
+        </div>
 
         <div role="group" aria-label="Vista Spese e Budget" className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
           {([['categories', 'Riepilogo'], ['daily', 'Per giorno'], ['countries', 'Per Paese']] as const).map(([id, label]) => (
@@ -1132,7 +1148,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
               Importi in euro. Le tratte tra Paesi restano separate.
             </p>
             {isExpenseSummaryPending ? (
-              <p className="py-5 text-center text-sm text-slate-500">{expenseLoadFailed ? 'Riepilogo non disponibile: caricamento non completato.' : 'Caricamento spese…'}</p>
+              <p className="py-5 text-center text-sm text-slate-500">{expenseLoadFailed ? 'Riepilogo non disponibile.' : 'Caricamento spese…'}</p>
             ) : countryGroups.length === 0 ? (
               <p className="py-5 text-center text-sm text-slate-500">Nessuna spesa registrata da riepilogare.</p>
             ) : countryGroups.map(group => (
@@ -1175,124 +1191,61 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           </>
         ) : (
           <>
-        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
-          <label htmlFor="budget-display-currency" className="text-xs font-bold">Mostra riepilogo in</label>
-          <select id="budget-display-currency" value={displayCurrency} onChange={event => setDisplayCurrency(event.target.value)} className="min-h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold dark:border-slate-600 dark:bg-slate-900">
-            {SUPPORTED_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
-          </select>
-          <p data-testid="budget-display-rate-status" aria-live="polite" className="w-full text-xs leading-5 text-slate-500 dark:text-slate-400">
-            {displayCurrency === 'EUR' ? 'EUR è la valuta contabile. La scelta del riepilogo non modifica importi o pagamenti.' : displayRateLoading ? 'Caricamento cambio…' : displayReady ? `Visualizzazione stimata: 1 EUR = ${displayQuote!.rate} ${displayCurrency} · ${displayQuote!.date} · ${displayQuote!.source}. Base contabile EUR: ${formatEuro(stats.totGenerale)}.` : `Cambio ${displayCurrency} non disponibile. Seleziona EUR per leggere i totali verificabili.`}
-          </p>
-        </div>
-
-        {/* Card 1: Budget Obiettivo Viaggio (Distinto da totale spese) */}
-        <div className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700 relative overflow-hidden">
-          <div className="flex items-start justify-between gap-3 mb-2">
-            <div>
-              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 uppercase tracking-wider block">Tetto di spesa</span>
-              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">Budget Obiettivo</h2>
-            </div>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={handleOpenBudgetModal}
-                className="text-xs font-bold text-[#FF6B5F] hover:text-[#e0564a] bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-              >
-                {targetBudget === null ? '+ Imposta budget' : 'Modifica'}
-              </button>
-            )}
+        <section data-testid="budget-summary" aria-busy={isLoadingExpenses} className="rounded-2xl border border-slate-200 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex min-h-11 items-center justify-between gap-2">
+            <h2 className="min-w-0 text-sm font-bold">{unresolvedExpenses.length > 0 ? 'Spese verificabili' : 'Spese registrate'}</h2>
+            <label className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
+              <span className="sr-only">Mostra riepilogo in</span>
+              <select id="budget-display-currency" value={displayCurrency} onChange={event => setDisplayCurrency(event.target.value)} className="min-h-11 rounded-lg bg-slate-50 px-1.5 text-xs font-bold dark:bg-slate-900">
+                {SUPPORTED_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
+              </select>
+            </label>
           </div>
-
-          {!hasLoadedExpenses && targetBudget === null ? (
-            <p className="py-2 text-sm text-slate-500 dark:text-slate-400">{expenseLoadFailed ? 'Budget non disponibile: caricamento non completato.' : 'Caricamento budget…'}</p>
-          ) : targetBudget === null ? (
-            <div className="py-2">
-              <div className="flex items-center gap-2">
-                <span className="text-xl">🎯</span>
-                <span className="text-sm font-bold text-slate-600 dark:text-slate-300">Nessun budget fissato</span>
-              </div>
-              <p className="text-xs text-slate-400 dark:text-slate-400 mt-1">
-                Non hai ancora impostato un tetto di spesa per questo viaggio.
-              </p>
+          {displayCurrency !== 'EUR' && (
+            <p data-testid="budget-display-rate-status" aria-live="polite" className="pb-1 text-xs text-slate-600 dark:text-slate-300">
+              {displayRateLoading ? 'Caricamento cambio…' : displayReady ? `Cambio stimato · 1 EUR = ${displayQuote!.rate} ${displayCurrency} · ${displayQuote!.date} · ${displayQuote!.source}` : `Cambio ${displayCurrency} non disponibile. Seleziona EUR.`}
+            </p>
+          )}
+          <dl className="grid grid-cols-2 gap-x-2 gap-y-1 px-0.5 pb-2 sm:grid-cols-3">
+            <div className="col-span-2 sm:col-span-1">
+              <dt className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">{unresolvedExpenses.length > 0 ? 'Già pagato verificabile' : 'Già pagato'}</dt>
+              <dd data-testid="budget-paid" className="text-xl font-black tabular-nums text-emerald-800 dark:text-emerald-200">{formatSummary(displayStats.totSaldato)}</dd>
             </div>
-          ) : (
-            <div className="space-y-2 pt-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <div className="text-2xl font-black text-slate-900 dark:text-white font-mono tracking-tight">
-                  {formatDisplayValue(displayBudget)}
-                </div>
-                {targetBudget.amount === 0 ? (
-                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-700 px-2 py-0.5 rounded-full">
-                    Fissato a {formatDisplayValue(0)}
-                  </span>
-                ) : (
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${displayBudget >= displayStats.totGenerale ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-200' : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-200'}`}>
-                    {isExpenseSummaryPending ? 'Aggiornamento…' : displayBudget >= displayStats.totGenerale
-                      ? `Rimanenti ${formatDisplayValue(displayBudget - displayStats.totGenerale)}`
-                      : `Superato di ${formatDisplayValue(displayStats.totGenerale - displayBudget)}`}
-                  </span>
+            <div>
+              <dt className="text-xs text-slate-600 dark:text-slate-300">Da saldare</dt>
+              <dd className="text-sm font-bold tabular-nums">{formatSummary(displayStats.totDaSaldare)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-slate-600 dark:text-slate-300">Totale</dt>
+              <dd className="text-sm font-bold tabular-nums">{formatSummary(displayStats.totGenerale)}</dd>
+            </div>
+          </dl>
+          {!isExpenseSummaryPending && (unresolvedExpenses.length > 0 || cauzioniList.length > 0 || displayStats.estimatedCount > 0) && (
+            <p data-testid="budget-exclusions" className="border-t border-slate-100 py-1 text-[11px] leading-4 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+              {unresolvedExpenses.length > 0 && `Valuta incerta: ${unresolvedExpenses.length} ${unresolvedExpenses.length === 1 ? 'voce' : 'voci'} escluse. `}
+              {cauzioniList.length > 0 && `Cauzioni/preautorizzazioni: ${cauzioniList.length} ${cauzioniList.length === 1 ? 'voce' : 'voci'} escluse. `}
+              {displayStats.estimatedCount > 0 && 'Include conversioni a cambio stimato.'}
+            </p>
+          )}
+          {(canEdit || targetBudget !== null) && (
+            <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 border-t border-slate-100 dark:border-slate-700">
+              <div className="min-w-0 text-xs text-slate-600 dark:text-slate-300">
+                {targetBudget === null ? (isExpenseSummaryPending ? 'Budget obiettivo' : 'Nessun budget fissato') : <>Obiettivo <strong className="tabular-nums">{formatDisplayValue(displayBudget)}</strong></>}
+                {targetBudget && displayReady && !isExpenseSummaryPending && targetBudget.amount > 0 && (
+                  <span className="ml-1">{displayBudget >= displayStats.totGenerale ? `· Rimangono ${formatDisplayValue(displayBudget - displayStats.totGenerale)}` : `· Superato di ${formatDisplayValue(displayStats.totGenerale - displayBudget)}`}</span>
                 )}
               </div>
-              {displayReady && displayBudget > 0 && (
-                <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${displayStats.totGenerale > displayBudget ? 'bg-rose-500' : 'bg-[#FF6B5F]'}`}
-                    style={{ width: `${Math.min(100, (displayStats.totGenerale / displayBudget) * 100)}%` }}
-                  />
-                </div>
-              )}
+              {canEdit && <button type="button" onClick={handleOpenBudgetModal} disabled={!hasLoadedExpenses} className="min-h-11 shrink-0 text-xs font-bold text-rose-700 disabled:opacity-50 dark:text-rose-300">{targetBudget === null ? '+ Imposta budget' : 'Modifica'}</button>}
             </div>
           )}
-        </div>
-
-        {hasLoadedExpenses && targetBudget !== null && (
-          <p data-testid="budget-local-persistence" className="px-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Il budget obiettivo è salvato in questo dispositivo. Non è ancora condiviso tra dispositivi.</p>
-        )}
-
-        {/* Card 2: Totale Spese Registrate */}
-        <div data-testid="budget-summary" aria-busy={isLoadingExpenses} className="bg-white dark:bg-slate-800 rounded-3xl p-5 shadow-sm border border-slate-100 dark:border-slate-700 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 dark:bg-indigo-950/30 rounded-full blur-3xl -mr-10 -mt-10 opacity-60"></div>
-          <div className="relative">
-            <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 mb-1">Totale Spese Registrate</h2>
-            <div className="text-3xl font-black text-slate-900 dark:text-white tracking-tight font-mono mb-4">
-              {formatSummary(displayStats.totGenerale)}
-            </div>
-            <div className="flex gap-2">
-              <div className="flex-1 bg-emerald-50/50 dark:bg-emerald-950/40 rounded-2xl p-3 border border-emerald-100/50 dark:border-emerald-800/40">
-                <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-300 uppercase tracking-wider mb-0.5">Già Saldato</div>
-                <div className="text-sm font-black text-emerald-700 dark:text-emerald-200 font-mono">{formatSummary(displayStats.totSaldato)}</div>
-              </div>
-              <div className="flex-1 bg-amber-50/50 dark:bg-amber-950/40 rounded-2xl p-3 border border-amber-100/50 dark:border-amber-800/40">
-                <div className="text-[10px] font-bold text-amber-600 dark:text-amber-300 uppercase tracking-wider mb-0.5">Da Saldare</div>
-                <div className="text-sm font-black text-amber-700 dark:text-amber-200 font-mono">{formatSummary(displayStats.totDaSaldare)}</div>
-              </div>
-            </div>
-            
-            {/* ProgressBar Generale */}
-            <div className="mt-4 h-1.5 w-full bg-slate-100 dark:bg-slate-700 rounded-full overflow-hidden flex">
-              <div className="h-full bg-emerald-400" style={{ width: `${displayStats.totGenerale > 0 ? (displayStats.totSaldato / displayStats.totGenerale) * 100 : 0}%` }} />
-              <div className="h-full bg-amber-400" style={{ width: `${displayStats.totGenerale > 0 ? (displayStats.totDaSaldare / displayStats.totGenerale) * 100 : 0}%` }} />
-            </div>
-
-            {displayStats.estimatedCount > 0 && (
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-2.5">
-                Include {displayStats.estimatedCount} {displayStats.estimatedCount === 1 ? 'voce convertita a cambio stimato' : 'voci convertite a cambio stimato'}.
-              </p>
-            )}
-
-            {!isExpenseSummaryPending && (
-              <div data-testid="budget-exclusions" className="mt-3 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
-                <p className="font-semibold">{unresolvedExpenses.length > 0 ? 'Totale incompleto. ' : ''}Esclusioni dal totale EUR:</p>
-                <p>Valuta incerta: {unresolvedExpenses.length} {unresolvedExpenses.length === 1 ? 'voce' : 'voci'}. Cauzioni/preautorizzazioni: {cauzioniList.length} {cauzioniList.length === 1 ? 'voce' : 'voci'}.</p>
-                <p className="mt-1">Le cauzioni sono distinte dai costi delle prenotazioni. Le due categorie possono riferirsi alla stessa voce.</p>
-              </div>
-            )}
-          </div>
-        </div>
+          {targetBudget !== null && (
+            <span data-testid="budget-local-persistence" className="sr-only">{targetBudget.syncScope === 'private' ? 'Budget privato del viaggio.' : 'Budget salvato su questo dispositivo. Non è ancora condiviso tra dispositivi.'}</span>
+          )}
+        </section>
 
         {/* Drill Down Categorie (Orizzontale / Liste Compatte) */}
         <div>
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3 px-1">Spese per Categoria</h3>
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1 px-1">Spese per categoria</h3>
           <div className="flex flex-col gap-2">
             {(Object.entries(CATEGORY_CONFIG) as [CategoriaSpesa | "shopping", any][]).map(([catKey, config]) => {
               const catStats = displayStats.catStats[catKey];
@@ -1301,13 +1254,15 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
               const barWidth = displayStats.maxCategoryTotal > 0 ? (catStats.total / displayStats.maxCategoryTotal) * 100 : 0;
 
               return (
-                <div 
-                  key={catKey} 
+                <button
+                  type="button"
+                  key={catKey}
+                  disabled={isExpenseSummaryPending}
                   onClick={() => setDrillDownCategory(catKey)}
                   data-testid={`budget-category-${catKey}`}
-                  className={`bg-white dark:bg-slate-800 px-3 py-3 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer hover:shadow-md transition-all active:scale-95 flex items-center gap-3`}
+                  className={`bg-white dark:bg-slate-800 min-h-11 px-2 py-1 rounded-xl border border-slate-100 dark:border-slate-700 cursor-pointer text-left hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center gap-2`}
                 >
-                  <div className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-lg ${config.bg}`}>
+                  <div className={`size-8 shrink-0 rounded-lg flex items-center justify-center text-base ${config.bg}`}>
                     {config.icon}
                   </div>
                   
@@ -1330,8 +1285,8 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
                     </div>
                   </div>
                   
-                  <ChevronRight className="w-4 h-4 text-slate-300 shrink-0 ml-1" />
-                </div>
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                </button>
               );
             })}
           </div>
@@ -1448,7 +1403,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           </div>
 
           <div className="mt-4 space-y-3">
-            {isLoadingExpenses || (!hasLoadedExpenses && expenseLoadFailed) ? (<p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{expenseLoadFailed ? 'Voci non disponibili: caricamento non completato.' : 'Caricamento voci…'}</p>) : resolvedEurExpenses.length === 0 ? (
+            {!hasLoadedExpenses ? (<p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{expenseLoadFailed ? 'Voci non disponibili: caricamento non completato.' : 'Caricamento voci…'}</p>) : resolvedEurExpenses.length === 0 ? (
               <div className="text-center py-12 px-4 rounded-3xl border border-dashed border-slate-200 bg-white/50">
                 <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3 text-3xl">
                   💳

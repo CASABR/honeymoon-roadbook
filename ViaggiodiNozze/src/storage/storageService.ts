@@ -4,6 +4,7 @@ import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, Trave
 import {
   STORES,
   idbGetAll,
+  idbReadCollectionsForTrip,
   idbGet,
   idbGetForTrip,
   idbPut,
@@ -1565,6 +1566,34 @@ class StorageService {
   }
 
   // --- SPESE & BUDGET ---
+  async getBudgetCollections(tripId: string): Promise<{
+    spese: Spesa[]; trasporti: Trasporto[]; alloggi: Alloggio[];
+    attivita: Attivita[]; ristoranti: Ristorante[]; shopping: Shopping[];
+  }> {
+    if (!tripId || tripId !== getActiveTripId()) throw new Error('Viaggio non attivo.');
+    const [spese, trasporti, alloggi, attivita, ristoranti, shopping] = await idbReadCollectionsForTrip(tripId, [
+      STORES.SPESE, STORES.TRASPORTI, STORES.ALLOGGI, STORES.ATTIVITA, STORES.RISTORANTI, STORES.SHOPPING,
+    ]) as [Spesa[], Trasporto[], Alloggio[], Attivita[], Ristorante[], Shopping[]];
+    if (tripId !== getActiveTripId()) throw new Error('Viaggio cambiato durante la lettura.');
+    const active = <T extends { id: string }>(store: string, items: T[]) => items.filter(item => !this.isTombstoneActiveSync(store, item.id));
+    const isoDay = (raw?: string) => {
+      const value = typeof raw === 'string' ? raw : '';
+      return /^\d{2}-\d{2}-\d{4}$/.test(value) ? value.split('-').reverse().join('-') : value;
+    };
+    return {
+      spese: active('spese', spese).sort((a, b) => isoDay(b.date).localeCompare(isoDay(a.date))),
+      // Flight cost deduplication retains the first leg; preserve the legacy ordering.
+      trasporti: active('trasporti', trasporti).sort((a, b) => (
+        isoDay(a.date).localeCompare(isoDay(b.date))
+          || (a.departureTime && b.departureTime ? a.departureTime.localeCompare(b.departureTime) : 0)
+      )),
+      alloggi: active('alloggi', alloggi),
+      attivita: active('attivita', attivita),
+      ristoranti: active('ristoranti', ristoranti),
+      shopping: active('shopping', shopping),
+    };
+  }
+
   async getSpese(): Promise<Spesa[]> {
     try {
       const items = await idbGetAll<Spesa>(STORES.SPESE);

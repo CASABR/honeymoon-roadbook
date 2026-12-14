@@ -164,7 +164,7 @@ export function getCachedEcbExchangeRate(currency: string, allowExpired = false)
   return { currency: code, rate, date: cache.date, source: expired ? 'BCE (Frankfurter; cache non aggiornata)' : 'BCE (Frankfurter; cache)' };
 }
 
-export async function fetchEcbExchangeRate(currency: string): Promise<ExchangeRateQuote | null> {
+export async function fetchEcbExchangeRate(currency: string, endpointTimeoutMs = 6000): Promise<ExchangeRateQuote | null> {
   const code = currency.trim().toUpperCase();
   if (!code || code === 'EUR') {
     return { currency: 'EUR', rate: 1, date: new Date().toISOString().slice(0, 10), source: 'EUR' };
@@ -189,9 +189,8 @@ export async function fetchEcbExchangeRate(currency: string): Promise<ExchangeRa
       let timer: ReturnType<typeof setTimeout> | null = null;
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        timer = controller ? setTimeout(() => controller.abort(), 6000) : null;
+        timer = controller ? setTimeout(() => controller.abort(), endpointTimeoutMs) : null;
         const res = await fetch(url, { signal: controller?.signal });
-        if (timer) clearTimeout(timer);
         if (!res.ok) continue;
         const data = await res.json();
         const rate = data?.rates?.[code];

@@ -160,6 +160,10 @@ function openDatabase(tripIdOverride?: string): Promise<IDBDatabase> {
   });
 
   dbPromises.set(dbName, dbPromise);
+  // A transient opening failure must not make every later retry fail in this session.
+  void dbPromise.catch(() => {
+    if (dbPromises.get(dbName) === dbPromise) dbPromises.delete(dbName);
+  });
   return dbPromise;
 }
 
@@ -172,6 +176,17 @@ export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
 
     request.onsuccess = () => resolve(request.result as T[]);
     request.onerror = () => reject(request.error);
+  });
+}
+
+/** Strict read: the caller gets all stores from one local snapshot or an error. */
+export async function idbReadCollectionsForTrip(tripId: string, names: readonly StoreName[]): Promise<unknown[][]> {
+  const db = await openDatabase(tripId);
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([...names], 'readonly');
+    const requests = names.map(name => tx.objectStore(name).getAll());
+    tx.oncomplete = () => resolve(requests.map(request => request.result));
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Impossibile leggere i dati locali del viaggio.'));
   });
 }
 
