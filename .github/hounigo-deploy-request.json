@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3f3661efc88f2b4e1f1e81035b65b7b5035ec735",
+  "ref": "e76be024d4e69f754e4772d185cf8a936ffc3927",
   "confirm": "CONFERMA",
-  "requestId": "offline-trip-config-pr133",
+  "requestId": "live-diary-removal-pr134",
   "requestedBy": "CASABR",
-  "note": "PR 133: CI push e PR verdi, collaudi offline su WebKit e Chromium; nessun dato reale modificato."
+  "note": "PR 134: CI push e PR verdi; Diario ospiti e archiviazione verificati con fixture. Nessuna modifica ai dati LIVE."
 }
