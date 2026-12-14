@@ -20,7 +20,8 @@ import {
   MASTER_TRIP_ID
 } from './indexedDB';
 import { formatDateIT, normalizeTimestamp } from '../utils/tripDates';
-import { assertCanMutate, canMutateLocally, getAuthorizedLocalEditorRole } from '../utils/useAuthIdentity';
+import { getTripConfig } from '../utils/tripConfig';
+import { assertCanMutate, getAuthorizedLocalEditorRole } from '../utils/useAuthIdentity';
 import { isProtectedStop, matchingStops, type DayPlanRow, type DayPlan } from '../utils/dayPlanImport';
 import { previewTypedDay, buildTypedDayOperations, type TypedDayPreview } from '../utils/typedDayPlan';
 import { auth } from '../firebase';
@@ -1653,17 +1654,25 @@ class StorageService {
     notifyDataChanged('spese', 'delete', { id });
   }
 
+  private canAccessDepositTracker(tripId: string): boolean {
+    if (getActiveTripId() !== tripId || (getTripConfig()?.id ?? MASTER_TRIP_ID) !== tripId) return false;
+    try {
+      assertCanMutate('note');
+      return true;
+    } catch { return false; }
+  }
+
   async getDepositTracker(tripId: string): Promise<DepositRecord[]> {
-    if (!canMutateLocally(tripId) || getActiveTripId() !== tripId) return [];
+    if (!this.canAccessDepositTracker(tripId)) return [];
     // Same private collection and authorization as the trip budget. Never exposed to LIVE.
     const [notes] = await idbReadCollectionsForTrip(tripId, [STORES.NOTE]);
-    return canMutateLocally(tripId) && getActiveTripId() === tripId ? notes.filter(isDepositRecord) : [];
+    return this.canAccessDepositTracker(tripId) ? notes.filter(isDepositRecord) : [];
   }
 
   async saveDepositTracker(tripId: string, deposit: DepositTerms, update: DepositUpdate, revision: number | null): Promise<DepositRecord> {
     assertCanMutate('note');
     const uid = auth?.currentUser?.uid;
-    const mayContinue = () => auth?.currentUser?.uid === uid && canMutateLocally(tripId) && getActiveTripId() === tripId;
+    const mayContinue = () => auth?.currentUser?.uid === uid && this.canAccessDepositTracker(tripId);
     if (!mayContinue()) throw new Error('Sessione cambiata.');
     const clean = validateDepositUpdate(update);
     const { category, bookingId, title, rawText } = deposit;
