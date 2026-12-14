@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "8536165f0d8581e0300a7e5bb08ea1fd798d42b1",
+  "ref": "895218c6617fc73bd00bd8b2dee13845bc5e326e",
   "confirm": "CONFERMA",
-  "requestId": "20261213-live-spazio-partenze-pr130",
+  "requestId": "20261214-viaggio-scroll-pr131",
   "requestedBy": "CASABR",
-  "note": "PR 130, CI push e PR verdi. Solo interfaccia LIVE, nessuna migrazione o modifica ai dati."
+  "note": "PR 131, CI push e PR verdi, collaudo mobile e desktop. Solo scorrimento Viaggio; nessuna migrazione."
 }
