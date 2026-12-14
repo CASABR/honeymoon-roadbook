@@ -4,17 +4,13 @@ import Modal from '../common/Modal';
 import { normalizeFinancialFieldsToEur, detectCurrencyFromValue } from '../../services/currencyService';
 import type { Spesa } from '../../types';
 import { getActiveTripId } from '../../storage/indexedDB';
+import { legacyQuickExpenseFx } from '../../utils/quickExpenseFx';
 import { storageService } from '../../storage/storageService';
 import { auth } from '../../firebase';
 import { getAuthorizedLocalEditorRole, getSimulatedRole, useAuthIdentity } from '../../utils/useAuthIdentity';
 import { MANUAL_EXPENSE_CATEGORIES, manualExpenseCategoryChoice, manualExpenseCategoryFields, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 
-type LocalExpense = Spesa & {
-  currencyUncertain?: boolean;
-  conversionType?: 'definitiva' | 'stimata';
-  originalCost?: number | string;
-  originalCurrency?: string;
-};
+type LocalExpense = Spesa;
 
 const eur = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
 const labelByCategory = new Map(MANUAL_EXPENSE_CATEGORIES.map(value => [value.value, value.label]));
@@ -26,10 +22,7 @@ function canonicalDay(date: unknown): string {
 }
 
 function describeExpense(expense: LocalExpense) {
-  // The legacy quick form stored the exact foreign amount in notes but only
-  // an approximate EUR amount. Recognize its format without parsing unrelated notes.
-  const legacyApproximation = typeof expense.id === 'string' && expense.id.startsWith('spesa_quick_')
-    ? /^(\d+(?:[.,]\d+)?)\s+(NZD|AUD|PHP)$/.exec(typeof expense.notes === 'string' ? expense.notes.trim() : '') : null;
+  const legacyApproximation = legacyQuickExpenseFx(expense);
   const amount = typeof expense.amount === 'number' && Number.isFinite(expense.amount) && expense.amount >= 0
     ? expense.amount : null;
   let original: string | undefined;
@@ -39,7 +32,7 @@ function describeExpense(expense: LocalExpense) {
       Number.isFinite(originalAmount) && originalAmount > 0) {
     original = new Intl.NumberFormat('it-IT', { style: 'currency', currency: originalCurrency }).format(originalAmount);
   } else if (legacyApproximation) {
-    original = `${legacyApproximation[1]} ${legacyApproximation[2]}`;
+    original = new Intl.NumberFormat('it-IT', { style: 'currency', currency: legacyApproximation.originalCurrency }).format(legacyApproximation.originalCost);
   }
   return {
     ...expense,
@@ -69,9 +62,9 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
     : Boolean(currentUid && auth.currentUser?.uid === currentUid && getAuthorizedLocalEditorRole(tripId, currentUid)));
   const startEdit = (source: LocalExpense) => {
     if (!mayEdit()) return;
-    const legacy = source.id.startsWith('spesa_quick_') && source.notes?.trim().match(/^(\d+(?:[.,]\d+)?)\s+(NZD|AUD|PHP)$/);
+    const legacy = legacyQuickExpenseFx(source);
     const amount = source.originalCurrency && source.originalCost !== undefined ? `${source.originalCost} ${source.originalCurrency}`
-      : legacy ? legacy[0] : source.currencyUncertain ? '' : `${source.amount} EUR`;
+      : legacy ? `${legacy.originalCost} ${legacy.originalCurrency}` : source.currencyUncertain ? '' : `${source.amount} EUR`;
     setError('');
     setEditor({ scope, day: date, source, title: source.title || '', amount, expenseDate: date, originalInput: amount, category: manualExpenseCategoryChoice(source),
       notes: source.notes ?? '', status: source.status });
@@ -99,7 +92,7 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       const category = editor.category === manualExpenseCategoryChoice(editor.source)
         ? {} : { subcategory: undefined, ...manualExpenseCategoryFields(editor.category) };
       await storageService.saveSpesa({
-        ...editor.source, ...category, ...cost, title: editor.title.trim(), date: editor.expenseDate === editor.day ? editor.source.date : editor.expenseDate,
+        ...editor.source, ...legacyQuickExpenseFx(editor.source), ...category, ...cost, title: editor.title.trim(), date: editor.expenseDate === editor.day ? editor.source.date : editor.expenseDate,
         notes: editor.notes || undefined, status: editor.status,
       }, { tripId, revision: editor.source.updatedAt });
       setEditor(undefined);

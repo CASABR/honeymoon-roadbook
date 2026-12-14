@@ -430,6 +430,12 @@ export interface Spesa {
   status: StatoSpesa;
   date: string;         // YYYY-MM-DD
   notes?: string;
+  originalCurrency?: string;
+  originalCost?: number | string;
+  exchangeRate?: number;
+  exchangeRateSource?: string;
+  conversionType?: 'definitiva' | 'stimata';
+  currencyUncertain?: boolean;
   createdAt?: number;
   updatedAt?: number;
 }

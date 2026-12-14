@@ -24,6 +24,25 @@ const options = tripId => ({ tripId, offline: false, quoteResolver: quote });
 let passed = 0;
 async function test(name, fn) { store.clear(); calls = 0; await fn(); console.log('PASS ' + (++passed) + ': ' + name); }
 (async () => {
+  await test('legacy quick estimates retain original evidence without repricing or relabeling actual EUR payments', async () => {
+    const data = empty();
+    const legacy = { id: 'spesa_quick_1796119200000', amount: 25, notes: '43.50 NZD', status: 'saldato' };
+    const manual = { id: 'manual', amount: 25, notes: '43.50 NZD', status: 'saldato' };
+    const edited = { ...legacy, id: 'spesa_quick_1796119200001', amount: 26.13 };
+    const actual = { ...legacy, id: 'spesa_quick_1796119200002', conversionType: 'definitiva', originalCurrency: 'EUR' };
+    data.spese = [legacy, manual, edited, actual];
+    const before = JSON.stringify(data);
+    const { spese: [projected, untouched, corrected, exact] } = await prepareBudgetCurrencySnapshot(data, options('legacy-quick'));
+    assert.equal(projected.amount, 25);
+    assert.equal(projected.originalCost, 43.5);
+    assert.equal(projected.originalCurrency, 'NZD');
+    assert.equal(projected.conversionType, 'stimata');
+    assert.match(price.resolvePaymentInfo(projected).conversionSummary, /43,50 NZD/);
+    assert.equal(price.resolvePaymentInfo(projected).paidNum, 25);
+    assert.deepEqual([untouched, corrected, exact], [manual, edited, actual]);
+    assert.equal(calls, 0);
+    assert.equal(JSON.stringify(data), before);
+  });
   await test('EUR totals, originals, shared quotes and original display', async () => {
     const data = empty(); data.attivita = [{ id: 'a', cost: '100 NZD', depositPaid: '20 NZD' }, { id: 'b', cost: '40 NZD' }];
     const original = JSON.stringify(data);

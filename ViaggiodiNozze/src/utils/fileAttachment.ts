@@ -8,9 +8,25 @@ export function remoteAttachmentUrl(source?: string): string | undefined {
   } catch { /* not an absolute provider link */ }
 }
 
+// Check locally embedded PDF bytes, not just the data URL's MIME or opening magic.
+export function completeEmbeddedPdf(source: string): boolean {
+  const offset = source.indexOf(',') + 1;
+  const size = source.length - offset;
+  if (!offset || size < 16 || size % 4) return false;
+  try {
+    // Only decode small ends during rendering. New copies are also parsed
+    // end-to-end for their first page before becoming available offline.
+    const head = atob(source.slice(offset, offset + 16));
+    const tail = atob(source.slice(Math.max(offset, source.length - 4096)));
+    const trailer = /startxref[\t\r\n ]+(\d+)[\t\r\n ]+%%EOF[\t\r\n \0]*$/.exec(tail);
+    return /^%PDF-\d\.\d/.test(head) && !!trailer && Number(trailer[1]) < size * 0.75;
+  } catch { return false; }
+}
+
 export function attachmentAvailability(source?: string): 'offline' | 'online' | 'missing' {
   if (!source) return 'missing';
-  if (/^data:(?:application\/(?:pdf|octet-stream)|image\/(?:jpeg|png|gif|webp|heic|heif|avif|bmp|tiff));base64,[A-Za-z0-9+/]{4}/i.test(source)) return 'offline';
+  if (/^data:application\/(?:pdf|octet-stream);base64,/i.test(source)) return completeEmbeddedPdf(source) ? 'offline' : 'missing';
+  if (/^data:(?:image\/(?:jpeg|png|gif|webp|heic|heif|avif|bmp|tiff));base64,[A-Za-z0-9+/]{4}/i.test(source)) return 'offline';
   return remoteAttachmentUrl(source) ? 'online' : 'missing';
 }
 

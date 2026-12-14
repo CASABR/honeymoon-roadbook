@@ -21,6 +21,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
+import { useLiveDiaryCardPhotos } from '../../hooks/useLiveDiaryCardPhotos';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION, canAttachExistingLivePhoto, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit } from '../../utils/liveSharedCards';
@@ -382,6 +383,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     return [...candidates.values()];
   }, [props.tripMembers, props.gpsDevices, props.ownerUid, props.membersMap]);
 
+  type LiveSectionTab = 'mappa' | 'foto' | 'diario' | 'messaggi';
+  const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
   const [diaryPage, setDiaryPage] = useState(1);
   const [diaryOrder, setDiaryOrder] = useState<'newest' | 'oldest'>('newest');
   const diaryHistory = useLiveDiaryHistory({
@@ -421,10 +424,35 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     for (const id of diaryHistory.removedIds) removed.add(id);
     return removed;
   }, [props.activeTripId, props.updates, diaryHistory.updates, diaryHistory.removedIds]);
-  const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()]
-    .filter(update => !diaryTombstones.has(update.id))
-    .map(applyPhotoEdit),
-  [diaryHistory.updates, props.updates, diaryTombstones, applyPhotoEdit]);
+  const effectiveStatusTimestamp = props.statusTimestamp ?? 0;
+  const includeDiaryStatus = !props.enableDiaryHistory || !diaryHistory.hasMore || (!diaryHistory.findingOldest && diaryHistory.boundary != null
+    && (diaryOrder === 'newest' ? effectiveStatusTimestamp >= diaryHistory.boundary : effectiveStatusTimestamp <= diaryHistory.boundary));
+  const diaryUpdates = useMemo(() => unifiedDiaryEntries(diaryHistory.updates.filter(update => !diaryTombstones.has(update.id)).map(update => ({
+    ...update, text: props.olderDiaryCaptions?.[update.id] ?? applyPhotoEdit(update).text,
+    reactionCounts: props.olderReactionCounts?.[update.id] ?? update.reactionCounts,
+  })), diaryOrder, includeDiaryStatus ? { message: props.statusMessage, timestamp: props.statusTimestamp } : undefined),
+  [diaryHistory.updates, diaryTombstones, applyPhotoEdit, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
+    includeDiaryStatus, props.statusMessage, props.statusTimestamp]);
+  const diaryPageSize = diaryHistory.pageSize;
+  const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / diaryPageSize));
+  const currentDiaryPage = Math.min(diaryPage, totalDiaryPages);
+  const paginatedUpdates = useMemo(() => {
+    const start = (currentDiaryPage - 1) * diaryPageSize;
+    return diaryUpdates.slice(start, start + diaryPageSize);
+  }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
+  const diaryCardIds = useMemo(() => paginatedUpdates.flatMap(entry =>
+    entry.kind === 'update' && isExplicitSharedCard(entry.update) ? [entry.update.id] : []), [paginatedUpdates]);
+  const linkedPhotos = useLiveDiaryCardPhotos({
+    tripId: props.activeTripId, cardIds: diaryCardIds, head: props.diaryHead,
+    enabled: activeTab === 'diario' && isOnline && Boolean(props.enableDiaryHistory && props.diaryHead?.hasMore),
+  });
+  const archivedMedia = useMemo(() => {
+    const base = [...diaryHistory.updates, ...props.updates];
+    const rows = linkedPhotos.indexed ? [...base, ...linkedPhotos.rows] : [...linkedPhotos.rows, ...base];
+    return [...new Map(rows.map(update => [update.id, update])).values()]
+      .filter(update => !diaryTombstones.has(update.id) && !linkedPhotos.removed.has(update.id))
+      .map(applyPhotoEdit);
+  }, [diaryHistory.updates, props.updates, diaryTombstones, linkedPhotos, applyPhotoEdit]);
   const displayPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
     const photos = new Map((props.galleryPhotos ?? []).map(photo => [photo.id, photo]));
     const knownUrls = new Set([...photos.values()].map(photo => photo.url));
@@ -445,8 +473,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       });
       knownUrls.add(update.photoUrl);
     }
-    return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
-  }, [props.galleryPhotos, archivedMedia, diaryTombstones]);
+    return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id) && !linkedPhotos.removed.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
+  }, [props.galleryPhotos, archivedMedia, diaryTombstones, linkedPhotos.removed]);
 
   const sortedUpdates = useMemo(
     () => [...props.updates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
@@ -462,8 +490,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
   useEffect(() => { setOpenPhotoId(null); }, [props.activeTripId]);
   useEffect(() => {
-    if (openPhotoId && diaryTombstones.has(openPhotoId)) setOpenPhotoId(null);
-  }, [diaryTombstones, openPhotoId]);
+    if (openPhotoId && (diaryTombstones.has(openPhotoId) || linkedPhotos.removed.has(openPhotoId))) setOpenPhotoId(null);
+  }, [diaryTombstones, linkedPhotos.removed, openPhotoId]);
   const openPhotoIndex = displayPhotos.findIndex(photo => photo.id === openPhotoId);
   const activeLightboxIndex = openPhotoIndex < 0 ? null : openPhotoIndex;
   const setActiveLightboxIndex = useCallback((next: number | null | ((index: number | null) => number | null)) => {
@@ -547,8 +575,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [replyingToPhotoComment, setReplyingToPhotoComment] = useState<LiveReplyTarget | null>(null);
   const photoCommentInputRef = useRef<HTMLInputElement | null>(null);
 
-  type LiveSectionTab = 'mappa' | 'foto' | 'diario' | 'messaggi';
-  const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
   const phoneFrame = useRef<HTMLDivElement>(null);
   const tabPanel = useRef<HTMLDivElement>(null);
   const [liveDetailsOpen, setLiveDetailsOpen] = useState(false);
@@ -667,15 +693,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     } finally { attachmentBusy.current = false; setAttachmentUploadId(null); }
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
-  const effectiveStatusTimestamp = props.statusTimestamp ?? 0;
-  const includeDiaryStatus = !props.enableDiaryHistory || !diaryHistory.hasMore || (!diaryHistory.findingOldest && diaryHistory.boundary != null
-    && (diaryOrder === 'newest' ? effectiveStatusTimestamp >= diaryHistory.boundary : effectiveStatusTimestamp <= diaryHistory.boundary));
-  const diaryUpdates = useMemo(() => unifiedDiaryEntries(diaryHistory.updates.filter(update => !diaryTombstones.has(update.id)).map(update => ({
-    ...update, text: props.olderDiaryCaptions?.[update.id] ?? applyPhotoEdit(update).text,
-    reactionCounts: props.olderReactionCounts?.[update.id] ?? update.reactionCounts,
-  })), diaryOrder, includeDiaryStatus ? { message: props.statusMessage, timestamp: props.statusTimestamp } : undefined),
-  [diaryHistory.updates, diaryTombstones, applyPhotoEdit, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
-    includeDiaryStatus, props.statusMessage, props.statusTimestamp]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -708,13 +725,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if(seq===reactionDetailRequest.current)setReactionDetail({...pending,loading:false,error:error instanceof Error?error.message:'Elenco non disponibile.',retry:()=>void openReactionDetail(update,emoji,target)});
     }
   };
-  const diaryPageSize = diaryHistory.pageSize;
-  const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / diaryPageSize));
-  const currentDiaryPage = Math.min(diaryPage, totalDiaryPages);
-  const paginatedUpdates = useMemo(() => {
-    const start = (currentDiaryPage - 1) * diaryPageSize;
-    return diaryUpdates.slice(start, start + diaryPageSize);
-  }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
   // The actual first image on the current diary page may be attached to a
   // shared card. Do not warm any diary images while the map is open.
   const diaryPageMedia = useMemo(() => {
@@ -724,7 +734,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       for (const entry of paginatedUpdates) {
         if (entry.kind !== 'update') continue;
         const update = entry.update;
-        const photos = isExplicitSharedCard(update) ? sharedCardPhotos(archivedMedia, update.id) : [];
+        const photos = isExplicitSharedCard(update) ? sharedCardPhotos(archivedMedia, update.id).sort((a,b) => b.timestamp - a.timestamp || a.id.localeCompare(b.id)) : [];
         if (photos.length) attachments.set(update.id, photos);
         if (!first && update.photoUrl?.trim()) first = { entryId: update.id };
         else if (!first && photos.length) first = { entryId: update.id, attachmentId: photos[0].id };
