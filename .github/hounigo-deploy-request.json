@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3ccb6325167d55e7cbc9f7be05173eddf7187e04",
+  "ref": "cba23e238bb1120acb095b58de2c273d72907b1e",
   "confirm": "CONFERMA",
-  "requestId": "rotta-compatta-pr145",
+  "requestId": "spese-card-per-giorno-pr146",
   "requestedBy": "CASABR",
-  "note": "CI push e PR verdi; tree combinato verificato con banner, barra 34px a 320/393px senza modificare la logica."
+  "note": "CI completa PR verde; collaudi locali sul riepilogo con fixture, voci pagate delle card incluse senza creare movimenti."
 }
