@@ -30,12 +30,17 @@ const fixturePath=path.resolve('src/__routeSmoke.tsx');
    const q=await map.evaluate(el=>{
      const row=el.parentElement.parentElement, b=row.getBoundingClientRect();
      const fit=[...row.querySelectorAll('button')].every(x=>{const r=x.getBoundingClientRect();return r.right<=b.right && r.left>=b.left && r.top>=b.top && r.bottom<=b.bottom});
-     const stat=row.children[1];return {width:b.width,height:b.height,visible:getComputedStyle(el.querySelector('span')).display!=='none',fitting:fit,statFit:stat.scrollWidth<=stat.clientWidth};
+     const stat=row.children[1];return {width:b.width,height:b.height,visible:getComputedStyle(el.querySelector('span')).display!=='none',fitting:fit,statFit:stat.scrollWidth<=stat.clientWidth, sameRow:stat.firstElementChild.getBoundingClientRect().top===stat.lastElementChild.getBoundingClientRect().top || Math.abs(stat.firstElementChild.getBoundingClientRect().top-stat.lastElementChild.getBoundingClientRect().top)<=2, durationFirst:stat.firstElementChild.textContent.trim()==='~1h 24m', emphasis:Number(getComputedStyle(stat.firstElementChild).fontWeight)>Number(getComputedStyle(stat.lastElementChild).fontWeight), icons:row.querySelectorAll('svg').length};
    });
    assert.ok(q.fitting && q.statFit && q.height===34,JSON.stringify(q));
-   assert.equal(q.visible,width===393);
+   assert.ok(q.visible && q.sameRow && q.durationFirst && q.emphasis && q.icons===5,JSON.stringify(q));
    console.log('PASS route bar',width,q);
  }
+ const walking=page.getByRole('button',{name:'Calcola percorso a piedi',exact:true});
+ await walking.tap();
+ await walking.waitFor();
+ assert.equal(await walking.getAttribute('aria-pressed'),'true');
+ await map.waitFor();
  await edit.tap();
  assert.ok(await page.getByRole('button',{name:'Salva'}).isVisible());
  await page.getByRole('button',{name:'Annulla'}).tap();
