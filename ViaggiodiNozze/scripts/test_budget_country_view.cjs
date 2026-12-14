@@ -314,6 +314,26 @@ async function testBudgetSyncBoundary() {
     assert.equal(saved.rows[0].date, '2026-12-14');
     assert.equal(saved.rows[0].amount, 24.50);
 
+    await expense.click();
+    const title = dialog.getByRole('textbox', { name: 'Nome spesa' });
+    assert.equal(await title.inputValue(), 'Spesa prova');
+    await title.fill('   ');
+    assert.equal(await dialog.getByRole('button', { name: 'Salva', exact: true }).isEnabled(), false);
+    await title.fill('  Spesa rinominata  ');
+    await dialog.getByRole('button', { name: 'Salva', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    const renamed = page.getByRole('button', { name: 'Modifica spesa: Spesa rinominata', exact: true });
+    assert.match(await renamed.innerText(), /24,50/);
+    assert.match(await renamed.innerText(), /Shopping/);
+    const afterRename = await page.evaluate(() => ({ rows: window.budgetMock.data.spese, saves: window.budgetMock.saves }));
+    assert.equal(afterRename.saves, 2);
+    assert.deepEqual(afterRename.rows, [{ ...saved.rows[0], title: 'Spesa rinominata' }], 'Changing just the name preserves every monetary and itinerary field');
+    await renamed.click();
+    await dialog.getByRole('textbox', { name: 'Nome spesa' }).fill('Da non salvare');
+    await dialog.getByRole('button', { name: 'Annulla' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await renamed.count(), 1);
+
     await page.evaluate(() => {
       const mock = window.budgetMock;
       sessionStorage.setItem('test-role', 'viewer');
