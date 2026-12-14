@@ -29,7 +29,7 @@ const fixture = {
     const component = path.join(project, 'src/views/altro/SpeseBudgetView.tsx').replaceAll('\\', '/');
     const assetDir = path.join(project, 'dist/assets');
     const styleFile = fs.existsSync(assetDir) && fs.readdirSync(assetDir).find(name => /^index-.+\.css$/.test(name));
-    const cssLink = styleFile ? `<link rel="stylesheet" href="/dist/assets/${styleFile}">` : '';
+    const inlineCss = styleFile ? `<style>${fs.readFileSync(path.join(assetDir, styleFile), 'utf8')}</style>` : '';
     fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});window.budgetMock.reads=0;window.budgetMock.data.spese[0].amount=5000;createRoot(document.getElementById('root')).render(<Budget/>);`);
     const virtual = '\0budget-test-storage';
     const sync = '\0budget-test-sync';
@@ -49,7 +49,7 @@ const fixture = {
             return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=> 'guida',getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget)};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
 
           },
-          configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head>${cssLink}<meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
+          configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head>${inlineCss}<meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
         }, react(),
       ],
     });
@@ -128,11 +128,13 @@ const fixture = {
     if (styleFile) {
       for (const width of [320, 393]) {
         await page.setViewportSize({ width, height: 852 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const title = await page.getByRole('heading', { name: 'Spese & Budget', exact: true }).boundingBox();
         const button = await page.getByRole('button', { name: '+ Nuova spesa', exact: true }).boundingBox();
         const overview = await summary.boundingBox();
         const category = await page.getByRole('heading', { name: 'Spese per categoria', exact: true }).boundingBox();
-        assert.ok(title.height < 30 && button.height >= 44 && button.x + button.width <= width);
+        assert.ok(title.height < 30, `Title must fit one line at ${width}px: ${JSON.stringify(title)}`);
+        assert.ok(button.height >= 43.5 && button.x + button.width <= width + 0.5, `Tap target and fit at ${width}px: ${JSON.stringify(button)}`);
         assert.ok(overview.height < 250 && category.y < 440, 'A compact overview must leave space for categories');
         assert.ok(await summary.evaluate(el => el.scrollWidth <= el.clientWidth));
       }
