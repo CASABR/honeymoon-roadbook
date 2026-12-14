@@ -12,6 +12,8 @@ interface TrasportoTicketsModalProps {
   onClose: () => void;
   transport: Trasporto | null;
   showPrivateTicketUrl?: boolean;
+  onCopyBookingCode?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  bookingCodeCopied?: boolean;
   onUpdateTransport: (updated: Trasporto) => void;
 }
 
@@ -20,6 +22,8 @@ export default function TrasportoTicketsModal({
   onClose,
   transport,
   showPrivateTicketUrl = false,
+  onCopyBookingCode,
+  bookingCodeCopied = false,
   onUpdateTransport
 }: TrasportoTicketsModalProps) {
   const [isUploading, setIsUploading] = useState(false);
@@ -169,6 +173,18 @@ export default function TrasportoTicketsModal({
               className="hidden"
             />
           </div>
+
+          {showPrivateTicketUrl && onCopyBookingCode && transport.bookingCode?.trim() && (
+            <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 dark:border-slate-700">
+              <div className="min-w-0 text-xs"><span className="block text-slate-500 dark:text-slate-400">Codice prenotazione</span>
+                <span className="break-all font-mono font-semibold">{transport.bookingCode.trim()}</span>
+              </div>
+              <button type="button" aria-label="Copia codice prenotazione" onClick={onCopyBookingCode}
+                className="min-h-11 shrink-0 px-2 text-xs font-bold text-sky-800 dark:text-sky-200">
+                {bookingCodeCopied ? 'Copiato!' : 'Copia'}
+              </button>
+            </div>
+          )}
 
           {/* Banner Errore */}
           {errorMessage && (

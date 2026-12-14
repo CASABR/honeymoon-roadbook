@@ -55,7 +55,8 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
   const frontPrice = paymentInfo.isCurrencyUnresolved
     ? (detectCurrencyFromValue(recordedPaid).amount > 0 ? recordedPaid : recordedCost)
     : paidNum > 0 ? paidNum : recordedCost;
-  const amountLabel = paidNum > 0 ? 'Conto pagato' : 'Costo previsto';
+  const paymentLabel = paymentInfo.isCurrencyUnresolved || paymentInfo.isFree || paymentInfo.isPackageIncluded || paymentInfo.costNum <= 0
+    ? null : paymentInfo.isPaid ? 'Saldato' : paidNum > 0 ? 'Pagato in parte' : ristorante.costEstimated === false ? 'Da saldare' : 'Costo previsto';
 
   const mapUrl = resolveEntityMapUrl({
     coordinate: ristorante.coordinate,
@@ -136,7 +137,18 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canSeePrivateInfo && <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} label={amountLabel} />}
+          {canSeePrivateInfo && (
+            <>
+              {canEdit && (paymentLabel === 'Costo previsto' || paymentLabel === 'Da saldare') ? (
+                <button type="button" aria-label="Inserisci l’importo pagato" title="Conferma l’importo o registra il pagamento"
+                  className="rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500"
+                  onClick={(event) => { event.stopPropagation(); onEdit(); }}>
+                  <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} />
+                </button>
+              ) : <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} />}
+              {paymentLabel && <span data-testid="restaurant-front-payment" className={`text-[11px] font-semibold ${paymentInfo.isPaid ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>{paymentLabel}</span>}
+            </>
+          )}
         </div>
 
         <div className="hounigo-ds-actions-group">

@@ -289,6 +289,16 @@ async function run() {
     assert.deepEqual(saved.legacyMetadata,tour.legacyMetadata);
     assert.equal(saved.noteCopilota,'Nota aggiornata');
     await page.setViewportSize({ width:320, height:640 });
+    const trekFront=page.locator('[data-trekking-card]').filter({hasText:trek.title});
+    const facts=trekFront.getByTestId('trekking-fast-facts');
+    assert.equal(await facts.getByRole('listitem').count(),5);
+    for(const entry of ['19,4 km','+765 m','Impegnativo','Lineare']){
+      assert.ok((await facts.innerText()).toLowerCase().includes(entry.toLowerCase()),entry);
+    }
+    const factRect=await facts.evaluate(el=>({height:el.getBoundingClientRect().height, fits:el.scrollWidth<=el.clientWidth+1}));
+    assert.ok(factRect.fits && factRect.height<=54, JSON.stringify(factRect));
+    await trekFront.getByRole('img',{name:'Anteprima della traccia GPS verificata'}).waitFor();
+    assert.equal(await trekFront.getByRole('link',{name:'Traccia GPS'}).getAttribute('href'),trek.link);
     form=await open(trek.title);
     const geometry=await form.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth}));
     assert.ok(geometry.scrollWidth<=geometry.width+1, 'No horizontal clipping at 320px: '+JSON.stringify(geometry));
@@ -410,6 +420,7 @@ async function run() {
     assert.equal(await form.getByTestId('open-live-composer').count(),0);
     cancellation=await openCancellation('Annullamento e rimborso');
     await cancellation.getByLabel('Rimborso',{exact:true}).selectOption('ricevuto');
+    assert.equal(await cancellation.getByLabel('Totale accreditato (€)').inputValue(), '40,00', 'Selecting received prefills the verified payment');
     await cancellation.getByLabel('Totale accreditato (€)').fill('40,01');
     await cancellation.getByRole('button',{name:'Salva rimborso'}).tap();
     await cancellation.getByRole('alert').getByText(/non superiore/).waitFor();
@@ -428,6 +439,18 @@ async function run() {
       ];
     },saved);
     assert.deepEqual(amounts,[{net:40,refund:0},{net:24.5,refund:15.5},{net:0,refund:40}]);
+    const unrecorded = await page.evaluate(async () => {
+      const { cancellationPayment, validateCancellation, cancelledActivityNet }=await import('/src/utils/activityCancellation.ts');
+      const act = {cost:'€180',paymentStatus:'da_saldare'};
+      const value = {reason:'organizzatore',refundStatus:'ricevuto',paidEurCents:15000,refundEurCents:10000};
+      validateCancellation(act,value);
+      let rejectsUnverified = false;
+      try { validateCancellation(act,{...value,paidEurCents:undefined}); } catch { rejectsUnverified = true; }
+      const info = cancellationPayment(act);
+      return {paidBefore:info.paidNum,rejectsUnverified,...cancelledActivityNet(info,value)};
+    });
+    assert.deepEqual(unrecorded,{paidBefore:0,rejectsUnverified:true,net:50,refund:100});
+
     await form.getByRole('button',{name:'Annulla',exact:true}).tap();
     await form.waitFor({state:'hidden'});
     await front.getByText('Annullata · Rimborso ricevuto',{exact:true}).waitFor();
@@ -486,6 +509,21 @@ async function run() {
     await form.getByRole('button',{name:'Annulla',exact:true}).tap();
     await form.waitFor({state:'hidden'});
     assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
+    await page.reload();
+    form=await open(tour.title);
+    cancellation=await openCancellation('Annullamento e rimborso');
+    await cancellation.getByLabel('Rimborso',{exact:true}).selectOption('nessun_addebito');
+    await cancellation.getByRole('button',{name:'Salva rimborso'}).tap();
+    await cancellation.waitFor({state:'hidden'});
+    const notCharged=await readActivityFromDb(page,DB_NAME,tour.id);
+    assert.deepEqual(notCharged.cancellation,{reason:'viaggiatore',refundStatus:'nessun_addebito'});
+    assert.equal(notCharged.cost,beforeCancellation.cost,'Do not overwrite the original quoted amount');
+    await form.getByRole('button',{name:'Annulla',exact:true}).tap();
+    await front.getByLabel('Spesa effettiva: zero euro').waitFor();
+    await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
+    await page.getByRole('button',{name:/Spese & Budget/}).tap();
+    await budgetRow.getByText(/Non fatta, nessun addebito/).waitFor();
+    await budgetRow.getByText(/0,00/).waitFor();
     console.log('PASS Annullamento attività, rimborso in attesa/parziale/totale e ripristino su iPhone 320px');
     console.log('PASS Terme / Spa and Escursione in barca: created and edited offline in mobile Oggi view');
     console.log('✓ [PASS] Compact activity backs and LIVE popup: tour, museum, adventure, walking and trekking; private data and offline files retained; cancel never enables publication');

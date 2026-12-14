@@ -48,7 +48,22 @@ assert.equal(onlyText(saved('35,50 EUR',{}, {label:'Conto pagato'})),'€35,50')
 assert.doesNotMatch(saved('35,50 EUR',{}, {label:'Conto pagato'}),/<button/);
 for (const name of ['Alloggio','Attivita','Shopping','Trasporto','Ristorante']) {
   const code = read('src/components/cards/'+name+'Card.tsx');
-  assert.match(code, /canSeePrivateInfo && <CardRecordedPrice raw=/);
+  const source=ts.createSourceFile(name+'.tsx',code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  const priceNodes=[];
+  const visit=node=>{
+    if ((ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node)) && node.tagName.getText(source)==='CardRecordedPrice') priceNodes.push(node);
+    ts.forEachChild(node,visit);
+  };
+  visit(source);
+  assert.ok(priceNodes.length>0, name+': the card must render its price');
+  for (const priceNode of priceNodes) {
+    let guarded=false;
+    for (let child=priceNode, parent=child.parent;parent;child=parent,parent=child.parent) {
+      if (ts.isBinaryExpression(parent) && parent.right===child && parent.operatorToken.kind===ts.SyntaxKind.AmpersandAmpersandToken &&
+          parent.left.getText(source)==='canSeePrivateInfo') guarded=true;
+    }
+    assert.ok(guarded, name+': every price must be under the private-visibility guard');
+  }
   assert.doesNotMatch(code, /\{(?:paymentInfo\.)?compactPaymentText\}/);
 }
 assert.doesNotMatch(read('src/components/cards/RistoranteCard.tsx'), /handleTogglePayment/);

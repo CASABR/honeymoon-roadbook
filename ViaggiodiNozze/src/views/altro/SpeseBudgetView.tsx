@@ -16,6 +16,7 @@ import { resolvePaymentInfo, resolveCauzioneInfo } from '../../utils/priceHelper
 import { buildEurSavePatch, normalizeFinancialFieldsToEur, roundEur } from '../../services/currencyService';
 import { prepareBudgetCurrencySnapshot } from '../../utils/budgetCurrency';
 import { restaurantPaidAmount, restaurantRecordedCost } from '../../utils/restaurantMoney';
+import { budgetActualPrice } from '../../utils/budgetActualPrice';
 import { canHideFreePhotoSpot } from '../../utils/budgetPhotoSpot';
 import { getActiveTripId } from '../../storage/indexedDB';
 import { SUPPORTED_CURRENCIES, type ExchangeRateQuote } from '../../services/currencyService';
@@ -348,7 +349,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
           ? { name: 'Carburante', icon: '⛽' }
           : source === 'standalone' ? { name: '', icon: '' } : getSubcategoryInfo(item, cat);
 
-        if (paymentInfo.isCurrencyUnresolved) {
+        if (paymentInfo.isCurrencyUnresolved && cancellation?.refundStatus !== 'nessun_addebito') {
           list.push({
             id: item.id,
             cancellation,
@@ -378,7 +379,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
             date: item[dateField] || item.data,
             cost: net, paidAmount: net, paid: true, cancellation, refundEur: refund,
-            isEstimatedConversion: paymentInfo.isEstimatedConversion,
+            isEstimatedConversion: cancellation.refundStatus !== 'nessun_addebito' && paymentInfo.isEstimatedConversion,
             rawItem: item.__budgetOriginalItem || item,
             currencyProjection: item.__budgetOriginalItem ? item : undefined,
             currencyIssue: item.__budgetCurrencyIssue,
@@ -548,7 +549,10 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
     });
     // Filter only after ID deduplication so hiding a zero-cost row cannot
     // resurrect another row with the same legacy ID and change the totals.
-    const uniqueList = Array.from(uniqueMap.values()).filter(expense => !(
+    const uniqueList = Array.from(uniqueMap.values()).flatMap(expense => {
+      const actual = budgetActualPrice(expense);
+      return actual ? [actual] : [];
+    }).filter(expense => !(
       !expense.cancellation && expense.category === 'attivita' && expense.cost === 0 && expense.paidAmount === 0 &&
       !expense.isCurrencyUnresolved &&
       canHideFreePhotoSpot(expense.rawItem, expense.currencyProjection ?? expense.rawItem)

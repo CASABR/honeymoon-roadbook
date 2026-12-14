@@ -15,6 +15,7 @@ interface RouteBadgeProps {
   defaultProfile?: RouteProfile;
   className?: string;
   isFlight?: boolean;
+  canEdit?: boolean;
   onDistanceCalculated?: (distanceKm: number) => void;
 }
 
@@ -27,6 +28,7 @@ export default function RouteBadge({
   defaultProfile = 'driving-car',
   className = '',
   isFlight = false,
+  canEdit = true,
   onDistanceCalculated
 }: RouteBadgeProps) {
   // Chiave univoca specifica per singola tratta
@@ -167,7 +169,7 @@ export default function RouteBadge({
     return null;
   }
 
-  if (isEditing) {
+  if (isEditing && canEdit) {
     return (
       <div
         onClick={e => e.stopPropagation()}
@@ -259,25 +261,25 @@ export default function RouteBadge({
 
   return (
     <div
-      className={`flex items-center justify-between flex-nowrap min-h-[34px] gap-2 py-1 px-2.5 rounded-2xl bg-white/95 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-2xs text-xs overflow-x-auto no-scrollbar ${className}`}
+      className={`@container flex h-[34px] w-full max-w-[23rem] min-w-0 items-center gap-1 rounded-2xl border border-slate-200/90 bg-white/95 px-1.5 text-xs shadow-2xs dark:border-slate-800 dark:bg-slate-900/90 ${className}`}
     >
       {/* 3 pulsanti pillola indipendenti: [🚗 Auto] [🚶 Piedi] [🚆 Mezzi] */}
-      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
+      <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             if (mode !== 'driving') updateMode('driving');
           }}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer ${
+          className={`grid h-7 w-6 place-items-center rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
             mode === 'driving'
               ? 'bg-slate-900 text-white shadow-2xs font-bold dark:bg-slate-700'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
           }`}
           title="Calcola percorso in auto"
+          aria-label="Calcola percorso in auto" aria-pressed={mode === 'driving'}
         >
           <span>🚗</span>
-          <span className="hidden sm:inline">Auto</span>
         </button>
         <button
           type="button"
@@ -285,15 +287,15 @@ export default function RouteBadge({
             e.stopPropagation();
             if (mode !== 'walking') updateMode('walking');
           }}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer ${
+          className={`grid h-7 w-6 place-items-center rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
             mode === 'walking'
               ? 'bg-slate-900 text-white shadow-2xs font-bold dark:bg-slate-700'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
           }`}
           title="Calcola percorso a piedi"
+          aria-label="Calcola percorso a piedi" aria-pressed={mode === 'walking'}
         >
           <span>🚶</span>
-          <span className="hidden sm:inline">Piedi</span>
         </button>
         <button
           type="button"
@@ -301,29 +303,29 @@ export default function RouteBadge({
             e.stopPropagation();
             if (mode !== 'transit') updateMode('transit');
           }}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold transition-all cursor-pointer ${
+          className={`grid h-7 w-6 place-items-center rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
             mode === 'transit'
               ? 'bg-slate-900 text-white shadow-2xs font-bold dark:bg-slate-700'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
           }`}
           title="Calcola percorso con mezzi pubblici (treno/bus)"
+          aria-label="Calcola percorso con mezzi pubblici (treno/bus)" aria-pressed={mode === 'transit'}
         >
           <span>🚆</span>
-          <span className="hidden sm:inline">Mezzi</span>
         </button>
       </div>
 
       {/* Valore distanza e durata calcolati */}
-      <div className="flex items-center gap-1.5 px-1 text-[11px] text-slate-700 dark:text-slate-300 font-medium shrink-0">
+      <div className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-hidden whitespace-nowrap px-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
         {loading ? (
           <span className="text-slate-400 animate-pulse">Calcolo...</span>
         ) : (
           <>
-            <span className="font-bold text-slate-900 dark:text-slate-100">
+            <span className="truncate font-bold text-slate-900 dark:text-slate-100" title={route?.formattedDistance}>
               {route?.formattedDistance || '— km'}
             </span>
             <span className="text-slate-300 dark:text-slate-600">•</span>
-            <span className="text-amber-700 dark:text-amber-400 font-semibold">
+            <span className="shrink-0 text-amber-700 dark:text-amber-400 font-semibold" title={route?.formattedDuration}>
               {route?.formattedDuration || '—'}
             </span>
           </>
@@ -331,22 +333,23 @@ export default function RouteBadge({
       </div>
 
       {/* Sezione destra: Pulsante rotta + modifica */}
-      <div className="flex items-center gap-1 shrink-0 ml-auto">
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           onClick={handleOpenMaps}
           title="Apri percorso esatto in Google Maps"
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold transition-all cursor-pointer active:scale-95"
+          aria-label="Apri rotta in Google Maps"
+          className="inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg bg-sky-50 px-1.5 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-[10px] font-semibold transition-all cursor-pointer active:scale-95"
         >
-          <svg className="w-2.5 h-2.5 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg aria-hidden="true" className="h-4 w-4 text-sky-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
           </svg>
-          <span>Apri rotta</span>
+          <span className="hidden whitespace-nowrap @[300px]:inline">Apri rotta</span>
         </button>
 
         {/* Tasto modifica manuale */}
-        <button
+        {canEdit && <button
           type="button"
           onClick={e => {
             e.stopPropagation();
@@ -354,11 +357,11 @@ export default function RouteBadge({
             setManualDuration(route?.formattedDuration || '');
             setIsEditing(true);
           }}
-          className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer text-xs"
-          title="Modifica km o tempo manualmente"
+          className="grid h-8 w-8 place-items-center text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer text-xs"
+          title="Modifica km o tempo manualmente" aria-label="Modifica km o tempo manualmente"
         >
-          ✏️
-        </button>
+          <span aria-hidden="true">✏️</span>
+        </button>}
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { refundStatusLabel } from '../../utils/activityCancellation';
-import { Handshake } from 'lucide-react';
+import { Clock3, Footprints, Handshake, Mountain, Route, TrendingUp } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import { storageService } from '../../storage/storageService';
@@ -320,7 +320,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
           {isTrekking && (
             <>
               {verifiedRoutePath && (
-                <div data-trekking-route-preview className="relative h-20 overflow-hidden rounded-lg border border-emerald-200/80 bg-[#F4F1E8] dark:border-emerald-900/60 dark:bg-slate-900 mt-0.5">
+                <div data-trekking-route-preview className="relative h-16 overflow-hidden rounded-lg border border-emerald-200/80 bg-[#F4F1E8] dark:border-emerald-900/60 dark:bg-slate-900 mt-0.5">
                   <svg viewBox="0 0 240 80" className="h-full w-full" role="img" aria-label="Anteprima della traccia GPS verificata">
                     <path d={verifiedRoutePath} fill="none" stroke="#FF6B5F" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
@@ -331,38 +331,39 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
               )}
 
               {(trekkingDistanceKm || (activity.elevationGainM != null && activity.elevationGainM > 0) || hikingDuration || activity.difficulty || activity.routeType) && (
-                <div className="hounigo-ds-spec-grid">
+                <ul data-testid="trekking-fast-facts" aria-label="Dettagli del trekking"
+                  className="flex list-none flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-teal-50/70 px-2 py-1.5 text-xs leading-snug text-teal-950 dark:bg-teal-950/40 dark:text-teal-100">
                   {trekkingDistanceKm && (
-                    <div className="hounigo-ds-spec-cell">
-                      <span className="hounigo-ds-spec-label">Distanza</span>
-                      <span className="hounigo-ds-spec-value font-mono">{trekkingDistanceKm.toLocaleString('it-IT')} km</span>
-                    </div>
-                  )}
-                  {activity.elevationGainM != null && activity.elevationGainM > 0 && (
-                    <div className="hounigo-ds-spec-cell">
-                      <span className="hounigo-ds-spec-label">Dislivello</span>
-                      <span className="hounigo-ds-spec-value font-mono">+{activity.elevationGainM.toLocaleString('it-IT')} m</span>
-                    </div>
+                    <li className="inline-flex items-center gap-1 whitespace-nowrap font-semibold">
+                      <Footprints size={14} aria-hidden="true" /><span className="sr-only">Distanza:</span>
+                      {trekkingDistanceKm.toLocaleString('it-IT')} km
+                    </li>
                   )}
                   {hikingDuration && (
-                    <div className="hounigo-ds-spec-cell">
-                      <span className="hounigo-ds-spec-label">Durata</span>
-                      <span className="hounigo-ds-spec-value font-mono">{hikingDuration}</span>
-                    </div>
+                    <li className="inline-flex items-center gap-1 font-semibold">
+                      <Clock3 size={14} className="shrink-0" aria-hidden="true" /><span className="sr-only">Durata:</span>
+                      {hikingDuration}
+                    </li>
+                  )}
+                  {activity.elevationGainM != null && activity.elevationGainM > 0 && (
+                    <li className="inline-flex items-center gap-1 whitespace-nowrap font-semibold">
+                      <TrendingUp size={14} aria-hidden="true" /><span className="sr-only">Dislivello:</span>
+                      +{activity.elevationGainM.toLocaleString('it-IT')} m
+                    </li>
                   )}
                   {activity.difficulty && (
-                    <div className="hounigo-ds-spec-cell">
-                      <span className="hounigo-ds-spec-label">Difficoltà</span>
-                      <span className="hounigo-ds-spec-value">{activity.difficulty}</span>
-                    </div>
+                    <li className="inline-flex min-w-0 items-center gap-1">
+                      <Mountain size={14} className="shrink-0" aria-hidden="true" /><span className="sr-only">Difficoltà:</span>
+                      <span className="break-words">{activity.difficulty}</span>
+                    </li>
                   )}
                   {activity.routeType && (
-                    <div className="hounigo-ds-spec-cell">
-                      <span className="hounigo-ds-spec-label">Tracciato</span>
-                      <span className="hounigo-ds-spec-value">{TREKKING_ROUTE_LABELS[activity.routeType]}</span>
-                    </div>
+                    <li className="inline-flex min-w-0 items-center gap-1">
+                      <Route size={14} className="shrink-0" aria-hidden="true" /><span className="sr-only">Tracciato:</span>
+                      <span className="break-words">{TREKKING_ROUTE_LABELS[activity.routeType]}</span>
+                    </li>
                   )}
-                </div>
+                </ul>
               )}
             </>
           )}
@@ -543,7 +544,9 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
             {activity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && activity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(activity.cancellation) : ''}</span>}
-            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} />}
+            {canSeePrivateInfo && (activity.cancellation?.refundStatus === 'nessun_addebito'
+              ? <span className="hounigo-ds-pay-badge text-red-700 dark:text-red-300" aria-label="Spesa effettiva: zero euro">€0</span>
+              : <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} />)}
           </div>
 
           <div className="hounigo-ds-actions-group">

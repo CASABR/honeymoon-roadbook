@@ -45,9 +45,11 @@ export type TimeStatus = 'confermato' | 'indicativo' | 'non_specificato';
 
 export interface ActivityCancellation {
   reason: 'organizzatore' | 'viaggiatore';
-  refundStatus: 'in_attesa' | 'non_previsto' | 'ricevuto';
+  refundStatus: 'in_attesa' | 'non_previsto' | 'ricevuto' | 'nessun_addebito';
   /** Actual cumulative credit in EUR, in integer cents. Never inferred. */
   refundEurCents?: number;
+  /** Verified original EUR debit, supplied only when the card has no recorded payment. */
+  paidEurCents?: number;
 }
 
 export interface Attivita {
@@ -165,6 +167,7 @@ export interface Ristorante {
   time?: string; // Alias di orario HH:mm
   timeStatus?: TimeStatus;
   budget?: string; // Budget stimato
+  costEstimated?: boolean; // Stima esplicita; false quando è stato confermato l’importo effettivo
   costo?: string | number; // Campo storico
   depositPaid?: string; // Importo effettivamente versato, valuta contabile EUR quando verificata
   acconto?: string;

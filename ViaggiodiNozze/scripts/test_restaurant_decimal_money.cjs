@@ -116,7 +116,7 @@ async function run() {
     const date='2026-12-01';
         const FIXTURES={giorni:[{id:'day_'+date,date,title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}],ristoranti:[
       {id:'seed',nome:'Ristorante base sintetico',data:date,date,dayId:'day_'+date,indirizzo:'Piazza sintetica',
-        coordinate:{lat:41.9,lng:12.5},status:'da_saldare',createdAt:1,updatedAt:1},
+        coordinate:{lat:41.9,lng:12.5},budget:'33.00',status:'da_saldare',createdAt:1,updatedAt:1},
       {id:'old-cost',nome:'Ristorante importato sintetico',data:date,date,dayId:'day_'+date,costo:'19,20 EUR',
         status:'da_saldare',createdAt:1,updatedAt:1},
       {id:'currency-offline',nome:'Ristorante valuta non verificata',data:date,date,dayId:'day_'+date,budget:'21,20 AUD',
@@ -176,11 +176,41 @@ async function run() {
     assert.equal(entry.originalCost,35.5);
     assert.equal(entry.originalDepositPaid,35.5);
     assert.equal(entry.paymentStatus,'saldato');
+    assert.equal(entry.costEstimated,false);
     await seedCard.getByText('€35,50',{exact:true}).waitFor();
-    await page.locator('.hounigo-ds-cat-ristorante').filter({hasText:'Ristorante importato sintetico'}).getByText('€19,20',{exact:true}).waitFor();
+    assert.equal(await seedCard.getByTestId('restaurant-front-payment').innerText(),'Saldato');
+    const estimatedCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:'Ristorante importato sintetico'});
+    await estimatedCard.getByText('€19,20',{exact:true}).waitFor();
+    await estimatedCard.getByRole('button',{name:'Inserisci l’importo pagato'}).click();
+    await form.waitFor({state:'visible'});
+    assert.equal(await paid.inputValue(),'','estimated cost must not be filled as paid');
+    await page.getByRole('dialog',{name:'Modifica Ristorante'}).getByRole('button',{name:'Chiudi',exact:true}).click();
+    await form.waitFor({state:'hidden'});
+    assert.equal((await readRestaurants(page, DB_NAME)).find(row=>row.id==='old-cost').status,'da_saldare');
+    await estimatedCard.getByRole('button',{name:'Inserisci l’importo pagato'}).click();
+    await form.getByTestId('restaurant-cost-details').locator('summary').click();
+    await form.getByLabel('Conferma importo effettivo').check();
+    await form.getByTestId('itinerary-form-save').click();
+    await form.waitFor({state:'hidden'});
+    const confirmed=(await readRestaurants(page, DB_NAME)).find(row=>row.id==='old-cost');
+    assert.equal(confirmed.costEstimated,false);
+    assert.equal(confirmed.status,'da_saldare','confirming a cost must not mark it paid');
+    assert.equal(Number(confirmed.budget),19.2);
+    assert.equal(Number(confirmed.depositPaid),0);
+    await estimatedCard.getByRole('button',{name:'Inserisci l’importo pagato'}).click();
+    await form.getByRole('button',{name:'Segna saldato',exact:true}).click();
+    assert.equal(await form.getByTestId('restaurant-back-payment').innerText(),'Saldato');
+    await form.getByTestId('itinerary-form-save').click();
+    await form.waitFor({state:'hidden'});
+    const settled=(await readRestaurants(page, DB_NAME)).find(row=>row.id==='old-cost');
+    assert.equal(settled.paymentStatus,'saldato');
+    assert.equal(settled.depositPaid,confirmed.budget);
+    assert.equal(settled.budget,confirmed.budget);
+
     await page.locator('.hounigo-ds-cat-ristorante').filter({hasText:'Ristorante valuta non verificata'}).getByText(/21,20 AUD/).waitFor();
 
     await seedCard.getByRole('heading').click();
+    assert.equal(await form.getByTestId('restaurant-back-payment').innerText(),'Saldato');
     await form.getByTestId('restaurant-cost-details').locator('summary').click();
     const planned=form.getByLabel('Costo totale / previsto (facoltativo)');
     await paid.fill('');
@@ -219,6 +249,7 @@ async function run() {
     assert.equal(created.depositPaid,'5.55');
     const newCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:newName});
     await newCard.getByText(/^~?€5,55$/).waitFor();
+    assert.equal(await newCard.getByTestId('restaurant-front-payment').innerText(),'Pagato in parte');
     assert.equal(await newCard.getByRole('button',{name:/saldat/i}).count(),0,'amount cannot toggle a payment');
     assert.equal(await newCard.getByText('€16,65',{exact:true}).count(),0,'front shows what was paid, not what remains');
 
@@ -229,8 +260,8 @@ async function run() {
     await page.waitForFunction(()=>document.querySelector('[data-testid="budget-summary"]')?.getAttribute('aria-busy')==='false');
     const budgetBody=await summary.innerText();
     assert.match(budgetBody,/78,15/,'Budget uses one price for each verified restaurant');
-    assert.match(budgetBody,/42,30/,'Budget counts actual paid amount once');
-    assert.match(budgetBody,/35,85/,'Budget keeps the remaining amount separate');
+    assert.match(budgetBody,/61,50/,'Budget counts actual paid amount once');
+    assert.match(budgetBody,/16,65/,'Budget keeps the remaining amount separate');
     await page.getByTestId('budget-exclusions').getByText(/Valuta incerta: 1 voce/).waitFor();
 
     await page.evaluate(()=>sessionStorage.setItem('houni_dev_simulated_role','viewer'));
@@ -239,6 +270,7 @@ async function run() {
     const viewerCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:'Ristorante base sintetico'});
     await viewerCard.waitFor();
     assert.equal(await viewerCard.getByText('€36,75',{exact:true}).count(),0,'viewer cannot see private restaurant prices');
+    assert.equal(await viewerCard.getByTestId('restaurant-front-payment').count(),0);
     console.log('PASS Restaurant mobile: comma/dot via keyboard, edit/create, exact EUR+NZD evidence, front/Budget and viewer privacy.');
   } finally {
     if (browser) await browser.close();

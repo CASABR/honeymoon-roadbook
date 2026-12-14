@@ -752,7 +752,7 @@ export default function TrasportoCard({
                 type="button"
                 onClick={handleCopyPnr}
                 data-action-color="code"
-                className={`hounigo-ds-action-btn font-mono transition-all ${
+                className={`hounigo-ds-action-btn hounigo-ds-pnr-quick font-mono transition-all ${
                   pnrCopied
                     ? 'hounigo-ds-action-btn-active-green scale-105'
                     : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
@@ -843,6 +843,8 @@ export default function TrasportoCard({
         onClose={() => setIsTicketsOpen(false)}
         transport={transport}
         showPrivateTicketUrl={canSeePrivateInfo}
+        onCopyBookingCode={hasPnr ? handleCopyPnr : undefined}
+        bookingCodeCopied={pnrCopied}
         onUpdateTransport={(updated) => { if (onUpdate) onUpdate(updated); }}
       />
 

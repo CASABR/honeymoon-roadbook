@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Wallet } from 'lucide-react';
+import { useEffect, useMemo, useState, useRef } from 'react';
+import { ChevronDown, Pencil, Wallet } from 'lucide-react';
+import Modal from '../common/Modal';
+import { normalizeFinancialFieldsToEur, detectCurrencyFromValue } from '../../services/currencyService';
 import type { Spesa } from '../../types';
 import { getActiveTripId } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { auth } from '../../firebase';
 import { getAuthorizedLocalEditorRole, getSimulatedRole, useAuthIdentity } from '../../utils/useAuthIdentity';
-import { MANUAL_EXPENSE_CATEGORIES, manualExpenseCategoryChoice } from '../../utils/manualExpenseCategory';
+import { MANUAL_EXPENSE_CATEGORIES, manualExpenseCategoryChoice, manualExpenseCategoryFields, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 
 type LocalExpense = Spesa & {
   currencyUncertain?: boolean;
@@ -57,6 +59,57 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
     : Boolean(currentUid && getAuthorizedLocalEditorRole(tripId, currentUid));
   const scope = JSON.stringify([tripId, currentUid, simulated]);
   const [snapshot, setSnapshot] = useState<{ scope: string; rows: Spesa[] } | null>(null);
+  const [editor, setEditor] = useState<{ scope: string; day: string; source: LocalExpense; title: string; amount: string; expenseDate: string;
+    originalInput: string; category: ManualExpenseCategory; notes: string; status: Spesa['status'] }>();
+  const [error, setError] = useState('');
+  const saving = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const mayEdit = () => eligible && getActiveTripId() === tripId && (simulated
+    ? getSimulatedRole() === simulated
+    : Boolean(currentUid && auth.currentUser?.uid === currentUid && getAuthorizedLocalEditorRole(tripId, currentUid)));
+  const startEdit = (source: LocalExpense) => {
+    if (!mayEdit()) return;
+    const legacy = source.id.startsWith('spesa_quick_') && source.notes?.trim().match(/^(\d+(?:[.,]\d+)?)\s+(NZD|AUD|PHP)$/);
+    const amount = source.originalCurrency && source.originalCost !== undefined ? `${source.originalCost} ${source.originalCurrency}`
+      : legacy ? legacy[0] : source.currencyUncertain ? '' : `${source.amount} EUR`;
+    setError('');
+    setEditor({ scope, day: date, source, title: source.title || '', amount, expenseDate: date, originalInput: amount, category: manualExpenseCategoryChoice(source),
+      notes: source.notes ?? '', status: source.status });
+  };
+  const persistEdit = async () => {
+    if (!editor || editor.scope !== scope || editor.day !== date || !mayEdit() || saving.current || !editor.title.trim()) return;
+    saving.current = true;
+    setIsSaving(true);
+    setError('');
+    try {
+      let cost = {};
+      if (editor.amount.trim() !== editor.originalInput.trim()) {
+        const raw = editor.amount.trim();
+        const input = detectCurrencyFromValue(raw);
+        if (!input.hasValue || input.isAmbiguous || input.amount < 0) throw new Error('Inserisci un importo valido con la valuta, per esempio 12,50 NZD.');
+        const metadata = await normalizeFinancialFieldsToEur({ costRaw: raw });
+        const converted = metadata.cost;
+        if (metadata.currencyUncertain || converted == null || !Number.isFinite(Number(converted))) throw new Error('Cambio non disponibile. La spesa originale è rimasta invariata.');
+        cost = { amount: Number(converted), currencyUncertain: false, originalCost: metadata.originalCost,
+          originalCurrency: metadata.originalCurrency || 'EUR', exchangeRate: metadata.exchangeRate,
+          exchangeRateDate: metadata.exchangeRateDate, exchangeRateSource: metadata.exchangeRateSource,
+          conversionType: metadata.conversionType || 'definitiva', convertedAt: metadata.convertedAt };
+      }
+      if (!mayEdit()) throw new Error('Sessione cambiata. Nessun dato modificato.');
+      const category = editor.category === manualExpenseCategoryChoice(editor.source)
+        ? {} : { subcategory: undefined, ...manualExpenseCategoryFields(editor.category) };
+      await storageService.saveSpesa({
+        ...editor.source, ...category, ...cost, title: editor.title.trim(), date: editor.expenseDate === editor.day ? editor.source.date : editor.expenseDate,
+        notes: editor.notes || undefined, status: editor.status,
+      }, { tripId, revision: editor.source.updatedAt });
+      setEditor(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossibile salvare questa spesa.');
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
+    }
+  };
   useEffect(() => {
     if (!eligible) return;
     let disposed = false;
@@ -92,13 +145,13 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || String(a.title || '').localeCompare(String(b.title || '')))
       .map(describeExpense)
     : [], [date, eligible, scope, snapshot]);
-  if (!rows.length) return null;
+  if (!rows.length && !editor) return null;
   const known = rows.filter(row => row.cents !== null);
   const knownCents = known.reduce((sum, row) => sum + (row.cents ?? 0), 0);
   const estimated = known.some(row => row.estimated);
   const hasUnverified = rows.length > known.length;
 
-  return (
+  return (<>
     <details key={date} data-testid="itinerary-day-expenses"
       className="mb-3 rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 [&::-webkit-details-marker]:hidden">
@@ -110,19 +163,36 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       </summary>
       <ul className="divide-y divide-slate-100 px-3 pb-1 text-sm dark:divide-slate-800">
         {rows.map(row => (
-          <li key={row.id} className="flex min-w-0 items-start justify-between gap-3 py-2">
+          <li key={row.id}><button type="button" aria-label={`Modifica spesa ${row.title || 'Spesa'}`} onClick={() => { const source = snapshot?.rows.find(expense => expense.id === row.id); if (source) startEdit(source); }} className="flex min-h-11 w-full min-w-0 items-start justify-between gap-3 py-2 text-left">
             <div className="min-w-0">
               <p className="break-words font-medium text-slate-900 dark:text-slate-100">{row.title || 'Spesa'}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">{row.categoryLabel}{row.status === 'da_saldare' ? ' · Da saldare' : ''}</p>
             </div>
-            <div className="shrink-0 text-right">
-              <p className="font-semibold tabular-nums">{row.cents === null ? 'Da verificare' : `${row.estimated ? '≈ ' : ''}${eur.format(row.cents / 100)}`}</p>
-              {row.original && <p className="text-xs text-slate-500 dark:text-slate-400">{row.original}</p>}
+            <div className="flex shrink-0 items-center gap-2 text-right">
+              <div><p className="font-semibold tabular-nums">{row.cents === null ? 'Da verificare' : `${row.estimated ? '≈ ' : ''}${eur.format(row.cents / 100)}`}</p>
+              {row.original && <p className="text-xs text-slate-500 dark:text-slate-400">{row.original}</p>}</div>
+              <Pencil aria-hidden="true" size={13} className="shrink-0 text-slate-500 dark:text-slate-400" />
             </div>
-          </li>
+          </button></li>
         ))}
       </ul>
       {hasUnverified && <p className="px-3 pb-2 text-xs text-slate-500 dark:text-slate-400">Il totale esclude gli importi da verificare.</p>}
     </details>
-  );
+    {editor && editor.scope === scope && editor.day === date && eligible && (
+      <Modal isOpen onClose={() => { if (!saving.current) setEditor(undefined); }} title="Modifica spesa">
+        <form className="space-y-3 p-4" onSubmit={e => { e.preventDefault(); void persistEdit(); }}>
+          <fieldset className="space-y-3" disabled={isSaving}>
+            <label className="block text-sm">Descrizione<input required className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.title} onChange={e => setEditor({ ...editor, title: e.target.value })} /></label>
+            <label className="block text-sm">Importo e valuta<input className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" placeholder="es. 12,50 NZD" value={editor.amount} onChange={e => setEditor({ ...editor, amount: e.target.value })} /></label>
+            <label className="block text-sm">Data<input type="date" required className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.expenseDate} onChange={e => setEditor({ ...editor, expenseDate: e.target.value })} /></label>
+            <label className="block text-sm">Categoria<select className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.category} onChange={e => setEditor({ ...editor, category: e.target.value as ManualExpenseCategory })}>{MANUAL_EXPENSE_CATEGORIES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+            <label className="block text-sm">Pagamento<select className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.status} onChange={e => setEditor({ ...editor, status: e.target.value as Spesa['status'] })}><option value="saldato">Saldato</option><option value="da_saldare">Da saldare</option></select></label>
+            <label className="block text-sm">Note<textarea className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.notes} onChange={e => setEditor({ ...editor, notes: e.target.value })} /></label>
+          </fieldset>
+          {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+          <button type="submit" disabled={isSaving} className="min-h-11 rounded bg-emerald-700 px-4 font-medium text-white">{isSaving ? 'Salvataggio…' : 'Salva spesa'}</button>
+        </form>
+      </Modal>
+    )}
+  </>);
 }

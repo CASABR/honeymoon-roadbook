@@ -2376,6 +2376,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           const activeRentalItems = dayItems.filter(item => item.id.endsWith('_state') || (item as any).displayMode === 'state');
           const visibleCards = dayItems.filter(item => !item.id.endsWith('_state') && (item as any).displayMode !== 'state');
           const passeggiataSequences = computePasseggiataSequences(visibleCards);
+          const firstStopId = selectedDate !== todayStr && focalInTimeline && !focalResult.allCompleted &&
+            nextEventItem && visibleCards.some(item => item.id === nextEventItem.id) ? nextEventItem.id : null;
+          const addDayItem = canEdit ? (
+            <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 rounded-xl bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 text-[#FF6B5F] dark:text-[#ff9a90] text-xs font-bold hover:bg-[#ffe2dc] active:scale-95 transition-all shadow-2xs border border-[#FF6B5F]/30 cursor-pointer"
+              title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata">
+              <span className="text-sm font-extrabold leading-none" aria-hidden="true">+</span>
+              <span>Aggiungi</span>
+            </button>
+          ) : null;
 
           if (visibleCards.length === 0 && !tonightsAccommodation && activeRentalItems.length === 0) {
             return (
@@ -2473,28 +2483,20 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               {/* TIMELINE CRONOLOGICA DEGLI EVENTI DI GIORNATA */}
               {visibleCards.length > 0 && (
                 <div className="space-y-2.5 hounigo-ipad-landscape-timeline">
-                  <div className="hounigo-ipad-landscape-span-full flex items-center justify-between gap-2 px-1">
-                    {focalInTimeline && !focalResult.allCompleted && nextEventItem ? (
-                      <button type="button" onClick={() => scrollToTimelineCard(nextEventItem.id)}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">
-                        {selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa'}
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    ) : (
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tappe del giorno</span>
-                    )}
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => setIsCategoryPickerOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 text-[#FF6B5F] dark:text-[#ff9a90] text-xs font-bold hover:bg-[#ffe2dc] active:scale-95 transition-all shadow-2xs border border-[#FF6B5F]/30 cursor-pointer"
-                        title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
-                      >
-                        <span className="text-sm font-extrabold leading-none">+</span>
-                        <span>Aggiungi</span>
-                      </button>
-                    )}
-                  </div>
+                  {!firstStopId && (
+                    <div className="hounigo-ipad-landscape-span-full flex items-center justify-between gap-2 px-1">
+                      {focalInTimeline && !focalResult.allCompleted && nextEventItem ? (
+                        <button type="button" onClick={() => scrollToTimelineCard(nextEventItem.id)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">
+                          {selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa'}
+                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tappe del giorno</span>
+                      )}
+                      {addDayItem}
+                    </div>
+                  )}
 
                   {visibleCards.map((item, idx) => {
                     const nextItem = isPhysicalTimelineItem(item as TimelineItem)
@@ -2529,6 +2531,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                           <div className="hounigo-card-active-label">
                             <span className="h-2 w-2 rounded-full bg-[#44201c]" aria-hidden="true" />
                             Attiva adesso
+                          </div>
+                        ) : firstStopId === item.id && addDayItem ? (
+                          <div className="mb-1 flex items-center justify-between gap-2 px-1" data-testid="first-stop-actions">
+                            <span className="hounigo-card-upcoming-label !m-0">Prima tappa</span>
+                            {addDayItem}
                           </div>
                         ) : focusLabel && (
                           <div className="hounigo-card-upcoming-label">{focusLabel}</div>
@@ -2779,7 +2786,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                           <div className="flex flex-col items-center justify-center my-0.5 relative">
                             {/* Tratto tratteggiato superiore */}
                             <div className="w-0.5 h-3 border-l-2 border-dashed border-slate-300 dark:border-slate-700" />
-                            <div className="flex items-center justify-center w-full px-4">
+                            <div className="flex items-center justify-center w-full px-1 sm:px-4">
                               <div className="flex-1 border-t border-dashed border-slate-200 dark:border-slate-800 hidden sm:block" />
                               <RouteBadge
                                 routeId={`seq_${item.id}_${nextItem.id}`}
@@ -2788,7 +2795,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                                 fromCoord={fromCoord}
                                 toCoord={toCoord}
                                 isFlight={(item.type === 'trasporto' && (item.originalData as Trasporto)?.type === 'volo') || (nextItem.type === 'trasporto' && (nextItem.originalData as Trasporto)?.type === 'volo')}
-                                className="scale-95 shadow-xs mx-2"
+                                canEdit={canEdit}
+                                className="shadow-xs sm:mx-2"
                               />
                               <div className="flex-1 border-t border-dashed border-slate-200 dark:border-slate-800 hidden sm:block" />
                             </div>

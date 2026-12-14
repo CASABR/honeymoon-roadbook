@@ -101,7 +101,7 @@ async function run() {
     const transport={
       id:'test-ferry',type:'traghetto',carrier:'Traghetto sintetico',date, data:date,dayId:'day_'+date,
       departureLocation:'Porto A',arrivalLocation:'Porto B',departureTime:'13:30',arrivalTime:'17:00',
-      ticketUrl:'https://example.test/ticket-online',status:'prenotato',createdAt:1,updatedAt:1,
+      ticketUrl:'https://example.test/ticket-online',bookingCode:'SYNTH-PNR',status:'prenotato',createdAt:1,updatedAt:1,
       attachments:[
         {id:'test-real-pdf',name:'Biglietto fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf},
         {id:'test-no-bytes',name:'Riferimento senza file.pdf',type:'pdf',purpose:'document',size:250,createdAt:date,dataUrl:''}
@@ -151,6 +151,9 @@ async function run() {
     await page.goto(base);
     assert.equal(await page.evaluate(()=>navigator.onLine),false,'new page is offline');
     await page.getByRole('button',{name:'Biglietto / QR',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Codice PNR',exact:true}).count(),0,'No copy shortcut on the mobile front');
+    await page.getByRole('button',{name:'Copia codice prenotazione',exact:true}).waitFor();
+    await page.getByText('SYNTH-PNR',{exact:true}).waitFor();
     assert.equal(await page.getByTestId('transport-offline-ticket-count').textContent(),'1 file salvato offline');
     assert.equal(await page.getByText('Riferimento senza file.pdf',{exact:true}).isVisible(),true);
     assert.equal(await page.getByText('Non salvato qui',{exact:true}).isVisible(),true);

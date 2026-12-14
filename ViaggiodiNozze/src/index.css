@@ -2535,3 +2535,9 @@ html.dark [data-transport-type] .hounigo-ds-action-btn[data-action-color]:is(:ac
     background:var(--action-dark-pressed);
   }
 }
+
+/* Ticket references remain in Biglietti rather than occupying touch-card actions. */
+@media (max-width:767px) {
+  .hounigo-ds-card .hounigo-ds-pnr-quick { display:none !important; }
+}
+:is(.app-native-mobile,.app-forced-mobile,.app-tablet-view) .hounigo-ds-card .hounigo-ds-pnr-quick { display:none !important; }

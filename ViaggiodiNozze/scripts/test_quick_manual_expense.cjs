@@ -239,6 +239,14 @@ async function run() {
     assert.equal(await dayExpenses.getByText('0,00 €',{exact:true}).count(),0);
     assert.match(await dayExpenses.locator('summary').innerText(),/≈.*28,50/);
     assert.equal(await dayExpenses.getByText('Spesa per il 4',{exact:true}).count(),0);
+    await dayExpenses.getByRole('button',{name:'Modifica spesa Benzina a Nelson'}).click();
+    const expenseEditor=page.getByRole('dialog',{name:'Modifica spesa'});
+    await expenseEditor.getByLabel('Descrizione').fill('Benzina a Nelson aggiornata');
+    await expenseEditor.getByRole('button',{name:'Salva spesa'}).click();
+    await dayExpenses.getByRole('button',{name:'Modifica spesa Benzina a Nelson aggiornata'}).waitFor();
+    assert.equal(await dayExpenses.getByRole('button',{name:'Modifica spesa Benzina a Nelson',exact:true}).count(),0);
+    assert.match(await dayExpenses.locator('summary').innerText(),/≈.*28,50/);
+    console.log('PASS manual day expense edits update the selected record and preserve amount.');
     // Delay one day deterministically, then switch again before it resolves.
     const card = (day) => page.locator('#timeline-card-day-switch-' + day);
     await card('02').waitFor();
