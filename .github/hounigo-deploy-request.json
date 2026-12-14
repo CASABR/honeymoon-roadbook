@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ff53572eff7e7b7dfe8812ad832732bf3388ace6",
+  "ref": "181a235020d83921fe9448fa1d7a092cd189f46f",
   "confirm": "CONFERMA",
-  "requestId": "modifica-per-giorno-pr140",
+  "requestId": "budget-non-bloccante-pr141",
   "requestedBy": "CASABR",
-  "note": "PR 140: suite CI push e PR verdi; collaudo mobile della modifica in Per giorno con fixture e verifica anti-duplicati."
+  "note": "Test CI push e PR verdi. Verifica fase finanziaria separata da documenti e mantenimento ultimo totale coerente."
 }
