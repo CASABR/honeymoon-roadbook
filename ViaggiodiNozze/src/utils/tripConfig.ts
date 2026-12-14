@@ -1,3 +1,5 @@
+import { withTimeout } from './withTimeout';
+
 export interface TripConfig {
   id: string;
   title: string;
@@ -61,6 +63,37 @@ export function getTripConfig(): TripConfig | null {
     }
   }
   return null;
+}
+
+function matchTripConfig(config: TripConfig | null | undefined, tripId: string): TripConfig | null {
+  if (!config || (config.id !== tripId && !(tripId === '0000' && config.id === 'default'))
+    || typeof config.title !== 'string' || !config.title.trim()
+    || typeof config.startDate !== 'string' || typeof config.endDate !== 'string') return null;
+  return normalizeTripConfig(config);
+}
+
+export function getTripConfigForSession(tripId: string): TripConfig | null {
+  return matchTripConfig(getTripConfig(), tripId === 'default' ? '0000' : tripId);
+}
+
+export async function restoreTripConfigFromIndexedDB(tripId: string, stillActive: () => boolean): Promise<TripConfig | null> {
+  const { idbGetForTrip } = await import('../storage/indexedDB');
+  const backup = await withTimeout(
+    idbGetForTrip<{ value?: TripConfig }>(tripId, 'settings', 'trip_config_backup'),
+    1600,
+    undefined,
+  );
+  if (!stillActive()) return null;
+
+  // Un'altra scheda potrebbe avere già salvato una configurazione più recente.
+  const current = getTripConfigForSession(tripId);
+  if (current) return current;
+  const restored = matchTripConfig(backup?.value, tripId === 'default' ? '0000' : tripId);
+  if (restored) {
+    // Ripristina solo la copia rapida. Non usare saveTripConfig: riscriverebbe il backup.
+    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(restored)); } catch { /* copia ancora utilizzabile in memoria */ }
+  }
+  return restored;
 }
 
 export const KNOWN_TRIPS_KEY = 'hounigo_known_trip_ids';

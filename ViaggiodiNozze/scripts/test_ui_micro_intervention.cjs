@@ -131,7 +131,8 @@ test('PWA: non ricarica al primo controller e limita ricariche anche tra documen
   app.includes("sessionStorage.getItem(key)") && app.includes("now - previous < 120_000") &&
   app.includes('disposed || checking || !navigator.onLine') && !app.includes('sessionStorage.clear()'));
 test('PWA: rimuove listener e timer alla chiusura del componente',
-  app.includes("window.removeEventListener('storage', handleConfigChange)") &&
+  [...app.matchAll(/window\.addEventListener\('storage', (\w+)\)/g)].some(([, listener]) =>
+    app.includes("window.removeEventListener('storage', " + listener + ")")) &&
   updateToast.includes('return () => clearInterval(timer)') && updateToast.includes("document.visibilityState === 'visible'"));
 test('LIVE: libera risorse fotografiche e limita anteprime contemporanee',
   liveImages.includes('canvas.width = 0; canvas.height = 0') &&

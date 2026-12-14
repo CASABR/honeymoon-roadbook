@@ -29,11 +29,14 @@ export type OnboardingMode =
   | 'ai'
   | 'account_login';
 
-export default function OnboardingView({ onComplete }: { onComplete?: (config: any) => void }) {
-  const [mode, setMode] = useState<OnboardingMode>('select');
+export default function OnboardingView({ onComplete, openAccountRecovery = false }: {
+  onComplete?: (config: any) => void;
+  openAccountRecovery?: boolean;
+}) {
+  const [mode, setMode] = useState<OnboardingMode>(openAccountRecovery ? 'account_login' : 'select');
   const [sampleStop, setSampleStop] = useState<number | null>(null);
   const [tempConfig, setTempConfig] = useState<any>(null);
-  const [savedLocalTrip] = useState<any>(() => (typeof localStorage !== 'undefined' ? getTripConfig() : null));
+  const [savedLocalTrip] = useState<any>(() => (!openAccountRecovery && typeof localStorage !== 'undefined' ? getTripConfig() : null));
   const [tempRole, setTempRole] = useState<'guida' | 'copilota'>('guida');
 
   // Create state
