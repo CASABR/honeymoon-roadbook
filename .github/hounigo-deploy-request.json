@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "cba23e238bb1120acb095b58de2c273d72907b1e",
+  "ref": "48c4abbeea4b59024e26f2af2d7930a02782b029",
   "confirm": "CONFERMA",
-  "requestId": "spese-card-per-giorno-pr146",
+  "requestId": "spese-del-giorno-rapide-pr147",
   "requestedBy": "CASABR",
-  "note": "CI completa PR verde; collaudi locali sul riepilogo con fixture, voci pagate delle card incluse senza creare movimenti."
+  "note": "CI PR completa e test browser mobile con lettura ritardata. Nessun campo o dato di viaggio modificato."
 }
