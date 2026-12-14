@@ -135,7 +135,7 @@ export function getPersistedSession(): {
  * Tenta il ripristino asincrono della sessione da IndexedDB qualora localStorage sia stato ripulito dal browser mobile.
  * NOTA: Non ripristina la sessione se è stato eseguito un logout volontario o se il backup non è integro.
  */
-export async function restorePersistedSessionFromIndexedDB(): Promise<{
+export async function restorePersistedSessionFromIndexedDB(canRestore = () => true): Promise<{
   isAuthenticated: boolean;
   tripId: string | null;
   role: DeviceRole | null;
@@ -173,7 +173,8 @@ export async function restorePersistedSessionFromIndexedDB(): Promise<{
     }
 
     // Se durante il caricamento è intervenuta una mutazione locale più recente di logout
-    if (backup.value.updatedAt && backup.value.updatedAt < lastSessionMutationTime) {
+    if (!canRestore() || (typeof localStorage !== 'undefined' && localStorage.getItem('houni_explicit_logout') === 'true')
+      || (backup.value.updatedAt && backup.value.updatedAt < lastSessionMutationTime)) {
       return { isAuthenticated: false, tripId: null, role: null };
     }
 

@@ -21,7 +21,7 @@ import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
 import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
-import { getTripConfig, saveTripConfig, normalizeTripConfig, type TripConfig } from './utils/tripConfig';
+import { getTripConfig, getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig, normalizeTripConfig, type TripConfig } from './utils/tripConfig';
 import { getPersistedSession, registerDeviceOnFirestore } from './utils/deviceSession';
 import { withTimeout } from './utils/withTimeout';
 import { storageService } from './storage/storageService';
@@ -70,26 +70,15 @@ function DeferredAppSection({ children, label }: { children: ReactNode; label: s
   );
 }
 
-/**
- * Config iniziale sincrona: localStorage, solo se il dispositivo è autenticato per un viaggio
- * (evita lo spinner sulla PWA e bypassa la schermata di blocco o di inserimento PIN).
- */
+function isActiveTripSession(session: ReturnType<typeof getPersistedSession>): boolean {
+  const join = new URLSearchParams(window.location.search).get('join');
+  return Boolean(session.isAuthenticated && session.tripId && (!join || join === session.tripId));
+}
+
 function getInitialTripConfig(): TripConfig | null {
   if (typeof localStorage === 'undefined') return null;
   const session = getPersistedSession();
-  const stored = getTripConfig();
-  if (stored && session.isAuthenticated) return stored;
-  if (session.isAuthenticated && session.tripId) {
-    const trip = normalizeTripConfig({
-      id: session.tripId,
-      title: session.tripId === '0000' ? 'Viaggio Originale' : 'Il nostro viaggio',
-      startDate: '',
-      endDate: ''
-    });
-    saveTripConfig(trip);
-    return trip;
-  }
-  return null;
+  return isActiveTripSession(session) ? getTripConfigForSession(session.tripId!) : null;
 }
 
 export default function App() {
@@ -122,17 +111,12 @@ export default function App() {
   // PRIMISSIMA operazione sincrona: verifica se la sessione del dispositivo è autenticata
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     if (typeof localStorage === 'undefined') return false;
-    const urlParams = new URLSearchParams(window.location.search);
-    const joinCode = urlParams.get('join');
-    const session = getPersistedSession();
-    if (joinCode && session.tripId && session.tripId !== joinCode) {
-      return false;
-    }
-    if (session.isAuthenticated) {
+    const active = isActiveTripSession(getPersistedSession());
+    if (active) {
       // Se l'utente è già autenticato da una sessione precedente, segna l'onboarding completato
       localStorage.setItem('houni_onboarding_completed_v1', 'true');
     }
-    return session.isAuthenticated;
+    return active;
   });
 
   const [tripConfig, setTripConfig] = useState<TripConfig | null>(getInitialTripConfig);
@@ -176,110 +160,97 @@ export default function App() {
     return () => window.removeEventListener(UI_DEBUG_CHANGED_EVENT, syncDebugFlag);
   }, []);
 
-  const [isInitializing, setIsInitializing] = useState(() => {
-    if (typeof localStorage === 'undefined') return false;
-    const session = getPersistedSession();
-    return !session.isAuthenticated;
-  });
+  const [isInitializing, setIsInitializing] = useState(() =>
+    !isExternalLive && !isAdminRoute && !getInitialTripConfig()
+  );
   const [initError, setInitError] = useState<string | null>(null);
 
-  // Rete di sicurezza: lo spinner iniziale non può mai durare più di 1s
   useEffect(() => {
     if (!isInitializing) return;
-    const safety = setTimeout(() => setIsInitializing(false), 1000);
-    return () => clearTimeout(safety);
-  }, [isInitializing]);
-
-  useEffect(() => {
-    if (!isInitializing) return;
+    let cancelled = false;
 
     async function hydrateState() {
       try {
         let session = getPersistedSession();
         if (!session.isAuthenticated) {
           const { restorePersistedSessionFromIndexedDB } = await import('./utils/deviceSession');
-          session = await restorePersistedSessionFromIndexedDB();
+          let restoreAllowed = true;
+          await withTimeout(restorePersistedSessionFromIndexedDB(() => restoreAllowed && !cancelled), 1000, undefined);
+          restoreAllowed = false;
+          session = getPersistedSession();
         }
+        if (cancelled) return;
 
-        if (!session.isAuthenticated) {
+        if (!isActiveTripSession(session) || !session.tripId) {
           setIsAuthenticated(false);
           setTripConfig(null);
-          setIsInitializing(false);
           return;
         }
 
+        const tripId = session.tripId;
+        const stillActive = () => {
+          const current = getPersistedSession();
+          return !cancelled && current.tripId === tripId && isActiveTripSession(current);
+        };
+        const config = getTripConfigForSession(tripId)
+          ?? await restoreTripConfigFromIndexedDB(tripId, stillActive);
+        if (config && stillActive() && !getPersistedSession().role) {
+          const { idbGetForTrip } = await import('./storage/indexedDB');
+          const backupRole = await withTimeout(
+            idbGetForTrip<{ value?: string }>(tripId, 'settings', 'device_role_backup'),
+            600, undefined
+          );
+          if (stillActive() && !getPersistedSession().role && backupRole?.value
+            && ['guida', 'copilota', 'viewer'].includes(backupRole.value)) {
+            localStorage.setItem('houni_device_role', backupRole.value);
+            localStorage.setItem('app_device_role', backupRole.value);
+            window.dispatchEvent(new CustomEvent('device_role_changed', { detail: { role: backupRole.value } }));
+          }
+        }
+        if (!stillActive()) return;
         setIsAuthenticated(true);
-        let config = tripConfig;
-        if (!config) {
-          try {
-            const { idbGetForTrip } = await import('./storage/indexedDB');
-            const storedConfig = await withTimeout(
-              idbGetForTrip<any>(session.tripId || '0000', 'settings', 'trip_config_backup'),
-              1500,
-              undefined
-            );
-            if (storedConfig && storedConfig.value) {
-              config = storedConfig.value;
-              if (typeof localStorage !== 'undefined') {
-                localStorage.setItem('roadbook_trip_config', JSON.stringify(config));
-              }
-            }
-          } catch (e) { console.error(e); }
-        }
-
-        if (typeof localStorage !== 'undefined' && !localStorage.getItem('houni_device_role') && !localStorage.getItem('app_device_role')) {
-          try {
-            const { idbGet } = await import('./storage/indexedDB');
-            const storedRole = await withTimeout(idbGet<any>('settings', 'device_role_backup'), 1500, undefined);
-            if (storedRole && storedRole.value) {
-              localStorage.setItem('houni_device_role', storedRole.value);
-              localStorage.setItem('app_device_role', storedRole.value);
-              window.dispatchEvent(new CustomEvent('device_role_changed', { detail: { role: storedRole.value } }));
-            }
-          } catch (e) { console.error(e); }
-        }
-
-        if (config && config.id === 'default') {
-          config = normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
-        }
-
         setTripConfig(config);
-      } catch (err: any) {
+        if (!config) {
+          setInitError('Non riesco a leggere la copia del viaggio su questo dispositivo. Riprova; se non si apre, accedi quando hai rete.');
+        }
+      } catch (err) {
+        if (cancelled) return;
         console.warn('[App] Errore ripristino stato sessione:', err);
-        setInitError(err.message || 'Errore di lettura memoria');
+        setInitError('Non riesco a leggere la memoria di questo dispositivo. Riprova.');
       } finally {
-        setIsInitializing(false);
+        if (!cancelled) setIsInitializing(false);
       }
     }
-    
-    hydrateState();
-  }, [isInitializing, tripConfig]);
+
+    void hydrateState();
+    return () => { cancelled = true; };
+  }, [isInitializing]);
 
   useEffect(() => {
     const handleConfigChange = () => {
       const session = getPersistedSession();
-      if (session.isAuthenticated) {
-        setIsAuthenticated(true);
-        setTripConfig(getTripConfig() || normalizeTripConfig({ id: session.tripId || '0000', title: 'Viaggio Originale', startDate: '', endDate: '' }));
-      } else {
-        setIsAuthenticated(false);
-        setTripConfig(getTripConfig());
+      const active = isActiveTripSession(session);
+      const config = active && session.tripId ? getTripConfigForSession(session.tripId) : null;
+      setIsAuthenticated(active);
+      setTripConfig(config);
+      if (config || !active) setInitError(null);
+      if (active && !config && !isExternalLive && !isAdminRoute) setIsInitializing(true);
+    };
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key === null || ['roadbook_trip_config', 'houni_trip_id', 'houni_authenticated',
+        'houni_pin_authenticated', 'auth_pin_verified', 'houni_explicit_logout'].includes(event.key)) {
+        handleConfigChange();
       }
     };
     window.addEventListener('trip_config_changed', handleConfigChange);
-    window.addEventListener('storage', handleConfigChange);
-    
-    // Ensure alloggi and refuels are populated
-    storageService.ensureRefuels().catch(console.error);
+    window.addEventListener('storage', handleStorageChange);
 
-    // NOTA: nessuna deduplicazione/cancellazione automatica all'avvio.
-    // L'apertura dell'app non deve mai eliminare record (le cancellazioni sono solo azioni esplicite dell'utente).
-
+    // L'apertura dell'app non deve mai eliminare record.
     return () => {
       window.removeEventListener('trip_config_changed', handleConfigChange);
-      window.removeEventListener('storage', handleConfigChange);
+      window.removeEventListener('storage', handleStorageChange);
     };
-  }, []);
+  }, [isExternalLive, isAdminRoute]);
 
   // Aggiornamento immediato Service Worker per allineamento PWA
   useEffect(() => {
@@ -857,7 +828,7 @@ export default function App() {
   const urlParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const externalTripId = urlParams.get('tripId') || urlParams.get('trip');
   
-  if (initError && !isAuthenticated) {
+  if (initError && !tripConfig && !isInitializing && !isExternalLive && !isAdminRoute) {
     return (
       <div className="min-h-screen bg-[#F8F7F3] dark:bg-[#172033] flex flex-col items-center justify-center p-6 text-center">
         <StartupReady />
@@ -867,11 +838,19 @@ export default function App() {
         <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100 mb-2">Impossibile completare il caricamento</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mb-6">{initError}</p>
         <button
-          onClick={() => window.location.reload()}
+          onClick={() => { setInitError(null); setIsInitializing(true); }}
           className="px-5 py-2.5 bg-[#FF6B5F] hover:bg-[#ff5545] text-white text-sm font-semibold rounded-xl shadow-sm transition"
         >
           Riprova
         </button>
+        {isAuthenticated && (
+          <button
+            onClick={() => { setInitError(null); setIsAuthenticated(false); }}
+            className="mt-3 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
+          >
+            Accedi al tuo viaggio
+          </button>
+        )}
       </div>
     );
   }
@@ -880,8 +859,8 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#F8F7F3] dark:bg-[#172033] flex flex-col items-center justify-center p-4">
         <div className="w-10 h-10 border-3 border-[#FF6B5F] border-t-transparent rounded-full animate-spin mb-3" />
-        <span className="text-xs font-semibold tracking-wider uppercase text-slate-400 dark:text-slate-500">
-          HOUNIGO
+        <span role="status" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          Apro il viaggio…
         </span>
       </div>
     );
