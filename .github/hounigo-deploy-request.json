@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "895218c6617fc73bd00bd8b2dee13845bc5e326e",
+  "ref": "8152b0331eccc45c9903aba89f5e154a1b8571c7",
   "confirm": "CONFERMA",
-  "requestId": "20261214-viaggio-scroll-pr131",
+  "requestId": "20261214-prezzi-viaggio-pr132",
   "requestedBy": "CASABR",
-  "note": "PR 131, CI push e PR verdi, collaudo mobile e desktop. Solo scorrimento Viaggio; nessuna migrazione."
+  "note": "PR 132: CI push e PR verdi; collaudi locali con viaggi fittizi; nessuna migrazione né modifica dati."
 }
