@@ -441,20 +441,22 @@ async function run() {
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
     await page.getByRole('button',{name:/Spese & Budget/}).click();
     await page.getByRole('button',{name:'Per giorno',exact:true}).click();
-    const paidByDay=page.getByRole('region',{name:'Pagamenti per giorno'});
+    const paidByDay=page.getByRole('region',{name:'Spese per giorno'});
     await paidByDay.waitFor();
     const cumulative=paidByDay.getByTestId('daily-paid-progress-amount');
     await cumulative.waitFor();
-    assert.match(await cumulative.innerText(),/42,02/);
+    assert.match(await cumulative.innerText(),/90,02/);
     assert.equal(await paidByDay.getByText('Rifornimento pagato test',{exact:true}).count(),1);
     assert.equal(await paidByDay.getByText('Spesa non pagata test',{exact:true}).count(),0);
-    const undated=paidByDay.getByTestId('daily-paid-undated');
-    assert.equal(await undated.getByText('Prenotazione pagata test',{exact:true}).count(),1);
-    assert.equal(await paidByDay.getByText('5 dicembre',{exact:true}).count(),0,'booking date is not payment date');
+    const bookingDay=paidByDay.locator('[data-paid-day="2026-12-05"]');
+    assert.equal(await bookingDay.getByText('Prenotazione pagata test',{exact:true}).count(),1);
+    assert.equal(await paidByDay.getByTestId('daily-paid-undated').getByText('Prenotazione pagata test',{exact:true}).count(),0);
+    const restaurantDay=paidByDay.locator('[data-paid-day="2026-12-01"]');
+    assert.equal(await restaurantDay.getByText('Ristorante sintetico',{exact:true}).count(),1);
     await page.getByRole('button',{name:'Riepilogo',exact:true}).click();
     await page.getByTestId('budget-summary').waitFor();
     assert.equal(await paidByDay.count(),0);
-    console.log('PASS Budget per giorno: pagato cumulato, prenotazioni senza data separate, riepilogo intatto');
+    console.log('PASS Budget per giorno: progressivo per giorno, spese delle card e riepilogo intatto');
 
     const manualFuel=page.locator('[data-expense-id="dated-fuel-expense"]');
     const shoppingFuel=page.locator('[data-expense-id="test-fuel"]');

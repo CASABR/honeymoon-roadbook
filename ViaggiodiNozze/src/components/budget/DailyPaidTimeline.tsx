@@ -130,13 +130,13 @@ export default function DailyPaidTimeline({
   }
 
   return (
-    <section aria-label="Pagamenti per giorno" className="min-w-0 space-y-4">
+    <section aria-label="Spese per giorno" className="min-w-0 space-y-4">
       {selected && (
         <div ref={datedRef} className="relative space-y-3">
           <div ref={stickyRef} data-testid="daily-paid-progress" data-day={selected.day}
             className="sticky top-0 z-10 flex min-w-0 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm dark:border-slate-700 dark:bg-slate-950">
             <div className="min-w-0 leading-tight">
-              <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Pagato fino al</span>
+              <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">Spese fino al</span>
               <time className="block truncate font-semibold text-slate-800 dark:text-slate-100" dateTime={selected.day}>{labelDay(selected.day)}</time>
             </div>
             <strong className="shrink-0 whitespace-nowrap text-right text-base tabular-nums text-slate-900 dark:text-white" data-testid="daily-paid-progress-amount">
@@ -159,7 +159,7 @@ export default function DailyPaidTimeline({
       {model.undated.rows.length > 0 && (
         <section data-testid="daily-paid-undated" className="min-w-0">
           <h3 className="flex items-center justify-between gap-2 px-3 py-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
-            <span>Senza data di pagamento</span>
+            <span>Senza giornata</span>
             <span className="shrink-0 whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-200">
               {money(model.undated.paidCents / 100, model.undated.hasEstimated)}
             </span>

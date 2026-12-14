@@ -50,7 +50,7 @@ assert.equal(raw.depositPaid, '24 NZD');
 
 const included = [row, explicit, partial, cancelled].map(budgetActualPrice).filter(Boolean);
 assert.equal(included.reduce((sum, item) => sum + item.cost, 0), 68);
-const day = buildDailyPaidTimeline(included.map(item => ({ id: item.id, paidAmount: item.paidAmount, paymentDay: '2026-12-14' })));
+const day = buildDailyPaidTimeline(included.map(item => ({ id: item.id, paidAmount: item.paidAmount, expenseDay: '2026-12-14' })));
 assert.equal(day.groups[0].paidCents, 1800);
 console.log('PASS Budget: only explicit estimates excluded; real deposits, confirmed unpaid, FX, standalone and refunds preserved.');
 

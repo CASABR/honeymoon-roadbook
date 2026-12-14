@@ -10,17 +10,25 @@ const mod = { exports: {} };
 new Function('module', 'exports', ts.transpileModule(fs.readFileSync(source, 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
 }).outputText)(mod, mod.exports);
-const { buildDailyPaidTimeline } = mod.exports;
+const { buildDailyPaidTimeline, resolveExpenseDay } = mod.exports;
+
+assert.equal(resolveExpenseDay('14/12/2026'), '2026-12-14');
+assert.equal(resolveExpenseDay('14-12-2026'), '2026-12-14');
+assert.equal(resolveExpenseDay('2026-12-14', 'day_2026-12-12'), '2026-12-14');
+assert.equal(resolveExpenseDay(undefined, 'day_2026-12-14'), '2026-12-14');
+assert.equal(resolveExpenseDay('31/02/2026'), undefined);
+assert.equal(resolveExpenseDay(undefined, 'day_14'), undefined);
+assert.equal(resolveExpenseDay(1797206400000), undefined);
 
 const rows = Object.freeze([
-  Object.freeze({ id: 'later-a', title: 'Treno', paymentDay: '2026-12-31', paidAmount: 0.1 }),
-  Object.freeze({ id: 'early', title: 'Parcheggio', paymentDay: '2026-12-08', paidAmount: 1.005 }),
+  Object.freeze({ id: 'later-a', title: 'Treno', expenseDay: '2026-12-31', paidAmount: 0.1 }),
+  Object.freeze({ id: 'early', title: 'Parcheggio', expenseDay: '2026-12-08', paidAmount: 1.005 }),
   Object.freeze({ id: 'undated', title: 'Deposito senza data', paidAmount: 7, categoryLabel: 'Trasporti' }),
-  Object.freeze({ id: 'later-b', title: 'Pranzo', paymentDay: '2026-12-31', paidAmount: 0.2, estimated: true, originalAmountLabel: '0.40 AUD' }),
-  Object.freeze({ id: 'future', title: 'Traghetto', paymentDay: '2027-01-01', paidAmount: 2.675 }),
-  Object.freeze({ id: 'invalid-day', title: 'Data non valida', paymentDay: '2026-02-31', paidAmount: 0.5 }),
-  Object.freeze({ id: 'old', title: 'Anno precedente', paymentDay: '2025-12-31', paidAmount: 1 }),
-  Object.freeze({ id: 'ignore-zero', title: 'Previsto, non pagato', paymentDay: '2026-12-25', paidAmount: 0 }),
+  Object.freeze({ id: 'later-b', title: 'Pranzo', expenseDay: '2026-12-31', paidAmount: 0.2, estimated: true, originalAmountLabel: '0.40 AUD' }),
+  Object.freeze({ id: 'future', title: 'Traghetto', expenseDay: '2027-01-01', paidAmount: 2.675 }),
+  Object.freeze({ id: 'invalid-day', title: 'Data non valida', expenseDay: '2026-02-31', paidAmount: 0.5 }),
+  Object.freeze({ id: 'old', title: 'Anno precedente', expenseDay: '2025-12-31', paidAmount: 1 }),
+  Object.freeze({ id: 'ignore-zero', title: 'Previsto, non pagato', expenseDay: '2026-12-25', paidAmount: 0 }),
   Object.freeze({ id: 'ignore-negative', title: 'Importo negativo non supportato', paidAmount: -3 }),
   Object.freeze({ id: 'ignore-invalid', title: 'Valuta non risolta', paidAmount: NaN }),
   Object.freeze({ id: 'ignore-subcent', title: 'Sotto mezzo centesimo', paidAmount: 0.0004 }),
@@ -52,9 +60,9 @@ if (process.argv.includes('--browser')) {
       const entry = path.join(temp, 'entry.tsx').replaceAll('\\', '/');
       const component = path.join(root, 'src/components/budget/DailyPaidTimeline.tsx').replaceAll('\\', '/');
       const browserRows = [
-        ...Array.from({ length: 12 }, (_, i) => ({ id: `today-${i}`, title: `Oggi ${i}`, paymentDay: '2027-01-02', paidAmount: 1 })),
-        ...Array.from({ length: 12 }, (_, i) => ({ id: `yesterday-${i}`, title: `Ieri ${i}`, paymentDay: '2027-01-01', paidAmount: 2 })),
-        { id: 'oldest', title: 'Giorno più vecchio', paymentDay: '2026-12-30', paidAmount: 42, estimated: true },
+        ...Array.from({ length: 12 }, (_, i) => ({ id: `today-${i}`, title: `Oggi ${i}`, expenseDay: '2027-01-02', paidAmount: 1 })),
+        ...Array.from({ length: 12 }, (_, i) => ({ id: `yesterday-${i}`, title: `Ieri ${i}`, expenseDay: '2027-01-01', paidAmount: 2 })),
+        { id: 'oldest', title: 'Giorno più vecchio', expenseDay: '2026-12-30', paidAmount: 42, estimated: true },
         { id: 'unknown', title: 'Da datare', paidAmount: 999, categoryLabel: 'Trasporti' },
       ];
       fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Timeline from '/@fs/${component}';createRoot(document.getElementById('root')).render(<Timeline rows={${JSON.stringify(browserRows)}} formatMoney={x=>x.toFixed(2)+' EUR'}/>);`);

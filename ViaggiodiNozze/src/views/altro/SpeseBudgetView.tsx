@@ -6,7 +6,7 @@ import DepositTracker, { type TrackedDeposit } from '../../components/budget/Dep
 import { depositId, isZeroDeposit, retainedDepositExpense, type DepositCategory, type DepositRecord, type DepositUpdate } from '../../utils/depositTracker';
 import { manualExpenseCategoryChoice, manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 import DailyPaidTimeline from '../../components/budget/DailyPaidTimeline';
-import type { DailyPaidRow } from '../../utils/dailyPaidTimeline';
+import { resolveExpenseDay, type DailyPaidRow } from '../../utils/dailyPaidTimeline';
 import CurrencyAmountInput from '../../components/common/CurrencyAmountInput';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { storageService, notifyDataChanged, type TripBudgetGoal } from "../../storage/storageService";
@@ -779,9 +779,9 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       const paidAmount = roundEur(item.paidAmount || (item.paid ? item.cost : 0));
       if (paidAmount <= 0 || !Number.isFinite(paidAmount)) return [];
       const raw = item.rawItem;
-      // Spesa.date is the entered date of a standalone expense. Booking/event dates
-      // are not payment dates; undocumented payments stay outside the cumulative total.
-      const paymentDay = item.fromDepositTracker ? item.date : item.source === 'standalone' && raw?.status === 'saldato' ? raw.date : undefined;
+      // Group by the itinerary/expense date already in HouniGo, not by the bank's charge date.
+      // A retained deposit keeps its own date, never the linked booking's day.
+      const expenseDay = resolveExpenseDay(item.date, item.fromDepositTracker || item.source === 'standalone' ? undefined : raw?.dayId);
       const money = item.currencyProjection ?? raw;
       const rawOriginalPaid = money?.originalDepositPaid ?? (item.paid ? money?.originalCost : undefined);
       const originalCurrency = typeof money?.originalCurrency === 'string' ? money.originalCurrency.toUpperCase() : '';
@@ -794,7 +794,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       const categoryLabel = item.subcategory === 'Carburante'
         ? 'Carburante' : CATEGORY_CONFIG[item.category].label;
       return [{
-        id: expenseRowKey(item), title: item.title, paidAmount, paymentDay,
+        id: expenseRowKey(item), title: item.title, paidAmount, expenseDay,
         editable: isEditableExpense(item),
         estimated: item.isEstimatedConversion, originalAmountLabel, categoryLabel
       }];

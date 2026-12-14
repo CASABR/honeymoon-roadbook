@@ -4,8 +4,8 @@ export interface DailyPaidRow {
   editable?: boolean;
   /** Amount actually recorded as paid, in EUR (not the planned/remaining cost). */
   paidAmount: number;
-  /** Local payment calendar date, YYYY-MM-DD. Never infer from itinerary dates. */
-  paymentDay?: string;
+  /** Existing expense date or day linked to its card, YYYY-MM-DD. */
+  expenseDay?: string;
   estimated?: boolean;
   originalAmountLabel?: string;
   categoryLabel?: string;
@@ -30,10 +30,20 @@ export interface DailyPaidTimelineModel {
   };
 }
 
-function paymentDayOrUndefined(value?: string): string | undefined {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : undefined;
+function canonicalExpenseDay(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const raw = value.trim();
+  const italian = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(raw);
+  const day = italian ? `${italian[3]}-${italian[2]}-${italian[1]}` : raw;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  const date = new Date(day + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? day : undefined;
+}
+
+/** Use only dates already attached to the expense/card. Never guess from creation time. */
+export function resolveExpenseDay(recordedDate: unknown, dayId?: unknown): string | undefined {
+  const linkedDay = typeof dayId === 'string' && dayId.startsWith('day_') ? dayId.slice(4) : undefined;
+  return canonicalExpenseDay(recordedDate) ?? canonicalExpenseDay(linkedDay);
 }
 
 export function positivePaidCents(amount: number): number {
@@ -53,7 +63,7 @@ export function buildDailyPaidTimeline(rows: readonly DailyPaidRow[]): DailyPaid
   for (const row of rows) {
     const cents = positivePaidCents(row.paidAmount);
     if (!cents) continue;
-    const day = paymentDayOrUndefined(row.paymentDay);
+    const day = canonicalExpenseDay(row.expenseDay);
     const bucket = day ? (buckets.get(day) ?? { rows: [], paidCents: 0, hasEstimated: false }) : undated;
     bucket.rows.push(row);
     bucket.paidCents += cents;
