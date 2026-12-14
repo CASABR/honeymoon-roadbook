@@ -72,8 +72,17 @@ const fixture = {
     assert.equal(await paid.innerText(), '…', 'Do not show an amount read midway through the initial sync');
     await page.evaluate(() => {
       window.budgetMock.data.spese[0].amount = 20;
-      window.budgetMock.releaseSync();
+      for (let i = 0; i < 10; i += 1) {
+        window.dispatchEvent(new Event('roadbook_cloud_sync_idle'));
+        window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { entityType: 'spese', source: 'cloud' } }));
+      }
     });
+    assert.equal(await page.getByText('0 registrate', { exact: true }).count(), 0, 'Initial loading must not masquerade as an empty trip');
+    await page.getByText('Elenco locale', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.budgetMock.reads), 1, 'The same full pull must not restart the local read for each notification');
+    assert.equal(await paid.innerText(), '—', 'Local rows are accessible without showing an unverified total');
+    assert.ok(await page.getByText('Spesa prova', { exact: true }).isVisible());
+    await page.evaluate(() => window.budgetMock.releaseSync());
     await page.waitForFunction(() => document.querySelector('[data-testid="budget-summary"]')?.getAttribute('aria-busy') === 'false');
     const before = await summary.innerText();
     assert.match(before, /170,00/, 'Total paid equals the fixture payments');

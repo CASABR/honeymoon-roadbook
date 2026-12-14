@@ -176,6 +176,10 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
   const [cloudSyncFailed, setCloudSyncFailed] = useState(false);
   const expenseLoadSequence = useRef(0);
+  const readingExpenseSequence = useRef<number | null>(null);
+  const awaitingCloudSnapshot = useRef<Promise<void> | null>(null);
+  const [hasLocalRows, setHasLocalRows] = useState(false);
+
   const hasPublished = useRef(false);
   const lastReadFailed = useRef(false);
   const isExpenseSummaryPending = !hasLoadedExpenses;
@@ -194,78 +198,134 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
   const loadAllData = useCallback(async () => {
     const sequence = ++expenseLoadSequence.current;
+    const tripId = getActiveTripId();
+    const isCurrent = () => sequence === expenseLoadSequence.current && tripId === getActiveTripId();
+    const getPendingCloud = () => navigator.onLine ? getActiveSyncService()?.getPendingFullSync(tripId) : null;
+    readingExpenseSequence.current = sequence;
     setIsLoadingExpenses(true);
     setExpenseLoadFailed(false);
-    try {
-      const tripId = getActiveTripId();
-      const pendingSync = getActiveSyncService()?.getPendingFullSync(tripId);
-      if (pendingSync && !await withTimeout(pendingSync.then(() => true), 5000, false)) {
-        throw new Error('Pending cloud sync');
-      }
-      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
-      const snapshot = await withTimeout(
-        Promise.all([storageService.getBudgetCollections(tripId), storageService.getTripBudget()]), 4000, null,
-      );
-      if (!snapshot) throw new Error('Incomplete budget read');
-      const [collections, budget] = snapshot;
-      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
-      const eur = await prepareBudgetCurrencySnapshot(collections, {
-        tripId, quoteResolver: currency => fetchEcbExchangeRate(currency, 1800),
-      });
-      if (sequence !== expenseLoadSequence.current || tripId !== getActiveTripId()) return;
-      if (getActiveSyncService()?.getPendingFullSync(tripId)) {
-        // Sync began during the read; discard this candidate, not the last displayed snapshot.
-        throw new Error('Cloud sync started while reading budget');
-      }
+    const applyLocalRows = (eur: Awaited<ReturnType<typeof prepareBudgetCurrencySnapshot>>) => {
       setSpese(eur.spese);
       setTrasporti(eur.trasporti);
       setAlloggi(eur.alloggi);
       setAttivita(eur.attivita);
       setRistoranti(eur.ristoranti);
       setShoppingItemsList(eur.shopping);
+      setHasLocalRows(true);
+    };
+    try {
+      const pendingSync = getPendingCloud();
+      if (pendingSync) {
+        awaitingCloudSnapshot.current = pendingSync;
+        const settled = await withTimeout(pendingSync.then(() => true, () => true), 2500, false);
+        if (!isCurrent()) return;
+        if (!settled) {
+          // A slow cloud pull must not lock away the local list. Never publish this read as a total.
+          // Keep the last complete screen if there is one.
+          if (!hasPublished.current) {
+            const local = await withTimeout(storageService.getBudgetCollections(tripId), 2500, null);
+            if (local && isCurrent()) {
+              const projected = await prepareBudgetCurrencySnapshot(local, { tripId, offline: true });
+              if (isCurrent()) applyLocalRows(projected);
+            }
+          }
+          if (isCurrent()) {
+            const refreshAfterSync = () => {
+              if (isCurrent()) void loadAllData();
+            };
+            void pendingSync.then(refreshAfterSync, refreshAfterSync);
+            throw new Error('Pending cloud sync');
+          }
+          return;
+        }
+      }
+      awaitingCloudSnapshot.current = null;
+      if (!isCurrent()) return;
+      const snapshot = await withTimeout(
+        Promise.all([storageService.getBudgetCollections(tripId), storageService.getTripBudget()]), 4000, null,
+      );
+      if (!snapshot) throw new Error('Incomplete budget read');
+      const [collections, budget] = snapshot;
+      if (!isCurrent()) return;
+      const eur = await prepareBudgetCurrencySnapshot(collections, {
+        tripId, quoteResolver: currency => fetchEcbExchangeRate(currency, 1800),
+      });
+      if (!isCurrent()) return;
+      const newSync = getPendingCloud();
+      if (newSync) {
+        const refreshAfterSync = () => {
+          if (isCurrent()) void loadAllData();
+        };
+        awaitingCloudSnapshot.current = newSync;
+        void newSync.then(refreshAfterSync, refreshAfterSync);
+        throw new Error('Cloud sync started while reading budget');
+      }
+      applyLocalRows(eur);
       setTargetBudget(budget);
       hasPublished.current = true;
       lastReadFailed.current = false;
       setHasLoadedExpenses(true);
     } catch {
-      if (sequence === expenseLoadSequence.current) {
+      if (isCurrent()) {
         lastReadFailed.current = true;
         setExpenseLoadFailed(true);
       }
     } finally {
-      if (sequence === expenseLoadSequence.current) setIsLoadingExpenses(false);
+      if (readingExpenseSequence.current === sequence) readingExpenseSequence.current = null;
+      if (isCurrent()) setIsLoadingExpenses(false);
     }
   }, []);
 
   useEffect(() => {
     void loadAllData();
-    let timeoutId: ReturnType<typeof setTimeout>;
-    const handleStorageChange = () => {
-      // Invalidate immediately: an older read must not publish during the debounce.
-      expenseLoadSequence.current += 1;
-      clearTimeout(timeoutId);
-      setIsLoadingExpenses(true);
-      timeoutId = setTimeout(() => { void loadAllData(); }, 250);
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastBudgetMutation = 0;
+    const scheduleRead = (invalidate = true) => {
+      if (invalidate) expenseLoadSequence.current += 1;
+      // Coalesce on a fixed deadline. A stream of sync events must not keep pushing the read back.
+      if (timeoutId !== null) return;
+      timeoutId = setTimeout(() => {
+        timeoutId = null;
+        void loadAllData();
+      }, 180);
+    };
+    const handleStorageChange = (event: Event) => {
+      const key = (event as StorageEvent).key;
+      if (key && key !== 'roadbook_trip_config' && key !== 'houni_trip_id') return;
+      scheduleRead();
     };
     const handleDataMutation = (event: Event) => {
-      const entity = (event as CustomEvent).detail?.entityType;
-      if (!entity || ['all', 'spese', 'trasporti', 'alloggi', 'attivita', 'ristoranti', 'shopping', 'note', 'settings'].includes(entity)) {
-        handleStorageChange();
-      }
+      const details = (event as CustomEvent).detail;
+      const entity = details?.entityType;
+      if (entity && !['all', 'spese', 'trasporti', 'alloggi', 'attivita', 'ristoranti', 'shopping', 'note', 'settings'].includes(entity)) return;
+      // Full-sync changes are already coordinated by the reader waiting for that very pull.
+      if (details?.source === 'cloud' && awaitingCloudSnapshot.current) return;
+      lastBudgetMutation = Date.now();
+      scheduleRead();
     };
-    const handleCloudSynced = () => {
+    const handleCloudSynced = (event: Event) => {
       setCloudSyncFailed(false);
-      handleStorageChange();
+      if (awaitingCloudSnapshot.current) return;
+      const details = (event as CustomEvent).detail;
+      if (!details && Date.now() - lastBudgetMutation < 1200) return; // Listener echo after granular mutations.
+      if (details && (details.pulledCount ?? 0) <= 0 && (details.deletedCount ?? 0) <= 0
+        && hasPublished.current && !lastReadFailed.current) return;
+      scheduleRead();
     };
     const handleCloudIdle = () => {
       setCloudSyncFailed(false);
-      if (!hasPublished.current || lastReadFailed.current) handleStorageChange();
+      // Do not cancel a first read already waiting for sync or exchange rates.
+      if (lastReadFailed.current && !awaitingCloudSnapshot.current && readingExpenseSequence.current === null) scheduleRead(false);
     };
     const handleCloudSyncError = () => setCloudSyncFailed(true);
-    const handleOffline = () => setIsOffline(true);
+    const handleOffline = () => {
+      setIsOffline(true);
+      awaitingCloudSnapshot.current = null;
+      scheduleRead();
+    };
     const handleOnline = () => {
       setIsOffline(false);
-      handleStorageChange();
+      scheduleRead();
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('roadbook_data_mutated', handleDataMutation);
@@ -276,7 +336,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     window.addEventListener('online', handleOnline);
     return () => {
       expenseLoadSequence.current += 1;
-      clearTimeout(timeoutId);
+      awaitingCloudSnapshot.current = null;
+      if (timeoutId !== null) clearTimeout(timeoutId);
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('roadbook_data_mutated', handleDataMutation);
       window.removeEventListener('roadbook_cloud_synced', handleCloudSynced);
@@ -1123,7 +1184,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             {isLoadingExpenses
               ? hasLoadedExpenses ? 'Aggiornamento… Importi precedenti visibili.' : 'Caricamento spese…'
               : expenseLoadFailed
-                ? hasLoadedExpenses ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : 'Spese non disponibili. Riprova.'
+                ? hasLoadedExpenses ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : hasLocalRows ? 'Sync lenta. Puoi consultare le voci sul dispositivo; totale in attesa.' : 'Spese non disponibili. Riprova.'
                 : isOffline
                   ? 'Offline · importi salvati sul dispositivo.'
                   : cloudSyncFailed
@@ -1355,7 +1416,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           <div className="flex items-center justify-between mb-3 px-1">
             <h3 className="text-sm font-bold text-slate-900">Tutte le Spese</h3>
             <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
-              {filteredUnifiedExpenses.length} registrate
+              {isExpenseSummaryPending ? (hasLocalRows ? 'Elenco locale' : 'In attesa') : `${filteredUnifiedExpenses.length} registrate`}
             </span>
           </div>
 
@@ -1403,7 +1464,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           </div>
 
           <div className="mt-4 space-y-3">
-            {!hasLoadedExpenses ? (<p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{expenseLoadFailed ? 'Voci non disponibili: caricamento non completato.' : 'Caricamento voci…'}</p>) : resolvedEurExpenses.length === 0 ? (
+            {!hasLocalRows ? (<p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">{expenseLoadFailed ? 'Voci non disponibili: caricamento non completato.' : 'Caricamento voci…'}</p>) : resolvedEurExpenses.length === 0 ? (
               <div className="text-center py-12 px-4 rounded-3xl border border-dashed border-slate-200 bg-white/50">
                 <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-3 text-3xl">
                   💳
@@ -1432,7 +1493,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 <p className="text-xs text-slate-500">Non ci sono spese che corrispondono ai filtri attuali.</p>
               </div>
             ) : (
-              filteredUnifiedExpenses.map((expense) => renderExpenseRow(expense))
+              filteredUnifiedExpenses.map(expense => hasLoadedExpenses ? renderExpenseRow(expense) : (
+                <div key={expense.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                  <span>{expense.title}</span><span className="shrink-0 tabular-nums">{formatEuro(expense.cost)}</span>
+                </div>
+              ))
             )}
           </div>
         </div>
