@@ -20,6 +20,7 @@ import { budgetActualPrice } from '../../utils/budgetActualPrice';
 import { canHideFreePhotoSpot } from '../../utils/budgetPhotoSpot';
 import { getActiveTripId } from '../../storage/indexedDB';
 import { SUPPORTED_CURRENCIES, type ExchangeRateQuote } from '../../services/currencyService';
+import { groupCountryExpenses } from '../../utils/budgetCountry';
 import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRate } from '../../utils/budgetDisplay';
 
 // ============================================================================
@@ -127,7 +128,7 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   const [shoppingItemsList, setShoppingItemsList] = useState<any[]>([]);
 
   // Filtri e Modali
-  const [budgetView, setBudgetView] = useState<'categories' | 'daily'>('categories');
+  const [budgetView, setBudgetView] = useState<'categories' | 'daily' | 'countries'>('categories');
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoriaSpesa | "tutte" | "shopping" | "da_saldare" | "saldato">("tutte");
   const [drillDownCategory, setDrillDownCategory] = useState<CategoriaSpesa | "shopping" | null>(null);
@@ -692,6 +693,10 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
   }, [resolvedEurExpenses]);
 
   const displayStats = useMemo(() => displayCurrency === 'EUR' || !displayReady ? stats : buildDisplayLedger(resolvedEurExpenses, displayCurrency, displayRate), [displayCurrency, displayReady, displayRate, resolvedEurExpenses, stats]);
+  const activeTripId = getActiveTripId();
+  const countryGroups = useMemo(() => budgetView === 'countries'
+    ? groupCountryExpenses(resolvedEurExpenses, activeTripId, 'EUR', 1) : [],
+  [budgetView, activeTripId, resolvedEurExpenses]);
   const displayBudget = targetBudget ? convertDisplay(targetBudget.amount) : 0;
 
   // ============================================================================
@@ -1113,15 +1118,49 @@ export default function SpeseBudgetView({ onBack: _onBack }: Props) {
         </p>
 
         <div role="group" aria-label="Vista Spese e Budget" className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-          {([['categories', 'Riepilogo'], ['daily', 'Per giorno']] as const).map(([id, label]) => (
+          {([['categories', 'Riepilogo'], ['daily', 'Per giorno'], ['countries', 'Per Paese']] as const).map(([id, label]) => (
             <button key={id} type="button" aria-pressed={budgetView === id} onClick={() => setBudgetView(id)}
-              className={`min-h-10 flex-1 rounded-lg px-3 text-xs font-bold ${budgetView === id ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
+              className={`min-h-11 flex-1 rounded-lg px-1.5 text-xs font-bold ${budgetView === id ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
               {label}
             </button>
           ))}
         </div>
 
-        {budgetView === 'daily' ? (
+        {budgetView === 'countries' ? (
+          <section aria-label="Spese per Paese" className="space-y-2">
+            <p className="px-1 text-xs leading-5 text-slate-600 dark:text-slate-300">
+              Importi in euro. Le tratte tra Paesi restano separate.
+            </p>
+            {isExpenseSummaryPending ? (
+              <p className="py-5 text-center text-sm text-slate-500">{expenseLoadFailed ? 'Riepilogo non disponibile: caricamento non completato.' : 'Caricamento spese…'}</p>
+            ) : countryGroups.length === 0 ? (
+              <p className="py-5 text-center text-sm text-slate-500">Nessuna spesa registrata da riepilogare.</p>
+            ) : countryGroups.map(group => (
+              <details key={group.id} className="group rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 flex-1">
+                    <strong className="block text-sm">{group.label}</strong>
+                    <span className="block text-xs text-slate-600 dark:text-slate-300">{group.totDaSaldare > 0 ? `${formatEuro(group.totDaSaldare)} da saldare` : 'Niente da saldare'}</span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <strong className="block text-sm tabular-nums">{formatEuro(group.totSaldato)}</strong>
+                    <span className="block text-xs text-slate-600 dark:text-slate-300">Pagato netto</span>
+                  </span>
+                  <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-slate-500 group-open:rotate-90" />
+                </summary>
+                <dl className="space-y-1.5 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-700">
+                  {(Object.entries(group.catStats) as [keyof typeof CATEGORY_CONFIG, { saldato: number; total: number }][]).filter(([, values]) => values.total !== 0).map(([category, values]) => (
+                    <div className="flex justify-between gap-2" key={category}><dt>{CATEGORY_CONFIG[category].label}</dt><dd className="font-semibold tabular-nums">{formatEuro(values.saldato)}</dd></div>
+                  ))}
+                  {group.estimatedCount > 0 && <div className="text-slate-600 dark:text-slate-300"><dt className="sr-only">Cambio valuta</dt><dd>Include conversioni a cambio stimato.</dd></div>}
+                </dl>
+              </details>
+            ))}
+            {!isExpenseSummaryPending && unresolvedExpenses.length > 0 && (
+              <p className="px-1 text-xs text-amber-800 dark:text-amber-200">Fuori dal totale: {unresolvedExpenses.length} {unresolvedExpenses.length === 1 ? 'voce con valuta da verificare' : 'voci con valuta da verificare'}.</p>
+            )}
+          </section>
+        ) : budgetView === 'daily' ? (
           <>
             {isLoadingExpenses && !hasLoadedExpenses ? (
               <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Caricamento pagamenti…</p>

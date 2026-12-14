@@ -46,7 +46,7 @@ jobs:
 
       - name: Test - Budget e pagamenti multivaluta
         working-directory: ViaggiodiNozze
-        run: node scripts/test_budget_currency_projection.cjs
+        run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs
 
       - name: Test - Importazione sicura delle card
         working-directory: ViaggiodiNozze
@@ -91,6 +91,10 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/hounigo-browser" --no-package-lock --no-audit --no-fund playwright
           echo "NODE_PATH=$RUNNER_TEMP/hounigo-browser/node_modules" >> "$GITHUB_ENV"
           node "$RUNNER_TEMP/hounigo-browser/node_modules/playwright/cli.js" install --with-deps chromium
+
+      - name: Test - Riepilogo spese per Paese su mobile
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_budget_country_view.cjs
 
       - name: Test - Dynamic Island / keyboard visual viewport
         working-directory: ViaggiodiNozze
