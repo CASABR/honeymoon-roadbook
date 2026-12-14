@@ -35,6 +35,7 @@ const AUTO_SYNC_COOLDOWN_MS = 10 * 60 * 1000;
 const INITIAL_ROLE_DEFER_MS = 1500;
 const QUOTA_BACKOFF_BASE_MS = 30_000;
 const QUOTA_BACKOFF_MAX_MS = 15 * 60 * 1000;
+const BUDGET_SYNC_STORES = new Set<StoreName>([STORES.SPESE, STORES.TRASPORTI, STORES.ALLOGGI, STORES.ATTIVITA, STORES.RISTORANTI, STORES.SHOPPING, STORES.NOTE]);
 const OPERATIONAL_ENTITIES_WITH_VAULT = new Set([
   'alloggio', 'trasporto', 'attivita', 'tappa', 'ristorante', 'shopping', 'documento'
 ]);
@@ -1061,6 +1062,8 @@ export class SyncService {
   private domListeners: { target: EventTarget; type: string; listener: EventListener }[] = [];
   private tripId: string;
   private inFlightSyncPromise: Promise<void> | null = null;
+  private budgetSyncRevision = 0;
+  private inFlightBudgetSync: Promise<void> | null = null;
   private inFlightFlushPromise: Promise<string[]> | null = null;
   private autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private deferredListenerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1190,6 +1193,15 @@ export class SyncService {
     return this.tripId === tripId ? this.inFlightSyncPromise : null;
   }
 
+  /** Financial readers wait only while the full sync can still change financial stores. */
+  public getPendingBudgetSync(tripId: string): Promise<void> | null {
+    return !this.isDestroyed && this.tripId === tripId ? this.inFlightBudgetSync : null;
+  }
+
+  public getBudgetSyncRevision(tripId: string): number {
+    return !this.isDestroyed && this.tripId === tripId ? this.budgetSyncRevision : 0;
+  }
+
   public async syncBidirectional(options: { force?: boolean; reason?: string } = {}): Promise<void> {
     if (this.isDestroyed) return;
     if (this.inFlightSyncPromise) {
@@ -1201,18 +1213,23 @@ export class SyncService {
       console.log('[SyncService] Sync saltata: backoff quota 429 attivo.');
       return;
     }
+    this.budgetSyncRevision += 1;
+    let finishBudget!: () => void;
+    this.inFlightBudgetSync = new Promise(resolve => { finishBudget = resolve; });
+    const releaseBudget = () => { this.inFlightBudgetSync = null; finishBudget(); };
     const runPromise = (async () => {
       try {
-        await this.executeSyncBidirectional();
+        await this.executeSyncBidirectional(releaseBudget);
       } finally {
         this.inFlightSyncPromise = null;
+        releaseBudget();
       }
     })();
     this.inFlightSyncPromise = runPromise;
     return runPromise;
   }
 
-  private async executeSyncBidirectional(): Promise<void> {
+  private async executeSyncBidirectional(onBudgetReady: () => void): Promise<void> {
     if (this.isDestroyed) return;
     let pulledCount = 0;
     let pushedCount = 0;
@@ -1245,7 +1262,7 @@ export class SyncService {
 
     // --- FASE 2: RICONCILIAZIONE ENTITÀ OPERATIVE ---
     try {
-      const phase2Result = await this.syncOperationalEntities();
+      const phase2Result = await this.syncOperationalEntities(onBudgetReady);
       pulledCount += phase2Result.pulledCount;
       pushedCount += phase2Result.pushedCount;
       deletedCount += phase2Result.deletedCount;
@@ -1468,9 +1485,15 @@ export class SyncService {
    * FASE 2: Sincronizzazione delle entità operative (giorni, attività, trasporti, ecc.).
    * Eseguita ESCLUSIVAMENTE se la Fase 1 ha avuto successo.
    */
-  private async syncOperationalEntities(): Promise<{ pulledCount: number; pushedCount: number; deletedCount: number; failedCount: number }> {
+  private async syncOperationalEntities(onBudgetReady: () => void = () => {}): Promise<{ pulledCount: number; pushedCount: number; deletedCount: number; failedCount: number }> {
     const { getDocs } = await import('firebase/firestore');
-    const operationalCollections = this.getOperationalCollections();
+    // Documents and their potentially slow attachment downloads are not prerequisites
+    // for the budget. Keep the relative order within each group.
+    const allCollections = this.getOperationalCollections();
+    const operationalCollections = [
+      ...allCollections.filter(({ store }) => BUDGET_SYNC_STORES.has(store)),
+      ...allCollections.filter(({ store }) => !BUDGET_SYNC_STORES.has(store)),
+    ];
     const credentialsMap = new Map<string, any>();
     if (isCloudAuthorized(this.tripId)) {
       try {
@@ -1495,7 +1518,12 @@ export class SyncService {
     const viewerCollections = ['giorni', 'attivita', 'alloggi', 'trasporti', 'tappe', 'ristoranti', 'shopping', 'bagagli'];
     const privilegedSync = isCloudAuthorized(this.tripId);
 
+    let budgetReady = false;
     for (const { fb, store } of operationalCollections) {
+      if (!budgetReady && !BUDGET_SYNC_STORES.has(store)) {
+        budgetReady = true;
+        if (failedCount === 0) onBudgetReady();
+      }
       if (!privilegedSync && !viewerCollections.includes(fb)) continue;
       try {
         const colRef = collection(db, 'trips', this.tripId, fb);
