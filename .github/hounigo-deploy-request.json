@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "941aa9d0ea018d3e38ba2fdaa2cbbd6279eb246d",
+  "ref": "5516a44f69ed266597ae1204343c50cf2dc1a14b",
   "confirm": "CONFERMA",
-  "requestId": "nome-spesa-pr142",
+  "requestId": "anteprima-giorno-seguente-pr143",
   "requestedBy": "CASABR",
-  "note": "CI push e PR verdi. Nome spesa verificato senza variazione degli importi, categoria o data."
+  "note": "CI push e PR verdi. Mini-timeline e tap collaudati a larghezza iPhone e con PWA offline."
 }
