@@ -190,7 +190,9 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await guest.page.keyboard.press('Escape');
     await guest.page.getByRole('button',{name:'Apri galleria (3)'}).waitFor();
     await guest.page.waitForFunction(()=>{const img=document.querySelector('[data-testid="live-latest-photo-trigger"] img');return !!(img?.naturalWidth&&img.getBoundingClientRect().width);});
-    assert.match(await guest.page.locator('[data-testid="live-latest-photo-trigger"] img').getAttribute('src'), /\?preview=1$/);
+    const previewSource = await guest.page.locator('[data-testid="live-latest-photo-trigger"] img').getAttribute('src');
+    // Recovery may append retry=1 while still requesting the same preview variant.
+    assert.equal(new URL(previewSource).searchParams.get('preview'), '1');
     await guest.page.getByTestId('live-latest-photo-trigger').click();
     const displaySource = await guest.page.getByRole('dialog',{name:'Foto a schermo intero'}).locator('img[fetchpriority=high]').getAttribute('src');
     assert.doesNotMatch(displaySource, /[?&]preview=/);
