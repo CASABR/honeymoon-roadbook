@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "e76be024d4e69f754e4772d185cf8a936ffc3927",
+  "ref": "6a59d946d4fbb46d4b20707255ff0a589be28358",
   "confirm": "CONFERMA",
-  "requestId": "live-diary-removal-pr134",
+  "requestId": "completa-coda-pr135",
   "requestedBy": "CASABR",
-  "note": "PR 134: CI push e PR verdi; Diario ospiti e archiviazione verificati con fixture. Nessuna modifica ai dati LIVE."
+  "note": "PR 135: CI push e PR verdi; PDF offline, cambi stimati e Diario collaudati. Nessun dato reale cambiato. Solo GitHub Pages; nessun deploy di indici Firebase."
 }
