@@ -27,8 +27,12 @@ const fixture = {
     const react = (await import(pathToFileURL(path.join(project, 'node_modules/@vitejs/plugin-react/dist/index.js')).href)).default;
     const entry = path.join(temp, 'entry.tsx').replaceAll('\\', '/');
     const component = path.join(project, 'src/views/altro/SpeseBudgetView.tsx').replaceAll('\\', '/');
-    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};createRoot(document.getElementById('root')).render(<Budget/>);`);
+    const assetDir = path.join(project, 'dist/assets');
+    const styleFile = fs.existsSync(assetDir) && fs.readdirSync(assetDir).find(name => /^index-.+\.css$/.test(name));
+    const inlineCss = styleFile ? `<style>${fs.readFileSync(path.join(assetDir, styleFile), 'utf8')}</style>` : '';
+    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});window.budgetMock.reads=0;window.budgetMock.data.spese[0].amount=5000;createRoot(document.getElementById('root')).render(<Budget/>);`);
     const virtual = '\0budget-test-storage';
+    const sync = '\0budget-test-sync';
     server = await createServer({
       root: project,
       configFile: false,
@@ -38,13 +42,14 @@ const fixture = {
       server: { host: '127.0.0.1', port: 0, fs: { allow: [project, temp] } },
       plugins: [
         { name: 'budget-read-only-fixture', enforce: 'pre',
-          resolveId(id) { if (id.endsWith('/storageService') || id.endsWith('/storageService.ts')) return virtual; },
+          resolveId(id) { if (id.endsWith('/storageService') || id.endsWith('/storageService.ts')) return virtual; if (id.endsWith('/syncService') || id.endsWith('/syncService.ts')) return sync; },
           load(id) {
+            if (id === sync) return 'export const getActiveSyncService=()=>({getPendingFullSync:()=>window.budgetMock.waitOnSync});';
             if (id !== virtual) return;
-            return `function read(field){return Promise.resolve(structuredClone(window.budgetMock.data[field]));}export const storageService={getDeviceRole:()=> 'viewer',getSpese:()=>read('spese'),getTransports:()=>read('trasporti'),getAccommodations:()=>read('alloggi'),getActivities:()=>read('attivita'),getRistoranti:()=>read('ristoranti'),getShoppingItems:()=>read('shopping'),getTripBudget:()=>read('budget')};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
+            return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=> 'guida',getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget)};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
 
           },
-          configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
+          configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head>${inlineCss}<meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
         }, react(),
       ],
     });
@@ -60,9 +65,82 @@ const fixture = {
     await page.addInitScript(() => localStorage.setItem('roadbook_trip_config', JSON.stringify({id:'0000'})));
     await page.goto(`http://127.0.0.1:${port}/__budget-test`);
     const summary = page.getByTestId('budget-summary');
+    const paid = page.getByTestId('budget-paid');
+    await summary.waitFor();
+    assert.equal(await summary.getAttribute('aria-busy'), 'true');
+    assert.equal(await page.evaluate(() => window.budgetMock.reads), 0);
+    assert.equal(await paid.innerText(), '…', 'Do not show an amount read midway through the initial sync');
+    await page.evaluate(() => {
+      window.budgetMock.data.spese[0].amount = 20;
+      window.budgetMock.releaseSync();
+    });
     await page.waitForFunction(() => document.querySelector('[data-testid="budget-summary"]')?.getAttribute('aria-busy') === 'false');
     const before = await summary.innerText();
     assert.match(before, /170,00/, 'Total paid equals the fixture payments');
+    assert.equal(await page.getByRole('heading', { name: 'Spese & Budget', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: '+ Nuova spesa', exact: true }).count(), 1);
+
+    const initiallyRead = await page.evaluate(() => window.budgetMock.reads);
+    await page.evaluate(() => window.dispatchEvent(new Event('roadbook_cloud_sync_idle')));
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.budgetMock.reads), initiallyRead, 'An idle sync must not reload the same numbers');
+    await page.evaluate(() => {
+      window.budgetMock.waitRead = new Promise(resolve => window.budgetMock.releaseRead = resolve);
+      window.budgetMock.fail = true;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-summary"]')?.getAttribute('aria-busy') === 'true');
+    assert.match(await paid.innerText(), /170,00/, 'Refresh must keep last good total visible');
+    await page.evaluate(() => { window.budgetMock.releaseRead(); window.budgetMock.waitRead = null; });
+    await page.getByRole('button', { name: 'Riprova', exact: true }).waitFor();
+    assert.match(await paid.innerText(), /170,00/, 'A failed store must not become a zero or partial total');
+    await page.evaluate(() => { window.budgetMock.fail = false; window.budgetMock.data.spese[0].amount = 22; });
+    await page.getByRole('button', { name: 'Riprova', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('172,00'));
+    await page.evaluate(() => {
+      window.budgetMock.data.spese[0].amount = 20;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
+    const readsBeforeStale = await page.evaluate(() => window.budgetMock.reads);
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data.spese[0].amount = 5000;
+      m.waitRead = new Promise(resolve => m.releaseStale = resolve);
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(n => window.budgetMock.reads > n, readsBeforeStale);
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.waitRead = null;
+      m.data.spese[0].amount = 23;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('173,00'));
+    await page.evaluate(() => window.budgetMock.releaseStale());
+    await page.waitForTimeout(100);
+    assert.match(await paid.innerText(), /173,00/, 'A late €5,000 candidate cannot overwrite a newer completed read');
+    await page.evaluate(() => {
+      window.budgetMock.data.spese[0].amount = 20;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
+    if (styleFile) {
+      for (const width of [320, 393]) {
+        await page.setViewportSize({ width, height: 852 });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const title = await page.getByRole('heading', { name: 'Spese & Budget', exact: true }).boundingBox();
+        const button = await page.getByRole('button', { name: '+ Nuova spesa', exact: true }).boundingBox();
+        const overview = await summary.boundingBox();
+        const category = await page.getByRole('heading', { name: 'Spese per categoria', exact: true }).boundingBox();
+        assert.ok(title.height < 30, `Title must fit one line at ${width}px: ${JSON.stringify(title)}`);
+        assert.ok(button.height >= 43.5 && button.x + button.width <= width + 0.5, `Tap target and fit at ${width}px: ${JSON.stringify(button)}`);
+        assert.ok(overview.height < 250 && category.y < 440, 'A compact overview must leave space for categories');
+        assert.ok(await summary.evaluate(el => el.scrollWidth <= el.clientWidth));
+      }
+    }
+
+
     await page.getByRole('button', { name: 'Per Paese', exact: true }).click();
     const country = page.getByRole('region', { name: 'Spese per Paese' });
     const newZealand = country.locator('details').filter({ hasText: 'Nuova Zelanda' });
