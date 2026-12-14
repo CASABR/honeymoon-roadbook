@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0993811fac80a7e33a6dfa2826c71fa39f720ce5",
+  "ref": "f687ed9dd60e4b5d19f1e90a8f2843d57d63d345",
   "confirm": "CONFERMA",
-  "requestId": "spese-compatte-pr137",
+  "requestId": "spese-sync-lenta-pr138",
   "requestedBy": "CASABR",
-  "note": "PR 137: CI push e PR verdi; layout 320/393, snapshot parziale e rilettura testati. Solo GitHub Pages; nessuna modifica ai dati."
+  "note": "PR 138: CI push e PR verdi; lista locale con totale in attesa, nessuno zero durante la prima lettura e recupero dopo sync. Dati invariati."
 }
