@@ -155,9 +155,19 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const hasAutoFocusedOnOpenRef = useRef(false);
   const entryScrollCancelledRef = useRef(false);
   const [entryRevision, setEntryRevision] = useState(0);
+  const pendingDayScrollResetRef = useRef<string | null>(null);
   const lastTimelineLocalDateRef = useRef(getLocalIsoDate(new Date(nowTickMs)));
   const selectDateManually = useCallback((nextDate: string) => {
-    hasUserSelectedDateRef.current = true;
+    if (nextDate === selectedDateRef.current) return;
+    const now = new Date();
+    const goingBackToToday = nextDate === getLocalIsoDate(now);
+    pendingDayScrollResetRef.current = nextDate;
+    hasUserSelectedDateRef.current = !goingBackToToday;
+    if (goingBackToToday) {
+      hasAutoFocusedOnOpenRef.current = false;
+      entryScrollCancelledRef.current = false;
+      setNowTickMs(now.getTime());
+    }
     setSelectedDate(nextDate);
   }, []);
 
@@ -368,6 +378,15 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const selectedDayBtnRef = useRef<HTMLButtonElement>(null);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
   const timelineItemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+
+  // A different calendar day starts at its heading, not the last day's scroll offset.
+  // Reset at commit, not when data arrives: a late fetch must not interrupt reading.
+  useLayoutEffect(() => {
+    if (pendingDayScrollResetRef.current !== selectedDate) return;
+    pendingDayScrollResetRef.current = null;
+    const pane = oggiRootRef.current?.closest<HTMLElement>('[data-main-scroll-container][data-view-mode="desktop"]');
+    (pane ?? window).scrollTo({ top: 0, behavior: 'instant' });
+  }, [selectedDate]);
 
   // Use the real header height (including the iOS safe area), not a duplicate shell offset.
   useLayoutEffect(() => {

@@ -478,8 +478,10 @@ async function runBrowserTests() {
 
       // Navigazione manuale verso 4 Dic -> non deve tornare indietro ne evidenziare card
       const day4Btn = strip.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i });
+      assert.ok(await page.evaluate(() => window.scrollY) > 50, 'Start below the day heading');
       await day4Btn.tap();
       await page.waitForSelector('#timeline-card-d7_01', { timeout: 6000 });
+      assert.equal(await page.evaluate(() => window.scrollY), 0, 'A different day starts at the top');
       await page.waitForTimeout(450);
       assert.equal(await page.locator('[data-active-card="true"]').count(), 0, 'Altro giorno non deve mostrare evidenziazione attiva');
       const firstStop = page.locator('#timeline-card-d7_01');
@@ -487,10 +489,16 @@ async function runBrowserTests() {
       assert.equal(await firstStop.locator('.hounigo-card-upcoming-label').count(), 1);
       assert.equal(await firstStop.locator('.hounigo-card-active-now').count(), 0);
 
-      // Ritorna al 3 Dic manualmente, scorri in cima manualmente, poi attendi: non deve riscattare lo scroll automatico!
+      // Returning explicitly to today reveals its relevant card once, then leaves manual scroll alone.
       const day3Btn = page.locator('button').filter({ hasText: /Gio\s*03\s*Dic/i }).first();
       await day3Btn.click();
       await page.waitForSelector('#timeline-card-act_target_1425', { timeout: 6000 });
+      await page.waitForFunction(() => {
+        const target = document.getElementById('timeline-card-act_target_1425');
+        const strip = document.getElementById('oggi-calendario');
+        const top = target?.getBoundingClientRect().top;
+        return window.scrollY > 50 && top >= strip?.getBoundingClientRect().bottom - 2 && top < innerHeight;
+      }, undefined, { timeout: 6000 });
       await page.evaluate(() => {
         window.scrollTo(0, 0);
         const mainEl = document.querySelector('[data-main-scroll-container]');
@@ -566,6 +574,7 @@ async function runBrowserTests() {
       await strip.locator('button').filter({hasText:/Ven\s*04\s*Dic/i}).click();
       await page.locator('#timeline-card-d7_01').waitFor();
       assert.equal(await strip.locator('[aria-current="date"]').innerText().then(s=>s.includes('04')),true);
+      assert.equal(await pane.evaluate(el => el.scrollTop), 0, 'A different day resets the desktop pane');
       await ctxDesktop.close();
       console.log('[PASS E2E C] Desktop: sticky day selector inside scroll pane and tappable dates.');
     }
