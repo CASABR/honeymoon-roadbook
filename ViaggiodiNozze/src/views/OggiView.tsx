@@ -1,3 +1,4 @@
+import NextDayPreview from '../components/common/NextDayPreview';
 import OfflineDayReadiness from '../components/common/OfflineDayReadiness';
 import { computePasseggiataSequences } from '../utils/passeggiataHelper';
 import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
@@ -250,7 +251,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const clearActiveCollision = () => setDaySchedule(prev => prev?.date === selectedDate && prev.tripId === tripId && prev.collision
     ? { ...prev, collision: null } : prev);
   const possibleDuplicateGroups = useMemo(() => findPossibleTimelineDuplicates(timeline), [timeline]);
-  const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; date: string; items: TimelineItem[] } | null>(null);
+  const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; date: string; forDate: string; items: TimelineItem[] } | null>(null);
   const loadedTomorrow = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId
     ? tomorrowSchedule : null;
   const tomorrowTimeline = loadedTomorrow?.items ?? EMPTY_TIMELINE;
@@ -625,7 +626,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }),
       (tomorrowStr ? storageService.getTimelineForDate(tomorrowStr, source) : Promise.resolve(EMPTY_TIMELINE)).then(items => {
         if (!isCurrent()) return;
-        const next = { tripId: activeTripId, date: target, items };
+        const next = { tripId: activeTripId, date: target, forDate: tomorrowStr, items };
         setTomorrowSchedule(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
       }),
     ]);
@@ -2898,104 +2899,20 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         </button>
       </div>
 
-      {/* 5. SEZIONE "COSA FARAI DOMANI" (GIORNO SUCCESSIVO) CON CAROSELLO A SCORRIMENTO ORIZZONTALE */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-7 h-7 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 flex items-center justify-center text-sm font-bold shadow-2xs border border-blue-100 dark:border-blue-900/50">
-              🌅
-            </span>
-            <div>
-              <h2 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                Cosa farai domani
-              </h2>
-              {nextDayMeta && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  {formatDateHuman(nextDayMeta.dateStr)} • Tappa {nextDayMeta.dayNum}
-                </p>
-              )}
-            </div>
-          </div>
-          {nextDayMeta && (
-            <button
-              type="button"
-              onClick={() => selectDateManually(nextDayMeta.dateStr)}
-              className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer px-2.5 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50"
-            >
-              Vedi giornata ➔
-            </button>
+      {nextDayMeta && (
+        <NextDayPreview
+          date={nextDayMeta.dateStr}
+          isTomorrow={selectedDate === getLocalIsoDate()}
+          items={loadedTomorrow?.forDate === nextDayMeta.dateStr ? tomorrowTimeline : EMPTY_TIMELINE}
+          loading={!loadedTomorrow}
+          fallbackTitle={nextDayData?.title || (nextDayAccommodation ? `Pernottamento · ${nextDayAccommodation.name}` : undefined)}
+          onOpen={() => selectDateManually(nextDayMeta.dateStr)}
+        >
+          {loadedTomorrow?.forDate === nextDayMeta.dateStr && (
+            <OfflineDayReadiness date={nextDayMeta.dateStr} online={isOnline} timeline={tomorrowTimeline} />
           )}
-        </div>
-
-        {nextDayMeta && loadedTomorrow && nextDayMeta.dateStr === getTomorrowDateStr(selectedDate) && (
-          <OfflineDayReadiness date={nextDayMeta.dateStr} online={isOnline} timeline={tomorrowTimeline} />
-        )}
-
-        {/* Carosello orizzontale eventi di domani */}
-        {nextDayMeta && !loadedTomorrow ? (
-          <p role="status" className="px-1 text-xs text-slate-500 dark:text-slate-400">Caricamento anteprima…</p>
-        ) : tomorrowTimeline.length > 0 ? (
-          <div className="flex gap-3 overflow-x-auto snap-x no-scrollbar px-1 pb-2 pt-1 -mx-1">
-            {tomorrowTimeline.map((item, idx) => {
-              const isLodging = item.type === 'alloggio';
-              const isTransport = item.type === 'trasporto';
-              const isTappa = item.type === 'tappa';
-              const isRistorante = item.type === 'ristorante';
-              const isShopping = item.type === 'shopping';
-
-              const icon = isLodging ? '🛏️' : isTransport ? '✈️' : isTappa ? '📍' : isRistorante ? '🍽️' : isShopping ? '🛍️' : '🌿';
-              const badgeBg = isLodging ? 'bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-100 dark:border-purple-800' :
-                              isTransport ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-100 dark:border-sky-800' :
-                              isTappa ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-100 dark:border-rose-800' :
-                              isRistorante ? 'bg-[#FFF0ED] dark:bg-rose-950/30 text-[#172033] dark:text-rose-200 border-[#FFF0ED] dark:border-rose-900/40' :
-                              isShopping ? 'bg-pink-50 dark:bg-pink-950/40 text-pink-700 dark:text-pink-300 border-pink-100 dark:border-pink-800' :
-                              'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-100 dark:border-amber-800';
-
-              return (
-                <div
-                  key={`${item.id}-${idx}`}
-                  onClick={() => {
-                    if (nextDayMeta) selectDateManually(nextDayMeta.dateStr);
-                  }}
-                  className="min-w-[200px] max-w-[240px] bg-white dark:bg-slate-800/90 rounded-xl p-3 border border-slate-200/80 dark:border-slate-700 shadow-xs shrink-0 snap-start flex flex-col justify-between hover:border-slate-300 dark:hover:border-slate-600 transition-all cursor-pointer active:scale-[0.98]"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                      <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold border ${badgeBg}`}>
-                        {icon}
-                      </span>
-                      <span className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-700/80 px-2 py-0.5 rounded-md">
-                        {item.time || '12:00'}
-                      </span>
-                    </div>
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                      {item.title}
-                    </h4>
-                  </div>
-                  {item.location && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate mt-2">
-                      📍 {item.location}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-slate-200/70 dark:border-slate-700 p-3.5 text-center">
-            <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-              Nessuna attività programmata per domani
-            </p>
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-              {nextDayData?.title
-                ? nextDayData.title
-                : nextDayAccommodation 
-                ? `Pernottamento previsto presso ${nextDayAccommodation.name}.` 
-                : 'Giornata libera o da pianificare.'}
-            </p>
-          </div>
-        )}
-      </div>
+        </NextDayPreview>
+      )}
 
       {/* Modale Dettaglio Timeline */}
       <TimelineItemDetailModal

@@ -98,6 +98,8 @@ async function run() {
     const fixtures = {giorni:dates.map(day), tappe:[
       tappa('today',date,'Prima tappa sintetica'),
       tappa('tomorrow',tomorrow,'Tappa di domani sintetica'),
+      {...tappa('tomorrow-view',tomorrow,'Belvedere senza orario'), orario:'', sottocategoria:'Sosta panoramica'},
+      {...tappa('tomorrow-logistics',tomorrow,'Sosta tecnica pomeridiana'), orario:'15:00', sottocategoria:'Sosta tecnica'},
     ], attivita:[],trasporti:[],alloggi:[],ristoranti:[],shopping:[]};
     for (let i=0;i<80;i++) {
       const dt=dates[2+i%8];
@@ -247,6 +249,26 @@ async function run() {
         await stage(page,'Tappa di domani sintetica').waitFor();
         await page.getByRole('button',{name:/Torna a Oggi/}).click();
         await stage(page,'Prima tappa sintetica').waitFor();
+        const nextPreview = page.getByTestId('next-day-preview');
+        const rows = nextPreview.getByTestId('next-day-row');
+        await nextPreview.getByText('Domani', {exact:true}).waitFor();
+        await nextPreview.getByText('Belvedere senza orario', {exact:true}).waitFor();
+        assert.equal(await rows.count(), 2);
+        assert.match(await rows.nth(0).innerText(), /10:30.*Tappa di domani sintetica/s);
+        assert.match(await rows.nth(1).innerText(), /In vista.*Belvedere senza orario/s);
+        assert.equal(await nextPreview.getByText('12:00', {exact:true}).count(), 0, 'Never invent a noon appointment');
+        assert.equal(await nextPreview.getByText('Sosta tecnica pomeridiana', {exact:true}).count(), 0);
+        for (const width of [320, 393]) {
+          await page.setViewportSize({width,height:852});
+          const size = await nextPreview.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.clientWidth, content: el.scrollWidth }));
+          assert.ok(size.height < 124 && size.content <= size.width + 1, JSON.stringify({screen:width,...size}));
+        }
+        await nextPreview.getByText('Belvedere senza orario', {exact:true}).click();
+        await stage(page,'Tappa di domani sintetica').waitFor();
+        await nextPreview.getByText('Giorno dopo', {exact:true}).waitFor();
+        assert.equal(await nextPreview.getByText('Belvedere senza orario', {exact:true}).count(), 0);
+        await page.getByRole('button',{name:/Torna a Oggi/}).click();
+        await stage(page,'Prima tappa sintetica').waitFor();
         const reads=Object.values(measurement.reads).reduce((a,b)=>a+b,0);
         assert.ok(reads<=14,`At most two canonical reads per table through today and tomorrow: ${JSON.stringify(measurement)}`);
         await page.evaluate(async()=>{ await navigator.serviceWorker.register('./sw.js'); });
@@ -264,7 +286,7 @@ async function run() {
         assert.equal(await offline.evaluate(()=>navigator.onLine),false);
         await stage(offline,'Prima tappa modificata offline').waitFor();
         await offline.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="viaggio-cover"]')).backgroundPosition==='50% 100%');
-        await offline.getByRole('button',{name:/Vedi giornata/}).click();
+        await offline.getByRole('button',{name:/Apri programma/}).click();
         await stage(offline,'Tappa di domani sintetica').waitFor();
         await offline.close();
         const reopened = await context.newPage();
