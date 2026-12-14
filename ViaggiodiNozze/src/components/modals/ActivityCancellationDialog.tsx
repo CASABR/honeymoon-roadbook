@@ -34,7 +34,8 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
   };
   const chooseReason = (next: ActivityCancellation['reason']) => {
     setReason(next);
-    if (!previous && status !== 'ricevuto') setStatus(next === 'organizzatore' ? 'in_attesa' : 'non_previsto');
+    if (next === 'organizzatore' && status === 'nessun_addebito') setStatus('in_attesa');
+    else if (!previous && status !== 'ricevuto') setStatus(next === 'organizzatore' ? 'in_attesa' : 'non_previsto');
   };
 
   const save = async (value: ActivityCancellation | null) => {
@@ -83,8 +84,12 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
               <option value="in_attesa">In attesa</option>
               <option value="non_previsto">Non previsto</option>
               <option value="ricevuto">Ricevuto</option>
+              {reason === 'viaggiatore' && <option value="nessun_addebito">Non fatta, nessun addebito</option>}
             </select>
           </label>
+          {status === 'nessun_addebito' && <p className="text-xs">
+            Spesa effettiva: 0 €. Il prezzo originale resta nella scheda. Se avete pagato, scegliete lo stato del rimborso.
+          </p>}
           {status === 'ricevuto' && <>
             {needsPaidAmount && <label className="block font-semibold">Quanto avevi pagato (€)
               <input className={fieldClass} type="text" inputMode="decimal" value={paidBeforeRefund} onChange={e => setPaidBeforeRefund(e.target.value)} placeholder="Importo dell’addebito" />

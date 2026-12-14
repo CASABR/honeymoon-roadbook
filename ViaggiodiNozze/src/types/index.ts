@@ -45,7 +45,7 @@ export type TimeStatus = 'confermato' | 'indicativo' | 'non_specificato';
 
 export interface ActivityCancellation {
   reason: 'organizzatore' | 'viaggiatore';
-  refundStatus: 'in_attesa' | 'non_previsto' | 'ricevuto';
+  refundStatus: 'in_attesa' | 'non_previsto' | 'ricevuto' | 'nessun_addebito';
   /** Actual cumulative credit in EUR, in integer cents. Never inferred. */
   refundEurCents?: number;
   /** Verified original EUR debit, supplied only when the card has no recorded payment. */
