@@ -59,6 +59,14 @@ export interface UnifiedExpense {
 export const expenseStorageCategory = (item: UnifiedExpense): CategoriaSpesa =>
   item.source === 'standalone' ? 'altro' : item.source === 'shopping' ? 'shopping' : item.category;
 
+const expenseEditValues = (item: UnifiedExpense) => ({
+  cost: item.cost > 0 ? item.cost.toFixed(2) : '',
+  paid: item.paidAmount > 0 ? item.paidAmount.toFixed(2) : item.paid ? item.cost.toFixed(2) : '0',
+  status: item.paid ? 'saldato' as const : 'da_saldare' as const,
+  category: item.source === 'standalone' ? manualExpenseCategoryChoice(item.rawItem) : null,
+});
+type DailyExpenseEdit = { key: string; tripId: string; revision?: number; initial: ReturnType<typeof expenseEditValues> };
+
 const expenseRowKey = (item: UnifiedExpense) => `${item.fromDepositTracker ? "deposit" : expenseStorageCategory(item)}:${item.id}`;
 const isEditableExpense = (item: UnifiedExpense) => !item.cancellation && !item.fromDepositTracker;
 
@@ -191,7 +199,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const [editingItemStatus, setEditingItemStatus] = useState<StatoSpesa>("saldato");
   const [editingExpenseCategory, setEditingExpenseCategory] = useState<ManualExpenseCategory | null>(null);
   const [savingItemId, setSavingItemId] = useState<string | null>(null);
-  const [dailyEdit, setDailyEdit] = useState<{ key: string; tripId: string } | null>(null);
+  const [dailyEdit, setDailyEdit] = useState<DailyExpenseEdit | null>(null);
+  const [dailyExpenseTitle, setDailyExpenseTitle] = useState("");
   const [dailyEditError, setDailyEditError] = useState('');
   const inlineInputRef = useRef<HTMLInputElement>(null);
 
@@ -862,10 +871,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   // HANDLERS CENTRALIZZATI
   // ============================================================================
   const initializeExpenseEdit = (e: UnifiedExpense) => {
-    setEditingItemCost(e.cost > 0 ? e.cost.toFixed(2) : "");
-    setEditingItemPaidAmount(e.paidAmount > 0 ? e.paidAmount.toFixed(2) : (e.paid ? e.cost.toFixed(2) : "0"));
-    setEditingItemStatus(e.paid ? "saldato" : "da_saldare");
-    setEditingExpenseCategory(e.source === 'standalone' ? manualExpenseCategoryChoice(e.rawItem) : null);
+    const initial = expenseEditValues(e);
+    setEditingItemCost(initial.cost);
+    setEditingItemPaidAmount(initial.paid);
+    setEditingItemStatus(initial.status);
+    setEditingExpenseCategory(initial.category);
   };
 
   const openItemEdit = (e: UnifiedExpense) => {
@@ -880,19 +890,37 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     setEditingItemId(null);
     initializeExpenseEdit(item);
     setDailyEditError('');
-    setDailyEdit({ key: row.id, tripId: activeTripId });
+    setDailyExpenseTitle(item.title);
+    setDailyEdit({ key: row.id, tripId: activeTripId, revision: item.rawItem.updatedAt, initial: expenseEditValues(item) });
   };
 
   const dailyEditItem = dailyEdit && canEdit && dailyEdit.tripId === activeTripId
     ? editableDailyExpenses.get(dailyEdit.key) : undefined;
 
-  const handleUpdateExpense = async (e: UnifiedExpense, newCostStr: string, newPaidStr: string, newStatus: StatoSpesa, newCategory?: ManualExpenseCategory | null, expectedTripId?: string) => {
+  const handleUpdateExpense = async (e: UnifiedExpense, newCostStr: string, newPaidStr: string, newStatus: StatoSpesa, newCategory?: ManualExpenseCategory | null, daily?: DailyExpenseEdit & { title?: string }) => {
+    const expectedTripId = daily?.tripId;
     if (!canEdit || !isEditableExpense(e) || (expectedTripId !== undefined && getActiveTripId() !== expectedTripId)) {
       throw new Error('Spesa non modificabile');
     }
     setSavingItemId(e.id);
     try {
       const raw = e.rawItem;
+      const originalTitle = e.title;
+      const newTitle = daily?.title?.trim();
+      if (daily?.title !== undefined && (!newTitle || e.source !== 'standalone')) throw new Error('Nome non valido');
+      if (daily && e.source === 'standalone') {
+        const { initial } = daily;
+        const moneyUnchanged = newCostStr === initial.cost && newPaidStr === initial.paid &&
+          newStatus === initial.status && newCategory === initial.category;
+        if (moneyUnchanged) {
+          if (newTitle && newTitle !== originalTitle) {
+            // A name-only edit must not reinterpret currency, deposits or payment state.
+            await storageService.saveSpesa({ ...raw, title: newTitle }, { tripId: daily.tripId, revision: daily.revision });
+            await loadAllData();
+          }
+          return;
+        }
+      }
       const normalized = await buildEurSavePatch({
         costRaw: newCostStr ? newCostStr : (raw.cost || raw.budget || raw.amount),
         depositRaw: newPaidStr ? newPaidStr : '0',
@@ -949,8 +977,9 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           updated.paymentStatus = newStatus;
           updated.cost = normCost;
           updated.amount = normalized.currencyUncertain ? 0 : Number(normCost ?? raw.amount);
-          await storageService.saveSpesa(updated);
-          notifyDataChanged('spese', 'save', updated);
+          if (newTitle) updated.title = newTitle;
+          await storageService.saveSpesa(updated, daily && { tripId: daily.tripId, revision: daily.revision });
+          if (!daily) notifyDataChanged('spese', 'save', updated);
           break;
       }
       window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'save', entityType: e.source === 'standalone' ? 'spese' : storageCategory, data: updated } }));
@@ -1595,11 +1624,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         footer={dailyEditItem && (
           <div className="flex justify-end gap-2">
             <button type="button" disabled={Boolean(savingItemId)} onClick={() => setDailyEdit(null)} className="min-h-11 rounded-xl px-3 text-sm font-semibold">Annulla</button>
-            <button type="button" disabled={Boolean(savingItemId)} className="min-h-11 rounded-xl bg-[#172033] px-4 text-sm font-bold text-white disabled:opacity-60" onClick={async () => {
+            <button type="button" disabled={Boolean(savingItemId) || (dailyEditItem.source === 'standalone' && !dailyExpenseTitle.trim())} className="min-h-11 rounded-xl bg-[#172033] px-4 text-sm font-bold text-white disabled:opacity-60" onClick={async () => {
               if (!dailyEdit || savingItemId) return;
               setDailyEditError('');
               try {
-                await handleUpdateExpense(dailyEditItem, editingItemCost, editingItemPaidAmount, editingItemStatus, editingExpenseCategory, dailyEdit.tripId);
+                await handleUpdateExpense(dailyEditItem, editingItemCost, editingItemPaidAmount, editingItemStatus, editingExpenseCategory, { ...dailyEdit, title: dailyEditItem.source === 'standalone' ? dailyExpenseTitle : undefined });
                 setDailyEdit(null);
               } catch {
                 setDailyEditError('Spesa non salvata. Riprova.');
@@ -1610,7 +1639,14 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       >
         {dailyEditItem && (
           <div className="space-y-3">
-            <p className="break-words text-sm font-bold">{dailyEditItem.title}</p>
+            {dailyEditItem.source === 'standalone' ? (
+              <label className="block text-xs font-bold">
+                Nome spesa
+                <input value={dailyExpenseTitle} onChange={event => setDailyExpenseTitle(event.target.value)}
+                  disabled={Boolean(savingItemId)} autoComplete="off"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+              </label>
+            ) : <p className="break-words text-sm font-bold">{dailyEditItem.title}</p>}
             {renderExpenseEditFields(dailyEditItem)}
             {dailyEditError && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{dailyEditError}</p>}
           </div>
