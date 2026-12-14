@@ -343,7 +343,7 @@ async function run() {
     assert.match(await oldRow.innerText(),/43,50 NZD/);
     await page.locator(`[data-expense-id="${freshNz.id}"]`).getByText('≈ Cambio stimato',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Per giorno',exact:true}).click();
-    const paidByDay=page.getByRole('region',{name:'Pagamenti per giorno'});
+    const paidByDay=page.getByRole('region',{name:'Spese per giorno'});
     for(const name of [oldNz.title,freshNz.title]) {
       const row = paidByDay.locator('li').filter({hasText:name});
       await row.waitFor();

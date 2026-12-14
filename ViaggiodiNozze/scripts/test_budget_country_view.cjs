@@ -233,7 +233,27 @@ async function testBudgetSyncBoundary() {
     await newZealand.locator('summary').click();
     assert.notEqual(await newZealand.getAttribute('open'), null);
     assert.match(await newZealand.locator('dl').innerText(), /20,00/);
+    // Card payments use their existing day (including legacy dayId), not payment timestamps.
+    await page.evaluate(() => {
+      window.budgetMock.data.ristoranti.push(
+        { id:'dinner', nome:'Cena già pagata', budget:'56,39 EUR', depositPaid:'56,39 EUR', paymentStatus:'saldato', dayId:'day_2026-12-14' },
+        { id:'estimated-meal', nome:'Cena solo stimata', budget:'80 EUR', costEstimated:true, date:'2026-12-14' }
+      );
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
     await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
+    const dated = page.locator('[data-paid-day="2026-12-14"]');
+    const dinner = dated.getByRole('button',{name:'Modifica spesa: Cena già pagata',exact:true});
+    await dinner.waitFor();
+    assert.match(await dated.innerText(), /76,39/);
+    assert.match(await dinner.innerText(), /56,39/);
+    assert.equal(await page.getByText('Cena solo stimata',{exact:true}).count(),0);
+    assert.equal(await page.getByTestId('daily-paid-undated').getByText('Cena già pagata',{exact:true}).count(),0);
+    await page.evaluate(() => {
+      window.budgetMock.data.ristoranti = [];
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await dinner.waitFor({state:'hidden'});
     assert.equal(await country.count(), 0);
     await page.getByRole('button', { name: 'Riepilogo', exact: true }).click();
     assert.match(await summary.innerText(), /170,00/);
