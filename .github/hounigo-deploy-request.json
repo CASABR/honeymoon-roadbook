@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "5516a44f69ed266597ae1204343c50cf2dc1a14b",
+  "ref": "7d7ce72e0338c2c5efe67165e466f42f592dd71a",
   "confirm": "CONFERMA",
-  "requestId": "anteprima-giorno-seguente-pr143",
+  "requestId": "ingresso-live-essenziale-pr144",
   "requestedBy": "CASABR",
-  "note": "CI push e PR verdi. Mini-timeline e tap collaudati a larghezza iPhone e con PWA offline."
+  "note": "CI push e PR verdi. Ingresso ospiti e scelta facoltativa testati con fixture locali."
 }
