@@ -1,6 +1,8 @@
 import { cancelledActivityNet, refundStatusLabel } from '../../utils/activityCancellation';
 import type { ActivityCancellation } from '../../types';
 import ExpenseCategoryChip from '../../components/budget/ExpenseCategoryChip';
+import DepositTracker, { type TrackedDeposit } from '../../components/budget/DepositTracker';
+import { depositId, isZeroDeposit, retainedDepositExpense, type DepositCategory, type DepositRecord, type DepositUpdate } from '../../utils/depositTracker';
 import { manualExpenseCategoryChoice, manualExpenseCategoryFields, resolveManualExpenseCategory, type ManualExpenseCategory } from '../../utils/manualExpenseCategory';
 import DailyPaidTimeline from '../../components/budget/DailyPaidTimeline';
 import type { DailyPaidRow } from '../../utils/dailyPaidTimeline';
@@ -32,6 +34,8 @@ import { buildDisplayLedger, currencyUnits, displayPayment, getDisplayExchangeRa
 export interface UnifiedExpense {
   cancellation?: ActivityCancellation;
   refundEur?: number;
+  fromDepositTracker?: boolean;
+  countryReferenceDate?: string | null;
   id: string;
   category: 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping' | 'altro';
   source?: 'standalone' | 'shopping';
@@ -141,6 +145,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
   // Target Budget
   const [targetBudget, setTargetBudget] = useState<TripBudgetGoal | null>(null);
+  const [depositRecords, setDepositRecords] = useState<DepositRecord[]>([]);
+  const [depositUnavailable, setDepositUnavailable] = useState(false);
   const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [budgetInput, setBudgetInput] = useState("");
   const [budgetSaveError, setBudgetSaveError] = useState("");
@@ -242,10 +248,14 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       awaitingCloudSnapshot.current = null;
       if (!isCurrent()) return;
       const snapshot = await withTimeout(
-        Promise.all([storageService.getBudgetCollections(tripId), storageService.getTripBudget()]), 4000, null,
+        Promise.all([
+          storageService.getBudgetCollections(tripId),
+          storageService.getTripBudget(),
+          withTimeout(storageService.getDepositTracker(tripId), 1500, null),
+        ]), 4000, null,
       );
       if (!snapshot) throw new Error('Incomplete budget read');
-      const [collections, budget] = snapshot;
+      const [collections, budget, deposits] = snapshot;
       if (!isCurrent()) return;
       const eur = await prepareBudgetCurrencySnapshot(collections, {
         tripId, quoteResolver: currency => fetchEcbExchangeRate(currency, 1800),
@@ -262,6 +272,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       }
       applyLocalRows(eur);
       setTargetBudget(budget);
+      if (deposits !== null) setDepositRecords(deposits);
+      setDepositUnavailable(deposits === null);
       hasPublished.current = true;
       lastReadFailed.current = false;
       setHasLoadedExpenses(true);
@@ -368,6 +380,35 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     exchangeRateDate: item.exchangeRateDate,
     exchangeRateSource: item.exchangeRateSource,
   });
+
+  const cauzioniList = useMemo<TrackedDeposit[]>(() => {
+    const rows = new Map<string, TrackedDeposit>();
+    const scan = (list: any[], category: DepositCategory, title: (x: any) => string) => {
+      for (const projected of list) {
+        const x = projected.__budgetOriginalItem || projected;
+        if (!x.id) continue;
+        const terms = resolveCauzioneInfo(category === 'alloggi' && !x.cauzione && x.deposit ? { ...x, cauzione: x.deposit } : x);
+        if (!terms || isZeroDeposit(terms.rawText, x.originalCauzione)) continue;
+        const id = depositId(category, x.id);
+        rows.set(id, { id, category, bookingId: x.id, title: title(x), rawText: terms.rawText, booking: x });
+      }
+    };
+    scan(trasporti, 'trasporti', t => t.carrier || `${t.departureLocation} → ${t.arrivalLocation}`);
+    scan(alloggi, 'alloggi', a => a.name || a.title || 'Alloggio');
+    scan(attivita, 'attivita', a => a.title || a.name || 'Attività');
+    for (const record of depositRecords) {
+      // A tracked hold still exists even if the original card or its terms are removed later.
+      const current = rows.get(record.id);
+      rows.set(record.id, { ...record, ...current, record });
+    }
+    return [...rows.values()];
+  }, [trasporti, alloggi, attivita, depositRecords]);
+
+  const saveDeposit = async (row: TrackedDeposit, update: DepositUpdate) => {
+    const tripId = getActiveTripId();
+    const saved = await storageService.saveDepositTracker(tripId, row, update, row.record?.updatedAt ?? null);
+    if (getActiveTripId() === tripId) setDepositRecords(prev => [...prev.filter(record => record.id !== saved.id), saved]);
+  };
 
   const unifiedExpenses = useMemo<UnifiedExpense[]>(() => {
     const list: UnifiedExpense[] = [];
@@ -633,6 +674,19 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     addToList(ristoranti, 'ristoranti', 'nome', 'name', 'date', 'budget', 'cost');
     addToList(shoppingItemsList, 'shopping', 'nome', 'name', 'date', 'budget', 'cost');
 
+    for (const row of cauzioniList) {
+      if (!row.record) continue;
+      const retained = retainedDepositExpense(row.record);
+      if (!retained) continue;
+      list.push({
+        id: row.id, category: row.category, subcategory: 'Cauzione trattenuta', subcategoryIcon: '🛡️',
+        title: `Cauzione trattenuta · ${row.title}`, date: retained.date, cost: retained.eur, paidAmount: retained.eur, paid: true,
+        fromDepositTracker: true, rawItem: row.booking,
+        countryReferenceDate: [row.booking?.checkIn, row.booking?.date, row.booking?.startDate, row.booking?.data].find((date): date is string => typeof date === 'string') ?? null,
+        currencyProjection: { originalCurrency: row.record.currency, originalCost: row.record.retainedAmount },
+      });
+    }
+
     // Deduplicazione deterministica per ID
     const uniqueMap = new Map<string, UnifiedExpense>();
     list.forEach(item => {
@@ -643,7 +697,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     // Filter only after ID deduplication so hiding a zero-cost row cannot
     // resurrect another row with the same legacy ID and change the totals.
     const uniqueList = Array.from(uniqueMap.values()).flatMap(expense => {
-      const actual = budgetActualPrice(expense);
+      const actual = expense.fromDepositTracker ? expense : budgetActualPrice(expense);
       return actual ? [actual] : [];
     }).filter(expense => !(
       !expense.cancellation && expense.category === 'attivita' && expense.cost === 0 && expense.paidAmount === 0 &&
@@ -662,7 +716,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     });
 
     return uniqueList;
-  }, [spese, trasporti, alloggi, attivita, ristoranti, shoppingItemsList]);
+  }, [spese, trasporti, alloggi, attivita, ristoranti, shoppingItemsList, cauzioniList]);
 
   const resolvedEurExpenses = useMemo(
     () => unifiedExpenses.filter((e) => !e.isCurrencyUnresolved),
@@ -674,31 +728,6 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     [unifiedExpenses]
   );
 
-  const cauzioniList = useMemo(() => {
-    const items: Array<{ id: string; title: string; categoryLabel: string; rawText: string; eurEquivalentText?: string }> = [];
-    const seen = new Set<string>();
-    const scan = (arr: any[], titleFn: (x: any) => string, catLabel: string) => {
-      arr.forEach((x) => {
-        if (!x?.id || seen.has(x.id)) return;
-        const cInfo = resolveCauzioneInfo(x);
-        if (cInfo) {
-          seen.add(x.id);
-          items.push({
-            id: x.id,
-            title: titleFn(x),
-            categoryLabel: catLabel,
-            rawText: cInfo.rawText,
-            eurEquivalentText: cInfo.eurEquivalentText
-          });
-        }
-      });
-    };
-    scan(trasporti, (t) => t.carrier || `${t.departureLocation} → ${t.arrivalLocation}`, 'Trasporti');
-    scan(alloggi, (a) => a.name || a.title || 'Alloggio', 'Alloggi');
-    scan(attivita, (a) => a.title || a.name || 'Attività', 'Attività');
-    return items;
-  }, [trasporti, alloggi, attivita]);
-
   const dailyPaidRows = useMemo<DailyPaidRow[]>(() => {
     return resolvedEurExpenses.flatMap((item) => {
       const paidAmount = roundEur(item.paidAmount || (item.paid ? item.cost : 0));
@@ -706,7 +735,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       const raw = item.rawItem;
       // Spesa.date is the entered date of a standalone expense. Booking/event dates
       // are not payment dates; undocumented payments stay outside the cumulative total.
-      const paymentDay = item.source === 'standalone' && raw?.status === 'saldato' ? raw.date : undefined;
+      const paymentDay = item.fromDepositTracker ? item.date : item.source === 'standalone' && raw?.status === 'saldato' ? raw.date : undefined;
       const money = item.currencyProjection ?? raw;
       const rawOriginalPaid = money?.originalDepositPaid ?? (item.paid ? money?.originalCost : undefined);
       const originalCurrency = typeof money?.originalCurrency === 'string' ? money.originalCurrency.toUpperCase() : '';
@@ -877,7 +906,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
   const handleTogglePaidStatus = async (item: UnifiedExpense, ev: React.MouseEvent) => {
     ev.stopPropagation();
-    if (!canEdit) return;
+    if (!canEdit || item.fromDepositTracker) return;
 
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
     const remaining = Math.max(0, item.cost - actuallyPaid);
@@ -1010,7 +1039,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   // ============================================================================
   const renderExpenseRow = (item: UnifiedExpense, keyPrefix = '') => {
     const config = CATEGORY_CONFIG[item.category];
-    const allowEdit = canEdit && !item.cancellation;
+    const allowEdit = canEdit && !item.cancellation && !item.fromDepositTracker;
     const isEditingThis = allowEdit && editingItemId === item.id;
     
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
@@ -1023,7 +1052,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       <div 
         key={keyPrefix ? `${keyPrefix}_${item.id}` : `${item.category}_${item.id}`}
         data-expense-id={item.id}
-        data-expense-source={item.source === 'standalone' ? 'manual' : expenseStorageCategory(item)}
+        data-expense-source={item.fromDepositTracker ? 'deposit-tracker' : item.source === 'standalone' ? 'manual' : expenseStorageCategory(item)}
         data-expense-category={item.category}
         onClick={() => {
           if (allowEdit && !isEditingThis) {
@@ -1064,6 +1093,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                   Annullata · {refundStatusLabel(item.cancellation)}
                   {Boolean(item.refundEur) && ' ' + new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(item.refundEur!)}
                 </span>
+              ) : item.fromDepositTracker ? (
+                <span className="text-xs text-slate-600 dark:text-slate-300">Modificabile da Cauzioni</span>
               ) : item.cost === 0 && expenseStorageCategory(item) === 'trasporti' ? (
                 <span className="cursor-default text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 shadow-xs bg-sky-50 text-sky-700 border border-sky-200">
                   Incluso nel pacchetto
@@ -1281,10 +1312,9 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
               <dd className="text-sm font-bold tabular-nums">{formatSummary(displayStats.totGenerale)}</dd>
             </div>
           </dl>
-          {!isExpenseSummaryPending && (unresolvedExpenses.length > 0 || cauzioniList.length > 0 || displayStats.estimatedCount > 0) && (
+          {!isExpenseSummaryPending && (unresolvedExpenses.length > 0 || displayStats.estimatedCount > 0) && (
             <p data-testid="budget-exclusions" className="border-t border-slate-100 py-1 text-[11px] leading-4 text-slate-600 dark:border-slate-700 dark:text-slate-300">
               {unresolvedExpenses.length > 0 && `Valuta incerta: ${unresolvedExpenses.length} ${unresolvedExpenses.length === 1 ? 'voce' : 'voci'} escluse. `}
-              {cauzioniList.length > 0 && `Cauzioni/preautorizzazioni: ${cauzioniList.length} ${cauzioniList.length === 1 ? 'voce' : 'voci'} escluse. `}
               {displayStats.estimatedCount > 0 && 'Include conversioni a cambio stimato.'}
             </p>
           )}
@@ -1386,30 +1416,13 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           </div>
         )}
 
-        {cauzioniList.length > 0 && (
-          <div className="bg-slate-50 dark:bg-slate-800/60 rounded-3xl p-4 border border-slate-200/80 dark:border-slate-700 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider">
-                🛡️ Cauzioni &amp; Preautorizzazioni ({cauzioniList.length} escluse dal totale)
-              </h3>
-            </div>
-            <div className="space-y-2">
-              {cauzioniList.map((c) => (
-                <div key={`cauz_${c.id}`} className="bg-white dark:bg-slate-900 rounded-2xl px-3 py-2 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{c.title}</div>
-                    <div className="text-[10px] text-slate-500 truncate" title={c.rawText}>{c.categoryLabel} · {c.rawText}</div>
-                  </div>
-                  {c.eurEquivalentText && (
-                    <span className="text-xs font-black font-mono text-slate-700 dark:text-slate-200 shrink-0">
-                      {c.eurEquivalentText}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
+        {depositUnavailable && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 px-2.5 text-xs text-amber-900 dark:border-amber-800 dark:text-amber-200">
+            <p role="status">Cauzioni non aggiornate. Le quote trattenute potrebbero non essere incluse.</p>
+            <button type="button" onClick={() => void loadAllData()} className="min-h-11 shrink-0 font-bold underline">Riprova cauzioni</button>
           </div>
         )}
+        <DepositTracker rows={cauzioniList} canEdit={canEdit && !depositUnavailable && hasLoadedExpenses} onSave={saveDeposit} />
 
         {/* Lista Dettagliata (Filtro e Risultati) */}
         <div className="pt-2">
