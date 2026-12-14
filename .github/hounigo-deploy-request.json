@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "8152b0331eccc45c9903aba89f5e154a1b8571c7",
+  "ref": "3f3661efc88f2b4e1f1e81035b65b7b5035ec735",
   "confirm": "CONFERMA",
-  "requestId": "20261214-prezzi-viaggio-pr132",
+  "requestId": "offline-trip-config-pr133",
   "requestedBy": "CASABR",
-  "note": "PR 132: CI push e PR verdi; collaudi locali con viaggi fittizi; nessuna migrazione né modifica dati."
+  "note": "PR 133: CI push e PR verdi, collaudi offline su WebKit e Chromium; nessun dato reale modificato."
 }
