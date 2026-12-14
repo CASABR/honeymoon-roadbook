@@ -18,7 +18,64 @@ const fixture = {
   budget: null,
 };
 
+async function testBudgetSyncBoundary() {
+  const ts = require('typescript');
+  const vm = require('node:vm');
+  const file = path.join(project, 'src/storage/syncService.ts');
+  const source = fs.readFileSync(file, 'utf8').replaceAll('import.meta.env', '({})');
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const stores = Object.fromEntries(['giorni','attivita','alloggi','trasporti','documenti','tappe','ristoranti','shopping','spese','note','bagagli','settings'].map(store => [store.toUpperCase(), store]));
+  let fetchEmpty;
+  const modules = {
+    'firebase/firestore': { collection: (_db, ...parts) => parts.at(-1), getDocs: collection => fetchEmpty(collection) },
+    '../firebase': { auth: {}, db: {} },
+    './indexedDB': { STORES: stores, idbGetAll: async () => [] },
+    '../utils/useAuthIdentity': { isCloudAuthorized: () => true },
+  };
+  const exports = {};
+  vm.runInNewContext(js, { exports, require: id => modules[id] ?? {}, console: { log() {}, warn() {} } });
+
+  for (const rejectBudget of [false, true]) {
+    const calls = [];
+    let releaseDocs;
+    let reachDocs;
+    const docStarted = new Promise(resolve => { reachDocs = resolve; });
+    const docWait = new Promise(resolve => { releaseDocs = resolve; });
+    fetchEmpty = async (collection) => {
+      calls.push(collection);
+      if (collection === 'note' && rejectBudget) throw new Error('Private notes timed out');
+      if (collection === 'documenti') { reachDocs(); await docWait; }
+      return { docs: [] };
+    };
+    const service = Object.assign(Object.create(exports.SyncService.prototype), {
+      tripId: 'fixture', budgetSyncRevision: 0, resetQuotaBackoff() {}, emitSyncStatus() {},
+      async syncSettingsAndTombstones() { calls.push('tombstones'); return { pulledCount: 0, pushedCount: 0, deletedCount: 0 }; },
+    });
+    const full = service.syncBidirectional();
+    const pending = service.getPendingBudgetSync('fixture');
+    assert.ok(pending);
+    assert.equal(service.getPendingBudgetSync('another-trip'), null);
+    await docStarted;
+    assert.equal(calls[0], 'tombstones');
+    for (const scope of ['spese','trasporti','alloggi','attivita','ristoranti','shopping','note']) {
+      assert.ok(calls.indexOf(scope) < calls.indexOf('documenti') && calls.includes(scope), scope);
+    }
+    if (rejectBudget) assert.equal(service.getPendingBudgetSync('fixture'), pending, 'Incomplete financial phase must not be certified early');
+    else {
+      await pending;
+      assert.equal(service.getPendingBudgetSync('fixture'), null);
+      assert.ok(service.getPendingFullSync('fixture'), 'The document download is deliberately still blocked');
+    }
+    releaseDocs();
+    await full;
+    await pending;
+    assert.equal(service.getPendingBudgetSync('fixture'), null);
+    assert.equal(service.getBudgetSyncRevision('fixture'), 1);
+  }
+}
+
 (async () => {
+  await testBudgetSyncBoundary();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hounigo-budget-integrity-'));
   let server;
   let browser;
@@ -30,9 +87,10 @@ const fixture = {
     const assetDir = path.join(project, 'dist/assets');
     const styleFile = fs.existsSync(assetDir) && fs.readdirSync(assetDir).find(name => /^index-.+\.css$/.test(name));
     const inlineCss = styleFile ? `<style>${fs.readFileSync(path.join(assetDir, styleFile), 'utf8')}</style>` : '';
-    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});window.budgetMock.reads=0;window.budgetMock.deposits=[];window.budgetMock.data.spese[0].amount=5000;createRoot(document.getElementById('root')).render(<Budget/>);`);
+    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.revision=0;window.budgetMock.fullSyncPending=true;window.budgetMock.beginBudgetSync=()=>{window.budgetMock.revision++;window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});};window.budgetMock.beginBudgetSync();window.budgetMock.reads=0;window.budgetMock.deposits=[];window.budgetMock.data.spese[0].amount=5000;const root=createRoot(document.getElementById('root'));let key=0;window.remountBudget=()=>root.render(<Budget key={++key}/>);window.remountBudget();`);
     const virtual = '\0budget-test-storage';
     const sync = '\0budget-test-sync';
+    const firebase = '\0budget-test-firebase';
     server = await createServer({
       root: project,
       configFile: false,
@@ -42,9 +100,10 @@ const fixture = {
       server: { host: '127.0.0.1', port: 0, fs: { allow: [project, temp] } },
       plugins: [
         { name: 'budget-read-only-fixture', enforce: 'pre',
-          resolveId(id) { if (id.endsWith('/storageService') || id.endsWith('/storageService.ts')) return virtual; if (id.endsWith('/syncService') || id.endsWith('/syncService.ts')) return sync; },
+          resolveId(id) { if (id === '../../firebase') return firebase; if (id.endsWith('/storageService') || id.endsWith('/storageService.ts')) return virtual; if (id.endsWith('/syncService') || id.endsWith('/syncService.ts')) return sync; },
           load(id) {
-            if (id === sync) return 'export const getActiveSyncService=()=>({getPendingFullSync:()=>window.budgetMock.waitOnSync});';
+            if (id === firebase) return "export const auth={get currentUser(){return {uid:sessionStorage.getItem('test-uid') || 'fixture-owner'};}};";
+            if (id === sync) return 'const service={getPendingBudgetSync:()=>window.budgetMock.waitOnSync,getBudgetSyncRevision:()=>window.budgetMock.revision,getPendingFullSync:()=>window.budgetMock.fullSyncPending ? new Promise(()=>{}) : null};export const getActiveSyncService=()=>service;';
             if (id !== virtual) return;
             return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=>sessionStorage.getItem('test-role') || 'guida',saveSpesa:async(row)=>{const m=window.budgetMock;if(!m.allowEdit || m.rejectEdit)throw new Error('Unexpected or failed expense save');const idx=m.data.spese.findIndex(existing=>existing.id===row.id);if(idx<0)throw new Error('Must edit the original expense');m.data.spese[idx]=structuredClone(row);m.saves=(m.saves||0)+1;},getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget),getDepositTracker:async()=>{if(window.budgetMock.failDeposits)throw new Error('Deposit read failed');return structuredClone(window.budgetMock.deposits);},saveDepositTracker:async(_trip,row,update)=>{const saved={id:row.id,bookingId:row.bookingId,category:row.category,title:row.title,rawText:row.rawText,recordKind:'deposit_tracker',...update,createdAt:Date.now(),updatedAt:Date.now()};const m=window.budgetMock;m.deposits=m.deposits.filter(d=>d.id!==saved.id).concat(saved);return structuredClone(saved);}};export function notifyDataChanged(type){if(!window.budgetMock.allowEdit || type!=='spese')throw new Error('Unexpected write in budget test');}`;
 
@@ -67,8 +126,8 @@ const fixture = {
     const summary = page.getByTestId('budget-summary');
     const paid = page.getByTestId('budget-paid');
     await summary.waitFor();
-    assert.equal(await summary.getAttribute('aria-busy'), 'true');
-    assert.equal(await page.evaluate(() => window.budgetMock.reads), 0);
+    await page.getByText('Elenco locale', { exact: true }).waitFor({timeout: 2000});
+    assert.equal(await page.evaluate(() => window.budgetMock.reads), 1, 'Read local rows immediately without waiting for networking');
     assert.equal(await paid.innerText(), '…', 'Do not show an amount read midway through the initial sync');
     await page.evaluate(() => {
       window.budgetMock.data.spese[0].amount = 20;
@@ -80,14 +139,25 @@ const fixture = {
     assert.equal(await page.getByText('0 registrate', { exact: true }).count(), 0, 'Initial loading must not masquerade as an empty trip');
     await page.getByText('Elenco locale', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.budgetMock.reads), 1, 'The same full pull must not restart the local read for each notification');
-    assert.equal(await paid.innerText(), '—', 'Local rows are accessible without showing an unverified total');
+    assert.equal(await paid.innerText(), '…', 'Local rows are accessible without showing an unverified total');
     assert.ok(await page.getByText('Spesa prova', { exact: true }).isVisible());
     await page.evaluate(() => window.budgetMock.releaseSync());
-    await page.waitForFunction(() => document.querySelector('[data-testid="budget-summary"]')?.getAttribute('aria-busy') === 'false');
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
+    assert.equal(await page.evaluate(() => window.budgetMock.fullSyncPending), true, 'Financial totals no longer wait for documents');
     const before = await summary.innerText();
     assert.match(before, /170,00/, 'Total paid equals the fixture payments');
     assert.equal(await page.getByRole('heading', { name: 'Spese & Budget', exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: '+ Nuova spesa', exact: true }).count(), 1);
+
+    await page.evaluate(() => {
+      window.budgetMock.data.spese[0].amount = 5000;
+      window.budgetMock.beginBudgetSync();
+      window.remountBudget();
+    });
+    await page.getByText('ultimi totali disponibili', { exact: false }).waitFor({timeout: 2000});
+    assert.match(await paid.innerText(), /170,00/, 'Return instantly to last complete totals, never flash a partial pull');
+    await page.evaluate(() => { window.budgetMock.data.spese[0].amount = 20; window.budgetMock.releaseSync(); });
+    await page.getByText('ultimi totali disponibili', { exact: false }).waitFor({state: 'hidden'});
 
     const initiallyRead = await page.evaluate(() => window.budgetMock.reads);
     await page.evaluate(() => window.dispatchEvent(new Event('roadbook_cloud_sync_idle')));
@@ -244,10 +314,18 @@ const fixture = {
     assert.equal(saved.rows[0].date, '2026-12-14');
     assert.equal(saved.rows[0].amount, 24.50);
 
-    await page.evaluate(() => sessionStorage.setItem('test-role', 'viewer'));
-    await page.reload();
-    await page.waitForFunction(() => !!window.budgetMock);
-    await page.evaluate(() => { window.budgetMock.data.spese[0].amount = 20; window.budgetMock.releaseSync(); });
+    await page.evaluate(() => {
+      const mock = window.budgetMock;
+      sessionStorage.setItem('test-role', 'viewer');
+      sessionStorage.setItem('test-uid', 'different-profile');
+      mock.beginBudgetSync();
+      mock.data.spese[0].amount = 20;
+      window.remountBudget();
+    });
+    await page.getByText('Elenco locale', { exact: true }).waitFor();
+    assert.equal(await paid.innerText(), '…', 'Never reuse a private checkpoint for another role or identity');
+    await page.evaluate(() => window.budgetMock.releaseSync());
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
     await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
     await page.getByText('Spesa prova', { exact: true }).waitFor();
     assert.equal(await expense.count(), 0, 'Read-only roles must not receive edit controls');

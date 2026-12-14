@@ -1,3 +1,4 @@
+import { auth } from '../../firebase';
 import { cancelledActivityNet, refundStatusLabel } from '../../utils/activityCancellation';
 import type { ActivityCancellation } from '../../types';
 import ExpenseCategoryChip from '../../components/budget/ExpenseCategoryChip';
@@ -127,21 +128,34 @@ interface Props {
   onBack?: () => void;
 }
 
+type BudgetCheckpoint = {
+  scope: string;
+  collections: Awaited<ReturnType<typeof prepareBudgetCurrencySnapshot>>;
+  budget: TripBudgetGoal | null;
+  deposits: DepositRecord[];
+};
+// One active editor session only. Don't persist another copy of private bookings.
+let lastBudgetCheckpoint: BudgetCheckpoint | null = null;
+
+const budgetScope = () => JSON.stringify([getActiveTripId(), storageService.getDeviceRole(), auth?.currentUser?.uid ?? null]);
+
 export default function SpeseBudgetView(props: Props) {
-  return <TripBudgetContent key={getActiveTripId()} {...props} />;
+  const scope = budgetScope();
+  if (lastBudgetCheckpoint?.scope !== scope) lastBudgetCheckpoint = null;
+  return <TripBudgetContent key={scope} {...props} />;
 }
 
 function TripBudgetContent({ onBack: _onBack }: Props) {
   const [deviceRole] = useState(() => storageService.getDeviceRole());
   const canEdit = deviceRole === 'guida' || deviceRole === 'copilota' || (deviceRole as any) === 'sposi';
+  const [checkpoint] = useState(() => canEdit ? lastBudgetCheckpoint : null);
 
-  // Dati Grezzi
-  const [spese, setSpese] = useState<Spesa[]>([]);
-  const [trasporti, setTrasporti] = useState<any[]>([]);
-  const [alloggi, setAlloggi] = useState<any[]>([]);
-  const [attivita, setAttivita] = useState<any[]>([]);
-  const [ristoranti, setRistoranti] = useState<any[]>([]);
-  const [shoppingItemsList, setShoppingItemsList] = useState<any[]>([]);
+  const [spese, setSpese] = useState<Spesa[]>(() => checkpoint?.collections.spese ?? []);
+  const [trasporti, setTrasporti] = useState<any[]>(() => checkpoint?.collections.trasporti ?? []);
+  const [alloggi, setAlloggi] = useState<any[]>(() => checkpoint?.collections.alloggi ?? []);
+  const [attivita, setAttivita] = useState<any[]>(() => checkpoint?.collections.attivita ?? []);
+  const [ristoranti, setRistoranti] = useState<any[]>(() => checkpoint?.collections.ristoranti ?? []);
+  const [shoppingItemsList, setShoppingItemsList] = useState<any[]>(() => checkpoint?.collections.shopping ?? []);
 
   // Filtri e Modali
   const [budgetView, setBudgetView] = useState<'categories' | 'daily' | 'countries'>('categories');
@@ -150,8 +164,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const [drillDownCategory, setDrillDownCategory] = useState<CategoriaSpesa | "shopping" | null>(null);
 
   // Target Budget
-  const [targetBudget, setTargetBudget] = useState<TripBudgetGoal | null>(null);
-  const [depositRecords, setDepositRecords] = useState<DepositRecord[]>([]);
+  const [targetBudget, setTargetBudget] = useState<TripBudgetGoal | null>(() => checkpoint?.budget ?? null);
+  const [depositRecords, setDepositRecords] = useState<DepositRecord[]>(() => checkpoint?.deposits ?? []);
   const [depositUnavailable, setDepositUnavailable] = useState(false);
   const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [budgetInput, setBudgetInput] = useState("");
@@ -192,11 +206,13 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const expenseLoadSequence = useRef(0);
   const readingExpenseSequence = useRef<number | null>(null);
   const awaitingCloudSnapshot = useRef<Promise<void> | null>(null);
-  const [hasLocalRows, setHasLocalRows] = useState(false);
+  const [hasLocalRows, setHasLocalRows] = useState(Boolean(checkpoint));
+  const [waitingForSync, setWaitingForSync] = useState(false);
 
-  const hasPublished = useRef(false);
+  const hasPublished = useRef(Boolean(checkpoint));
+  const publishedDeposits = useRef<DepositRecord[]>(checkpoint?.deposits ?? []);
   const lastReadFailed = useRef(false);
-  const isExpenseSummaryPending = !hasLoadedExpenses;
+  const isExpenseSummaryPending = !hasLoadedExpenses && !checkpoint;
   const displayReady = displayCurrency === 'EUR' || (!displayRateLoading && displayQuote?.currency === displayCurrency);
   const displayRate = displayCurrency === 'EUR' ? 1 : displayReady ? displayQuote!.rate : 0;
   const formatDisplayValue = (amount: number) => displayReady ? new Intl.NumberFormat('it-IT', { style: 'currency', currency: displayCurrency }).format(amount) : '—';
@@ -213,8 +229,9 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const loadAllData = useCallback(async () => {
     const sequence = ++expenseLoadSequence.current;
     const tripId = getActiveTripId();
-    const isCurrent = () => sequence === expenseLoadSequence.current && tripId === getActiveTripId();
-    const getPendingCloud = () => navigator.onLine ? getActiveSyncService()?.getPendingFullSync(tripId) : null;
+    const scope = budgetScope();
+    const isCurrent = () => sequence === expenseLoadSequence.current && scope === budgetScope();
+    const getPendingCloud = () => getActiveSyncService()?.getPendingBudgetSync(tripId) ?? null;
     readingExpenseSequence.current = sequence;
     setIsLoadingExpenses(true);
     setExpenseLoadFailed(false);
@@ -228,33 +245,31 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       setHasLocalRows(true);
     };
     try {
+      const waitForBudgetSync = (pending: Promise<void>) => {
+        awaitingCloudSnapshot.current = pending;
+        setWaitingForSync(true);
+        const refreshAfterSync = () => { if (isCurrent()) void loadAllData(); };
+        void pending.then(refreshAfterSync, refreshAfterSync);
+      };
+      const showLocalRowsWithoutTotals = async () => {
+        if (hasPublished.current) return;
+        const local = await withTimeout(storageService.getBudgetCollections(tripId), 2500, null);
+        if (!local || !isCurrent()) return;
+        const projected = await prepareBudgetCurrencySnapshot(local, { tripId, offline: true });
+        if (isCurrent()) applyLocalRows(projected);
+      };
       const pendingSync = getPendingCloud();
       if (pendingSync) {
-        awaitingCloudSnapshot.current = pendingSync;
-        const settled = await withTimeout(pendingSync.then(() => true, () => true), 2500, false);
-        if (!isCurrent()) return;
-        if (!settled) {
-          // A slow cloud pull must not lock away the local list. Never publish this read as a total.
-          // Keep the last complete screen if there is one.
-          if (!hasPublished.current) {
-            const local = await withTimeout(storageService.getBudgetCollections(tripId), 2500, null);
-            if (local && isCurrent()) {
-              const projected = await prepareBudgetCurrencySnapshot(local, { tripId, offline: true });
-              if (isCurrent()) applyLocalRows(projected);
-            }
-          }
-          if (isCurrent()) {
-            const refreshAfterSync = () => {
-              if (isCurrent()) void loadAllData();
-            };
-            void pendingSync.then(refreshAfterSync, refreshAfterSync);
-            throw new Error('Pending cloud sync');
-          }
-          return;
-        }
+        waitForBudgetSync(pendingSync);
+        // Immediate local rows, but never publish a candidate total from a partial pull.
+        await showLocalRowsWithoutTotals();
+        return;
       }
       awaitingCloudSnapshot.current = null;
+      setWaitingForSync(false);
       if (!isCurrent()) return;
+      const sync = getActiveSyncService();
+      const budgetSyncRevision = sync?.getBudgetSyncRevision(tripId) ?? 0;
       const snapshot = await withTimeout(
         Promise.all([
           storageService.getBudgetCollections(tripId),
@@ -271,17 +286,27 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       if (!isCurrent()) return;
       const newSync = getPendingCloud();
       if (newSync) {
-        const refreshAfterSync = () => {
-          if (isCurrent()) void loadAllData();
-        };
-        awaitingCloudSnapshot.current = newSync;
-        void newSync.then(refreshAfterSync, refreshAfterSync);
-        throw new Error('Cloud sync started while reading budget');
+        waitForBudgetSync(newSync);
+        if (!hasPublished.current) applyLocalRows(eur);
+        return;
+      }
+      // A whole financial pull may have started and ended while FX was resolving.
+      // Discard that candidate just like a read known to overlap the pull.
+      const currentSync = getActiveSyncService();
+      if (sync !== currentSync || budgetSyncRevision !== (currentSync?.getBudgetSyncRevision(tripId) ?? 0)) {
+        void loadAllData();
+        return;
       }
       applyLocalRows(eur);
       setTargetBudget(budget);
-      if (deposits !== null) setDepositRecords(deposits);
+      if (deposits !== null) {
+        publishedDeposits.current = deposits;
+        setDepositRecords(deposits);
+      }
       setDepositUnavailable(deposits === null);
+      if (canEdit && deposits !== null) {
+        lastBudgetCheckpoint = { scope, collections: eur, budget, deposits: publishedDeposits.current };
+      }
       hasPublished.current = true;
       lastReadFailed.current = false;
       setHasLoadedExpenses(true);
@@ -294,7 +319,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       if (readingExpenseSequence.current === sequence) readingExpenseSequence.current = null;
       if (isCurrent()) setIsLoadingExpenses(false);
     }
-  }, []);
+  }, [canEdit]);
 
   useEffect(() => {
     void loadAllData();
@@ -938,7 +963,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
   const handleTogglePaidStatus = async (item: UnifiedExpense, ev: React.MouseEvent) => {
     ev.stopPropagation();
-    if (!canEdit || item.fromDepositTracker) return;
+    if (!canEdit || !hasLoadedExpenses || item.fromDepositTracker) return;
 
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
     const remaining = Math.max(0, item.cost - actuallyPaid);
@@ -1099,7 +1124,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
   const renderExpenseRow = (item: UnifiedExpense, keyPrefix = '') => {
     const config = CATEGORY_CONFIG[item.category];
-    const allowEdit = canEdit && isEditableExpense(item);
+    const allowEdit = canEdit && hasLoadedExpenses && isEditableExpense(item);
     const isEditingThis = allowEdit && editingItemId === item.id;
     
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
@@ -1251,10 +1276,12 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             </button>
           )}
         </header>
-        <div className={isLoadingExpenses || expenseLoadFailed || isOffline || cloudSyncFailed ? 'flex items-center justify-between gap-2 px-1 text-xs text-slate-600 dark:text-slate-300' : 'sr-only'}>
+        <div className={isLoadingExpenses || expenseLoadFailed || isOffline || cloudSyncFailed || waitingForSync ? 'flex items-center justify-between gap-2 px-1 text-xs text-slate-600 dark:text-slate-300' : 'sr-only'}>
           <p role="status" aria-live="polite">
-            {isLoadingExpenses
-              ? hasLoadedExpenses ? 'Aggiornamento… Importi precedenti visibili.' : 'Caricamento spese…'
+            {waitingForSync
+              ? isExpenseSummaryPending ? 'Voci sul dispositivo. Totali in attesa di sincronizzazione.' : 'Aggiornamento in corso. Mostro gli ultimi totali disponibili.'
+              : isLoadingExpenses
+              ? isExpenseSummaryPending ? 'Caricamento spese…' : 'Aggiornamento… Importi precedenti visibili.'
               : expenseLoadFailed
                 ? hasLoadedExpenses ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : hasLocalRows ? 'Sync lenta. Puoi consultare le voci sul dispositivo; totale in attesa.' : 'Spese non disponibili. Riprova.'
                 : isOffline
@@ -1311,7 +1338,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           </section>
         ) : budgetView === 'daily' ? (
           <>
-            {isLoadingExpenses && !hasLoadedExpenses ? (
+            {isExpenseSummaryPending && (isLoadingExpenses || waitingForSync) ? (
               <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Caricamento pagamenti…</p>
             ) : !hasLoadedExpenses && expenseLoadFailed ? (
               <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Pagamenti non disponibili: caricamento non completato.</p>
@@ -1412,7 +1439,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                     <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex items-center relative">
                        <div 
                          className={`h-full ${config.color} rounded-full transition-all duration-500`}
-                         style={{ width: `${barWidth}%` }}
+                         style={{ width: `${isExpenseSummaryPending ? 0 : barWidth}%` }}
                        />
                     </div>
                   </div>
