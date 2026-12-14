@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "6a59d946d4fbb46d4b20707255ff0a589be28358",
+  "ref": "8123cd7fde76af9993ee10aa5b03552d9dffcfe8",
   "confirm": "CONFERMA",
-  "requestId": "completa-coda-pr135",
+  "requestId": "spese-per-paese-pr136",
   "requestedBy": "CASABR",
-  "note": "PR 135: CI push e PR verdi; PDF offline, cambi stimati e Diario collaudati. Nessun dato reale cambiato. Solo GitHub Pages; nessun deploy di indici Firebase."
+  "note": "PR 136: CI push e PR verdi; totali e tab Per Paese verificati su dati sintetici. Pubblicazione Pages, senza modifiche ai dati."
 }
