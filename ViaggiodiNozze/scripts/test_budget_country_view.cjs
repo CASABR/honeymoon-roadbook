@@ -347,8 +347,8 @@ async function testBudgetSyncBoundary() {
     await page.evaluate(() => window.budgetMock.releaseSync());
     await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
     await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
-    await page.getByText('Spesa prova', { exact: true }).waitFor();
-    assert.equal(await expense.count(), 0, 'Read-only roles must not receive edit controls');
+    await page.getByText('Spesa rinominata', { exact: true }).waitFor();
+    assert.equal(await renamed.count(), 0, 'Read-only roles must not receive edit controls');
     assert.deepEqual(errors, []);
     console.log('PASS mobile country totals, details, date-row editing and read-only roles');
   } finally {
