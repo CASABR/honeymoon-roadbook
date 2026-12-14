@@ -841,6 +841,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   useEffect(() => {
     const handleDataMutated = (e: Event) => {
       const customEvt = e as CustomEvent<{ entityType?: string; action?: string; data?: any; source?: string }>;
+      // Manual expenses belong to DayExpenses, not the itinerary schedule.
+      if (customEvt.detail?.entityType === 'spese') return;
       invalidateSchedule();
       fetchTimeline();
       if (!customEvt.detail?.entityType || customEvt.detail.entityType === 'note') {

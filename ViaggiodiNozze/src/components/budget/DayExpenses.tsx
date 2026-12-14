@@ -106,21 +106,46 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
   useEffect(() => {
     if (!eligible) return;
     let disposed = false;
-    let version = 0;
-    const mayRead = () => getActiveTripId() === tripId && (simulated
+    let reading = false;
+    let pending = false;
+    let localRevision = 0;
+    const mayRead = () => !disposed && getActiveTripId() === tripId && (simulated
       ? getSimulatedRole() === simulated
       : Boolean(currentUid && auth.currentUser?.uid === currentUid && getAuthorizedLocalEditorRole(tripId, currentUid)));
     async function refresh() {
-      const currentVersion = ++version;
       if (!mayRead()) return;
-      const rows = await storageService.getSpese();
-      if (!disposed && currentVersion === version && mayRead()) {
-        setSnapshot({ scope, rows });
+      pending = true;
+      if (reading) return;
+      reading = true;
+      try {
+        while (pending && mayRead()) {
+          pending = false;
+          const revision = localRevision;
+          const rows = await storageService.getSpese();
+          if (revision === localRevision && mayRead()) setSnapshot({ scope, rows });
+        }
+      } finally {
+        reading = false;
       }
     }
     const onDataChanged = (event: Event) => {
-      const kind = (event as CustomEvent<{ entityType?: string }>).detail?.entityType;
-      if (!kind || kind === 'spese' || kind === 'all') void refresh();
+      const detail = (event as CustomEvent<{ entityType?: string; action?: string; data?: Spesa; source?: string }>).detail;
+      if (detail?.entityType && detail.entityType !== 'spese' && detail.entityType !== 'all') return;
+      const item = detail?.data;
+      if (detail?.entityType === 'spese' && detail.source === 'local' && item?.id && mayRead()
+        && (detail.action === 'save' || detail.action === 'delete')) {
+        // This event fires only after the local write. Reflect it immediately
+        // in a loaded snapshot, without waiting for another read or for sync.
+        ++localRevision;
+        setSnapshot(previous => {
+          if (previous?.scope !== scope) return previous;
+          const rows = previous.rows.filter(row => row.id !== item.id);
+          if (detail.action === 'save') rows.push(item);
+          return { scope, rows };
+        });
+      }
+      // Also reconcile from storage, including on initial load and cloud changes.
+      void refresh();
     };
     const onCloudSynced = () => void refresh();
     void refresh();
