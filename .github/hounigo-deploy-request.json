@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "8123cd7fde76af9993ee10aa5b03552d9dffcfe8",
+  "ref": "0993811fac80a7e33a6dfa2826c71fa39f720ce5",
   "confirm": "CONFERMA",
-  "requestId": "spese-per-paese-pr136",
+  "requestId": "spese-compatte-pr137",
   "requestedBy": "CASABR",
-  "note": "PR 136: CI push e PR verdi; totali e tab Per Paese verificati su dati sintetici. Pubblicazione Pages, senza modifiche ai dati."
+  "note": "PR 137: CI push e PR verdi; layout 320/393, snapshot parziale e rilettura testati. Solo GitHub Pages; nessuna modifica ai dati."
 }
