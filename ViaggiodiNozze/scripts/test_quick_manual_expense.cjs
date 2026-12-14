@@ -247,6 +247,41 @@ async function run() {
     assert.equal(await dayExpenses.getByRole('button',{name:'Modifica spesa Benzina a Nelson',exact:true}).count(),0);
     assert.match(await dayExpenses.locator('summary').innerText(),/≈.*28,50/);
     console.log('PASS manual day expense edits update the selected record and preserve amount.');
+    // Saving locally must update the visible summary even with a slow store reread.
+    await page.evaluate(() => {
+      const storage = window.__testScheduleStorage;
+      const original = storage.getSpese;
+      const gate = new Promise(resolve => { window.releaseExpenseRead = resolve; });
+      storage.getSpese = async function (...args) {
+        const captured = await original.apply(this, args);
+        await gate;
+        return captured;
+      };
+      window.finishExpenseReadTest = () => {
+        storage.getSpese = original;
+        window.releaseExpenseRead();
+      };
+      window.dispatchEvent(new Event('roadbook_cloud_synced'));
+    });
+    try {
+      await page.clock.setFixedTime(new Date('2026-12-01T10:00:04Z'));
+      await open.click();
+      await title.fill('Pranzo in aeroporto QA');
+      await amount.fill('12');
+      await expenseDate.fill('2026-12-02');
+      await save.click();
+      await dialog.waitFor({state:'hidden'});
+      await dayExpenses.getByRole('button',{name:'Modifica spesa Pranzo in aeroporto QA'}).waitFor({timeout:1500});
+      assert.match(await dayExpenses.locator('summary').innerText(),/40,50/);
+    } finally {
+      await page.evaluate(() => window.finishExpenseReadTest());
+    }
+    const quickLunch = (await readExpenses(page, DB_NAME)).find(row=>row.title==='Pranzo in aeroporto QA');
+    assert.ok(quickLunch, 'fast display is backed by a committed local expense');
+    await page.evaluate(id => window.__testScheduleStorage.deleteSpesa(id), quickLunch.id);
+    await dayExpenses.getByRole('button',{name:'Modifica spesa Pranzo in aeroporto QA'}).waitFor({ state:'detached' });
+    assert.match(await dayExpenses.locator('summary').innerText(),/28,50/);
+    console.log('PASS quick add: day summary updates before a slow reread and does not double count.');
     // Delay one day deterministically, then switch again before it resolves.
     const card = (day) => page.locator('#timeline-card-day-switch-' + day);
     await card('02').waitFor();
