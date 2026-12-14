@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "7d7ce72e0338c2c5efe67165e466f42f592dd71a",
+  "ref": "3ccb6325167d55e7cbc9f7be05173eddf7187e04",
   "confirm": "CONFERMA",
-  "requestId": "ingresso-live-essenziale-pr144",
+  "requestId": "rotta-compatta-pr145",
   "requestedBy": "CASABR",
-  "note": "CI push e PR verdi. Ingresso ospiti e scelta facoltativa testati con fixture locali."
+  "note": "CI push e PR verdi; tree combinato verificato con banner, barra 34px a 320/393px senza modificare la logica."
 }
