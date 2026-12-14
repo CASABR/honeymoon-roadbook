@@ -416,7 +416,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setPhotoAttachmentTexts({});
     setPhotoCaptionEdit(null);
   }, [props.activeTripId]);
-  const diaryTombstones = useMemo(() => props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>(), [props.activeTripId, props.updates, diaryHistory.updates]);
+  const diaryTombstones = useMemo(() => {
+    const removed = props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>();
+    for (const id of diaryHistory.removedIds) removed.add(id);
+    return removed;
+  }, [props.activeTripId, props.updates, diaryHistory.updates, diaryHistory.removedIds]);
   const archivedMedia = useMemo(() => [...new Map([...diaryHistory.updates, ...props.updates].map(update => [update.id, update])).values()]
     .filter(update => !diaryTombstones.has(update.id))
     .map(applyPhotoEdit),
@@ -441,9 +445,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       });
       knownUrls.add(update.photoUrl);
     }
-    const removed = props.activeTripId ? liveService.getLocalUpdateTombstones(props.activeTripId) : new Set<string>();
-    return [...photos.values()].filter(photo => !removed.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
-  }, [props.galleryPhotos, archivedMedia, props.activeTripId]);
+    return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
+  }, [props.galleryPhotos, archivedMedia, diaryTombstones]);
 
   const sortedUpdates = useMemo(
     () => [...props.updates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
@@ -457,6 +460,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   // The feed can insert a newer photo while a comment is loading. Pin the
   // open photo by identity so its thread never changes with the sort order.
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  useEffect(() => { setOpenPhotoId(null); }, [props.activeTripId]);
+  useEffect(() => {
+    if (openPhotoId && diaryTombstones.has(openPhotoId)) setOpenPhotoId(null);
+  }, [diaryTombstones, openPhotoId]);
   const openPhotoIndex = displayPhotos.findIndex(photo => photo.id === openPhotoId);
   const activeLightboxIndex = openPhotoIndex < 0 ? null : openPhotoIndex;
   const setActiveLightboxIndex = useCallback((next: number | null | ((index: number | null) => number | null)) => {

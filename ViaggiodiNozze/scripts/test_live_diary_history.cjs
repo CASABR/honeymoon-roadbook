@@ -19,7 +19,7 @@ import '../src/index.css';
 const noop = ()=>{};
 function Diary() {
   const [updates,setUpdates]=useState([]),[head,setHead]=useState();
-  useEffect(()=>liveService.subscribeToLiveUpdates('qa-diary',(rows,page)=>{setUpdates(rows);setHead(page)},false,true),[]);
+  useEffect(()=>liveService.subscribeToLiveUpdates('qa-diary',(rows,page)=>{setUpdates(rows);setHead(page);window.observedDiaryHead=page;},false,true),[]);
   return <LiveEditorialExperience isExternal activeTripId="qa-diary" location={null} realLocation={null}
    mapSearchUrl="" tileGrid={[]} tileLoadFailed={false} onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Ospite"
    statusMessage="" statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus="" onTempStatusChange={noop}
@@ -44,7 +44,7 @@ const reply=async(q,kind)=>{
   return {docs,forEach:cb=>docs.forEach(cb)};
 };
 export const getDocsFromServer=q=>reply(q,'older');
-export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(value=>{if(listening)cb(value)},error);return ()=>{listening=false}};
+export const onSnapshot=(q,cb,error)=>{let listening=true;const emit=()=>reply(q,'head').then(value=>{if(listening)cb(value)},error);window.refreshFixtureHead=emit;window.failFixtureHead=()=>{if(listening)error(new Error('Synthetic watch failure'))};emit();return ()=>{listening=false}};
 `;
     server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
       name:'fake-diary-history', enforce:'pre',
@@ -75,6 +75,9 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(v
       const page=await context.newPage();
       page.setDefaultTimeout(9000);
       const reads=[], imagePaths=[];
+      const deletedIds=new Set();
+      const laterGalleryOnly=Array.from({length:50},(_,i)=>({id:'later-'+i,title:'Foto dal viaggio',photoUrl:origin+'/test-photo-later.jpg',timestamp:1000+i,publicSchemaVersion:2}));
+      let shiftedHead=false;
       await context.route('**/*',route=>{
         const url=new URL(route.request().url());
         if(url.origin!==origin)return route.abort();
@@ -85,10 +88,11 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(v
         reads.push({kind,...q});
         if(kind==='older'&&q.direction==='asc'&&forceFallback)return {missingIndex:true};
         const sign=q.direction==='asc'?1:-1;
-        const candidates=rows.filter(it=>!q.where||it[q.where[0]]===q.where[1])
+        const candidates=(shiftedHead?[...rows,...laterGalleryOnly]:rows).filter(it=>!q.where||it[q.where[0]]===q.where[1])
           .sort((a,b)=>sign*((a.timestamp-b.timestamp)||(a.id<b.id?-1:a.id>b.id?1:0)));
         const offset=q.after?candidates.findIndex(it=>it.id===q.after)+1:0;
-        return {rows:candidates.slice(offset,offset+q.max)};
+        return {rows:candidates.slice(offset,offset+q.max).map(row=>deletedIds.has(row.id)
+          ? {...row,title:'[Eliminato]',text:'',photoUrl:'',deleted:true}:row)};
       });
       await page.goto(origin+'/'+path.basename(fixture)+'/');
       await page.getByTestId('live-tab-diario').click();
@@ -113,6 +117,29 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(v
         assert.equal(first.max,25);assert.ok(first.after);assert.deepEqual(first.where,['publicSchemaVersion',2]);
         await nav.getByRole('button',{name:'← Prima'}).click();
         await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
+        const visiblePost = diary.getByText('Post recente 4',{exact:true});
+        await visiblePost.waitFor();
+        await diary.getByRole('button',{name:'Apri foto della card'}).first().click();
+        const lightbox = page.locator('.app-lightbox-overlay');
+        await lightbox.waitFor();
+        await lightbox.locator('img[src$="/attached-4.jpg"]').waitFor();
+        deletedIds.add('attached-4');
+        deletedIds.add('recent-4');
+        await page.evaluate(()=>window.refreshFixtureHead());
+        await lightbox.waitFor({state:'hidden'});
+        await visiblePost.waitFor({state:'hidden'});
+        assert.equal(await visiblePost.count(),0,'A remote tombstone cannot resurrect from the previously loaded archive');
+        await diary.getByText('Post recente 0',{exact:true}).waitFor();
+        shiftedHead=true;
+        await page.evaluate(()=>window.refreshFixtureHead());
+        await page.waitForFunction(()=>window.observedDiaryHead?.boundary===1000);
+        assert.equal(await visiblePost.count(),0,'Removing the tombstone from the raw head never revives the stale archive copy');
+        assert.equal(await diary.locator('img[src$="/attached-4.jpg"]').count(),0);
+        await page.evaluate(()=>window.failFixtureHead());
+        await page.waitForFunction(()=>window.observedDiaryHead?.boundary===null);
+        assert.equal(await visiblePost.count(),0,'A subsequent watch error does not forget observed tombstones');
+        assert.equal(await lightbox.count(),0);
+        await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
       }
       await diary.getByRole('button',{name:'Inverti ordine cronologico del diario'}).click();
       await diary.getByText('Messaggio più vecchio',{exact:true}).waitFor();
@@ -120,6 +147,6 @@ export const onSnapshot=(q,cb,error)=>{let listening=true;reply(q,'head').then(v
       if(forceFallback)assert.ok(reads.some(r=>r.kind==='older'&&r.direction==='desc'&&!r.after));
       await context.close();
     }
-    console.log('PASS five initial entries, limited photo previews, true cursor pagination beyond 50, oldest ordering and fallback without inverse index');
+    console.log('PASS five initial entries, limited photo previews, true cursor pagination beyond 50, oldest ordering, remote deletion after archival and head shift/failure, lightbox closure, and fallback without inverse index');
   } finally { if(browser)await browser.close(); if(server)await server.close(); fs.rmSync(fixture,{recursive:true,force:true}); }
 })().catch(err=>{console.error(err);process.exitCode=1;});

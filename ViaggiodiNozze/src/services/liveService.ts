@@ -24,6 +24,7 @@ export interface LiveDiaryWindow {
   cursor: LiveDiaryCursor | null;
   hasMore: boolean;
   boundary: number | null;
+  removedIds?: readonly string[];
 }
 export interface LiveDiaryChunk extends LiveDiaryWindow {
   updates: LiveUpdate[];
@@ -763,6 +764,8 @@ export const liveService = {
     const base = collection(db, 'live_feeds', tripId, 'updates');
     let unsubCurrent: (() => void) | null = null;
     let disposed = false;
+    // Remember remote tombstones even after they move beyond the live head.
+    const removedIds = new Set<string>();
 
     const attach = (useStrictV2Query: boolean) => {
       const q = (includeUnreviewed || !useStrictV2Query)
@@ -770,6 +773,7 @@ export const liveService = {
         : query(base, where('publicSchemaVersion', '==', 2), orderBy('timestamp', 'desc'), limit(LIVE_HEAD_SIZE));
 
       unsubCurrent = onSnapshot(q, (snap) => {
+        if (disposed) return;
         const tombstones = this.getLocalUpdateTombstones(tripId);
         const results: LiveUpdate[] = [];
         let cursor: LiveDiaryCursor | null = null;
@@ -781,18 +785,22 @@ export const liveService = {
           boundary = typeof data.timestamp === 'number' ? data.timestamp : null;
           rawCount++;
           if (tombstones.has(doc.id)) return;
-          if (data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]') return;
+          if (data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]') {
+            removedIds.add(doc.id);
+            return;
+          }
           if (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification') return;
           results.push({ ...data, id: doc.id } as LiveUpdate);
         });
-        callback(results, { cursor, boundary, hasMore: rawCount === LIVE_HEAD_SIZE });
+        callback(results, { cursor, boundary, hasMore: rawCount === LIVE_HEAD_SIZE, removedIds: [...removedIds] });
       }, (err: any) => {
-        if (!disposed && !includeUnreviewed && !useStrictV2Query && err?.code === 'permission-denied') {
+        if (disposed) return;
+        if (!includeUnreviewed && !useStrictV2Query && err?.code === 'permission-denied') {
           attach(true);
           return;
         }
         console.warn('[LiveService] Errore sottoscrizione updates:', err);
-        callback([]);
+        callback([], removedIds.size ? { cursor: null, boundary: null, hasMore: false, removedIds: [...removedIds] } : undefined);
       });
     };
 
@@ -814,16 +822,20 @@ export const liveService = {
       orderBy('timestamp', order === 'oldest' ? 'asc' : 'desc'),
       ...(cursor ? [startAfter(cursor)] : []), limit(LIVE_DIARY_CHUNK_SIZE)));
     const tombstones = this.getLocalUpdateTombstones(tripId);
+    const removedIds: string[] = [];
     const updates = page.docs.flatMap((snap): LiveUpdate[] => {
       const data = snap.data();
-      if (tombstones.has(snap.id) || data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]'
-        || (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification')) return [];
+      if (data.deleted === true || data.title === '[Rimosso]' || data.title === '[Eliminato]') {
+        removedIds.push(snap.id);
+        return [];
+      }
+      if (tombstones.has(snap.id) || (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification')) return [];
       return [{ ...data, id: snap.id } as LiveUpdate];
     });
     const tail = page.docs.at(-1);
     const time = tail?.data()?.timestamp;
     return { updates, cursor: tail ?? cursor, boundary: typeof time === 'number' ? time : null,
-      hasMore: page.docs.length === LIVE_DIARY_CHUNK_SIZE };
+      hasMore: page.docs.length === LIVE_DIARY_CHUNK_SIZE, removedIds };
   },
 
   /**
