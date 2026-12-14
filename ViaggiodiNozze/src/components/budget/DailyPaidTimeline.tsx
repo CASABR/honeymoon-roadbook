@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildDailyPaidTimeline, positivePaidCents, type DailyPaidRow } from '../../utils/dailyPaidTimeline';
 
@@ -116,8 +117,8 @@ export default function DailyPaidTimeline({
         );
         const className = 'flex w-full items-center gap-3 px-3 py-2 text-left text-sm';
         return <li key={`${row.id}:${index}`}>
-          {onSelectRow
-            ? <button type="button" className={`${className} min-h-11 hover:bg-slate-50 dark:hover:bg-slate-900`} onClick={() => onSelectRow(row)}>{content}</button>
+          {onSelectRow && row.editable !== false
+            ? <button type="button" className={`${className} min-h-11 hover:bg-slate-50 dark:hover:bg-slate-900`} aria-label={`Modifica spesa: ${row.title}`} onClick={() => onSelectRow(row)}>{content}<ChevronRight aria-hidden="true" size={14} className="shrink-0 text-slate-500" /></button>
             : <div className={className}>{content}</div>}
         </li>;
       })}

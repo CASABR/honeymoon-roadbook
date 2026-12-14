@@ -46,7 +46,7 @@ const fixture = {
           load(id) {
             if (id === sync) return 'export const getActiveSyncService=()=>({getPendingFullSync:()=>window.budgetMock.waitOnSync});';
             if (id !== virtual) return;
-            return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=> 'guida',getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget),getDepositTracker:async()=>{if(window.budgetMock.failDeposits)throw new Error('Deposit read failed');return structuredClone(window.budgetMock.deposits);},saveDepositTracker:async(_trip,row,update)=>{const saved={id:row.id,bookingId:row.bookingId,category:row.category,title:row.title,rawText:row.rawText,recordKind:'deposit_tracker',...update,createdAt:Date.now(),updatedAt:Date.now()};const m=window.budgetMock;m.deposits=m.deposits.filter(d=>d.id!==saved.id).concat(saved);return structuredClone(saved);}};export function notifyDataChanged(){throw new Error('Unexpected write in read-only budget test');}`;
+            return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=>sessionStorage.getItem('test-role') || 'guida',saveSpesa:async(row)=>{const m=window.budgetMock;if(!m.allowEdit || m.rejectEdit)throw new Error('Unexpected or failed expense save');const idx=m.data.spese.findIndex(existing=>existing.id===row.id);if(idx<0)throw new Error('Must edit the original expense');m.data.spese[idx]=structuredClone(row);m.saves=(m.saves||0)+1;},getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget),getDepositTracker:async()=>{if(window.budgetMock.failDeposits)throw new Error('Deposit read failed');return structuredClone(window.budgetMock.deposits);},saveDepositTracker:async(_trip,row,update)=>{const saved={id:row.id,bookingId:row.bookingId,category:row.category,title:row.title,rawText:row.rawText,recordKind:'deposit_tracker',...update,createdAt:Date.now(),updatedAt:Date.now()};const m=window.budgetMock;m.deposits=m.deposits.filter(d=>d.id!==saved.id).concat(saved);return structuredClone(saved);}};export function notifyDataChanged(type){if(!window.budgetMock.allowEdit || type!=='spese')throw new Error('Unexpected write in budget test');}`;
 
           },
           configureServer(vite) { vite.middlewares.use('/__budget-test', (_req, res) => { res.setHeader('Content-Type', 'text/html');res.end(`<html><head>${inlineCss}<meta name="viewport" content="width=device-width,initial-scale=1"><script type="module">import R from '/@react-refresh';R.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;</script></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`); }); },
@@ -199,6 +199,11 @@ const fixture = {
     await dialog.waitFor({ state: 'hidden' });
     assert.match(await paid.innerText(), /177,50/);
     assert.equal(await page.locator('[data-expense-source="deposit-tracker"]').count(), 1);
+    await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: /Modifica spesa: .*Cauzione/ }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: /Modifica spesa: .*Volo sintetico/ }).count(), 1, 'Undated payments are also editable');
+    await page.getByRole('button', { name: 'Riepilogo', exact: true }).click();
+    await deposits.locator('summary').first().evaluate(el => { el.parentElement.open = true; });
     await deposits.getByText('Storico (1)', { exact: true }).click();
     await deposits.getByRole('button', { name: /Hotel sintetico.*Chiusa con trattenuta/ }).click();
     await dialog.getByRole('checkbox', { name: /Ho già registrato/ }).check();
@@ -207,8 +212,47 @@ const fixture = {
     assert.match(await paid.innerText(), /170,00/, 'A previously recorded charge must not be added again');
     assert.equal(await page.locator('[data-expense-source="deposit-tracker"]').count(), 0);
     assert.equal(await page.evaluate(() => window.budgetMock.deposits.length), 1);
+    await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
+    const expense = page.getByRole('button', { name: 'Modifica spesa: Spesa prova', exact: true });
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expense.click();
+    assert.equal(await dialog.getByRole('heading').innerText(), 'Modifica spesa');
+    assert.equal(await dialog.getByRole('textbox', { name: 'Totale spesa' }).inputValue(), '20.00');
+    assert.equal(await dialog.getByLabel('Stato pagamento').inputValue(), 'saldato');
+    await dialog.getByRole('button', { name: 'Annulla' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.budgetMock.saves || 0), 0);
+
+    await expense.click();
+    await dialog.getByRole('textbox', { name: 'Totale spesa' }).fill('24,50');
+    await dialog.getByRole('textbox', { name: 'Già pagato' }).fill('24,50');
+    await dialog.getByLabel('Categoria spesa').selectOption('shopping');
+    await page.evaluate(() => { window.budgetMock.allowEdit = true; window.budgetMock.rejectEdit = true; });
+    await dialog.getByRole('button', { name: 'Salva', exact: true }).click();
+    await dialog.getByRole('alert').getByText('Spesa non salvata. Riprova.').waitFor();
+    assert.match(await expense.innerText(), /20,00/);
+    await page.evaluate(() => { window.budgetMock.rejectEdit = false; });
+    await dialog.getByRole('button', { name: 'Salva', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.match(await expense.innerText(), /24,50/);
+    assert.match(await expense.innerText(), /Shopping/);
+    assert.match(await page.getByTestId('daily-paid-progress-amount').innerText(), /24,50/);
+    const saved = await page.evaluate(() => ({ rows: window.budgetMock.data.spese, saves: window.budgetMock.saves }));
+    assert.equal(saved.saves, 1);
+    assert.equal(saved.rows.length, 1);
+    assert.equal(saved.rows[0].id, 'local');
+    assert.equal(saved.rows[0].date, '2026-12-14');
+    assert.equal(saved.rows[0].amount, 24.50);
+
+    await page.evaluate(() => sessionStorage.setItem('test-role', 'viewer'));
+    await page.reload();
+    await page.waitForFunction(() => !!window.budgetMock);
+    await page.evaluate(() => { window.budgetMock.data.spese[0].amount = 20; window.budgetMock.releaseSync(); });
+    await page.getByRole('button', { name: 'Per giorno', exact: true }).click();
+    await page.getByText('Spesa prova', { exact: true }).waitFor();
+    assert.equal(await expense.count(), 0, 'Read-only roles must not receive edit controls');
     assert.deepEqual(errors, []);
-    console.log('PASS mobile country totals, details, tab navigation, and no mutations');
+    console.log('PASS mobile country totals, details, date-row editing and read-only roles');
   } finally {
     if (browser) await browser.close();
     if (server) { server.httpServer?.closeAllConnections?.();await server.close(); }
