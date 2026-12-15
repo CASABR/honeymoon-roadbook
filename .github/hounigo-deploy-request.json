@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "28d4ed0f6c91b648e816dd128c4c71b1ca152e29",
+  "ref": "c4d317f2bd717a718c8af9af6fdbba94996ec50a",
   "confirm": "CONFERMA",
-  "requestId": "p0-live-saved-stay-pr149",
+  "requestId": "onboarding-un-passaggio-pr150",
   "requestedBy": "CASABR",
-  "note": "CI e test mobile separati: nessuna scrittura privata sul fallback, foto e didascalia mantenute."
+  "note": "CI e prova mobile con account e viaggio sintetici. Nessuna modifica al LIVE e nessuna nuova apertura pubblica."
 }
