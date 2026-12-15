@@ -427,7 +427,6 @@ export default function AlloggioForm({ initialData, defaultDate, defaultTime, on
           liveShare={initialData?.id ? { cardType: 'alloggio', cardId: String(initialData.id), title: initialData.name, date: initialData.checkIn, savedPhotos: initialData.attachments } : undefined}
         isSubmitting={isGeocoding || isLiveSaving}
         liveSubmissionRef={liveSubmissionRef}
-        shareSavedDirectly
         submitLabel={initialData ? 'Aggiorna' : 'Crea Alloggio'}
         submittingLabel="Salvataggio..."
         itemName={name.trim() || initialData?.name || 'questo alloggio'}
