@@ -37,6 +37,14 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [savedLocalTrip] = useState<any>(() => (!openAccountRecovery && typeof localStorage !== 'undefined' ? getTripConfig() : null));
   const [tempRole, setTempRole] = useState<'guida' | 'copilota'>('guida');
 
+  // Explicit destination for a future LIVE CTA. It carries no trip or guest data.
+  const [directTripEntry] = useState(() => {
+    if (openAccountRecovery || savedLocalTrip || typeof window === 'undefined') return false;
+    const { search, hash } = window.location;
+    const params = new URLSearchParams(search);
+    return params.get('inizia') === 'viaggio' && Array.from(params.keys()).every(key => key === 'inizia') && !hash;
+  });
+
   // Create state
   const [title, setTitle] = useState('');
   const [ownerName, setOwnerName] = useState('');
@@ -631,6 +639,13 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     if (typeof sessionStorage !== 'undefined') {
       try { sessionStorage.removeItem('houni_pending_invite'); } catch {}
     }
+    if (directTripEntry && typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('inizia') === 'viaggio') {
+        url.searchParams.delete('inizia');
+        try { window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash); } catch { /* Routing succeeds even if Safari rejects a history update. */ }
+      }
+    }
     if (onComplete) onComplete(finalConfig);
 
     if (aiAction) {
@@ -640,7 +655,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
   };
 
-  const createLabel = loading ? (loginProgressMsg || 'Un momento…') : 'Crea il tuo viaggio';
+  const needsGoogle = !activeAuthUser || activeAuthUser.isAnonymous;
+  const createLabel = loading ? (loginProgressMsg || 'Un momento…') : directTripEntry && needsGoogle ? 'Continua con Google' : 'Crea il tuo viaggio';
   const createFeedback = <>
     {(!activeAuthUser || activeAuthUser.isAnonymous) && <p className="text-xs leading-snug text-slate-600">Per creare e ritrovare il viaggio userai il tuo account Google.</p>}
     {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
@@ -736,6 +752,30 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
           className="min-h-12 w-full rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">{createLabel}</button>
         {createFeedback}
+      </div>
+    );
+  }
+
+  if (mode === 'select' && directTripEntry) {
+    return renderLayout(
+      <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 text-[#172033] shadow-lg shadow-slate-900/5 sm:p-7" data-testid="onboarding-from-live">
+        <HounigoLogo variant="onLight" size="md" />
+        <div>
+          <h1 className="text-2xl font-black leading-tight tracking-tight">Organizza il tuo viaggio</h1>
+          <p className="mt-2 text-sm leading-snug text-slate-700">Usa Google per salvarlo e ritrovarlo anche su un altro telefono.</p>
+        </div>
+        <div className="grid gap-1">
+          <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
+            className="min-h-12 rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">{createLabel}</button>
+          <button type="button" onClick={() => {setSampleStop(null);setMode('sample');}} disabled={loading}
+            className="min-h-11 rounded-xl px-2 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Guarda un esempio senza accedere</button>
+        </div>
+        {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
+        {loginError && <p role="alert" className="text-sm text-rose-700">{loginError}</p>}
+        <div className="flex flex-wrap gap-x-3 border-t border-slate-200 pt-1">
+          <button type="button" onClick={() => setMode('account_login')} disabled={loading} className="min-h-11 px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Ho già un viaggio</button>
+          <button type="button" onClick={() => setMode('join')} disabled={loading} className="min-h-11 px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Ho un invito</button>
+        </div>
       </div>
     );
   }
