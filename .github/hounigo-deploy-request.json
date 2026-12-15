@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b5a0cffa88149d28131c984261344430855716e7",
+  "ref": "28d4ed0f6c91b648e816dd128c4c71b1ca152e29",
   "confirm": "CONFERMA",
-  "requestId": "sos-kangaroo-island-pr148",
+  "requestId": "p0-live-saved-stay-pr149",
   "requestedBy": "CASABR",
-  "note": "CI e verifica mobile della scheda in Assicurazione & SOS. Nessun dato del viaggio modificato."
+  "note": "CI e test mobile separati: nessuna scrittura privata sul fallback, foto e didascalia mantenute."
 }
