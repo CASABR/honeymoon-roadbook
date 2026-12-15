@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useState, type MutableRefObject, type ReactNode } from 'react';
 import type { TransportAttachment } from '../../types';
 import type { LiveFormIntent } from '../../hooks/useLiveFormSubmission';
 import { Ellipsis } from 'lucide-react';
@@ -15,8 +15,6 @@ interface FormActionButtonsProps {
   itemName?: string;
   liveShare?: { title: string; date?: string; cardType: string; cardId: string; savedPhotos?: TransportAttachment[] };
   liveSubmissionRef?: MutableRefObject<LiveFormIntent | null>;
-  shareSavedDirectly?: boolean;
-  validateBeforeLiveSave?: () => string | null;
   compactEdit?: boolean;
   quickActions?: ReactNode;
   onCancel?: () => void;
@@ -37,53 +35,16 @@ export default function FormActionButtons({
   itemName,
   liveShare,
   liveSubmissionRef,
-  shareSavedDirectly = false,
-  validateBeforeLiveSave,
   compactEdit = false,
   quickActions,
   onCancel,
   onDelete
 }: FormActionButtonsProps) {
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
-  const submitButtonRef = useRef<HTMLButtonElement>(null);
-  const confirmLiveForm = useCallback(() => {
-    const button = submitButtonRef.current;
-    const form = button?.form;
-    if (!form || !button) return 'Non riesco ad aprire il salvataggio della card.';
-    const problem = validateBeforeLiveSave?.();
-    if (problem) return problem;
-    const firstInvalid = Array.from(form.elements).find(
-      (control): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
-        (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement)
-        && control.willValidate && !control.validity.valid,
-    );
-    if (firstInvalid) {
-      const field = firstInvalid.getAttribute('aria-label')
-        || firstInvalid.labels?.[0]?.textContent?.trim()
-        || firstInvalid.parentElement?.querySelector('label')?.textContent?.trim();
-      const reason = firstInvalid.validity.valueMissing ? 'campo obbligatorio' : firstInvalid.validationMessage;
-      return [field, reason].filter(Boolean).join(': ') || 'Controlla i campi obbligatori della card.';
-    }
-    form.requestSubmit(button);
-    return null;
-  }, [validateBeforeLiveSave]);
-  const [liveLabel,setLiveLabel] = useState('');
-  const [liveBlocked,setLiveBlocked] = useState(false);
-  const registerLiveIntent = useCallback((intent: LiveFormIntent) => {
-    if (liveSubmissionRef) liveSubmissionRef.current = intent;
-    setLiveLabel(intent.enabled ? intent.label : '');
-    setLiveBlocked(intent.enabled && !intent.ready);
-  },[liveSubmissionRef]);
-  useEffect(()=>{
-    if (!isEditing || !liveShare?.cardId) {
-      if (liveSubmissionRef) liveSubmissionRef.current = null;
-      setLiveLabel(''); setLiveBlocked(false);
-    }
-  },[isEditing,liveShare?.cardId,liveSubmissionRef]);
-  const resolvedSubmitLabel = liveLabel || (isEditing && liveSubmissionRef ? 'Salva modifiche' : submitLabel || (isEditing ? 'Aggiorna' : 'Salva'));
+  const resolvedSubmitLabel = (isEditing && liveSubmissionRef ? 'Salva modifiche' : submitLabel || (isEditing ? 'Aggiorna' : 'Salva'));
   const resolvedItemName = itemName?.trim() || 'questo elemento';
 
-  const shareAction = isEditing && liveShare && <ShareItineraryCard compact={compactEdit} key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} onFormIntent={liveSubmissionRef && !shareSavedDirectly ? registerLiveIntent : undefined} onConfirmForm={liveSubmissionRef && !shareSavedDirectly ? confirmLiveForm : undefined} />;
+  const shareAction = isEditing && liveShare && <ShareItineraryCard compact={compactEdit} key={liveShare.cardType+':'+liveShare.cardId} cardType={liveShare.cardType} cardId={liveShare.cardId} title={liveShare.title} date={liveShare.date} savedPhotos={liveShare.savedPhotos} disabled={isSubmitting} />;
 
   return (
     <>
@@ -93,12 +54,11 @@ export default function FormActionButtons({
       <div className={compactEdit ? 'activity-editor-save-bar' : 'flex flex-row-reverse flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 mt-4'}>
         <button
           type="submit"
-          ref={submitButtonRef}
           data-testid="itinerary-form-save"
-          disabled={isSubmitting || liveBlocked}
+          disabled={isSubmitting}
           className="flex-1 sm:flex-none sm:min-w-[140px] min-h-[44px] px-4 sm:px-6 rounded-xl text-sm font-bold bg-[#FF6B5F] hover:bg-[#e85c50] active:scale-95 text-white shadow-md shadow-rose-500/20 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-normal leading-snug"
         >
-          {isSubmitting ? submittingLabel : liveBlocked ? 'Verifica LIVE…' : resolvedSubmitLabel}
+          {isSubmitting ? submittingLabel : resolvedSubmitLabel}
         </button>
 
         {onCancel && (
