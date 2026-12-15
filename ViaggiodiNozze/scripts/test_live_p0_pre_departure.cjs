@@ -163,14 +163,15 @@ async function run() {
     assert.equal(await executeLiveFormSave(data,save,{...intent,ready:false},fieldsOf,e=>errors.push(e)),false);
     assert.deepEqual(flow,[]);
     const footer=fs.readFileSync(path.join(root,'src/components/forms/FormActionButtons.tsx'),'utf8');
-    assert.match(footer,/onFormIntent=\{liveSubmissionRef/);
-    assert.match(footer,/disabled=\{isSubmitting \|\| liveBlocked\}/);
+    assert.match(footer,/<ShareItineraryCard/);
+    assert.doesNotMatch(footer,/onFormIntent|requestSubmit|liveBlocked/);
+    assert.match(footer,/disabled=\{isSubmitting\}/);
     for(const name of ['Attivita','Alloggio','Ristorante','Tappa','Trasporto','Shopping']){
       const form=fs.readFileSync(path.join(root,'src/components/forms/'+name+'Form.tsx'),'utf8');
       assert.match(form,/useLiveFormSubmission\(onSave/);
       assert.match(form,/liveSubmissionRef=\{liveSubmissionRef\}/);
     }
-    console.log('✓ [PASS] Unified LIVE form save: private-first, opt-in, single gate, errors retain form, all six categories');
+    console.log('✓ [PASS] LIVE composer separated from private submission in all six categories');
 
 
     const mixedDiary = [
