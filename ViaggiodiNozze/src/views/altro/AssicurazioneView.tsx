@@ -351,6 +351,21 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
               </p>
             </div>
 
+            <details className="group rounded-2xl border border-slate-200 bg-slate-50">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 px-3.5 py-3 text-xs font-bold text-slate-900 hover:bg-slate-100 [&::-webkit-details-marker]:hidden">
+                <span aria-hidden="true" className="text-base">🦘</span>
+                <span className="flex-1">Canguro: attacco, ferite o incidente in auto</span>
+                <span aria-hidden="true" className="text-slate-500 transition-transform group-open:rotate-180">▼</span>
+              </summary>
+              <div className="space-y-3 border-t border-slate-200 bg-white px-3.5 py-3 text-xs leading-relaxed text-slate-800">
+                <p className="font-bold">Australia · Emergenze persone: <a className="underline" href="tel:000">000</a></p>
+                <p><strong>Se vi minaccia o attacca.</strong> Non correte né fissatelo. Abbassatevi e arretrate lentamente verso un riparo. Se attacca, rannicchiatevi a terra, proteggete testa e collo con le braccia e restate fermi finché si allontana. <a className="underline" href="https://www.qld.gov.au/environment/plants-animals/animals/living-with/kangaroos">Guida fauna</a></p>
+                <p><strong>Graffi, morsi o calci.</strong> Sciacquate i graffi lievi con acqua pulita e copriteli. Per un morso che rompe la pelle o un taglio profondo, fatevi visitare subito anche per il tetano. Per sangue abbondante o che non si ferma, premete con un panno pulito e chiamate <a className="underline" href="tel:000">000</a>. Chiamate il 000 anche per svenimento o difficoltà a respirare. <a className="underline" href="https://www.healthdirect.gov.au/accidents-and-injuries/wounds-cuts-and-grazes">Primo soccorso</a></p>
+                <p><strong>Se lo investite.</strong> Frenate senza sterzare di colpo e fermatevi fuori carreggiata appena è sicuro, con le quattro frecce. Prima controllate le persone. Non avvicinatevi all’animale né controllate da soli il marsupio. Su Kangaroo Island chiamate <a className="whitespace-nowrap font-bold underline" href="tel:1300549453">1300 549 453</a> e date strada e posizione. <a className="underline" href="https://www.kiwildlifenetwork.com/emergencycare">Soccorso fauna dell’isola</a></p>
+                <p><strong>Danni al veicolo.</strong> Fotografateli solo al sicuro e avvisate il noleggiatore; per Europcar usate il numero di assistenza sul contratto o sulle chiavi. Se vedete perdite o spie, o ruote, sterzo o visibilità sono compromessi, non ripartite. <a className="underline" href="https://www.police.sa.gov.au/your-safety/road-safety/report-a-crash">Quando segnalare l’incidente in South Australia</a></p>
+              </div>
+            </details>
+
             {/* Accordion 1: Ospedale */}
             <div className="border border-slate-200 rounded-2xl overflow-hidden transition-all">
               <button
