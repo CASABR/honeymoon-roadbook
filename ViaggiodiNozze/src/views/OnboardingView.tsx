@@ -13,7 +13,6 @@ import {
   type UserTripSummary
 } from '../services/accountService';
 import {
-  createTripInvite,
   validateTripInvite,
   redeemTripInvite
 } from '../services/tripInviteService';
@@ -25,7 +24,6 @@ export type OnboardingMode =
   | 'create'
   | 'join'
   | 'role'
-  | 'invite_choice'
   | 'ai'
   | 'account_login';
 
@@ -44,12 +42,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [ownerName, setOwnerName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [createdInviteUrl, setCreatedInviteUrl] = useState('');
   const [dateError, setDateError] = useState<string | null>(null);
-
-  // Invite state in creation flow
-  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
-  const [sharedInviteSuccess, setSharedInviteSuccess] = useState(false);
 
   // Join state & Cryptographic Invite State (P0-B)
   const [inviteCode, setInviteCode] = useState('');
@@ -224,11 +217,17 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         } catch {}
 
         if (isCreateFlow) {
-          setActiveAuthUser(redirectRes.user);
-          if (redirectRes.user.displayName) {
-            setOwnerName(redirectRes.user.displayName);
+          const user = redirectRes.user;
+          setActiveAuthUser(user);
+          setAuthenticatedUser(user);
+          setOwnerName(user.displayName || user.email?.split('@')[0] || '');
+          try {
+            const report = await fetchUserTripsReport(user.uid);
+            setRecoveredTrips(report.trips || []);
+            setMode(report.trips?.length ? 'account_login' : 'create');
+          } catch {
+            setMode('create');
           }
-          setMode('create');
         } else {
           setMode('account_login');
           await inspectUserTrips(redirectRes.user);
@@ -306,49 +305,6 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
   }, []);
 
-  // Genera URL di invito per il viaggio appena creato
-  const getCreatedTripInviteUrl = (): string => {
-    if (createdInviteUrl) return createdInviteUrl;
-    if (typeof window === 'undefined') return '';
-    const baseUrl = `${window.location.origin}${window.location.pathname}`;
-    const targetId = tempConfig?.id || '';
-    return `${baseUrl}?join=${encodeURIComponent(targetId)}`;
-  };
-
-  const handleCopyCreatedInviteUrl = async () => {
-    const url = getCreatedTripInviteUrl();
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedInviteLink(true);
-      setTimeout(() => setCopiedInviteLink(false), 3000);
-    } catch {
-      setCopiedInviteLink(true);
-      setTimeout(() => setCopiedInviteLink(false), 3000);
-    }
-  };
-
-  const handleShareCreatedInviteUrl = async () => {
-    const url = getCreatedTripInviteUrl();
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      try {
-        await navigator.share({
-          title: `Unisciti al viaggio "${tempConfig?.title || 'Hounigo'}"`,
-          text: `Ecco il link per unirti come copilota al nostro viaggio su Hounigo!`,
-          url
-        });
-        setSharedInviteSuccess(true);
-        setTimeout(() => setSharedInviteSuccess(false), 3000);
-        return;
-      } catch (err: any) {
-        if (err.name !== 'AbortError') {
-          console.warn('Errore navigator.share:', err);
-        }
-      }
-    }
-    // Fallback: copia negli appunti
-    await handleCopyCreatedInviteUrl();
-  };
-
   const handleGoogleLoginForCreate = async () => {
     setLoginError(null);
     setLoading(true);
@@ -414,7 +370,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     setLoginError(null);
     setDateError(null);
     if (!activeAuthUser || activeAuthUser.isAnonymous) {
-      setMode('create');
+      await handleGoogleLoginForCreate();
     } else {
       setLoading(true);
       try {
@@ -465,15 +421,13 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
 
     if (!userObj || ownerUid === 'local_fallback') {
       setLoading(false);
-      setLoginError('Per salvare il tuo viaggio nel cloud, accedi prima con il tuo account Google.');
-      setMode('create');
+      setLoginError('Accedi di nuovo con Google per salvare il tuo viaggio.');
+      setMode('select');
       return;
     }
 
     const id = 'trip_' + Math.random().toString(36).substring(2, 9);
     const newConfig = { id, title: cleanTitle, startDate, endDate, ownerUid, ownerName: cleanOwnerName };
-    setTempConfig(newConfig);
-    setTempRole('guida');
 
     // Scrittura immediata su Firestore per rendere il viaggio e l'invito istantaneamente disponibili sul cloud
     if (db && ownerUid && ownerUid !== 'local_fallback') {
@@ -505,13 +459,6 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
 
         await batch.commit();
 
-        try {
-          const invRes = await createTripInvite(id);
-          setCreatedInviteUrl(invRes.inviteLink);
-        } catch (invErr) {
-          console.warn('[Onboarding] Creazione invito crittografico iniziale:', invErr);
-        }
-
         const { recordUserAccess } = await import('../services/userAccessService');
         if (userObj) {
           await recordUserAccess(userObj, id).catch(() => {});
@@ -521,17 +468,17 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       } catch (cloudErr: any) {
         console.error('[Onboarding] Errore salvataggio immediato viaggio su Firestore:', cloudErr);
         setLoading(false);
-        alert(`Impossibile salvare il viaggio su Firestore: ${cloudErr?.message || 'Errore di connessione o autorizzazione.'}`);
+        setDateError('Non siamo riusciti a salvare il viaggio. I campi sono ancora qui: controlla la connessione e riprova.');
         return;
       }
     } else {
-      const { addKnownTripId } = await import('../utils/tripConfig');
-      addKnownTripId(id);
+      setLoading(false);
+      setDateError('Il salvataggio non è disponibile. I campi sono ancora qui: riprova tra poco.');
+      return;
     }
 
-    // Requisito B: Passa subito al passaggio di scelta invito facoltativo
-    setMode('invite_choice');
     setLoading(false);
+    handleFinishOnboarding(undefined, newConfig, 'guida');
   };
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -693,6 +640,13 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
   };
 
+  const createLabel = loading ? (loginProgressMsg || 'Un momento…') : 'Crea il tuo viaggio';
+  const createFeedback = <>
+    {(!activeAuthUser || activeAuthUser.isAnonymous) && <p className="text-xs leading-snug text-slate-600">Per creare e ritrovare il viaggio userai il tuo account Google.</p>}
+    {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
+    {loginError && <p role="alert" className="text-sm text-rose-700">{loginError}</p>}
+  </>;
+
   const renderLayout = (children: React.ReactNode) => (
     <div
       className="app-onboarding-shell min-h-[100dvh] flex flex-col items-center justify-center relative overflow-x-clip font-sans"
@@ -780,7 +734,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           <p className="mt-1 text-sm text-slate-700">{stops[sampleStop].detail}</p>
         </div>}
         <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
-          className="min-h-12 w-full rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">Crea il tuo viaggio</button>
+          className="min-h-12 w-full rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">{createLabel}</button>
+        {createFeedback}
       </div>
     );
   }
@@ -806,12 +761,13 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           <button type="button" onClick={() => setMode('join')}
             className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Ho un invito</button>
           <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
-            className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Crea il tuo viaggio</button>
+            className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">{createLabel}</button>
           {activeAuthUser && !activeAuthUser.isAnonymous && <button type="button" onClick={async () => {
             if (auth) await auth.signOut();
             setActiveAuthUser(null);
           }} className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Esci</button>}
         </div>
+        {createFeedback}
       </div>
     );
   }
@@ -820,91 +776,6 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   // 2. CREATE MODE
   // ─────────────────────────────────────────
   if (mode === 'create') {
-    // FASE 1: Se l'utente non è autenticato con Google, percorso Google-first verificato
-    if (!activeAuthUser || activeAuthUser.isAnonymous) {
-      return renderLayout(
-        <div className="rounded-3xl border border-slate-200/90 bg-white shadow-xl shadow-slate-900/5 p-6 sm:p-7 space-y-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => { setLoginError(null); setMode('select'); }}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#172033] hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              ←
-            </button>
-            <div>
-              <h2 className="text-xl font-extrabold text-[#172033] font-brand-title">
-                Salva e ritrova il tuo viaggio
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Accedi con Google per iniziare
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="p-4 rounded-2xl bg-[#F8F7F3] border border-slate-200/90 text-center space-y-2.5">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-white shadow-xs flex items-center justify-center">
-                <svg className="w-6 h-6" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">
-                Google serve a salvare il tuo viaggio al sicuro nel cloud, ritrovarlo su tutti i tuoi dispositivi e sincronizzarlo in tempo reale con i tuoi compagni di viaggio.
-              </p>
-            </div>
-
-            {loginError && (
-              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold leading-relaxed text-left flex items-start gap-2 shadow-2xs">
-                <span className="shrink-0 text-base">⚠️</span>
-                <div className="flex-1 space-y-1">
-                  <p>{loginError}</p>
-                  <button
-                    type="button"
-                    onClick={() => { setLoginError(null); handleGoogleLoginForCreate(); }}
-                    className="text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-500 px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-2xs"
-                  >
-                    Riprova con Google ↻
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleGoogleLoginForCreate}
-              disabled={loading}
-              className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm transition-all duration-200 active:scale-[0.98] hover:-translate-y-0.5 cursor-pointer bg-[#172033] hover:bg-[#222f4b] text-white shadow-xl shadow-slate-900/15 flex items-center justify-between text-left group disabled:opacity-75 disabled:pointer-events-none"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 shadow-xs">
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                  </svg>
-                </div>
-                <div>
-                  <div className="font-extrabold text-base leading-tight font-brand-title">
-                    {loading ? (loginProgressMsg || 'Connessione in corso…') : 'Accedi con Google e inizia'}
-                  </div>
-                  <div className="text-xs text-slate-300 font-normal mt-0.5">
-                    Salva il viaggio sul cloud in un tocco
-                  </div>
-                </div>
-              </div>
-              <span className="text-slate-300 text-base font-bold group-hover:translate-x-1 transition-transform">→</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // FASE 2: Form compilazione dettagli viaggio (Google verificato)
     return renderLayout(
       <div className="rounded-3xl border border-slate-200/90 bg-white shadow-xl shadow-slate-900/5 p-6 sm:p-7 space-y-6">
         <div className="flex items-center gap-3">
@@ -926,19 +797,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         </div>
 
         <form onSubmit={handleCreate} className="space-y-4">
-          {activeAuthUser && !activeAuthUser.isAnonymous ? (
-            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between">
-              <div className="min-w-0">
-                <span className="font-bold block text-[10px] uppercase tracking-wider text-emerald-600">Account Google Connesso:</span>
-                <span className="text-xs truncate block font-semibold text-emerald-800">
-                  {activeAuthUser.email || activeAuthUser.displayName}
-                </span>
-              </div>
-              <span className="text-[10px] bg-emerald-200 text-emerald-800 font-bold px-2 py-0.5 rounded-full shrink-0 ml-2">
-                Verificato ✓
-              </span>
-            </div>
-          ) : null}
+          {activeAuthUser?.email && (
+            <p className="truncate text-xs text-slate-600">Salvi con <strong>{activeAuthUser.email}</strong></p>
+          )}
 
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
@@ -973,7 +834,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
               className="w-full px-4 py-3 rounded-xl font-medium text-sm outline-none transition-all border border-slate-200 bg-[#F8F7F3] text-[#172033] focus:border-[#FF6B5F] focus:ring-2 focus:ring-[#FF6B5F]/20 box-border"
             />
             <p className="text-[11px] mt-1.5 leading-relaxed text-slate-400">
-              Identifica il creatore con pieni poteri di gestione e modifica.
+              È il nome che vedranno le persone con cui organizzi il viaggio.
             </p>
           </div>
 
@@ -1029,77 +890,6 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
             {loading ? 'Creazione in corso…' : 'Crea viaggio'}
           </button>
         </form>
-      </div>
-    );
-  }
-
-  // ─────────────────────────────────────────
-  // 3. INVITE CHOICE (REQUISITO B: INVITO FACOLTATIVO)
-  // ─────────────────────────────────────────
-  if (mode === 'invite_choice') {
-    return renderLayout(
-      <div className="rounded-3xl border border-slate-200/90 bg-white shadow-xl shadow-slate-900/5 p-6 sm:p-7 space-y-6 text-center">
-        <div className="w-14 h-14 mx-auto rounded-2xl flex items-center justify-center text-3xl shadow-md text-white" style={{ background: '#FF6B5F' }}>
-          🎉
-        </div>
-
-        <div>
-          <h2 className="text-2xl font-black text-[#172033] font-brand-title">Viaggio Creato!</h2>
-          <p className="text-xs font-semibold mt-1" style={{ color: '#FF6B5F' }}>
-            {tempConfig?.title}
-          </p>
-          <p className="text-xs mt-2 text-slate-500">
-            Vuoi invitare subito un Copilota o iniziare subito ad esplorare?
-          </p>
-        </div>
-
-        <div className="space-y-3.5 pt-1 text-left">
-          {/* Opzione facoltativa: Invita un Copilota */}
-          <div className="p-4 rounded-2xl border border-slate-200 bg-[#F8F7F3] space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span className="text-2xl">🤝</span>
-              <div>
-                <h3 className="font-bold text-sm text-[#172033]">Invita un Copilota (facoltativo)</h3>
-                <p className="text-[11px] text-slate-500">Condividi l'accesso per organizzare insieme</p>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={handleShareCreatedInviteUrl}
-                className="flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer shadow-xs text-white"
-                style={{ background: '#FF6B5F' }}
-              >
-                <span>📤</span>
-                <span>{sharedInviteSuccess ? '✓ Condiviso!' : 'Condividi Link'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyCreatedInviteUrl}
-                className="py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1 bg-white hover:bg-slate-100 text-[#172033] border border-slate-200 transition-all active:scale-[0.98] cursor-pointer"
-              >
-                <span>{copiedInviteLink ? '✓ Copiato!' : '📋 Copia'}</span>
-              </button>
-            </div>
-
-            <p className="text-[10px] text-slate-400 leading-tight">
-              Potrai invitare o gestire i partecipanti in qualsiasi momento anche successivamente.
-            </p>
-          </div>
-        </div>
-
-        {/* Prima azione utile: Aggiungi la prima tappa */}
-        <button
-          type="button"
-          onClick={() => handleFinishOnboarding(undefined, tempConfig, 'guida')}
-          className="w-full py-4 rounded-2xl font-black text-sm transition-all active:scale-[0.98] hover:opacity-95 cursor-pointer shadow-lg shadow-[#FF6B5F]/20 text-white flex items-center justify-center gap-2"
-          style={{ background: '#FF6B5F' }}
-        >
-          <span>📍</span>
-          <span>Aggiungi la prima tappa →</span>
-        </button>
       </div>
     );
   }
