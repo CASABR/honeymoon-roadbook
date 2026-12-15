@@ -33,7 +33,6 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
   const [progress, setProgress] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [savedVersionAvailable, setSavedVersionAvailable] = useState(false);
   const [success, setSuccess] = useState(false);
   const [retryCheck,setRetryCheck] = useState(0);
   const [check,setCheck] = useState<{key:string; state:'ready'|'shared'|'removed'|'error'; postId?:string; photoUrl?:string; legacy?:boolean} | null>(null);
@@ -143,21 +142,19 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
     if(!navigator.onLine){setFeedback('Serve una connessione per pubblicare nel LIVE. La bozza resta disponibile.');return;}
     if(!formMode){void publish();return;}
     if(!ready||!auth.currentUser?.uid||busy||disabled)return;
-    setSavedVersionAvailable(false);
     confirmedRef.current=true;
     onFormIntent?.(makeIntent(true));
     const issue = onConfirmForm ? onConfirmForm() : 'Non riesco a salvare la card.';
     if(issue){
       confirmedRef.current=false;
       onFormIntent?.(makeIntent(false));
-      setSavedVersionAvailable(cardType === 'alloggio');
-      setFeedback(issue + (cardType === 'alloggio' ? ' Puoi pubblicare la scheda già salvata. Le modifiche all’alloggio non saranno salvate.' : ' Chiudi il popup per correggere: la bozza LIVE resta disponibile.'));
+      setFeedback(issue + ' Chiudi il popup per correggere: la bozza LIVE resta disponibile.');
     }
   };
   if (!canEdit || external || !publicTitle) return null;
   return (
     <div className={compact ? "activity-editor-live-shortcut" : "mt-2"} data-testid="share-itinerary-card">
-      <button type="button" disabled={disabled||busy} data-testid="open-live-composer" onClick={()=>{confirmedRef.current=false;setOpen(true);setSuccess(false);setFeedback('');setSavedVersionAvailable(false);}} className={compact ? "activity-editor-shortcut disabled:opacity-50" : "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[#FF6B5F]/70 px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50"}>
+      <button type="button" disabled={disabled||busy} data-testid="open-live-composer" onClick={()=>{confirmedRef.current=false;setOpen(true);setSuccess(false);setFeedback('');}} className={compact ? "activity-editor-shortcut disabled:opacity-50" : "flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-[#FF6B5F]/70 px-3 text-sm font-bold text-[#C83E31] dark:text-[#FF8C82] disabled:opacity-50"}>
         <span>{status?.state==='shared'?'Aggiorna nel LIVE':status?.state==='removed'?'Ripubblica nel LIVE':'Condividi nel LIVE'}</span>
         {!compact&&status?.state==='shared'&&<span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Già condivisa</span>}
         {!compact&&status?.state==='removed'&&<span className="text-[11px] font-semibold">Rimossa</span>}
@@ -212,11 +209,6 @@ export default function ShareItineraryCard({ title, date, cardType, cardId, disa
           {feedback && <p role="status" className="text-xs font-semibold text-rose-600 dark:text-rose-300">{feedback}</p>}
             </div>
             <div className="flex shrink-0 flex-wrap gap-2 border-t border-slate-200 p-3 dark:border-slate-700">
-              {savedVersionAvailable && <button type="button" disabled={busy||disabled||!ready}
-                onClick={()=>void publish()}
-                className="min-h-11 w-full rounded-xl border border-[#C83E31] px-3 text-sm font-bold text-[#9F2C23] dark:text-[#FF8C82] disabled:opacity-50">
-                Pubblica la scheda già salvata
-              </button>}
               <button type="button" disabled={busy||disabled} onClick={closeComposer} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-3 text-xs font-bold disabled:opacity-50">Annulla</button>
               <button type="button" data-testid="confirm-live-composer" disabled={busy||disabled||!ready||(formMode&&!auth.currentUser?.uid)} onClick={confirmComposer} className="min-h-11 flex-[2] rounded-xl bg-[#C83E31] px-3 text-sm font-bold text-white disabled:opacity-50">{busy||disabled ? progress || 'Salvataggio…' : !ready?'Verifica LIVE…':formMode ? (republish?'Salva e aggiorna nel LIVE':'Salva e pubblica nel LIVE') : republish?'Ripubblica nel LIVE':'Pubblica nel LIVE'}</button>
             </div>
