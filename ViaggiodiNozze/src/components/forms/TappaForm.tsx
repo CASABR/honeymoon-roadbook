@@ -252,28 +252,6 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
     void processSave();
   };
 
-  // Compare editable values to the same defaults used to load a saved card.
-  // Legacy values may be invalid in today's inputs without being user edits.
-  const shareSavedTappaDirectly = Boolean(initialData?.id
-    && titolo === (initialData.titolo || '')
-    && data === (initialData.data || initialData.date || defaultDate || new Date().toISOString().split('T')[0])
-    && orario === (initialData.orario || initialData.time || '')
-    && timeStatus === (initialData.timeStatus || 'indicativo')
-    && sottocategoria === (initialData.sottocategoria || 'Tappa')
-    && passeggiataId === initialData.passeggiataId
-    && taskLink === (initialData.link || '')
-    && taskNotes === (initialData.nota || initialData.notes || '')
-    && completed === Boolean(initialData.completed)
-    && indirizzo === (initialData.indirizzo || '')
-    && mapsUrl === (initialData.mapsUrl || '')
-    && coordinate === initialData.coordinate
-    && openingHours === initialData.openingHours
-    && noteCopilota === savedTappaNotes(initialData)
-    && lightWindow === (initialData.lightWindow || 'qualsiasi')
-    && photoSubject === (initialData.photoSubject || '')
-    && attachments.length === (initialData.attachments?.length ?? 0)
-    && attachments.every((attachment, index) => attachment === initialData.attachments?.[index]));
-
   return (
     <form onSubmit={handleSubmit} className="space-y-3 card-back-compact" data-testid={isPhotoSpot ? "spot-back-layout" : "tappa-back-layout"}>
 
@@ -560,8 +538,6 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           liveShare={initialData?.id ? { cardType: liveCardType, savedPhotos: attachments, cardId: String(initialData.id), title: initialData.titolo, date: initialData.date || initialData.data || initialData.dayId?.replace(/^day_/, '') } : undefined}
         isSubmitting={isGeocoding || isLiveSaving || isUploadingPhoto}
         liveSubmissionRef={liveSubmissionRef}
-        shareSavedDirectly={shareSavedTappaDirectly}
-        validateBeforeLiveSave={validateTappa}
         submitLabel={initialData ? 'Aggiorna' : isTask ? 'Crea Task' : 'Crea Tappa'}
         submittingLabel={isUploadingPhoto ? 'Preparazione foto…' : 'Salvataggio...'}
         itemName={titolo.trim() || initialData?.titolo || 'questa tappa'}
