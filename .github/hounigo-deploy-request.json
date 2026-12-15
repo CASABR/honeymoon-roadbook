@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c4d317f2bd717a718c8af9af6fdbba94996ec50a",
+  "ref": "7d0675b2c68d98ae4fec2f049d2594b56705c198",
   "confirm": "CONFERMA",
-  "requestId": "onboarding-un-passaggio-pr150",
+  "requestId": "independent-live-composer-pr151",
   "requestedBy": "CASABR",
-  "note": "CI e prova mobile con account e viaggio sintetici. Nessuna modifica al LIVE e nessuna nuova apertura pubblica."
+  "note": "CI e prove mobile: condivisione LIVE e modifica privata indipendenti. Nessuna modifica backend."
 }
