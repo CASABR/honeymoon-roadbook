@@ -285,8 +285,11 @@ async function isolatedContext(browser, origin, storageState) {
     assert.deepEqual(await fresh.evaluate(() => [localStorage.getItem('roadbook_trip_config'),localStorage.getItem('houni_trip_id'),localStorage.getItem('houni_authenticated')]),beforeSample);
     await fresh.getByRole('button',{name:/Indietro/}).click();
     await fresh.getByRole('button',{name:'Ho già un viaggio',exact:true}).waitFor();
+    await fresh.getByText('Per creare e ritrovare il viaggio userai il tuo account Google.', { exact: true }).waitFor();
     await fresh.getByRole('button',{name:'Crea il tuo viaggio',exact:true}).click();
-    await fresh.getByText('Accedi con Google per iniziare',{exact:true}).waitFor();
+    await fresh.waitForFunction(() => sessionStorage.getItem('houni_pending_action') === 'create_trip');
+    assert.equal(await fresh.getByRole('button',{name:'Ho già un viaggio',exact:true}).count(),1,
+      'Create starts Google access on the entry page instead of opening an extra introduction page');
     const browserIconSize = await fresh.evaluate(async () => {
       const icon = document.querySelector('link[rel="icon"]');
       const image = new Image();
