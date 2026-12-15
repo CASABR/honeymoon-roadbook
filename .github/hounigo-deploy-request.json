@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "48c4abbeea4b59024e26f2af2d7930a02782b029",
+  "ref": "b5a0cffa88149d28131c984261344430855716e7",
   "confirm": "CONFERMA",
-  "requestId": "spese-del-giorno-rapide-pr147",
+  "requestId": "sos-kangaroo-island-pr148",
   "requestedBy": "CASABR",
-  "note": "CI PR completa e test browser mobile con lettura ritardata. Nessun campo o dato di viaggio modificato."
+  "note": "CI e verifica mobile della scheda in Assicurazione & SOS. Nessun dato del viaggio modificato."
 }
