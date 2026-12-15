@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "7d0675b2c68d98ae4fec2f049d2594b56705c198",
+  "ref": "a72f68d7b765aedd700db94d1e1ffca884455ac6",
   "confirm": "CONFERMA",
-  "requestId": "independent-live-composer-pr151",
+  "requestId": "pr152-ingresso-viaggio-dal-live",
   "requestedBy": "CASABR",
-  "note": "CI e prove mobile: condivisione LIVE e modifica privata indipendenti. Nessuna modifica backend."
+  "note": "CI: ingresso da URL pulito, demo, avvio Google e isolamento del LIVE ospiti. Nessun invito aggiunto al LIVE."
 }
