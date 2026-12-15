@@ -9,6 +9,7 @@ const variants = [
   '?live=true&tripId=guest-startup-test',
   '?view=live&tripId=guest-startup-test',
   '?tripId=guest-startup-test#LIVE',
+  '?live=1&tripId=guest-startup-test&inizia=viaggio',
 ];
 const deferred = /\/(?:OrganizerAppEntry|MappaView|AltroView|OnboardingView|PrenotazioniWorkspaceView|GlobalSearchModal|SmartInsertModal|WalkthroughModal)-[^/]+\.js(?:$|\?)/;
 
@@ -300,6 +301,23 @@ async function isolatedContext(browser, origin, storageState) {
     assert.deepEqual(browserIconSize, { width: 128, height: 128 }, 'Browser icon decodes at its new resolution');
     const previousDeviceState = await normal.storageState();
     await normal.close();
+
+    // The future LIVE CTA targets the clean organizer entry without a trip ID.
+    const liveToApp = await isolatedContext(browser, origin);
+    const fromLive = await liveToApp.newPage();
+    await fromLive.goto(home + '?inizia=viaggio', { waitUntil: 'domcontentloaded' });
+    const directEntry = fromLive.getByTestId('onboarding-from-live');
+    await directEntry.getByRole('heading', { name: 'Organizza il tuo viaggio' }).waitFor();
+    assert.equal(await fromLive.getByTestId('live-first-entry').count(), 0);
+    assert.deepEqual(await fromLive.evaluate(() => [localStorage.getItem('roadbook_trip_config'), localStorage.getItem('houni_trip_id')]), [null, null]);
+    assert.equal(await directEntry.getByRole('button', { name: 'Continua con Google', exact: true }).count(), 1);
+    await directEntry.getByRole('button', { name: 'Guarda un esempio senza accedere' }).click();
+    await fromLive.getByTestId('onboarding-example').waitFor();
+    assert.equal(await fromLive.evaluate(() => sessionStorage.getItem('houni_pending_action')), null);
+    await fromLive.getByRole('button', { name: /Indietro/ }).click();
+    await directEntry.getByRole('button', { name: 'Continua con Google', exact: true }).click();
+    await fromLive.waitForFunction(() => sessionStorage.getItem('houni_pending_action') === 'create_trip');
+    await liveToApp.close();
 
     // A brand new browser context has no sessionStorage from the old window.
     const reopened = await isolatedContext(browser, origin, previousDeviceState);
