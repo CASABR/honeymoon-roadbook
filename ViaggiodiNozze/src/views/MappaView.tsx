@@ -199,13 +199,18 @@ function MapController({
   stageTrail,
   gpsFocus,
   onViewportChange,
+  selectionRevision,
+  openSelectedPopup,
 }: {
   selectedMarker: MapMarkerData | null;
   stageTrail: StageTrailSelection | null;
   gpsFocus: Coordinate | null;
   onViewportChange: (viewport: MapViewport) => void;
+  selectionRevision: number;
+  openSelectedPopup: (id: string) => void;
 }) {
   const map = useMap();
+  const openedRevision = useRef(0);
 
   useEffect(() => {
     const reportViewport = () => onViewportChange({ center: map.getCenter(), bounds: map.getBounds() });
@@ -221,7 +226,11 @@ function MapController({
     } else {
       map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), { animate: false });
     }
-  }, [selectedMarker, stageTrail, map]);
+    if (selectionRevision !== openedRevision.current) {
+      openedRevision.current = selectionRevision;
+      openSelectedPopup(selectedMarker.id);
+    }
+  }, [selectedMarker, stageTrail, map, selectionRevision, openSelectedPopup]);
 
   useEffect(() => {
     if (!gpsFocus) return;
@@ -246,6 +255,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<POICategory | 'all'>('all');
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
+  const [selectionRevision, setSelectionRevision] = useState(0);
   const [stageTrail, setStageTrail] = useState<StageTrailSelection | null>(null);
   const stageTrailSequence = useRef(0);
 
@@ -263,6 +273,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   });
 
   const markerRefs = useRef<Record<string, L.Marker | null>>({});
+  const openSelectedPopup = useCallback((id: string) => { markerRefs.current[id]?.openPopup(); }, []);
 
   const showToast = useCallback((msg: string) => {
     setLocationToast(msg);
@@ -450,13 +461,13 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
 
   const activeStageTrail = stageTrail?.targetId === explicitMarker?.id ? stageTrail : null;
 
-  const handleSelectMarker = (marker: MapMarkerData, openPopup = true) => {
+  const handleSelectMarker = (marker: MapMarkerData) => {
     ++focusIntent.current;
     setGpsFocus(null);
     setSelectedMarkerId(marker.id);
     const points = getStageTrail(marker, markers);
     setStageTrail(points ? { id: ++stageTrailSequence.current, targetId: marker.id, points } : null);
-    if (openPopup) markerRefs.current[marker.id]?.openPopup();
+    setSelectionRevision(revision => revision + 1);
   };
   const handleCategoryChange = (category: POICategory | 'all') => {
     if (selectedMarkerId) markerRefs.current[selectedMarkerId]?.closePopup();
@@ -585,6 +596,8 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               stageTrail={activeStageTrail}
               gpsFocus={gpsFocus}
               onViewportChange={setViewport}
+              selectionRevision={selectionRevision}
+              openSelectedPopup={openSelectedPopup}
             />
 
             {activeStageTrail && <MapStageTrail key={activeStageTrail.id} points={activeStageTrail.points} />}
@@ -621,7 +634,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
                     markerRefs.current[m.id] = ref;
                   }}
                   eventHandlers={{
-                    click: () => handleSelectMarker(m, false)
+                    click: () => handleSelectMarker(m)
                   }}
                 >
                   <Popup className="custom-leaflet-popup">
