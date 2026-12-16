@@ -165,6 +165,34 @@ async function run() {
       await page.waitForTimeout(330); // catch delayed zoom cleanup on a detached map
       await nav.getByRole('button',{name:'Mappa',exact:true}).click();
       await stage('Sentiero sintetico').waitFor();
+      if (reducedMotion === 'reduce') {
+        // Reproduce the multi-country screenshot with synthetic places and GPS.
+        await seedIndexedDB(page, 'ViaggiodiNozzeDB_'+encodeURIComponent(tripId), { tappe: [
+          ...fixtures.tappe,
+          point('au','Santuario sintetico','13:00',-35.975,136.871),
+        ] });
+        await context.grantPermissions(['geolocation'],{origin});
+        await context.setGeolocation({latitude:-35.971,longitude:136.865});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.getByRole('button',{name:'Mappa',exact:true}).click();
+        const gps = page.getByRole('button',{name:'Torna alla mia posizione'});
+        await page.locator('.leaflet-custom-poi-marker[title="Santuario sintetico"]').waitFor({state:'attached'});
+        await gps.click();
+        await stage('Santuario sintetico').waitFor();
+        await page.locator('.leaflet-user-location-marker').waitFor();
+        assert.equal(await stage('Sentiero sintetico').count(),0,'New Zealand must not be presented as related to Australia');
+        assert.equal(await page.getByRole('link',{name:'Naviga ↗',exact:true}).count(),0,'GPS must not pick a destination');
+        await stage('Santuario sintetico').click();
+        const navigate = page.getByRole('link',{name:'Naviga ↗',exact:true});
+        await navigate.waitFor();
+        assert.match(await navigate.getAttribute('href'),/query=-35\.975,136\.871$/,'Navigation targets the selected pin');
+        await gps.click();
+        await navigate.waitFor({state:'detached'});
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.getByRole('button',{name:'Mappa',exact:true}).click();
+        await stage('Santuario sintetico').waitFor();
+        assert.equal(await navigate.count(),0,'Reopening on GPS must not revive a stale destination');
+      }
       assert.deepEqual(pageErrors, [], 'No asynchronous map error when leaving and reopening');
       await context.close();
     }

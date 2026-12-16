@@ -181,18 +181,32 @@ function createUserLocationIcon() {
   });
 }
 
+interface MapViewport {
+  center: L.LatLng;
+  bounds: L.LatLngBounds;
+}
+const NEARBY_DISTANCE_METERS = 75_000;
+const MAX_NEARBY_POINTS = 18;
+
 function MapController({
   selectedMarker,
   stageTrail,
-  userLocation,
-  shouldFlyToUser,
+  gpsFocus,
+  onViewportChange,
 }: {
   selectedMarker: MapMarkerData | null;
   stageTrail: StageTrailSelection | null;
-  userLocation: Coordinate | null;
-  shouldFlyToUser: boolean;
+  gpsFocus: Coordinate | null;
+  onViewportChange: (viewport: MapViewport) => void;
 }) {
   const map = useMap();
+
+  useEffect(() => {
+    const reportViewport = () => onViewportChange({ center: map.getCenter(), bounds: map.getBounds() });
+    map.on('moveend resize', reportViewport);
+    reportViewport();
+    return () => { map.off('moveend resize', reportViewport); };
+  }, [map, onViewportChange]);
 
   useEffect(() => {
     if (!selectedMarker) return;
@@ -204,14 +218,10 @@ function MapController({
   }, [selectedMarker, stageTrail, map]);
 
   useEffect(() => {
-    if (!shouldFlyToUser || !userLocation) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      map.setView([userLocation.lat, userLocation.lng], 15, { animate: false });
-      return;
-    }
-    map.flyTo([userLocation.lat, userLocation.lng], 15, { animate: true, duration: 1.2 });
-    return () => { map.stop(); };
-  }, [shouldFlyToUser, userLocation, map]);
+    if (!gpsFocus) return;
+    map.closePopup();
+    map.setView([gpsFocus.lat, gpsFocus.lng], 15, { animate: false });
+  }, [gpsFocus, map]);
 
   return null;
 }
@@ -237,7 +247,9 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const [userLocation, setUserLocation] = useState<Coordinate | null>(null);
   const [locationTimestamp, setLocationTimestamp] = useState<number | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [shouldFlyToUser, setShouldFlyToUser] = useState(false);
+  const [gpsFocus, setGpsFocus] = useState<Coordinate | null>(null);
+  const [viewport, setViewport] = useState<MapViewport | null>(null);
+  const focusIntent = useRef(0);
   const [locationToast, setLocationToast] = useState<string | null>(null);
   const [isGpsPreferenceActive, setIsGpsPreferenceActive] = useState<boolean>(() => {
     if (typeof localStorage === 'undefined') return false;
@@ -258,6 +270,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
       if (isManual) showToast("Geolocalizzazione non supportata dal tuo browser");
       return;
     }
+    const requestIntent = ++focusIntent.current;
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
@@ -268,10 +281,13 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         };
         setUserLocation(newCoord);
         setLocationTimestamp(Date.now());
-        setShouldFlyToUser(true);
+        // A late GPS fix updates the blue dot, not a newer pin selection.
+        if (focusIntent.current !== requestIntent) return;
+        setSelectedMarkerId(null);
+        setStageTrail(null);
+        setGpsFocus(newCoord);
         setIsGpsPreferenceActive(true);
         try { localStorage.setItem(GPS_PREF_KEY, 'true'); } catch {}
-        setTimeout(() => setShouldFlyToUser(false), 1500);
       },
       (error) => {
         setIsLocating(false);
@@ -294,18 +310,15 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     );
   }, [GPS_PREF_KEY, showToast]);
 
-  const handleLocateMe = () => {
-    setStageTrail(null);
-    requestPosition(true);
-  };
+  const handleLocateMe = () => requestPosition(true);
 
   // Se l'utente ha la preferenza attiva per questo viaggio/dispositivo,
   // alla riapertura della mappa richiedi la posizione aggiornata e centrala automaticamente
   useEffect(() => {
-    if (isGpsPreferenceActive) {
-      requestPosition(false);
-    }
-  }, [isGpsPreferenceActive, requestPosition]);
+    try {
+      if (localStorage.getItem(GPS_PREF_KEY) === 'true') requestPosition(false);
+    } catch { /* Browser storage can be blocked. */ }
+  }, [GPS_PREF_KEY, requestPosition]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -410,19 +423,30 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     return markers.filter((m) => m.type === selectedCategory);
   }, [markers, selectedCategory]);
 
-  // Marker selezionato
-  const selectedMarker = useMemo(() => {
-    return filteredMarkers.find((m) => m.id === selectedMarkerId) || filteredMarkers[0] || null;
+  // Navigation is never inferred from the first entry in the itinerary.
+  const explicitMarker = useMemo(() => {
+    return filteredMarkers.find((m) => m.id === selectedMarkerId) || null;
   }, [filteredMarkers, selectedMarkerId]);
+  const selectedMarker = explicitMarker && viewport?.bounds.contains(explicitMarker.coord) ? explicitMarker : null;
+  const nearbyMarkers = useMemo(() => {
+    if (!viewport) return [];
+    return filteredMarkers
+      .map(marker => ({ marker, distance: viewport.center.distanceTo(marker.coord) }))
+      .filter(({ distance }) => distance <= NEARBY_DISTANCE_METERS)
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, MAX_NEARBY_POINTS)
+      .map(({ marker }) => marker);
+  }, [filteredMarkers, viewport]);
 
   // Fit the loaded points before mounting the tile layer: no default zoom or
   // animated zoom transition just to request a second set of map images.
   const initialBounds = useMemo(() => L.latLngBounds(markers.map(m => [m.coord.lat, m.coord.lng])), [markers]);
-  const explicitMarker = selectedMarkerId === selectedMarker?.id ? selectedMarker : null;
 
-  const activeStageTrail = stageTrail?.targetId === selectedMarker?.id ? stageTrail : null;
+  const activeStageTrail = stageTrail?.targetId === explicitMarker?.id ? stageTrail : null;
 
   const handleSelectMarker = (marker: MapMarkerData, openPopup = true) => {
+    ++focusIntent.current;
+    setGpsFocus(null);
     setSelectedMarkerId(marker.id);
     const points = getStageTrail(marker, markers);
     setStageTrail(points ? { id: ++stageTrailSequence.current, targetId: marker.id, points } : null);
@@ -433,7 +457,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     setSelectedCategory(category);
     setSelectedMarkerId(current => {
       const match = markers.find(marker => marker.id === current && (category === 'all' || marker.type === category));
-      return match?.id ?? markers.find(marker => category === 'all' || marker.type === category)?.id ?? null;
+      return match?.id ?? null;
     });
   };
 
@@ -552,8 +576,8 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
             <MapController
               selectedMarker={explicitMarker}
               stageTrail={activeStageTrail}
-              userLocation={userLocation}
-              shouldFlyToUser={shouldFlyToUser}
+              gpsFocus={gpsFocus}
+              onViewportChange={setViewport}
             />
 
             {activeStageTrail && <MapStageTrail key={activeStageTrail.id} points={activeStageTrail.points} />}
@@ -737,13 +761,13 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
       )}
 
       {/* LISTA ORIZZONTALE POI COMPATTA */}
-      {filteredMarkers.length > 1 && (
+      {nearbyMarkers.length > 0 ? (
         <div className="space-y-1">
           <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">
-            Punti correlati ({filteredMarkers.length})
+            Tappe nei dintorni
           </div>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-            {filteredMarkers.map((m) => {
+            {nearbyMarkers.map((m) => {
               const isSelected = selectedMarker?.id === m.id;
               const meta = CATEGORY_META[m.type];
               return (
@@ -775,7 +799,11 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
             })}
           </div>
         </div>
-      )}
+      ) : viewport && filteredMarkers.length > 0 ? (
+        <p className="px-1 text-xs text-slate-500 dark:text-slate-400">
+          Nessuna tappa nei dintorni. Tocca un pin o spostati sulla mappa.
+        </p>
+      ) : null}
     </div>
   );
 }
