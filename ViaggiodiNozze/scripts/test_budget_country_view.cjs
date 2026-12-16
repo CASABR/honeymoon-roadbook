@@ -4,6 +4,7 @@ const os = require('node:os');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_sync_preserves_front_prices.cjs')], { stdio: 'inherit' });
 const project = path.resolve(__dirname, '..');
 
 const fixture = {
