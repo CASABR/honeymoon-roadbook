@@ -1063,6 +1063,7 @@ export class SyncService {
   private tripId: string;
   private inFlightSyncPromise: Promise<void> | null = null;
   private budgetSyncRevision = 0;
+  private budgetRefreshIncomplete = false;
   private inFlightBudgetSync: Promise<void> | null = null;
   private inFlightFlushPromise: Promise<string[]> | null = null;
   private autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1202,6 +1203,10 @@ export class SyncService {
     return !this.isDestroyed && this.tripId === tripId ? this.budgetSyncRevision : 0;
   }
 
+  public isBudgetRefreshIncomplete(tripId: string): boolean {
+    return !this.isDestroyed && this.tripId === tripId && this.budgetRefreshIncomplete === true;
+  }
+
   public async syncBidirectional(options: { force?: boolean; reason?: string } = {}): Promise<void> {
     if (this.isDestroyed) return;
     if (this.inFlightSyncPromise) {
@@ -1216,13 +1221,21 @@ export class SyncService {
     this.budgetSyncRevision += 1;
     let finishBudget!: () => void;
     this.inFlightBudgetSync = new Promise(resolve => { finishBudget = resolve; });
+    let budgetCompleted = false;
     const releaseBudget = () => { this.inFlightBudgetSync = null; finishBudget(); };
     const runPromise = (async () => {
       try {
-        await this.executeSyncBidirectional(releaseBudget);
+        await this.executeSyncBidirectional(() => {
+          budgetCompleted = true;
+          this.budgetRefreshIncomplete = false;
+          releaseBudget();
+        });
       } finally {
         this.inFlightSyncPromise = null;
-        releaseBudget();
+        if (!budgetCompleted) {
+          this.budgetRefreshIncomplete = true;
+          releaseBudget();
+        }
       }
     })();
     this.inFlightSyncPromise = runPromise;
@@ -1495,6 +1508,7 @@ export class SyncService {
       ...allCollections.filter(({ store }) => !BUDGET_SYNC_STORES.has(store)),
     ];
     const credentialsMap = new Map<string, any>();
+    let privateBudgetReadFailed = false;
     if (isCloudAuthorized(this.tripId)) {
       try {
         const privSnap = await getDocs(collection(db, 'trips', this.tripId, 'private_credentials'));
@@ -1507,6 +1521,9 @@ export class SyncService {
         }
       } catch (err) {
         if (isFirestoreQuotaError(err)) throw err;
+        // Continue syncing the remaining collections, but do not certify new
+        // financial totals without the private amounts for an authorized trip.
+        privateBudgetReadFailed = true;
         console.warn('[SyncService] Lettura private_credentials non autorizzata o non disponibile:', err);
       }
     }
@@ -1522,7 +1539,7 @@ export class SyncService {
     for (const { fb, store } of operationalCollections) {
       if (!budgetReady && !BUDGET_SYNC_STORES.has(store)) {
         budgetReady = true;
-        if (failedCount === 0) onBudgetReady();
+        if (!privateBudgetReadFailed && failedCount === 0) onBudgetReady();
       }
       if (!privilegedSync && !viewerCollections.includes(fb)) continue;
       try {
@@ -1856,6 +1873,7 @@ export class SyncService {
       }
     }
 
+    if (!budgetReady && !privateBudgetReadFailed && failedCount === 0) onBudgetReady();
     return { pulledCount, pushedCount, deletedCount, failedCount };
   }
 
