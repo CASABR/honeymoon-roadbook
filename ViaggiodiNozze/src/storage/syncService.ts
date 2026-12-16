@@ -1059,6 +1059,7 @@ if (typeof window !== 'undefined') {
 
 export class SyncService {
   private unsubscribes: (() => void)[] = [];
+  private listenerRevision = 0;
   private domListeners: { target: EventTarget; type: string; listener: EventListener }[] = [];
   private tripId: string;
   private inFlightSyncPromise: Promise<void> | null = null;
@@ -1508,8 +1509,10 @@ export class SyncService {
       ...allCollections.filter(({ store }) => !BUDGET_SYNC_STORES.has(store)),
     ];
     const credentialsMap = new Map<string, any>();
+    const privilegedSync = isCloudAuthorized(this.tripId);
+    const canApply = this.captureCloudReadFence(privilegedSync);
     let privateBudgetReadFailed = false;
-    if (isCloudAuthorized(this.tripId)) {
+    if (privilegedSync) {
       try {
         const privSnap = await getDocs(collection(db, 'trips', this.tripId, 'private_credentials'));
         for (const pDoc of privSnap.docs) {
@@ -1533,10 +1536,10 @@ export class SyncService {
     let failedCount = 0;
 
     const viewerCollections = ['giorni', 'attivita', 'alloggi', 'trasporti', 'tappe', 'ristoranti', 'shopping', 'bagagli'];
-    const privilegedSync = isCloudAuthorized(this.tripId);
 
     let budgetReady = false;
     for (const { fb, store } of operationalCollections) {
+      if (!canApply()) return { pulledCount, pushedCount, deletedCount, failedCount: failedCount + 1 };
       if (!budgetReady && !BUDGET_SYNC_STORES.has(store)) {
         budgetReady = true;
         if (!privateBudgetReadFailed && failedCount === 0) onBudgetReady();
@@ -1561,6 +1564,7 @@ export class SyncService {
         const serverDocIds = new Set<string>();
 
         for (const docSnap of snap.docs) {
+          if (!canApply()) return { pulledCount, pushedCount, deletedCount, failedCount: failedCount + 1 };
           const serverData = docSnap.data();
           const docId = docSnap.id;
           serverDocIds.add(docId);
@@ -1790,6 +1794,7 @@ export class SyncService {
               itemToStore.attachments = resolved;
             }
 
+            if (!canApply()) return { pulledCount, pushedCount, deletedCount, failedCount: failedCount + 1 };
             await idbPut(store, itemToStore);
             pulledCount++;
           }
@@ -1873,7 +1878,7 @@ export class SyncService {
       }
     }
 
-    if (!budgetReady && !privateBudgetReadFailed && failedCount === 0) onBudgetReady();
+    if (!budgetReady && !privateBudgetReadFailed && failedCount === 0 && canApply()) onBudgetReady();
     return { pulledCount, pushedCount, deletedCount, failedCount };
   }
 
@@ -2836,9 +2841,23 @@ export class SyncService {
     }
   }
 
+  private captureCloudReadFence(privileged: boolean): () => boolean {
+    const uid = auth?.currentUser?.uid || '';
+    return () => {
+      if (this.isDestroyed || (auth?.currentUser?.uid || '') !== uid ||
+        (getTripConfig?.()?.id ?? this.tripId) !== this.tripId) return false;
+      const role = getAuthoritativeCloudRole?.();
+      // A reconnect is not a revocation. Do not write a public-only snapshot
+      // over the same editor's richer local copy while their role is uncertain.
+      if (uid && !auth?.currentUser?.isAnonymous && (role === 'checking' || role === 'offline')) return false;
+      return isCloudAuthorized(this.tripId) === privileged;
+    };
+  }
+
   // --- 2. CLOUD TO LOCAL ---
   private setupCloudListeners() {
     const collectionsToSync = this.getCollectionsToSync();
+    const revision = ++this.listenerRevision;
 
     // Debounce globale: evita di inondare l'UI con notifiche su bulk sync iniziale
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2854,6 +2873,8 @@ export class SyncService {
 
     collectionsToSync.forEach(({ fb, store }) => {
       const privileged = isCloudAuthorized(this.tripId);
+      const isScopeCurrent = this.captureCloudReadFence(privileged);
+      const canApply = () => revision === this.listenerRevision && isScopeCurrent();
       const viewerCollections = ['giorni', 'attivita', 'alloggi', 'trasporti', 'tappe', 'ristoranti', 'shopping', 'bagagli'];
       if (!privileged && !viewerCollections.includes(fb)) return;
       const colRef = collection(db, 'trips', this.tripId, fb);
@@ -2866,6 +2887,7 @@ export class SyncService {
           : query(colRef, where('publicSchemaVersion', '==', 2));
 
         const unsub = onSnapshot(readable, async (snapshot) => {
+        if (!canApply()) return;
         // Ignoriamo i nostri stessi salvataggi locali non ancora confermati dal server
         const promises: Promise<void>[] = [];
 
@@ -2886,6 +2908,7 @@ export class SyncService {
           if (change.type === 'added' || change.type === 'modified') {
             promises.push(
               (async () => {
+                if (!canApply()) return;
                 if (!privileged && classifyLegacyRecord(fb, data) === 'requires_classification') {
                   await idbDelete(store, docId).catch(() => {});
                   return;
@@ -2966,6 +2989,7 @@ export class SyncService {
                   // Procedi con il pull.
                 } catch (e) {}
                 
+                if (!canApply()) return;
                 let itemToStore: any = { ...data, id: docId };
                 let mergedPrivate = false;
                 if (isCloudAuthorized(this.tripId)) {
@@ -2987,7 +3011,8 @@ export class SyncService {
                   itemToStore = mergeEntitySecurityData(itemToStore, localData);
                 }
 
-                if (!isCloudAuthorized(this.tripId)) itemToStore = sanitizePublicDocument(itemToStore);
+                if (!canApply()) return;
+                if (!privileged) itemToStore = sanitizePublicDocument(itemToStore);
                 // Se l'item dal cloud ha allegati salvati in chunk, ricomponiamo i dataUrl
                 // preservando sempre i dataUrl locali se già presenti
                 if (Array.isArray(itemToStore.attachments) && itemToStore.attachments.length > 0) {
@@ -3019,6 +3044,7 @@ export class SyncService {
                   itemToStore.attachments = resolvedAttachments;
                 }
                 
+                if (!canApply()) return;
                 await idbPut(store, itemToStore);
                 if (fb === 'settings' && docId.startsWith('collision_decision_')) {
                   try {
@@ -3123,6 +3149,7 @@ export class SyncService {
                   });
                 }
 
+                if (!canApply()) return;
                 await idbDelete(store, docId);
                 setLastSyncTimestamp(this.tripId, Date.now());
                 this.emitSyncStatus();
@@ -3136,6 +3163,7 @@ export class SyncService {
 
         await Promise.all(promises);
       }, (error: any) => {
+        if (!canApply()) return;
         if (isFirestoreQuotaError(error)) {
           this.recordQuotaBackoff(error);
         }
