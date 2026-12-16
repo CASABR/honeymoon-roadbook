@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c6eedf081c8d9565dd6d50f49a65330781bd6daa",
+  "ref": "915e91d297181935037db927f3526af655db3b01",
   "confirm": "CONFERMA",
-  "requestId": "pr155-viaggi-generici-live-isolato",
+  "requestId": "pr156-prezzi-front-riconnessione",
   "requestedBy": "CASABR",
-  "note": "Nomi ed esempi generici; stato LIVE isolato per viaggio. Nessun aggiornamento dati o backend."
+  "note": "Blocco copie arretrate durante il controllo ruolo, prezzi privati al sicuro; verifiche senza dati reali."
 }
