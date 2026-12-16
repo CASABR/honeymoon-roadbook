@@ -377,7 +377,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           onSelectPlace={handleSelectPlace}
           biasDate={data}
           label="Nome / Punto di Interesse"
-          placeholder="es. Lake Pukaki Viewpoint, Cape Reinga..."
+          placeholder="Es. Museo, belvedere, punto di ritrovo"
           required
         />
       </div>

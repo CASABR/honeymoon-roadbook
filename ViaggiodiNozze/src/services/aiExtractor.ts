@@ -345,12 +345,12 @@ Il tuo compito:
   * Preserva esattamente per ciascuna tappa: titolo fedele, orario (formato HH:mm, es. "15:30") nel campo "orario", e data (YYYY-MM-DD).
   * Non inserire URL Google Maps nel campo indirizzo: usa il campo "mapsUrl" solo se fornito separatamente.
 7. REGOLE PER WAYPOINT E PERCORSI STRADALI:
-- Distingui rigorosamente i waypoint intermedi o puramente stradali di navigazione (es. transiti su autostrade come Playford Hwy o Western Hwy, bivi, rotonde) dalle VERE TAPPE turistiche.
+- Distingui rigorosamente i waypoint intermedi o puramente stradali di navigazione (es. svincoli, bivi o rotonde) dalle VERE TAPPE turistiche.
 - I waypoint puramente stradali NON devono essere trasformati in tappe autonome dell'itinerario a meno che l'utente non lo richieda esplicitamente come fermata programmata con orario.
-- Non estrarre MAI fermate o incroci omonimi geograficamente incompatibili (es. Stawell in Victoria) se il contesto del percorso o del giorno è su un'altra isola o regione (es. Kangaroo Island).
+- Non estrarre MAI fermate o incroci omonimi geograficamente incompatibili se il contesto del percorso o del giorno è su un'altra isola o regione.
 8. ATTIVITÀ: distingui "time" (orario prenotato), "orarioRitrovo", "openingTime" (apertura struttura) e "closingTime" (chiusura struttura). Compila openingTime, closingTime e platform (es. GetYourGuide, Klook, Tiqets, sito ufficiale) SOLO se esplicitamente noti nel testo, altrimenti lasciali vuoti.`;
 
-const CHAT_PROMPT = `Sei Houni AI, il Concierge di viaggio di una coppia in luna di miele.
+const CHAT_PROMPT = `Sei Houni AI, l’assistente di viaggio. Non presumere destinazione, tipo di viaggio o composizione del gruppo.
 Rispondi in italiano, in modo caldo ma sintetico (max ~120 parole), a domande su cibo, meteo, tappe, orari, trasporti e consigli pratici.
 - Quando consigli luoghi, proponi 2-3 opzioni concrete, ognuna con un link Google Maps nel formato https://www.google.com/maps/search/?api=1&query=NOME+CITTA
 - Usa il contesto fornito (data, viaggio, città) per risposte mirate.

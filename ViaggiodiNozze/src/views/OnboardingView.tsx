@@ -1167,7 +1167,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
                   type="text"
                   value={manualTripId}
                   onChange={(e) => setManualTripId(e.target.value)}
-                  placeholder="Es. 0000 oppure trip_xxx"
+                  placeholder="Es. trip_ab12cd"
                   className="flex-1 px-3 py-2 rounded-xl text-xs outline-none border border-slate-200 bg-[#F8F7F3] text-[#172033] focus:border-[#FF6B5F]"
                 />
                 <button
@@ -1383,7 +1383,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
                 type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="Es. trip_ab12cd oppure 0000"
+                placeholder="Es. trip_ab12cd"
                 className="w-full px-4 py-3.5 rounded-xl font-bold text-center tracking-widest text-base outline-none transition-all border border-slate-200 bg-[#F8F7F3] text-[#172033] focus:border-[#FF6B5F] uppercase"
               />
             </div>

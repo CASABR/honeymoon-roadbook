@@ -183,7 +183,7 @@ export default function TripSelectorModal({
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  I viaggi creati con il tuo account (es. 0000) sono protetti. Accedi con Google per visualizzarli su questo browser.
+                  I viaggi creati con il tuo account sono protetti. Accedi con Google per visualizzarli su questo browser.
                 </p>
               </div>
             ) : (
@@ -236,7 +236,7 @@ export default function TripSelectorModal({
                 <div className="space-y-2">
                   <h3 className="font-extrabold text-slate-800 dark:text-slate-200 text-sm">Nessun viaggio autorizzato</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    L’account Google ({currentUser.email || currentUser.displayName || 'connesso'}) non risulta ancora associato o autorizzato nei viaggi protetti (es. 0000 o Giappone).
+                    L’account Google ({currentUser.email || currentUser.displayName || 'connesso'}) non risulta ancora associato o autorizzato nei viaggi protetti.
                   </p>
                   <div className="pt-2 text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900/60 p-2.5 rounded-xl text-left space-y-1">
                     <p className="font-bold">🔐 Cosa fare:</p>
