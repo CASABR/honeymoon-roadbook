@@ -76,7 +76,7 @@ const DESTINATION_ZONES: DestinationTimezone[] = [
   { name: 'Pechino', country: 'Cina (Scalo)', flag: '🇨🇳', timeZone: 'Asia/Shanghai' },
 ];
 
-const DEFAULT_STATUS_MESSAGE = "Siamo arrivati! Tutto bene ❤️ Ci stiamo godendo ogni momento di questa avventura incredibile!";
+const DEFAULT_STATUS_MESSAGE = "Nessun aggiornamento dal viaggio.";
 const STATUS_MESSAGE_KEY = "live_travel_status_message";
 const STATUS_DATE_KEY = "live_travel_status_updated_at";
 const SPOSI_ADMIN_KEY = "is_sposi_admin";
@@ -237,16 +237,19 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   // Sottoscrizioni a Firestore per il Live
   useEffect(() => {
     if (!activeTripId) return;
+    let activeHeaderSubscription = true;
     const unsubHeader = liveService.subscribeToLiveHeader(activeTripId, (header) => {
+      if (!activeHeaderSubscription) return;
       setLiveFeedTransports({
         nextTransport: header?.nextTransport ?? null,
         upcomingTransports: header?.upcomingTransports ?? null,
         currentCity: typeof header?.currentCity === 'string' ? header.currentCity : null,
       });
-      if (header?.statusMessage) {
-        setStatusMessage(header.statusMessage);
+      if (typeof header?.statusMessage === 'string') {
+        setScopedStatus({ tripId: activeTripId, text: header.statusMessage.trim() });
+        if (!header.statusMessage.trim()) setScopedStatusDate(previous => previous?.tripId === activeTripId ? null : previous);
       }
-      if (header?.statusUpdatedAt) {
+      if (typeof header?.statusMessage === 'string' && header.statusMessage.trim() && header?.statusUpdatedAt) {
         let d: Date | null = null;
         if (typeof header.statusUpdatedAt === 'number') d = new Date(header.statusUpdatedAt);
         else if (typeof header.statusUpdatedAt === 'object' && 'seconds' in (header.statusUpdatedAt as any)) {
@@ -260,8 +263,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
           const timeStr = new Intl.DateTimeFormat('it-IT', {
             hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'
           }).format(d);
-          setStatusUpdatedAt(`Aggiornato alle ${timeStr}`);
-          setStatusTimestamp(d.getTime());
+          setScopedStatusDate({ tripId: activeTripId, label: `Aggiornato alle ${timeStr}`, timestamp: d.getTime() });
         }
       }
     });
@@ -280,25 +282,26 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       });
     }, hasPrivateGalleryAccess, isStandaloneExternal);
     return () => {
+      activeHeaderSubscription = false;
       unsubHeader();
       unsubUpdates();
     };
   }, [activeTripId, hasPrivateGalleryAccess, isStandaloneExternal]);
 
-  // Messaggio di stato locale/fallback
-  const [statusTimestamp, setStatusTimestamp] = useState<number | undefined>(undefined);
-  const [statusMessage, setStatusMessage] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(STATUS_MESSAGE_KEY) || DEFAULT_STATUS_MESSAGE;
-    }
-    return DEFAULT_STATUS_MESSAGE;
-  });
-  const [statusUpdatedAt, setStatusUpdatedAt] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(STATUS_DATE_KEY) || 'Pochi minuti fa';
-    }
-    return 'Pochi minuti fa';
-  });
+  // Legacy device-wide cache applies to the original trip only, never to public LIVE links.
+  const legacyStatusCache = !isStandaloneExternal && isMasterTripCode(activeTripId)
+    && (cloudRole === 'owner' || cloudRole === 'copilota');
+  const [scopedStatus, setScopedStatus] = useState<{ tripId: string; text: string } | null>(null);
+  const [scopedStatusDate, setScopedStatusDate] = useState<{ tripId: string; label: string; timestamp: number } | null>(null);
+  const readLegacyStatus = (key: string) => {
+    if (!legacyStatusCache) return '';
+    try { return localStorage.getItem(key) || ''; } catch { return ''; }
+  };
+  const statusMessage = (scopedStatus?.tripId === activeTripId
+    ? scopedStatus?.text : readLegacyStatus(STATUS_MESSAGE_KEY)) || DEFAULT_STATUS_MESSAGE;
+  const statusUpdatedAt = scopedStatusDate?.tripId === activeTripId
+    ? scopedStatusDate?.label || '' : readLegacyStatus(STATUS_DATE_KEY);
+  const statusTimestamp = scopedStatusDate?.tripId === activeTripId ? scopedStatusDate?.timestamp : undefined;
 
   // Posizione GPS Reale rilevata da dispositivo (persistita in localStorage)
   const [liveGpsState, setLiveGpsState] = useState<GeolocationState | null>(() => getSavedLiveLocation());
@@ -2203,14 +2206,16 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
 
   // Salva stato personalizzato
   const handleSaveStatus = async () => {
-    const trimmed = tempStatus.trim() || DEFAULT_STATUS_MESSAGE;
+    if (!activeTripId || isStandaloneExternal || (cloudRole !== 'owner' && cloudRole !== 'copilota')) return;
+    const trimmed = tempStatus.trim();
     
     // Aggiorna localmente per risposta immediata
-    setStatusMessage(trimmed);
+    setScopedStatus({ tripId: activeTripId, text: trimmed });
+    setScopedStatusDate(null);
     setIsEditingStatus(false);
 
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(STATUS_MESSAGE_KEY, trimmed);
+    if (legacyStatusCache) {
+      try { localStorage.setItem(STATUS_MESSAGE_KEY, trimmed); } catch { /* Remote save remains available. */ }
     }
     
     // Scrive su Firestore se abbiamo il tripId

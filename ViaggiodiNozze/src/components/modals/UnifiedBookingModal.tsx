@@ -655,7 +655,7 @@ export default function UnifiedBookingModal({
                     required
                     value={departureLocation}
                     onChange={e => setDepartureLocation(e.target.value)}
-                    placeholder="Es. Roma FCO, Auckland, Stazione Centrale"
+                    placeholder="Es. Aeroporto, stazione o città"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 text-slate-900 dark:text-white font-semibold"
                   />
                 </div>
@@ -748,7 +748,7 @@ export default function UnifiedBookingModal({
                     type="text"
                     value={hotelAddress}
                     onChange={e => setHotelAddress(e.target.value)}
-                    placeholder="Es. 129 Hobson St, Auckland"
+                    placeholder="Es. Via Roma 10, Firenze"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 font-semibold"
                   />
                 </div>

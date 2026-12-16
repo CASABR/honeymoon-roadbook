@@ -40,6 +40,10 @@ async function isolatedContext(browser, origin, storageState) {
     browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] });
     for (const suffix of variants) {
       const guest = await isolatedContext(browser, origin);
+      await guest.addInitScript(() => {
+        localStorage.setItem('live_travel_status_message', 'Messaggio privato di un altro viaggio');
+        localStorage.setItem('live_travel_status_updated_at', 'Data privata di un altro viaggio');
+      });
       const page = await guest.newPage();
       const requests = [];
       page.on('request', request => requests.push(request.url()));
@@ -62,6 +66,9 @@ async function isolatedContext(browser, origin, storageState) {
       assert.ok(requests.some(url => /\/ExternalLiveEntry-/.test(url)), 'The lightweight entry actually loaded');
       await page.getByTestId('live-tab-diario').click();
       await page.getByTestId('live-section-diary').waitFor();
+      await page.getByTestId('live-diary-status').getByText('Nessun aggiornamento dal viaggio.', { exact: true }).waitFor();
+      assert.equal(await page.getByText('Messaggio privato di un altro viaggio', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('Siamo arrivati!', { exact: false }).count(), 0);
       await map.click();
       await page.getByTestId('live-section-position').waitFor();
       await guest.close();
@@ -330,6 +337,8 @@ async function isolatedContext(browser, origin, storageState) {
     const owner = await isolatedContext(browser, origin);
     await owner.addInitScript(() => {
       const tripId = 'owner-startup-test';
+      localStorage.setItem('live_travel_status_message', 'Messaggio privato di un altro viaggio');
+      localStorage.setItem('live_travel_status_updated_at', 'Data privata di un altro viaggio');
       localStorage.setItem('houni_authenticated', 'true');
       localStorage.setItem('houni_trip_id', tripId);
       localStorage.setItem('houni_device_role', 'guida');
@@ -353,6 +362,12 @@ async function isolatedContext(browser, origin, storageState) {
     await ownerPage.keyboard.press('Escape');
     await ownerPage.getByRole('dialog', { name: 'Ricerca globale nel viaggio' }).waitFor({ state: 'hidden' });
     assert.ok(ownerRequests.some(url => /\/OrganizerAppEntry-/.test(url)), 'The organizer still loads the full entry');
+    await ownerPage.goto(home + '?pushView=live&liveTab=diario', { waitUntil: 'domcontentloaded' });
+    await ownerPage.getByTestId('live-tab-diario').waitFor();
+    await ownerPage.getByTestId('live-tab-diario').click();
+    await ownerPage.getByTestId('live-diary-status').getByText('Nessun aggiornamento dal viaggio.', { exact: true }).waitFor();
+    assert.equal(await ownerPage.getByText('Messaggio privato di un altro viaggio', { exact: true }).count(), 0);
+    assert.equal(await ownerPage.getByText('Siamo arrivati!', { exact: false }).count(), 0);
     await ownerPage.goto(home + '?live=1&trip=guest-startup-test',{waitUntil:'domcontentloaded'});
     await ownerPage.getByTestId('live-tab-mappa').waitFor();
     assert.equal(await ownerPage.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');

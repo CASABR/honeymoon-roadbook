@@ -684,7 +684,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
 
     const config = getTripConfig();
     const today = new Date().toISOString().split('T')[0];
-    let contextStr = `Oggi: ${today}. Viaggio: ${config?.title || 'Luna di Miele'} (${config?.startDate || ''} - ${config?.endDate || ''}).`;
+    let contextStr = `Oggi: ${today}. Viaggio: ${config?.title || 'Viaggio'} (${config?.startDate || ''} - ${config?.endDate || ''}).`;
 
     if (inputMode === 'chat' && chatMessages.length > 0) {
       const recentChat = chatMessages.slice(-4).map(m => `${m.role === 'user' ? 'U' : 'A'}: ${m.text}`).join(' | ');

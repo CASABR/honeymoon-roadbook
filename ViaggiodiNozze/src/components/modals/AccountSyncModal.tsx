@@ -367,7 +367,7 @@ export default function AccountSyncModal({ isOpen, onClose, onSuccess }: Account
                 type="text"
                 value={customDisplayName}
                 onChange={(e) => setCustomDisplayName(e.target.value)}
-                placeholder="Es. Nunzio, Giusy..."
+                placeholder="Es. Alex"
                 maxLength={40}
                 className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 outline-none focus:border-indigo-500"
               />
