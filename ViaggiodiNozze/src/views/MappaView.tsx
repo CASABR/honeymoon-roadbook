@@ -622,7 +622,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               const meta = CATEGORY_META[m.type];
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${m.coord.lat},${m.coord.lng}`;
               return (
-                <Popup key={popupRevision} position={m.coord} offset={[0, -38]} className="custom-leaflet-popup">
+                <Popup key={`map-popup-${popupRevision}`} position={m.coord} offset={[0, -38]} className="custom-leaflet-popup">
                 <div className="p-1 min-w-[190px] max-w-[240px]">
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${meta.badgeBg} ${meta.badgeText} border ${meta.badgeBorder}`}>
