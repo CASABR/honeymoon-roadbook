@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "61a11866ba6c204269979eab39ec6aa37ca86804",
+  "ref": "a1d9cea95c5b19ccd2637b177795e1f20864dd28",
   "confirm": "CONFERMA",
-  "requestId": "pr159-copilota-account",
+  "requestId": "pr160-mappa-gps",
   "requestedBy": "CASABR",
-  "note": "Invito Copilota recuperabile; CI completa e test mobile superati. Nessun dato reale modificato."
+  "note": "Mappa: pin e Naviga coerenti, GPS senza selezione residua, tappe vicine; test mobile e CI completati."
 }
