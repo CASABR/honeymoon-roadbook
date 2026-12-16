@@ -199,18 +199,13 @@ function MapController({
   stageTrail,
   gpsFocus,
   onViewportChange,
-  selectionRevision,
-  openSelectedPopup,
 }: {
   selectedMarker: MapMarkerData | null;
   stageTrail: StageTrailSelection | null;
   gpsFocus: Coordinate | null;
   onViewportChange: (viewport: MapViewport) => void;
-  selectionRevision: number;
-  openSelectedPopup: (id: string) => void;
 }) {
   const map = useMap();
-  const openedRevision = useRef(0);
 
   useEffect(() => {
     const reportViewport = () => onViewportChange({ center: map.getCenter(), bounds: map.getBounds() });
@@ -226,11 +221,7 @@ function MapController({
     } else {
       map.setView([selectedMarker.coord.lat, selectedMarker.coord.lng], Math.max(map.getZoom(), 13), { animate: false });
     }
-    if (selectionRevision !== openedRevision.current) {
-      openedRevision.current = selectionRevision;
-      openSelectedPopup(selectedMarker.id);
-    }
-  }, [selectedMarker, stageTrail, map, selectionRevision, openSelectedPopup]);
+  }, [selectedMarker, stageTrail, map]);
 
   useEffect(() => {
     if (!gpsFocus) return;
@@ -255,7 +246,8 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const [tilesIncomplete, setTilesIncomplete] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<POICategory | 'all'>('all');
   const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
-  const [selectionRevision, setSelectionRevision] = useState(0);
+  const [popupRevision, setPopupRevision] = useState<number | null>(null);
+  const popupSequence = useRef(0);
   const [stageTrail, setStageTrail] = useState<StageTrailSelection | null>(null);
   const stageTrailSequence = useRef(0);
 
@@ -272,8 +264,6 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     return localStorage.getItem(GPS_PREF_KEY) === 'true';
   });
 
-  const markerRefs = useRef<Record<string, L.Marker | null>>({});
-  const openSelectedPopup = useCallback((id: string) => { markerRefs.current[id]?.openPopup(); }, []);
 
   const showToast = useCallback((msg: string) => {
     setLocationToast(msg);
@@ -300,6 +290,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
         setLocationTimestamp(Date.now());
         // A late GPS fix updates the blue dot, not a newer pin selection.
         if (focusIntent.current !== requestIntent) return;
+        setPopupRevision(null);
         setSelectedMarkerId(null);
         setStageTrail(null);
         setGpsFocus(newCoord);
@@ -467,10 +458,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     setSelectedMarkerId(marker.id);
     const points = getStageTrail(marker, markers);
     setStageTrail(points ? { id: ++stageTrailSequence.current, targetId: marker.id, points } : null);
-    setSelectionRevision(revision => revision + 1);
+    setPopupRevision(++popupSequence.current);
   };
   const handleCategoryChange = (category: POICategory | 'all') => {
-    if (selectedMarkerId) markerRefs.current[selectedMarkerId]?.closePopup();
+    setPopupRevision(null);
     setStageTrail(null);
     setSelectedCategory(category);
     setSelectedMarkerId(current => {
@@ -596,8 +587,6 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               stageTrail={activeStageTrail}
               gpsFocus={gpsFocus}
               onViewportChange={setViewport}
-              selectionRevision={selectionRevision}
-              openSelectedPopup={openSelectedPopup}
             />
 
             {activeStageTrail && <MapStageTrail key={activeStageTrail.id} points={activeStageTrail.points} />}
@@ -619,58 +608,53 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               </Marker>
             )}
 
-            {filteredMarkers.map((m) => {
-              const isSelected = selectedMarker?.id === m.id;
+            {filteredMarkers.map((m) => (
+              <Marker
+                key={m.id}
+                position={[m.coord.lat, m.coord.lng]}
+                title={m.title}
+                icon={createPinIcon(m.type, selectedMarker?.id === m.id)}
+                eventHandlers={{ click: () => handleSelectMarker(m) }}
+              />
+            ))}
+            {explicitMarker && popupRevision !== null && (() => {
+              const m = explicitMarker;
               const meta = CATEGORY_META[m.type];
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${m.coord.lat},${m.coord.lng}`;
-
               return (
-                <Marker
-                  key={m.id}
-                  position={[m.coord.lat, m.coord.lng]}
-                  title={m.title}
-                  icon={createPinIcon(m.type, isSelected)}
-                  ref={(ref) => {
-                    markerRefs.current[m.id] = ref;
-                  }}
-                  eventHandlers={{
-                    click: () => handleSelectMarker(m)
-                  }}
-                >
-                  <Popup className="custom-leaflet-popup">
-                    <div className="p-1 min-w-[190px] max-w-[240px]">
-                      <div className="flex items-center justify-between gap-1 mb-1.5">
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${meta.badgeBg} ${meta.badgeText} border ${meta.badgeBorder}`}>
-                          {meta.label}
-                        </span>
-                        {(m.time || m.date) && (
-                          <span className="text-[10px] font-medium text-slate-400">
-                            {m.time ? `${m.time}${m.date ? ` • ${formatDateIT(m.date)}` : ''}` : formatDateIT(m.date)}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-xs font-bold text-slate-900 leading-snug mb-1">
-                        {m.title}
-                      </h3>
-                      {m.details && (
-                        <p className="text-[11px] text-slate-600 leading-snug line-clamp-2 mb-2">
-                          {m.details}
-                        </p>
-                      )}
-                      <a
-                        href={mapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="w-full flex items-center justify-center gap-1 py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-semibold transition-colors mt-1"
-                      >
-                        <span>🗺️</span>
-                        <span>Apri in Google Maps ↗</span>
-                      </a>
-                    </div>
-                  </Popup>
-                </Marker>
+                <Popup key={popupRevision} position={m.coord} offset={[0, -38]} className="custom-leaflet-popup">
+                <div className="p-1 min-w-[190px] max-w-[240px]">
+                  <div className="flex items-center justify-between gap-1 mb-1.5">
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${meta.badgeBg} ${meta.badgeText} border ${meta.badgeBorder}`}>
+                      {meta.label}
+                    </span>
+                    {(m.time || m.date) && (
+                      <span className="text-[10px] font-medium text-slate-400">
+                        {m.time ? `${m.time}${m.date ? ` • ${formatDateIT(m.date)}` : ''}` : formatDateIT(m.date)}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-xs font-bold text-slate-900 leading-snug mb-1">
+                    {m.title}
+                  </h3>
+                  {m.details && (
+                    <p className="text-[11px] text-slate-600 leading-snug line-clamp-2 mb-2">
+                      {m.details}
+                    </p>
+                  )}
+                  <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full flex items-center justify-center gap-1 py-1.5 px-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-semibold transition-colors mt-1"
+                  >
+                    <span>🗺️</span>
+                    <span>Apri in Google Maps ↗</span>
+                  </a>
+                </div>
+                </Popup>
               );
-            })}
+            })()}
           </MapContainer>
         )}
 
