@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "43f1c2a9e536fb73bdeb7888d5485e11dd3cae49",
+  "ref": "c6eedf081c8d9565dd6d50f49a65330781bd6daa",
   "confirm": "CONFERMA",
-  "requestId": "pr153-154-budget-saldi-integrita",
+  "requestId": "pr155-viaggi-generici-live-isolato",
   "requestedBy": "CASABR",
-  "note": "CI e collaudi mobile: residui per Paese, badge non mutanti e protezione dopo sync parziale. Nessun dato esistente modificato."
+  "note": "Nomi ed esempi generici; stato LIVE isolato per viaggio. Nessun aggiornamento dati o backend."
 }
