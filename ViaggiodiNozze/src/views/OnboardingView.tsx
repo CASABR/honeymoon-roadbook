@@ -77,6 +77,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [recoveredTrips, setRecoveredTrips] = useState<UserTripSummary[]>([]);
   const [isSearchingTrips, setIsSearchingTrips] = useState(false);
   const [tripLoadFailed, setTripLoadFailed] = useState(false);
+  const [createAfterLookup, setCreateAfterLookup] = useState(false);
   const [authenticatedUser, setAuthenticatedUser] = useState<User | null>(null);
   const [manualTripId, setManualTripId] = useState('');
   const [copilotDisplayName, setCopilotDisplayName] = useState(() => auth?.currentUser?.displayName || '');
@@ -229,13 +230,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           setActiveAuthUser(user);
           setAuthenticatedUser(user);
           setOwnerName(user.displayName || user.email?.split('@')[0] || '');
-          try {
-            const report = await fetchUserTripsReport(user.uid);
-            setRecoveredTrips(report.trips || []);
-            setMode(report.trips?.length ? 'account_login' : 'create');
-          } catch {
-            setMode('create');
-          }
+          setMode('account_login');
+          await inspectUserTrips(user, true);
         } else {
           setMode('account_login');
           await inspectUserTrips(redirectRes.user);
@@ -348,25 +344,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         setOwnerName(res.user.email.split('@')[0]);
       }
 
-      // Verifica se l'account Google possiede già viaggi
-      setLoginProgressMsg('Verifica viaggi esistenti…');
-      try {
-        const report = await fetchUserTripsReport(res.user.uid);
-        setRecoveredTrips(report.trips || []);
-        setLoading(false);
-        setLoginProgressMsg(null);
-        if (report.trips && report.trips.length > 0) {
-          // Ha già viaggi: mostra schermata "I tuoi viaggi" con opzione "+ Crea un altro viaggio"
-          setMode('account_login');
-        } else {
-          // Nuovo utente: apri direttamente il form "Il tuo primo viaggio"
-          setMode('create');
-        }
-      } catch {
-        setLoading(false);
-        setLoginProgressMsg(null);
-        setMode('create');
-      }
+      setLoading(false);
+      setLoginProgressMsg(null);
+      setMode('account_login');
+      await inspectUserTrips(res.user, true);
     } catch (err: any) {
       setLoading(false);
       setLoginProgressMsg(null);
@@ -380,20 +361,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     if (!activeAuthUser || activeAuthUser.isAnonymous) {
       await handleGoogleLoginForCreate();
     } else {
-      setLoading(true);
-      try {
-        const report = await fetchUserTripsReport(activeAuthUser.uid);
-        setRecoveredTrips(report.trips || []);
-        if (report.trips && report.trips.length > 0) {
-          setMode('account_login');
-        } else {
-          setMode('create');
-        }
-      } catch {
-        setMode('create');
-      } finally {
-        setLoading(false);
-      }
+      setMode('account_login');
+      await inspectUserTrips(activeAuthUser, true);
     }
   };
 
@@ -537,8 +506,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
   };
 
-  const inspectUserTrips = async (user: User) => {
+  const inspectUserTrips = async (user: User, createIfEmpty = false) => {
     setAuthenticatedUser(user);
+    setCreateAfterLookup(createIfEmpty);
+    setLoginError(null);
     setIsSearchingTrips(true);
     setTripLoadFailed(false);
     try {
@@ -547,15 +518,15 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       if (report.failedIndexedTripIds.length > 0 && report.trips.length === 0) {
         setLoginError('Impossibile verificare i tuoi viaggi a causa di un problema di rete. Verifica la connessione e tocca Riprova.');
         setTripLoadFailed(true);
-      } else if (report.failedIndexedTripIds.length > 0) {
-        // Alcuni viaggi secondari non sono stati caricati (es. timeout temporaneo), ma i principali sono disponibili
-        setTripLoadFailed(false);
+      } else if (createIfEmpty && report.trips.length === 0) {
+        // Only a completed lookup may conclude that this is a first trip.
+        setMode('create');
       }
     } catch (err) {
       console.warn('[Onboarding] Errore recupero viaggi utente:', err);
       setRecoveredTrips([]);
       setTripLoadFailed(true);
-      setLoginError((err as Error)?.message || 'Impossibile caricare l’elenco dei viaggi. Riprova.');
+      setLoginError('Impossibile caricare l’elenco dei viaggi. Controlla la connessione e tocca Riprova.');
     } finally {
       setIsSearchingTrips(false);
     }
@@ -1095,7 +1066,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left text-xs dark:border-amber-900/60 dark:bg-amber-950/30">
             <p className="font-bold text-amber-800 dark:text-amber-200">Non è stato possibile verificare l’elenco dei viaggi.</p>
             <p className="leading-relaxed text-slate-600 dark:text-slate-300">Nessun viaggio è stato dichiarato assente: il caricamento non è completo.</p>
-            <button type="button" onClick={() => inspectUserTrips(authenticatedUser)} className="min-h-10 rounded-xl bg-[#172033] px-4 font-bold text-white dark:bg-white dark:text-[#172033]">Riprova</button>
+            <button type="button" onClick={() => inspectUserTrips(authenticatedUser, createAfterLookup)} className="min-h-10 rounded-xl bg-[#172033] px-4 font-bold text-white dark:bg-white dark:text-[#172033]">Riprova</button>
           </div>
         ) : authenticatedUser ? (
           <div className="space-y-4">
