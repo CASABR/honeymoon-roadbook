@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0695a4a51be5cf3325f2f72a26a34f0434330a7d",
+  "ref": "61a11866ba6c204269979eab39ec6aa37ca86804",
   "confirm": "CONFERMA",
-  "requestId": "pr158-geografia-trasporti",
+  "requestId": "pr159-copilota-account",
   "requestedBy": "CASABR",
-  "note": "Filtri dinamici per altri viaggi e gruppi internazionali/dubbi; 0000 invariato. CI e prova mobile completati."
+  "note": "Invito Copilota recuperabile; CI completa e test mobile superati. Nessun dato reale modificato."
 }
