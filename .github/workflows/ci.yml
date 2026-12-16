@@ -96,6 +96,10 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/hounigo-browser/node_modules" >> "$GITHUB_ENV"
           node "$RUNNER_TEMP/hounigo-browser/node_modules/playwright/cli.js" install --with-deps chromium
 
+      - name: Test - Invito Copilota con account recuperabile
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_copilot_invite_account.cjs
+
       - name: Test - Riepilogo spese per Paese su mobile
         working-directory: ViaggiodiNozze
         run: node scripts/test_budget_country_view.cjs
