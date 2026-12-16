@@ -990,21 +990,6 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     }
   };
 
-  const handleTogglePaidStatus = async (item: UnifiedExpense, ev: React.MouseEvent) => {
-    ev.stopPropagation();
-    if (!canEdit || !hasLoadedExpenses || item.fromDepositTracker) return;
-
-    const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
-    const remaining = Math.max(0, item.cost - actuallyPaid);
-    const isFullyPaid = item.paid || remaining === 0;
-
-    const newStatus = isFullyPaid ? 'da_saldare' : 'saldato';
-    const newPaidStr = isFullyPaid ? "0" : item.cost.toString();
-    const newCostStr = item.cost.toString();
-    
-    await handleUpdateExpense(item, newCostStr, newPaidStr, newStatus);
-  };
-
   const handleDeleteExpense = async (e: UnifiedExpense, ev: React.MouseEvent) => {
     ev.stopPropagation(); 
     if (!canEdit) return;
@@ -1219,15 +1204,15 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 </span>
               ) : isPartiallyPaid ? (
                 <div className="flex items-center gap-2 text-[10px] font-bold">
-                  <span onClick={(ev) => handleTogglePaidStatus(item, ev)} className="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full cursor-pointer hover:bg-emerald-100 transition-colors shadow-xs hover:shadow-sm">
+                  <span className="text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-full">
                     🟢 Saldato: {formatDisplayValue(rowDisplay.paid)}
                   </span>
-                  <span onClick={(ev) => handleTogglePaidStatus(item, ev)} className="text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-full cursor-pointer hover:bg-amber-100 transition-colors shadow-xs hover:shadow-sm">
+                  <span className="text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-full">
                     ⏳ Da saldare: {formatDisplayValue(rowDisplay.remaining)}
                   </span>
                 </div>
               ) : (
-                <span onClick={(ev) => handleTogglePaidStatus(item, ev)} className={`cursor-pointer hover:opacity-80 active:scale-95 transition-all text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 shadow-xs hover:shadow-sm ${isFullyPaid ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200" : "bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200"}`}>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 ${isFullyPaid ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
                   {isFullyPaid ? "✓ Saldato" : "⏳ Da saldare"}
                 </span>
               )}
@@ -1353,8 +1338,21 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                   </span>
                   <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-slate-500 group-open:rotate-90" />
                 </summary>
+                {group.outstanding.length > 0 && (
+                  <section aria-label="Da saldare" className="border-t border-slate-100 px-3 py-2 dark:border-slate-700">
+                    <h3 className="mb-1 text-xs font-bold text-amber-800 dark:text-amber-200">Da saldare</h3>
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+                      {group.outstanding.map(({ item, remaining }) => (
+                        <li key={item.category + ':' + item.source + ':' + item.id} className="flex items-start justify-between gap-2 py-1.5 text-xs">
+                          <span className="min-w-0 break-words">{item.title || CATEGORY_CONFIG[item.category].label}</span>
+                          <span className="shrink-0 font-semibold tabular-nums">{formatEuro(remaining)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <dl className="space-y-1.5 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-700">
-                  {(Object.entries(group.catStats) as [keyof typeof CATEGORY_CONFIG, { saldato: number; total: number }][]).filter(([, values]) => values.total !== 0).map(([category, values]) => (
+                  {(Object.entries(group.catStats) as [keyof typeof CATEGORY_CONFIG, { saldato: number; total: number }][]).filter(([, values]) => values.saldato !== 0).map(([category, values]) => (
                     <div className="flex justify-between gap-2" key={category}><dt>{CATEGORY_CONFIG[category].label}</dt><dd className="font-semibold tabular-nums">{formatEuro(values.saldato)}</dd></div>
                   ))}
                   {group.estimatedCount > 0 && <div className="text-slate-600 dark:text-slate-300"><dt className="sr-only">Cambio valuta</dt><dd>Include conversioni a cambio stimato.</dd></div>}

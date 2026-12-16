@@ -1,4 +1,4 @@
-import { buildDisplayLedger, type DisplayExpense } from './budgetDisplay';
+import { buildDisplayLedger, displayPayment, type DisplayExpense } from './budgetDisplay';
 import { resolveReliableIataTimeZone, resolveUnambiguousPlaceTimeZone } from './reliableTimeZone';
 
 export interface CountryExpense extends DisplayExpense {
@@ -78,8 +78,8 @@ export function countryForExpense(expense: CountryExpense, tripId: string): stri
     ?? 'unknown';
 }
 
-export function groupCountryExpenses(items: readonly CountryExpense[], tripId: string, currency: string, rate: number) {
-  const groups = new Map<string, CountryExpense[]>();
+export function groupCountryExpenses<T extends CountryExpense>(items: readonly T[], tripId: string, currency: string, rate: number) {
+  const groups = new Map<string, T[]>();
   for (const item of items) {
     if (!item.cost && !item.paidAmount) continue;
     const key = countryForExpense(item, tripId);
@@ -90,6 +90,9 @@ export function groupCountryExpenses(items: readonly CountryExpense[], tripId: s
     id,
     label: id === 'international' ? 'Trasporti internazionali' : id === 'unknown' ? 'Paese da verificare' : NAMES.of(id) ?? id,
     ...buildDisplayLedger(expenses, currency, rate),
+    outstanding: expenses
+      .map(item => ({ item, remaining: displayPayment(item, currency, rate).remaining }))
+      .filter(({ remaining }) => remaining > 0),
   })).sort((a, b) => {
     const rank = (id: string) => id === 'unknown' ? 2 : id === 'international' ? 1 : 0;
     return rank(a.id) - rank(b.id) || b.totSaldato - a.totSaldato || a.label.localeCompare(b.label, 'it');

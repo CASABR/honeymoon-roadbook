@@ -233,6 +233,15 @@ async function testBudgetSyncBoundary() {
     await newZealand.locator('summary').click();
     assert.notEqual(await newZealand.getAttribute('open'), null);
     assert.match(await newZealand.locator('dl').innerText(), /20,00/);
+    assert.equal(await newZealand.getByRole('region', { name: 'Da saldare', exact: true }).count(), 0);
+    await australia.locator('summary').click();
+    const australiaOutstanding = australia.getByRole('region', { name: 'Da saldare', exact: true });
+    const row = australiaOutstanding.getByRole('listitem');
+    assert.equal(await row.count(), 1);
+    assert.match(await row.innerText(), /Hotel sintetico/);
+    assert.match(await row.innerText(), /150,00/);
+    assert.doesNotMatch(await row.innerText(), /200,00|cauzione/i);
+    assert.match(await australia.locator('dl').innerText(), /50,00/);
     // Card payments use their existing day (including legacy dayId), not payment timestamps.
     await page.evaluate(() => {
       window.budgetMock.data.ristoranti.push(
@@ -258,6 +267,12 @@ async function testBudgetSyncBoundary() {
     await page.getByRole('button', { name: 'Riepilogo', exact: true }).click();
     assert.match(await summary.innerText(), /170,00/);
     assert.equal(await summary.innerText(), before);
+    const hotelRow = page.locator('[data-expense-id="hotel"]').first();
+    await hotelRow.getByText('Da saldare:', { exact: false }).click();
+    await hotelRow.getByRole('button', { name: 'Salva', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.budgetMock.data.alloggi.find(row => row.id === 'hotel').cost), '200 EUR');
+    assert.match(await paid.innerText(), /170,00/, 'Tapping a status badge must not change the paid amount');
+    await hotelRow.getByRole('button', { name: 'Annulla', exact: true }).click();
     await page.evaluate(() => {
       window.budgetMock.failDeposits = true;
       window.dispatchEvent(new Event('roadbook_data_mutated'));
