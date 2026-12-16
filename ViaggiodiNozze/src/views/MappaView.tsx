@@ -120,7 +120,11 @@ const CATEGORY_META: Record<POICategory, {
 };
 
 // Generatore icone Leaflet basate su L.divIcon per non dipendere da percorsi statici/PNG
+const pinIconCache = new Map<string, L.DivIcon>();
 function createPinIcon(type: POICategory, isSelected: boolean = false) {
+  const key = `${type}:${isSelected}`;
+  const cached = pinIconCache.get(key);
+  if (cached) return cached;
   const meta = CATEGORY_META[type];
   const size = isSelected ? 42 : 36;
   const scale = isSelected ? 1.15 : 1;
@@ -146,13 +150,15 @@ function createPinIcon(type: POICategory, isSelected: boolean = false) {
     </div>
   `;
 
-  return L.divIcon({
+  const icon = L.divIcon({
     html,
     className: 'leaflet-custom-poi-marker',
     iconSize: [size, size],
     iconAnchor: [size / 2, size],
     popupAnchor: [0, -size + 4]
   });
+  pinIconCache.set(key, icon);
+  return icon;
 }
 
 // Estrazione sicura di coordinate con Number() / parseFloat() rigorosi
@@ -453,6 +459,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
     if (openPopup) markerRefs.current[marker.id]?.openPopup();
   };
   const handleCategoryChange = (category: POICategory | 'all') => {
+    if (selectedMarkerId) markerRefs.current[selectedMarkerId]?.closePopup();
     setStageTrail(null);
     setSelectedCategory(category);
     setSelectedMarkerId(current => {
