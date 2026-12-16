@@ -1353,8 +1353,21 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                   </span>
                   <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-slate-500 group-open:rotate-90" />
                 </summary>
+                {group.outstanding.length > 0 && (
+                  <section aria-label="Da saldare" className="border-t border-slate-100 px-3 py-2 dark:border-slate-700">
+                    <h3 className="mb-1 text-xs font-bold text-amber-800 dark:text-amber-200">Da saldare</h3>
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+                      {group.outstanding.map(({ item, remaining }) => (
+                        <li key={item.category + ':' + item.source + ':' + item.id} className="flex items-start justify-between gap-2 py-1.5 text-xs">
+                          <span className="min-w-0 break-words">{item.title || CATEGORY_CONFIG[item.category].label}</span>
+                          <span className="shrink-0 font-semibold tabular-nums">{formatEuro(remaining)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
                 <dl className="space-y-1.5 border-t border-slate-100 px-3 py-2 text-xs dark:border-slate-700">
-                  {(Object.entries(group.catStats) as [keyof typeof CATEGORY_CONFIG, { saldato: number; total: number }][]).filter(([, values]) => values.total !== 0).map(([category, values]) => (
+                  {(Object.entries(group.catStats) as [keyof typeof CATEGORY_CONFIG, { saldato: number; total: number }][]).filter(([, values]) => values.saldato !== 0).map(([category, values]) => (
                     <div className="flex justify-between gap-2" key={category}><dt>{CATEGORY_CONFIG[category].label}</dt><dd className="font-semibold tabular-nums">{formatEuro(values.saldato)}</dd></div>
                   ))}
                   {group.estimatedCount > 0 && <div className="text-slate-600 dark:text-slate-300"><dt className="sr-only">Cambio valuta</dt><dd>Include conversioni a cambio stimato.</dd></div>}
