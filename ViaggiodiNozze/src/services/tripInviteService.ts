@@ -1,3 +1,4 @@
+import { hasRecoverableCopilotAccount } from '../utils/copilotAccount';
 import {
   doc,
   setDoc,
@@ -264,6 +265,7 @@ export async function redeemTripInvite(
   if (!db) return { success: false, error: 'Database non disponibile.' };
   if (!user?.uid) return { success: false, error: 'Devi essere connesso per accettare l’invito.' };
   if (tripId === '0000') return { success: false, error: 'Il viaggio 0000 non supporta adesioni da invito.' };
+  if (!hasRecoverableCopilotAccount(user)) return { success: false, error: 'Accedi con un account per poter ritrovare questo viaggio su un altro dispositivo.' };
 
   try {
     const inviteRef = doc(db, 'trips', tripId, 'invites', token);

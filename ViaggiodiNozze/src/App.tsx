@@ -71,7 +71,13 @@ function DeferredAppSection({ children, label }: { children: ReactNode; label: s
 }
 
 function isActiveTripSession(session: ReturnType<typeof getPersistedSession>): boolean {
-  const join = new URLSearchParams(window.location.search).get('join');
+  let join = new URLSearchParams(window.location.search).get('join');
+  try {
+    // Google redirect follows the cleaned invite URL; do not reopen an unrelated saved trip.
+    if (!join && sessionStorage.getItem('houni_pending_action') === 'accept_copilot_invite') {
+      join = JSON.parse(sessionStorage.getItem('houni_pending_invite') || '{}').joinCode || null;
+    }
+  } catch { /* Browser storage may be unavailable. */ }
   return Boolean(session.isAuthenticated && session.tripId && (!join || join === session.tripId));
 }
 

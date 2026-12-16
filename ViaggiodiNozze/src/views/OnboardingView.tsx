@@ -1,3 +1,4 @@
+import { hasRecoverableCopilotAccount } from '../utils/copilotAccount';
 import React, { useState, useEffect } from 'react';
 import { saveTripConfig, normalizeTripConfig, getTripConfig } from '../utils/tripConfig';
 import { storageService } from '../storage/storageService';
@@ -94,6 +95,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     return () => unsub();
   }, []);
 
+  const [inviteEmailOpen, setInviteEmailOpen] = useState(false);
+  const inviteAccountReady = hasRecoverableCopilotAccount(activeAuthUser);
+
   const executeJoin = async (codeToJoin: string, tokenOverride?: string | null, nameOverride?: string) => {
     const codeClean = codeToJoin.trim();
     if (!codeClean) return;
@@ -113,6 +117,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       }
 
       let user = auth.currentUser;
+      if (!user && token && codeClean !== '0000') {
+        throw new Error('Accedi con un account prima di accettare l’invito.');
+      }
       if (!user) {
         const userCredential = await withTimeout(signInAnonymously(auth), 8000, undefined);
         if (!userCredential) {
@@ -152,6 +159,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
 
       // Se c'è un token crittografico d'invito valido, riscatta l'invito atomico
       if (token && codeClean !== '0000') {
+        if (!hasRecoverableCopilotAccount(user)) {
+          throw new Error('Accedi con un account prima di accettare l’invito.');
+        }
         const redeemRes = await redeemTripInvite(codeClean, token, user, cleanCopilotName);
         if (!redeemRes.success) {
           throw new Error(redeemRes.error || 'Riscatto invito non riuscito.');
@@ -225,6 +235,17 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           }
         } catch {}
 
+        let isInviteFlow = false;
+        try {
+          isInviteFlow = sessionStorage.getItem('houni_pending_action') === 'accept_copilot_invite';
+          if (isInviteFlow) sessionStorage.removeItem('houni_pending_action');
+        } catch {}
+        if (isInviteFlow) {
+          setActiveAuthUser(redirectRes.user);
+          setCopilotDisplayName((prev: string) => prev || redirectRes.user?.displayName || '');
+          setMode('join');
+          return;
+        }
         if (isCreateFlow) {
           const user = redirectRes.user;
           setActiveAuthUser(user);
@@ -1298,18 +1319,29 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
               </p>
             </div>
 
-            {(!auth?.currentUser || auth?.currentUser.isAnonymous) && (
-              <div className="pt-0.5">
+            {!inviteAccountReady && (
+              <div className="space-y-2 pt-0.5">
+                <p className="text-xs text-slate-600">Accedi per ritrovare il viaggio anche se cambi telefono.</p>
                 <button
                   type="button"
                   disabled={loading}
                   onClick={async () => {
                     setLoading(true);
+                    setInviteError(null);
                     try {
+                      try { sessionStorage.setItem('houni_pending_action', 'accept_copilot_invite'); } catch {}
                       const res = await loginWithGoogle();
+                      if (res.code === 'auth/redirect-started') return;
+                      try { sessionStorage.removeItem('houni_pending_action'); } catch {}
                       if (res.success && res.user) {
+                        setActiveAuthUser(res.user);
                         setCopilotDisplayName((prev: string) => prev || res.user?.displayName || '');
+                      } else {
+                        setInviteError(res.error || 'Accesso Google non completato. Riprova.');
                       }
+                    } catch {
+                      try { sessionStorage.removeItem('houni_pending_action'); } catch {}
+                      setInviteError('Accesso Google non completato. Riprova.');
                     } finally {
                       setLoading(false);
                     }
@@ -1322,20 +1354,48 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
                     <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
                     <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
                   </svg>
-                  <span>Accedi con Google per legare l'invito al tuo account</span>
+                  <span>Continua con Google</span>
                 </button>
+                <button type="button" className="text-xs underline text-slate-700" onClick={() => setInviteEmailOpen(v => !v)}>
+                  Ho già un account con email e password
+                </button>
+                {inviteEmailOpen && (
+                  <form className="space-y-2" onSubmit={async e => {
+                    e.preventDefault();
+                    setLoading(true);
+                    setInviteError(null);
+                    try {
+                      const result = await loginWithEmailPassword(loginEmail, loginPassword);
+                      if (!result.success || !result.user) {
+                        setInviteError(result.error || 'Credenziali non valide.');
+                        return;
+                      }
+                      setActiveAuthUser(result.user);
+                      setCopilotDisplayName((prev: string) => prev || result.user?.displayName || '');
+                      setLoginPassword('');
+                    } catch {
+                      setInviteError('Accesso non completato. Riprova.');
+                    } finally { setLoading(false); }
+                  }}>
+                    <input type="email" aria-label="Email" autoComplete="email" placeholder="Email" required value={loginEmail}
+                      onChange={e => setLoginEmail(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-sm" />
+                    <input type="password" aria-label="Password" autoComplete="current-password" placeholder="Password" required value={loginPassword}
+                      onChange={e => setLoginPassword(e.target.value)} className="w-full border rounded-xl px-3 py-2 text-sm" />
+                    <button type="submit" disabled={loading} className="w-full border rounded-xl px-3 py-2 text-sm font-bold">Accedi con email</button>
+                  </form>
+                )}
               </div>
             )}
 
-            <button
+            {inviteAccountReady && <button
               type="button"
               disabled={loading}
               onClick={() => executeJoin(inviteDetails.tripId, inviteToken, copilotDisplayName)}
               className="w-full py-4 rounded-2xl font-bold text-base transition-all active:scale-[0.98] hover:opacity-95 cursor-pointer disabled:opacity-60 shadow-md text-white"
               style={{ background: '#FF6B5F' }}
             >
-              {loading ? '⏳ Accesso in corso…' : 'Accetta Invito e Inizia 🚀'}
-            </button>
+              {loading ? 'Accesso in corso…' : 'Accetta invito'}
+            </button>}
           </div>
         ) : (
           <form onSubmit={handleJoin} className="space-y-5">
