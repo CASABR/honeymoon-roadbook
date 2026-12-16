@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
+require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_onboarding_lookup_retry.cjs')], { stdio: 'inherit' });
 
 const root = path.resolve(__dirname, '..');
 const variants = [
