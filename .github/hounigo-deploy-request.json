@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a72f68d7b765aedd700db94d1e1ffca884455ac6",
+  "ref": "43f1c2a9e536fb73bdeb7888d5485e11dd3cae49",
   "confirm": "CONFERMA",
-  "requestId": "pr152-ingresso-viaggio-dal-live",
+  "requestId": "pr153-154-budget-saldi-integrita",
   "requestedBy": "CASABR",
-  "note": "CI: ingresso da URL pulito, demo, avvio Google e isolamento del LIVE ospiti. Nessun invito aggiunto al LIVE."
+  "note": "CI e collaudi mobile: residui per Paese, badge non mutanti e protezione dopo sync parziale. Nessun dato esistente modificato."
 }
