@@ -278,6 +278,10 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       setWaitingForSync(false);
       if (!isCurrent()) return;
       const sync = getActiveSyncService();
+      if (sync?.isBudgetRefreshIncomplete?.(tripId)) {
+        await showLocalRowsWithoutTotals();
+        throw new Error('Incomplete budget sync');
+      }
       const budgetSyncRevision = sync?.getBudgetSyncRevision(tripId) ?? 0;
       const snapshot = await withTimeout(
         Promise.all([
@@ -329,6 +333,15 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       if (isCurrent()) setIsLoadingExpenses(false);
     }
   }, [canEdit]);
+
+  const retryBudgetLoad = () => {
+    const tripId = getActiveTripId();
+    const sync = getActiveSyncService();
+    if (!isOffline && sync?.isBudgetRefreshIncomplete?.(tripId)) {
+      void sync.syncBidirectional({ force: false, reason: 'budget_retry' });
+    }
+    void loadAllData();
+  };
 
   useEffect(() => {
     void loadAllData();
@@ -1297,14 +1310,14 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
               : isLoadingExpenses
               ? isExpenseSummaryPending ? 'Caricamento spese…' : 'Aggiornamento… Importi precedenti visibili.'
               : expenseLoadFailed
-                ? hasLoadedExpenses ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : hasLocalRows ? 'Sync lenta. Puoi consultare le voci sul dispositivo; totale in attesa.' : 'Spese non disponibili. Riprova.'
+                ? !isExpenseSummaryPending ? 'Aggiornamento non riuscito. Ultimi importi disponibili.' : hasLocalRows ? 'Sync lenta. Puoi consultare le voci sul dispositivo; totale in attesa.' : 'Spese non disponibili. Riprova.'
                 : isOffline
                   ? 'Offline · importi salvati sul dispositivo.'
                   : cloudSyncFailed
                     ? 'Sincronizzazione non completata · dati locali.'
                     : 'Totali dei dati locali disponibili.'}
           </p>
-          {expenseLoadFailed && !isLoadingExpenses && <button type="button" onClick={() => void loadAllData()} className="min-h-11 shrink-0 px-2 font-bold underline">Riprova</button>}
+          {expenseLoadFailed && !isLoadingExpenses && <button type="button" onClick={retryBudgetLoad} className="min-h-11 shrink-0 px-2 font-bold underline">Riprova</button>}
         </div>
 
         <div role="group" aria-label="Vista Spese e Budget" className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">

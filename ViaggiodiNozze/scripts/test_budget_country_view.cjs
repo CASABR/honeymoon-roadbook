@@ -26,16 +26,19 @@ async function testBudgetSyncBoundary() {
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const stores = Object.fromEntries(['giorni','attivita','alloggi','trasporti','documenti','tappe','ristoranti','shopping','spese','note','bagagli','settings'].map(store => [store.toUpperCase(), store]));
   let fetchEmpty;
+  let authorized = true;
   const modules = {
     'firebase/firestore': { collection: (_db, ...parts) => parts.at(-1), getDocs: collection => fetchEmpty(collection) },
     '../firebase': { auth: {}, db: {} },
     './indexedDB': { STORES: stores, idbGetAll: async () => [] },
-    '../utils/useAuthIdentity': { isCloudAuthorized: () => true },
+    '../utils/useAuthIdentity': { isCloudAuthorized: () => authorized },
   };
   const exports = {};
   vm.runInNewContext(js, { exports, require: id => modules[id] ?? {}, console: { log() {}, warn() {} } });
 
-  for (const rejectBudget of [false, true]) {
+  for (const failure of [null, 'note', 'private_credentials', 'viewer']) {
+    authorized = failure !== 'viewer';
+    const rejectBudget = failure === 'note' || failure === 'private_credentials';
     const calls = [];
     let releaseDocs;
     let reachDocs;
@@ -43,8 +46,8 @@ async function testBudgetSyncBoundary() {
     const docWait = new Promise(resolve => { releaseDocs = resolve; });
     fetchEmpty = async (collection) => {
       calls.push(collection);
-      if (collection === 'note' && rejectBudget) throw new Error('Private notes timed out');
-      if (collection === 'documenti') { reachDocs(); await docWait; }
+      if (collection === failure) throw new Error('Financial read timed out');
+      if (collection === 'documenti' || (failure === 'viewer' && collection === 'giorni')) { reachDocs(); await docWait; }
       return { docs: [] };
     };
     const service = Object.assign(Object.create(exports.SyncService.prototype), {
@@ -58,7 +61,7 @@ async function testBudgetSyncBoundary() {
     await docStarted;
     assert.equal(calls[0], 'tombstones');
     for (const scope of ['spese','trasporti','alloggi','attivita','ristoranti','shopping','note']) {
-      assert.ok(calls.indexOf(scope) < calls.indexOf('documenti') && calls.includes(scope), scope);
+      if (authorized) assert.ok(calls.indexOf(scope) < calls.indexOf('documenti') && calls.includes(scope), scope);
     }
     if (rejectBudget) assert.equal(service.getPendingBudgetSync('fixture'), pending, 'Incomplete financial phase must not be certified early');
     else {
@@ -71,6 +74,14 @@ async function testBudgetSyncBoundary() {
     await pending;
     assert.equal(service.getPendingBudgetSync('fixture'), null);
     assert.equal(service.getBudgetSyncRevision('fixture'), 1);
+    assert.equal(service.isBudgetRefreshIncomplete('fixture'), rejectBudget);
+    assert.equal(service.isBudgetRefreshIncomplete('another-trip'), false);
+    if (!authorized) assert.ok(!calls.includes('private_credentials'), 'Viewer never attempts a private budget read');
+    if (rejectBudget) {
+      fetchEmpty = async () => ({ docs: [] });
+      await service.syncBidirectional();
+      assert.equal(service.isBudgetRefreshIncomplete('fixture'), false, 'A complete next pull restores trust');
+    }
   }
 }
 
@@ -87,7 +98,7 @@ async function testBudgetSyncBoundary() {
     const assetDir = path.join(project, 'dist/assets');
     const styleFile = fs.existsSync(assetDir) && fs.readdirSync(assetDir).find(name => /^index-.+\.css$/.test(name));
     const inlineCss = styleFile ? `<style>${fs.readFileSync(path.join(assetDir, styleFile), 'utf8')}</style>` : '';
-    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.revision=0;window.budgetMock.fullSyncPending=true;window.budgetMock.beginBudgetSync=()=>{window.budgetMock.revision++;window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;resolve();});};window.budgetMock.beginBudgetSync();window.budgetMock.reads=0;window.budgetMock.deposits=[];window.budgetMock.data.spese[0].amount=5000;const root=createRoot(document.getElementById('root'));let key=0;window.remountBudget=()=>root.render(<Budget key={++key}/>);window.remountBudget();`);
+    fs.writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import Budget from '/@fs/${component}';window.budgetMock={data:${JSON.stringify(fixture)}};window.budgetMock.revision=0;window.budgetMock.fullSyncPending=true;window.budgetMock.beginBudgetSync=(fail=false)=>{window.budgetMock.revision++;window.budgetMock.waitOnSync=new Promise(resolve=>window.budgetMock.releaseSync=()=>{window.budgetMock.waitOnSync=null;window.budgetMock.incomplete=fail;resolve();});};window.budgetMock.beginBudgetSync();window.budgetMock.reads=0;window.budgetMock.deposits=[];window.budgetMock.data.spese[0].amount=5000;const root=createRoot(document.getElementById('root'));let key=0;window.remountBudget=()=>root.render(<Budget key={++key}/>);window.remountBudget();`);
     const virtual = '\0budget-test-storage';
     const sync = '\0budget-test-sync';
     const firebase = '\0budget-test-firebase';
@@ -103,7 +114,7 @@ async function testBudgetSyncBoundary() {
           resolveId(id) { if (id === '../../firebase') return firebase; if (id.endsWith('/storageService') || id.endsWith('/storageService.ts')) return virtual; if (id.endsWith('/syncService') || id.endsWith('/syncService.ts')) return sync; },
           load(id) {
             if (id === firebase) return "export const auth={get currentUser(){return {uid:sessionStorage.getItem('test-uid') || 'fixture-owner'};}};";
-            if (id === sync) return 'const service={getPendingBudgetSync:()=>window.budgetMock.waitOnSync,getBudgetSyncRevision:()=>window.budgetMock.revision,getPendingFullSync:()=>window.budgetMock.fullSyncPending ? new Promise(()=>{}) : null};export const getActiveSyncService=()=>service;';
+            if (id === sync) return 'const service={getPendingBudgetSync:()=>window.budgetMock.waitOnSync,getBudgetSyncRevision:()=>window.budgetMock.revision,isBudgetRefreshIncomplete:()=>Boolean(window.budgetMock.incomplete),getPendingFullSync:()=>window.budgetMock.fullSyncPending ? new Promise(()=>{}) : null};export const getActiveSyncService=()=>service;';
             if (id !== virtual) return;
             return `const fields=['spese','trasporti','alloggi','attivita','ristoranti','shopping'];export const storageService={getDeviceRole:()=>sessionStorage.getItem('test-role') || 'guida',saveSpesa:async(row)=>{const m=window.budgetMock;if(!m.allowEdit || m.rejectEdit)throw new Error('Unexpected or failed expense save');const idx=m.data.spese.findIndex(existing=>existing.id===row.id);if(idx<0)throw new Error('Must edit the original expense');m.data.spese[idx]=structuredClone(row);m.saves=(m.saves||0)+1;},getBudgetCollections:async()=>{const m=window.budgetMock;m.reads++;const snapshot=Object.fromEntries(fields.map(k=>[k,structuredClone(m.data[k])]));if(m.waitRead)await m.waitRead;if(m.fail)throw new Error('Budget read failed');return snapshot;},getTripBudget:async()=>structuredClone(window.budgetMock.data.budget),getDepositTracker:async()=>{if(window.budgetMock.failDeposits)throw new Error('Deposit read failed');return structuredClone(window.budgetMock.deposits);},saveDepositTracker:async(_trip,row,update)=>{const saved={id:row.id,bookingId:row.bookingId,category:row.category,title:row.title,rawText:row.rawText,recordKind:'deposit_tracker',...update,createdAt:Date.now(),updatedAt:Date.now()};const m=window.budgetMock;m.deposits=m.deposits.filter(d=>d.id!==saved.id).concat(saved);return structuredClone(saved);}};export function notifyDataChanged(type){if(!window.budgetMock.allowEdit || type!=='spese')throw new Error('Unexpected write in budget test');}`;
 
@@ -141,6 +152,24 @@ async function testBudgetSyncBoundary() {
     assert.equal(await page.evaluate(() => window.budgetMock.reads), 1, 'The same full pull must not restart the local read for each notification');
     assert.equal(await paid.innerText(), '…', 'Local rows are accessible without showing an unverified total');
     assert.ok(await page.getByText('Spesa prova', { exact: true }).isVisible());
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data.spese[0].amount = 5000;
+      m.beginBudgetSync(true);
+      window.remountBudget();
+    });
+    await page.getByText('Totali in attesa di sincronizzazione.', { exact: false }).waitFor();
+    await page.evaluate(() => window.budgetMock.releaseSync());
+    await page.getByRole('button', { name: 'Riprova', exact: true }).waitFor();
+    assert.equal(await paid.innerText(), '—', 'A cold partial pull cannot certify totals after failure');
+    assert.ok(await page.getByText('Spesa prova', { exact: true }).isVisible(), 'Keep local list accessible on a cold failure');
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data.spese[0].amount = 20;
+      m.beginBudgetSync();
+      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { entityType: 'spese' } }));
+    });
+    await page.getByText('Totali in attesa di sincronizzazione.', { exact: false }).waitFor();
     await page.evaluate(() => window.budgetMock.releaseSync());
     await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
     assert.equal(await page.evaluate(() => window.budgetMock.fullSyncPending), true, 'Financial totals no longer wait for documents');
@@ -158,6 +187,31 @@ async function testBudgetSyncBoundary() {
     assert.match(await paid.innerText(), /170,00/, 'Return instantly to last complete totals, never flash a partial pull');
     await page.evaluate(() => { window.budgetMock.data.spese[0].amount = 20; window.budgetMock.releaseSync(); });
     await page.getByText('ultimi totali disponibili', { exact: false }).waitFor({state: 'hidden'});
+
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data.spese[0].amount = 5000;
+      m.beginBudgetSync(true);
+      window.remountBudget();
+    });
+    await page.getByText('ultimi totali disponibili', { exact: false }).waitFor();
+    await page.evaluate(() => window.budgetMock.releaseSync());
+    await page.getByRole('button', { name: 'Riprova', exact: true }).waitFor();
+    assert.match(await paid.innerText(), /170,00/, 'A failed financial pull keeps the last good total, not the partial local result');
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data.spese[0].amount = 24;
+      m.beginBudgetSync();
+      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { entityType: 'spese' } }));
+    });
+    await page.getByText('ultimi totali disponibili', { exact: false }).waitFor();
+    await page.evaluate(() => window.budgetMock.releaseSync());
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('174,00'));
+    await page.evaluate(() => {
+      window.budgetMock.data.spese[0].amount = 20;
+      window.dispatchEvent(new Event('roadbook_data_mutated'));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
 
     const initiallyRead = await page.evaluate(() => window.budgetMock.reads);
     await page.evaluate(() => window.dispatchEvent(new Event('roadbook_cloud_sync_idle')));
