@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { getActiveTripId } from '../storage/indexedDB';
+import { getTransportGeography } from '../utils/transportGeography';
 import type { Trasporto } from '../types';
 import { storageService } from '../storage/storageService';
 import TrasportoCard from '../components/cards/TrasportoCard';
@@ -24,17 +26,7 @@ import DayPickerStrip from '../components/common/DayPickerStrip';
 import { getTripDateRange, type TripDayItem } from '../utils/tripDates';
 import DesktopEconomySummary from '../components/common/DesktopEconomySummary';
 
-const detectCountry = (t: Trasporto): string => {
-  const text = `${t.departureLocation || ''} ${t.arrivalLocation || ''} ${t.layover?.airport || ''} ${t.carrier || ''} ${t.noteCopilota || ''}`.toLowerCase();
-  if (/(syd|mel|adl|adelaide|kangaroo island|sydney|melbourne|virgin australia|jetstar|australia|\bau\b)/.test(text)) return '🇦🇺 Australia';
-  if (/(auckland|akl|chc|wellington|christchurch|picton|queenstown|rotorua|snap rentals|cook strait|sealink|nuova zelanda|\bnz\b)/.test(text)) return '🇳🇿 Nuova Zelanda';
-  if (/(mnl|mph|eni|usu|ceb|manila|boracay|el nido|tao coron|cebu|filippine|airswift|asia|\bph\b)/.test(text)) return '🇵🇭 Filippine';
-  if (/(pek|pvg|roma|fco|mxp|malpensa|air china|china airlines|doha)/.test(text) || (t.type === 'volo' && (text.includes('milano') || text.includes('roma') || text.includes('intercontinentale')))) return '✈️ Intercontinentali';
-  return '🌍 Altro';
-};
-
 type FilterType = 'tutti' | 'volo' | 'treno' | 'metro' | 'traghetto' | 'auto_camper' | 'transfer' | 'taxi';
-type CountryFilterType = 'tutti' | '🇳🇿 Nuova Zelanda' | '🇦🇺 Australia' | '🇵🇭 Filippine' | '✈️ Intercontinentali' | '🌍 Altro';
 
 interface ScrollableFilterRowProps {
   children: ReactNode;
@@ -112,7 +104,7 @@ export default function TrasportiView() {
   const [selectedDate, setSelectedDate] = useState<string | 'tutte'>('tutte');
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<FilterType>('tutti');
-  const [activeCountryFilter, setActiveCountryFilter] = useState<CountryFilterType>('tutti');
+  const [activeCountryFilter, setActiveCountryFilter] = useState<string>('tutti');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransport, setEditingTransport] = useState<Trasporto | null>(null);
@@ -261,6 +253,19 @@ export default function TrasportiView() {
     await loadData();
   };
 
+  const tripId = getActiveTripId();
+  const geography = useMemo(() => getTransportGeography(transports, tripId), [transports, tripId]);
+  const { groupsByTransport, countryChips, orderedGroups } = geography;
+  const countryFilter = countryChips.some(chip => chip.id === activeCountryFilter) ? activeCountryFilter : 'tutti';
+
+  useEffect(() => {
+    setActiveCountryFilter('tutti');
+  }, [tripId]);
+
+  useEffect(() => {
+    if (activeCountryFilter !== countryFilter) setActiveCountryFilter(countryFilter);
+  }, [activeCountryFilter, countryFilter]);
+
   // Filtraggio tratte
   const filteredTransports = transports.filter((t) => {
     const typeMatch = (activeFilter === 'tutti') || 
@@ -272,8 +277,7 @@ export default function TrasportiView() {
                       (activeFilter === 'transfer' && t.type === 'transfer') ||
                       (activeFilter === 'taxi' && t.type === 'taxi');
     
-    const c = detectCountry(t);
-    const countryMatch = (activeCountryFilter === 'tutti') || (activeCountryFilter === c);
+    const countryMatch = countryFilter === 'tutti' || countryFilter === groupsByTransport.get(t);
     const dateMatch = (selectedDate === 'tutte') || (t.date === selectedDate);
     
     return typeMatch && countryMatch && dateMatch;
@@ -302,32 +306,16 @@ export default function TrasportiView() {
     { id: 'taxi', label: 'Taxi', icon: '🚕', count: counts.taxi }
   ];
 
-  const countryChips: { id: CountryFilterType; label: string }[] = [
-    { id: 'tutti', label: 'Tutti i Paesi' },
-    { id: '✈️ Intercontinentali', label: '✈️ Intercont.' },
-    { id: '🇳🇿 Nuova Zelanda', label: '🇳🇿 NZ' },
-    { id: '🇦🇺 Australia', label: '🇦🇺 AU' },
-    { id: '🇵🇭 Filippine', label: '🇵🇭 PH' },
-    { id: '🌍 Altro', label: '🌍 Altro' }
-  ];
-
   // Raggruppamento macro-aree -> giorni
   const groupedByCountry = filteredTransports.reduce<Record<string, Record<string, Trasporto[]>>>((acc, transport) => {
-    const country = detectCountry(transport);
+    const country = groupsByTransport.get(transport)!;
     const dateKey = transport.date;
     if (!acc[country]) acc[country] = {};
     if (!acc[country][dateKey]) acc[country][dateKey] = [];
     acc[country][dateKey].push(transport);
     return acc;
   }, {});
-
-  // Define macro order
-  const macroOrder = ['✈️ Intercontinentali', '🇳🇿 Nuova Zelanda', '🇦🇺 Australia', '🇵🇭 Filippine', '🌍 Altro'];
-  const sortedCountries = Object.keys(groupedByCountry).sort((a, b) => {
-    const idxA = macroOrder.indexOf(a);
-    const idxB = macroOrder.indexOf(b);
-    return (idxA > -1 ? idxA : 99) - (idxB > -1 ? idxB : 99);
-  });
+  const sortedCountries = orderedGroups.filter(group => groupedByCountry[group.id]);
 
   const formatGroupDateHeader = (dateStr: string) => {
     try {
@@ -433,14 +421,14 @@ export default function TrasportiView() {
       )}
 
       {/* Chips Filter Horizontal Bar - Countries */}
-      {transports.length > 0 && (
+      {countryChips.length > 1 && (
         <ScrollableFilterRow
           ariaLabel="filtri paese"
-          depsKey={`${transports.length}-${countryChips.length}`}
+          depsKey={countryChips.map(chip => chip.id).join(',')}
           className="mb-4"
         >
           {countryChips.map((chip) => {
-            const isActive = activeCountryFilter === chip.id;
+            const isActive = countryFilter === chip.id;
             return (
               <button
                 key={chip.id}
@@ -488,7 +476,7 @@ export default function TrasportiView() {
         /* Elenco Raggruppato Paese -> Giorno */
         <div className="space-y-8">
           {sortedCountries.map((country) => {
-            const countryGroup = groupedByCountry[country];
+            const countryGroup = groupedByCountry[country.id];
             const sortedDates = Object.keys(countryGroup).sort((a, b) => {
               const isoA = ((a || '').split('-').length === 3 && (a || '').split('-')[0].length === 2 ? (a || '').split('-').reverse().join('-') : (a || ''));
               const isoB = ((b || '').split('-').length === 3 && (b || '').split('-')[0].length === 2 ? (b || '').split('-').reverse().join('-') : (b || ''));
@@ -496,10 +484,10 @@ export default function TrasportiView() {
             });
             
             return (
-              <div key={country} className="space-y-4">
+              <div key={country.id} className="space-y-4">
                 <div className="sticky app-sticky-subheader z-10 py-2 bg-slate-50/95 backdrop-blur-md border-b border-slate-200">
                   <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                    {country}
+                    {country.label}
                   </h2>
                 </div>
                 
