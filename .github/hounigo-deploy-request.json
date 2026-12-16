@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "7a848322a1e45adf1d32da881af73ca81b800ea5",
+  "ref": "0695a4a51be5cf3325f2f72a26a34f0434330a7d",
   "confirm": "CONFERMA",
-  "requestId": "pr157-recupera-prima-di-creare",
+  "requestId": "pr158-geografia-trasporti",
   "requestedBy": "CASABR",
-  "note": "Nessun suggerimento di nuovo viaggio dopo errore di rete; recupero e prove mobile sintetiche."
+  "note": "Filtri dinamici per altri viaggi e gruppi internazionali/dubbi; 0000 invariato. CI e prova mobile completati."
 }
