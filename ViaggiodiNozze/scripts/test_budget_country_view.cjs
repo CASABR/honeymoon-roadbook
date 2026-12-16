@@ -267,6 +267,12 @@ async function testBudgetSyncBoundary() {
     await page.getByRole('button', { name: 'Riepilogo', exact: true }).click();
     assert.match(await summary.innerText(), /170,00/);
     assert.equal(await summary.innerText(), before);
+    const hotelRow = page.locator('[data-expense-id="hotel"]').first();
+    await hotelRow.getByText('Da saldare:', { exact: false }).click();
+    await hotelRow.getByRole('button', { name: 'Salva', exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.budgetMock.data.alloggi.find(row => row.id === 'hotel').cost), '200 EUR');
+    assert.match(await paid.innerText(), /170,00/, 'Tapping a status badge must not change the paid amount');
+    await hotelRow.getByRole('button', { name: 'Annulla', exact: true }).click();
     await page.evaluate(() => {
       window.budgetMock.failDeposits = true;
       window.dispatchEvent(new Event('roadbook_data_mutated'));
