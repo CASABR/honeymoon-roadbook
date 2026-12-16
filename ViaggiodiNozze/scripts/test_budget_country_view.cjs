@@ -233,6 +233,15 @@ async function testBudgetSyncBoundary() {
     await newZealand.locator('summary').click();
     assert.notEqual(await newZealand.getAttribute('open'), null);
     assert.match(await newZealand.locator('dl').innerText(), /20,00/);
+    assert.equal(await newZealand.getByRole('region', { name: 'Da saldare', exact: true }).count(), 0);
+    await australia.locator('summary').click();
+    const australiaOutstanding = australia.getByRole('region', { name: 'Da saldare', exact: true });
+    const row = australiaOutstanding.getByRole('listitem');
+    assert.equal(await row.count(), 1);
+    assert.match(await row.innerText(), /Hotel sintetico/);
+    assert.match(await row.innerText(), /150,00/);
+    assert.doesNotMatch(await row.innerText(), /200,00|cauzione/i);
+    assert.match(await australia.locator('dl').innerText(), /50,00/);
     // Card payments use their existing day (including legacy dayId), not payment timestamps.
     await page.evaluate(() => {
       window.budgetMock.data.ristoranti.push(
