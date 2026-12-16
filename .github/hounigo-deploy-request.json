@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "915e91d297181935037db927f3526af655db3b01",
+  "ref": "7a848322a1e45adf1d32da881af73ca81b800ea5",
   "confirm": "CONFERMA",
-  "requestId": "pr156-prezzi-front-riconnessione",
+  "requestId": "pr157-recupera-prima-di-creare",
   "requestedBy": "CASABR",
-  "note": "Blocco copie arretrate durante il controllo ruolo, prezzi privati al sicuro; verifiche senza dati reali."
+  "note": "Nessun suggerimento di nuovo viaggio dopo errore di rete; recupero e prove mobile sintetiche."
 }
