@@ -391,6 +391,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory), order: diaryOrder,
     head: props.diaryHead, recent: props.updates, includeUnreviewed: Boolean(props.diaryIncludesUnreviewed),
   });
+  // The recent feed can be full of messages but contain only a handful of photos.
+  // Keep the gallery cursor independent of the diary's selected order and page.
+  const photoHistory = useLiveDiaryHistory({
+    tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory && !props.diaryIncludesUnreviewed),
+    order: 'newest', head: props.diaryHead, recent: props.updates, includeUnreviewed: false, photosOnly: true,
+  });
   const [existingPhotoPicker, setExistingPhotoPicker] = useState<{ parentId: string; selectedId?: string; busy?: boolean; error?: string } | null>(null);
   const [photoAttachmentTexts, setPhotoAttachmentTexts] = useState<Record<string, { before: string[]; after: string }>>({});
   const [photoCaptionEdit, setPhotoCaptionEdit] = useState<{id: string; draft: string; before: string; busy?: boolean; error?: string} | null>(null);
@@ -447,12 +453,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     enabled: activeTab === 'diario' && isOnline && Boolean(props.enableDiaryHistory && props.diaryHead?.hasMore),
   });
   const archivedMedia = useMemo(() => {
-    const base = [...diaryHistory.updates, ...props.updates];
+    const base = [...photoHistory.updates, ...diaryHistory.updates, ...props.updates];
     const rows = linkedPhotos.indexed ? [...base, ...linkedPhotos.rows] : [...linkedPhotos.rows, ...base];
     return [...new Map(rows.map(update => [update.id, update])).values()]
-      .filter(update => !diaryTombstones.has(update.id) && !linkedPhotos.removed.has(update.id))
+      .filter(update => !diaryTombstones.has(update.id) && !linkedPhotos.removed.has(update.id) && !photoHistory.removedIds.has(update.id))
       .map(applyPhotoEdit);
-  }, [diaryHistory.updates, props.updates, diaryTombstones, linkedPhotos, applyPhotoEdit]);
+  }, [photoHistory.updates, photoHistory.removedIds, diaryHistory.updates, props.updates, diaryTombstones, linkedPhotos, applyPhotoEdit]);
   const displayPhotos = useMemo<LiveGalleryPhotoItem[]>(() => {
     const photos = new Map((props.galleryPhotos ?? []).map(photo => [photo.id, photo]));
     const knownUrls = new Set([...photos.values()].map(photo => photo.url));
@@ -473,8 +479,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       });
       knownUrls.add(update.photoUrl);
     }
-    return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id) && !linkedPhotos.removed.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
-  }, [props.galleryPhotos, archivedMedia, diaryTombstones, linkedPhotos.removed]);
+    return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id) && !linkedPhotos.removed.has(photo.id) && !photoHistory.removedIds.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
+  }, [props.galleryPhotos, archivedMedia, diaryTombstones, linkedPhotos.removed, photoHistory.removedIds]);
 
   const sortedUpdates = useMemo(
     () => [...props.updates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
@@ -501,6 +507,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       return nextIndex === null ? null : (displayPhotos[nextIndex]?.id || null);
     });
   }, [displayPhotos]);
+  const [advanceAfterLoad, setAdvanceAfterLoad] = useState<{ tripId?: string | null; photoId: string } | null>(null);
+  const loadOlderPhotos = () => {
+    if (!isOnline || !photoHistory.hasMore || photoHistory.loading) return;
+    void photoHistory.load(displayPhotos.length + 1);
+  };
+  const nextGalleryPhoto = () => {
+    if (activeLightboxIndex === null) return;
+    if (activeLightboxIndex < displayPhotos.length - 1) {
+      setActiveLightboxIndex(activeLightboxIndex + 1);
+    } else if (isOnline && photoHistory.hasMore && !photoHistory.loading && openPhotoId) {
+      setAdvanceAfterLoad({ tripId: props.activeTripId, photoId: openPhotoId });
+      loadOlderPhotos();
+    }
+  };
+  useEffect(() => {
+    if (!advanceAfterLoad) return;
+    if (advanceAfterLoad.tripId !== props.activeTripId || advanceAfterLoad.photoId !== openPhotoId) {
+      setAdvanceAfterLoad(null);
+    } else if (!photoHistory.loading) {
+      if (openPhotoIndex >= 0 && openPhotoIndex < displayPhotos.length - 1) setActiveLightboxIndex(openPhotoIndex + 1);
+      setAdvanceAfterLoad(null);
+    }
+  }, [advanceAfterLoad, props.activeTripId, openPhotoId, openPhotoIndex, photoHistory.loading, displayPhotos.length, setActiveLightboxIndex]);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const deletePhotoBusy = useRef(false);
   const removePhoto = async (photo: LiveGalleryPhotoItem, closeLightbox = false) => {
@@ -780,7 +809,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       }
       if (event.target instanceof HTMLElement && (event.target.closest('input, textarea, [contenteditable="true"]'))) return;
       if (event.key === 'ArrowLeft') setActiveLightboxIndex(index => index !== null && index > 0 ? index - 1 : index);
-      if (event.key === 'ArrowRight') setActiveLightboxIndex(index => index !== null && index < displayPhotos.length - 1 ? index + 1 : index);
+      if (event.key === 'ArrowRight') nextGalleryPhoto();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -789,7 +818,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         document.body.style.overflow = prevOverflow;
       }
     };
-  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex]);
+  }, [activeLightboxIndex, displayPhotos.length, pendingUploadItems.length, setActiveLightboxIndex, nextGalleryPhoto]);
 
   // A full image should not compete with the first preview or the image being opened.
   // Load the next full image on demand when the viewer swipes.
@@ -829,7 +858,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const activeCommentPanel = Boolean(activeLightboxPhotoId && photoTools?.id === activeLightboxPhotoId && photoTools.mode === 'comments');
   const activeReactionPanel = Boolean(activeLightboxPhotoId && photoTools?.id === activeLightboxPhotoId && photoTools.mode === 'reactions');
   const activePhotoInteractionUpdate = activeLightboxIsPublic && activeLightboxPhoto
-    ? sortedUpdates.find(u => u.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhotoId) || u.photoUrl === activeLightboxPhoto.url)
+    ? archivedMedia.find(u => u.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhotoId) || u.photoUrl === activeLightboxPhoto.url)
     : undefined;
   const activePhotoCommentCount = activeLightboxPhotoId ? props.photoComments?.[activeLightboxPhotoId]?.length || 0 : 0;
   const activePhotoScope = activeLightboxPhotoId ? JSON.stringify([props.activeTripId, activeLightboxPhotoId]) : null;
@@ -1902,7 +1931,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div>
               <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Fotografie</p>
               <h2 id="live-photos-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">
-                {displayPhotos.length ? `Ultimo scatto (${displayPhotos.length} totali)` : 'Galleria del viaggio'}
+                {displayPhotos.length ? `Ultimo scatto (${displayPhotos.length}${photoHistory.hasMore ? '+' : ''})` : 'Galleria del viaggio'}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1913,7 +1942,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   onClick={() => setActiveLightboxIndex(0)}
                   className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer"
                 >
-                  Apri galleria ({displayPhotos.length})
+                  Apri galleria ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
                 </button>
               )}
               {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && (
@@ -1977,7 +2006,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </button>
                 )}
                 <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                  Tocca per sfogliare ({displayPhotos.length})
+                  Tocca per sfogliare ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
                 </span>
               </div>
               <figcaption className="p-3.5 sm:p-4">
@@ -1992,6 +2021,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="rounded-3xl border border-dashed border-slate-300 py-12 text-center dark:border-slate-700">
               <p className="text-base font-bold">Nessuno scatto ancora.</p>
               {props.canPublish && <p className="mt-1 text-xs text-slate-500">Puoi aggiungerne quando vuoi con il pulsante in alto.</p>}
+            </div>
+          )}
+
+          {photoHistory.hasMore && (
+            <div className="text-center">
+              <button type="button" className="min-h-11 rounded-full border border-slate-300 px-4 text-sm font-bold disabled:opacity-50"
+                onClick={loadOlderPhotos} disabled={!isOnline || photoHistory.loading}>
+                {photoHistory.loading ? 'Caricamento…' : 'Carica foto precedenti'}
+              </button>
+              {(!isOnline || photoHistory.error) && <p role="status" className="mt-1 text-xs">{!isOnline ? 'Torna online per caricare altre foto.' : 'Caricamento non riuscito. Riprova.'}</p>}
             </div>
           )}
 
@@ -2489,7 +2528,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           onClick={() => setActiveLightboxIndex(null)}
         >
           <div className="relative z-10 flex shrink-0 items-center justify-between" onClick={event => event.stopPropagation()}>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold tabular-nums">{activeLightboxIndex + 1} / {displayPhotos.length}</span>
+            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold tabular-nums">{activeLightboxIndex + 1} / {displayPhotos.length}{photoHistory.hasMore ? '+' : ''}</span>
             <div className="flex items-center gap-2">
               {props.canPublish && !props.isExternal && props.onDeletePhoto && (
                 <button
@@ -2526,7 +2565,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               const dx = touch.clientX - start.x;
               const dy = touch.clientY - start.y;
               if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(dy)) return;
-              setActiveLightboxIndex(index => index === null ? null : Math.max(0, Math.min(displayPhotos.length - 1, index + (dx < 0 ? 1 : -1))));
+              if (dx < 0) nextGalleryPhoto();
+              else setActiveLightboxIndex(index => index === null ? null : Math.max(0, index - 1));
             }}>
             <button
               type="button"
@@ -2553,16 +2593,21 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
             <button
               type="button"
-              disabled={activeLightboxIndex === displayPhotos.length - 1}
+              disabled={activeLightboxIndex === displayPhotos.length - 1 && (!photoHistory.hasMore || !isOnline || photoHistory.loading)}
               onClick={event => {
                 event.stopPropagation();
-                setActiveLightboxIndex(index => index === null ? index : Math.min(displayPhotos.length - 1, index + 1));
+                nextGalleryPhoto();
               }}
               className="absolute right-1 sm:right-4 top-1/2 -translate-y-1/2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/55 border border-white/15 text-xl text-white backdrop-blur-sm hover:bg-black/75 disabled:opacity-20"
               aria-label="Foto successiva"
             >
-              ›
+              {activeLightboxIndex === displayPhotos.length - 1 && photoHistory.loading ? '…' : '›'}
             </button>
+            {activeLightboxIndex === displayPhotos.length - 1 && photoHistory.hasMore && (!isOnline || photoHistory.error) && (
+              <span role="status" className="pointer-events-none absolute bottom-1 max-w-[85%] rounded-full bg-black/75 px-3 py-1 text-xs">
+                {!isOnline ? 'Torna online per caricare altre foto.' : 'Foto non caricate. Riprova con la freccia.'}
+              </span>
+            )}
           </div>
 
           <div className="relative z-10 shrink-0 mx-auto w-full max-w-xl px-4 pb-3" onClick={event => event.stopPropagation()}>

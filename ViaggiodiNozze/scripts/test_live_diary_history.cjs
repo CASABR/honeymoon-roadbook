@@ -80,6 +80,66 @@ export const onSnapshot=(q,options,cb,error)=>{
       {id:'recent-card',title:'Card con anteprime',text:"Card condivisa dall'itinerario",timestamp:110},
       ...Array.from({length:5},(_,i)=>({id:'attached-'+i,title:'Allegato',text:'Foto collegata alla card: recent-card',photoUrl:origin+'/attached-'+i+'.jpg',timestamp:111+i}))
     ].map(row=>({...row,publicSchemaVersion:2}));
+    {
+      // The public 50-row head has exactly six photos; the seventh is older.
+      const photo = i => ({id:'gallery-'+i, title:'Foto '+i, photoUrl:origin+'/gallery-'+i+'.svg',
+        timestamp:1000-i, publicSchemaVersion:2});
+      const galleryRows = [
+        ...Array.from({length:6},(_,i)=>photo(i+1)),
+        ...Array.from({length:44},(_,i)=>({id:'msg-'+i,title:'Messaggio',timestamp:900-i,publicSchemaVersion:2})),
+        {...photo(88),timestamp:850,publicSchemaVersion:1}, {...photo(89),timestamp:849,deleted:true},
+        {...photo(7),timestamp:800}, {...photo(8),timestamp:790}
+      ];
+      const context=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
+      const page=await context.newPage();
+      page.setDefaultTimeout(9000);
+      const older=[], imageRequests=[];
+      let failOnce=true;
+      await context.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin)return route.abort();
+        if(url.pathname.startsWith('/gallery-')) {
+          imageRequests.push(url.pathname);
+          return route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>'});
+        }
+        return route.continue();
+      });
+      await page.exposeFunction('fixtureQuery',(q,kind)=>{
+        assert.deepEqual(q.where,['publicSchemaVersion',2,'==']);
+        if(kind==='older'){older.push(q);if(failOnce){failOnce=false;throw new Error('Temporary mobile network failure');}}
+        const allowed=galleryRows.filter(row=>row.publicSchemaVersion===2);
+        const offset=q.after?allowed.findIndex(row=>row.id===q.after)+1:0;
+        return {rows:allowed.slice(offset,offset+q.max)};
+      });
+      await page.goto(origin+'/'+path.basename(fixture)+'/');
+      await page.getByTestId('live-tab-foto').click();
+      await page.getByRole('button',{name:'Apri galleria (6+)'}).click();
+      const viewer=page.getByRole('dialog',{name:'Foto a schermo intero'});
+      const next=viewer.getByRole('button',{name:'Foto successiva'});
+      for(let i=0;i<5;i++) await next.click();
+      await viewer.getByText('6 / 6+',{exact:true}).waitFor();
+      assert.equal(older.length,0,'No archive reads while swiping the first six photos');
+      await next.click();
+      await viewer.getByText('Foto non caricate. Riprova con la freccia.',{exact:true}).waitFor();
+      await viewer.getByText('6 / 6+',{exact:true}).waitFor();
+      await viewer.locator('img').evaluate(img=>{
+        const start=new Touch({identifier:1,target:img,clientX:240,clientY:120});
+        const end=new Touch({identifier:1,target:img,clientX:100,clientY:122});
+        img.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
+        img.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+      });
+      await viewer.getByText('7 / 8',{exact:true}).waitFor();
+      await viewer.locator('img[src$="/gallery-7.svg"]').waitFor();
+      assert.equal(older[1].after,'msg-43','Archive resumes after the public head cursor');
+      assert.ok(!imageRequests.includes('/gallery-8.svg'),'Only the visible photo is fetched');
+      await page.keyboard.press('ArrowRight');
+      await viewer.getByText('8 / 8',{exact:true}).waitFor();
+      assert.equal(await next.isDisabled(),true);
+      assert.ok(!imageRequests.some(p=>/gallery-8[89]/.test(p)),'Private and deleted photos are never loaded');
+      await viewer.getByRole('button',{name:'Foto precedente'}).click();
+      await viewer.getByText('7 / 8',{exact:true}).waitFor();
+      await context.close();
+    }
     for(const [attachmentMode,forceFallback] of [['',false],['',true],['indexed',false],['fallback',false]]){
       const attachmentRows = attachmentMode ? [
         {id:'visible-second',title:'Seconda card visibile',text:"Card condivisa dall'itinerario",timestamp:109},
