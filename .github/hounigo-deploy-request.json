@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a1d9cea95c5b19ccd2637b177795e1f20864dd28",
+  "ref": "26fc88e3d05c637769e61d2b0a46d0e5870124bb",
   "confirm": "CONFERMA",
-  "requestId": "pr160-mappa-gps",
+  "requestId": "pr161-live-guest-photo-pagination",
   "requestedBy": "CASABR",
-  "note": "Mappa: pin e Naviga coerenti, GPS senza selezione residua, tappe vicine; test mobile e CI completati."
+  "note": "Foto LIVE ospiti: paginazione su richiesta e collaudo mobile oltre la sesta foto, CI completata."
 }
