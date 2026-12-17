@@ -32,9 +32,19 @@ async function run() {
     fs.writeFileSync(path.join(fixtures,'entry.tsx'), `
 import React, {useEffect,useState} from 'react';
 import LiveEditorialExperience from '../src/views/altro/LiveEditorialExperience';
+import {liveService} from '../src/services/liveService';
+liveService.fetchLiveDiaryChunk = async (_trip, _order, cursor) => {
+  const num = Number(cursor || 0) + 1;
+  if (num === 1) return {updates:[], cursor:1, boundary:99, hasMore:true};
+  return {updates:[{id:'archived-photo', title:'Scatto', text:'Scatto lontano', photoUrl:'/favicon.svg', timestamp:90}],
+    cursor:2, boundary:90, hasMore:false};
+};
 const noop=()=>{};
 export default function Fixture({onBack}: {onBack?:()=>void}) {
   const [data,setData] = useState<any>(null);
+  const [messagePage,setMessagePage] = useState(1);
+  const [messageStatus,setMessageStatus] = useState<'ready'|'loading'|'error'>('ready');
+  const [photoComments,setPhotoComments] = useState<any>({});
   useEffect(()=>{
     const update=(e:Event)=>setData((e as CustomEvent).detail);
     window.addEventListener('test-push-fixtures',update);
@@ -42,7 +52,26 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
   },[]);
   return <><button type="button" onClick={onBack}>Esci dal LIVE fittizio</button>
     <LiveEditorialExperience isExternal={false} activeTripId="test-push-nav" location={null} realLocation={null} mapSearchUrl="" tileGrid={[]} tileLoadFailed={false} onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" statusMessage="" statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus="" onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null} updates={[]} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
-      onAddPhotoComment={async()=>{}} galleryPhotos={data?.photos || []} photoComments={data?.comments || {}} guestMessages={data?.messages || []} />
+      onAddPhotoComment={async()=>{}} galleryPhotos={data?.photos || []} photoComments={data?.archived ? photoComments : (data?.comments || {})}
+      enableDiaryHistory={Boolean(data?.archived)} diaryHead={data?.archived ? {cursor:null,boundary:100,hasMore:true} : undefined}
+      guestMessages={[...(data?.messages || []), ...(data?.archived && messagePage >= 2 ? [{id:'archived-message',message:'Un vecchio messaggio',authorName:'Ospite',createdAt:42}] : [])]}
+      guestHistoryStatus={data?.archived ? messageStatus : undefined} guestHistoryHasMore={Boolean(data?.archived && messagePage < 2)}
+      onLoadOlderGuestMessages={()=>{
+        const w=window as any;
+        w.messageAttempts=(w.messageAttempts || 0)+1;
+        setMessageStatus('loading');
+        setTimeout(()=>{
+          if(w.messageAttempts===1) setMessageStatus('error');
+          else { setMessagePage(2); setMessageStatus('ready'); }
+        },30);
+      }}
+      onSubscribePhotoComments={data?.archived ? (photoId, pages, onHistory)=>{
+        const id=setTimeout(()=>{
+          setPhotoComments((previous:any)=>({...previous,[photoId]:pages<2 ? [] : [{id:'archived-comment',authorName:'Ospite',text:'Un vecchio commento',createdAt:40}]}));
+          onHistory({hasMore:pages<2});
+        },30);
+        return ()=>clearTimeout(id);
+      } : undefined} />
   </>;
 }`);
     server=await createServer({root,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-notifications'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:0}});
@@ -101,7 +130,20 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
     await warmPush(origin+'/?pushView=live&liveTab=foto&photoId=photo-target&commentId=comment-target');
     await page.locator('#live-comment-comment-target.ring-2').waitFor();
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('hounigo_live_deeplink')),null,'a consumed warm link is not replayed');
-    console.log('PASS cold comment, stable photo on new arrival, warm reopen and exact nested reply');
+    await page.keyboard.press('Escape');
+    await sendData({...data, archived:true});
+    await warmPush(origin+'/?pushView=live&liveTab=messaggi&messageId=archived-message');
+    await page.getByRole('button',{name:'Riprova',exact:true}).click();
+    await page.locator('#live-msg-archived-message.ring-2').waitFor();
+    assert.equal(await page.evaluate(()=>window.messageAttempts),2);
+    await warmPush(origin+'/?pushView=live&liveTab=foto&photoId=archived-photo&commentId=archived-comment');
+    await page.locator('#live-comment-archived-comment.ring-2').waitFor();
+    await page.keyboard.press('Escape');
+    await warmPush(origin+'/?pushView=live&liveTab=messaggi&messageId=actually-missing');
+    await page.getByText('Messaggio non disponibile nel LIVE.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.messageAttempts),2,'exhausted history is not fetched repeatedly');
+    assert.equal(await page.locator('#live-msg-archived-message.ring-2').count(),0,'no fallback to an unrelated message');
+    console.log('PASS cold/warm links, historical photos and comments, retry and missing target');
   } finally {
     if(browser) await browser.close();
     if(server) await server.close();

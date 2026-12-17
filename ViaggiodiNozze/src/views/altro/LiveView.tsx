@@ -2438,7 +2438,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
       guestMessages={guestMessageScope === guestHistoryScope ? guestMessages : undefined}
       guestHistoryHasMore={guestHasMore}
-      guestHistoryStatus={guestHistoryState}
+      guestHistoryStatus={guestArchive?.scope === guestHistoryScope ? guestHistoryState : 'loading'}
       onLoadOlderGuestMessages={loadOlderGuestMessages}
       onSendGuestMessage={async (authorName, message, replyTo) => {
         if (!activeTripId) return;

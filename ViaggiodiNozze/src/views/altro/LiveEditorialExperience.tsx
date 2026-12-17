@@ -396,8 +396,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   });
   // The recent feed can be full of messages but contain only a handful of photos.
   // Keep the gallery cursor independent of the diary's selected order and page.
+  const [linkedPhotoId, setLinkedPhotoId] = useState<string | null>(null);
   const photoHistory = useLiveDiaryHistory({
-    tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory && !props.diaryIncludesUnreviewed),
+    tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory && (!props.diaryIncludesUnreviewed || linkedPhotoId)),
     order: 'newest', head: props.diaryHead, recent: props.updates, includeUnreviewed: false, photosOnly: true,
   });
   const [existingPhotoPicker, setExistingPhotoPicker] = useState<{ parentId: string; selectedId?: string; busy?: boolean; error?: string } | null>(null);
@@ -474,7 +475,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         });
         continue;
       }
-      if (knownUrls.has(update.photoUrl)) continue;
+      if (knownUrls.has(update.photoUrl) && update.id !== linkedPhotoId) continue;
       photos.set(update.id, {
         id: update.id, url: update.photoUrl, caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
         location: update.locationName, timestamp: update.timestamp || Date.now(), isCustom: false,
@@ -483,7 +484,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       knownUrls.add(update.photoUrl);
     }
     return [...photos.values()].filter(photo => !diaryTombstones.has(photo.id) && !linkedPhotos.removed.has(photo.id) && !photoHistory.removedIds.has(photo.id)).sort((a, b) => b.timestamp - a.timestamp);
-  }, [props.galleryPhotos, archivedMedia, diaryTombstones, linkedPhotos.removed, photoHistory.removedIds]);
+  }, [props.galleryPhotos, archivedMedia, diaryTombstones, linkedPhotos.removed, photoHistory.removedIds, linkedPhotoId]);
 
   const sortedUpdates = useMemo(
     () => [...props.updates].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)),
@@ -623,6 +624,28 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setExpandedMessageReplies(new Set());
   }, [props.activeTripId]);
   const [pendingCommentTarget, setPendingCommentTarget] = useState<{photoId: string; commentId: string} | null>(null);
+  type LinkTargetKind = 'photo' | 'message' | 'comment';
+  const linkBudget = useRef({photo: 0, message: 0, comment: 0});
+  const [linkRetry, setLinkRetry] = useState(0);
+  const retryLink = (kind: LinkTargetKind) => {
+    linkBudget.current[kind] = 0;
+    setLinkNotice(null);
+    setLinkRetry(n => n + 1);
+  };
+  const [linkNotice, setLinkNotice] = useState<{kind: LinkTargetKind; reason: 'missing' | 'paused' | 'error'} | null>(null);
+  const linkRead = (kind: LinkTargetKind, more: boolean, read?: () => void, error = false) => {
+    if (!more || !read) {
+      setLinkNotice({kind, reason: 'missing'});
+    } else if (error && linkBudget.current[kind] !== 0) {
+      setLinkNotice({kind, reason: 'error'});
+    } else if (linkBudget.current[kind] >= 3) {
+      // Only scan in short bursts; regular LIVE visits never trigger a history scan.
+      setLinkNotice({kind, reason: 'paused'});
+    } else {
+      linkBudget.current[kind] += 1;
+      read();
+    }
+  };
   const [highlightedTarget, setHighlightedTarget] = useState<string | null>(null);
   const seenStorageKey = 'hounigo_live_seen_tabs_v1';
   const [seenSignals, setSeenSignals] = useState<Partial<Record<LiveSectionTab, string>>>(() => {
@@ -886,6 +909,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useEffect(() => {
     setPhotoTools(previous => previous?.id === activeLightboxPhotoId ? previous : null);
   }, [activeLightboxPhotoId]);
+  useEffect(() => {
+    if (!pendingCommentTarget || pendingDeepLinkPhotoId) return;
+    if (activeLightboxPhotoId === pendingCommentTarget.photoId || activeLightboxPhoto?.liveUpdateId === pendingCommentTarget.photoId) return;
+    setPendingCommentTarget(null);
+    setLinkNotice(previous => previous?.kind === 'comment' ? null : previous);
+  }, [activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, pendingCommentTarget, pendingDeepLinkPhotoId]);
   const captionTarget = activeLightboxIsPublic && activeLightboxPhoto
     ? archivedMedia.find(update => update.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhoto.id) && update.photoUrl === activeLightboxPhoto.url)
     : undefined;
@@ -910,15 +939,32 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     };
   }, [activeLightboxPhotoId, activeLightboxIsPublic, photoCommentKey, commentPageCount, commentRetry]);
 
+  const previousLinkTrip = useRef(props.activeTripId);
+  useEffect(() => {
+    if (previousLinkTrip.current === props.activeTripId) return;
+    const previous = previousLinkTrip.current;
+    previousLinkTrip.current = props.activeTripId;
+    if (!previous) return; // Bootstrap may resolve the trip after consuming the link.
+    setPendingDeepLinkPhotoId(null);
+    setLinkedPhotoId(null);
+    setPendingMessageTarget(null);
+    setPendingCommentTarget(null);
+    setLinkNotice(null);
+  }, [props.activeTripId]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string } | null) => {
       if (!detail) return;
+      linkBudget.current = {photo: 0, message: 0, comment: 0};
+      setLinkNotice(null);
+      setLinkRetry(n => n + 1);
       if (tabPanel.current) tabPanel.current.scrollTop = 0;
       setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
-      setPendingCommentTarget(detail.photoId ? {photoId: detail.photoId, commentId: detail.commentId || 'latest'} : null);
+      setPendingCommentTarget(detail.photoId && detail.commentId ? {photoId: detail.photoId, commentId: detail.commentId} : null);
       setHighlightedTarget(null);
       setPendingDeepLinkPhotoId(null);
+      setLinkedPhotoId(detail.photoId || null);
       setOpenPhotoId(null);
       if (detail.liveTab === 'messaggi' || detail.liveTab === 'foto' || detail.liveTab === 'diario' || detail.liveTab === 'mappa') {
         setActiveTab(detail.liveTab);
@@ -948,20 +994,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, []);
 
   useEffect(() => {
-    if (!pendingDeepLinkPhotoId || displayPhotos.length === 0) return;
+    if (!pendingDeepLinkPhotoId || activeTab !== 'foto') return;
     const idx = displayPhotos.findIndex(p => p.id === pendingDeepLinkPhotoId || p.liveUpdateId === pendingDeepLinkPhotoId);
     if (idx >= 0) {
-      setActiveTab('foto');
       setActiveLightboxIndex(idx);
       setPendingDeepLinkPhotoId(null);
+      setLinkNotice(null);
+      return;
     }
-  }, [pendingDeepLinkPhotoId, displayPhotos, setActiveLightboxIndex]);
+    if (!isOnline || photoHistory.loading || !props.diaryHead) return;
+    const removed = photoHistory.removedIds.has(pendingDeepLinkPhotoId) || diaryTombstones.has(pendingDeepLinkPhotoId);
+    linkRead('photo', !removed && photoHistory.hasMore, () => { void photoHistory.load(Infinity, pendingDeepLinkPhotoId); }, Boolean(photoHistory.error));
+  }, [pendingDeepLinkPhotoId, activeTab, displayPhotos, setActiveLightboxIndex, isOnline, props.diaryHead, photoHistory.loading, photoHistory.hasMore, photoHistory.error, photoHistory.removedIds, diaryTombstones, linkRetry]);
 
   useEffect(() => {
     if (!pendingMessageTarget || activeTab !== 'messaggi') return;
     const messages = (props.guestMessages || []).filter(m => !m.hidden && !m.deleted);
     const target = pendingMessageTarget === 'latest' ? [...messages].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingMessageTarget;
-    if (!target || !messages.some(m => m.id === target)) return;
+    if (!target || !messages.some(m => m.id === target)) {
+      if (isOnline && props.guestHistoryStatus && props.guestHistoryStatus !== 'loading') {
+        linkRead('message', pendingMessageTarget !== 'latest' && Boolean(props.guestHistoryHasMore), props.onLoadOlderGuestMessages, props.guestHistoryStatus === 'error');
+      }
+      return;
+    }
     const threadIndex = messageThreads.findIndex(thread => thread.some(row => row.item.id === target));
     if (threadIndex < 0) return;
     if (threadIndex >= messageThreadLimit) {
@@ -976,7 +1031,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     el.scrollIntoView({ block: 'center', behavior: 'instant' });
     setHighlightedTarget(`msg-${target}`);
     setPendingMessageTarget(null);
-  }, [pendingMessageTarget, activeTab, props.guestMessages, messageThreads, messageThreadLimit, expandedMessageReplies]);
+    setLinkNotice(null);
+  }, [pendingMessageTarget, activeTab, props.guestMessages, messageThreads, messageThreadLimit, expandedMessageReplies,
+    isOnline, props.guestHistoryStatus, props.guestHistoryHasMore, linkRetry]);
 
   useEffect(() => {
     if (!pendingCommentTarget || pendingDeepLinkPhotoId || !activeLightboxPhotoId) return;
@@ -987,13 +1044,35 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
     const comments = props.photoComments?.[activeLightboxPhotoId] || [];
     const target = pendingCommentTarget.commentId === 'latest' ? [...comments].sort((a,b) => b.createdAt - a.createdAt)[0]?.id : pendingCommentTarget.commentId;
-    if (!target || !comments.some(c => c.id === target)) return;
+    if (!target || !comments.some(c => c.id === target)) {
+      if (isOnline && commentArchive?.key === photoCommentKey && commentArchiveState !== 'loading') {
+        linkRead('comment', pendingCommentTarget.commentId !== 'latest' && morePhotoComments, loadOlderPhotoComments, commentArchiveState === 'error');
+      }
+      return;
+    }
     const el = document.getElementById(`live-comment-${target}`);
     if (!el) return;
     el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     setHighlightedTarget(`comment-${target}`);
     setPendingCommentTarget(null);
-  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, activeCommentPanel, props.photoComments]);
+    setLinkNotice(null);
+  }, [pendingCommentTarget, pendingDeepLinkPhotoId, activeLightboxPhotoId, activeLightboxPhoto?.liveUpdateId, activeCommentPanel, props.photoComments,
+    isOnline, commentArchive?.key, photoCommentKey, commentArchiveState, morePhotoComments, linkRetry]);
+
+  const renderLinkStatus = (kind: LinkTargetKind) => {
+    const notice = linkNotice?.kind === kind ? linkNotice : null;
+    const pending = kind === 'photo' ? pendingDeepLinkPhotoId : kind === 'message' ? pendingMessageTarget : pendingCommentTarget;
+    if (!pending && !notice) return null;
+    const label = kind === 'photo' ? 'Foto' : kind === 'message' ? 'Messaggio' : 'Commento';
+    return <div className="mb-2 rounded-xl bg-slate-500/10 px-3 py-2 text-sm">
+      <span role="status">{notice?.reason === 'missing' ? `${label} non disponibile nel LIVE.` :
+        !isOnline ? 'Torna online per aprire il contenuto della notifica.' :
+        notice?.reason === 'error' ? 'Non riesco a caricare il contenuto.' :
+        notice?.reason === 'paused' ? 'Il contenuto è più indietro nello storico.' : 'Cerco il contenuto della notifica…'}</span>
+      {notice && notice.reason !== 'missing' && isOnline && <button type="button" className="ml-2 min-h-10 font-bold underline"
+        onClick={() => retryLink(kind)}>{notice.reason === 'paused' ? 'Continua la ricerca' : 'Riprova'}</button>}
+    </div>;
+  };
 
   const handlePhotoCommentSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -1135,6 +1214,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, [activeTab, latestSignals, seenSignals]);
 
   const handleSelectTab = (tab: LiveSectionTab) => {
+    setLinkNotice(null);
+    setLinkedPhotoId(null);
     setPendingMessageTarget(null);
     setPendingCommentTarget(null);
     setPendingDeepLinkPhotoId(null);
@@ -1683,6 +1764,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       )}
 
       <div ref={tabPanel} data-testid="live-tab-panel" className="live-tab-panel">
+        {activeTab === 'foto' && renderLinkStatus('photo')}
+        {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
       {activeTab === 'mappa' && (
         <div className="mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4">
@@ -2726,6 +2809,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             )}
             {activeLightboxIsPublic && activeCommentPanel && props.onAddPhotoComment && (
               <div id="live-photo-comments" data-testid="live-photo-comments-panel" className="mt-2 max-h-[calc(var(--live-photo-viewport,100dvh)*0.45)] overflow-y-auto overscroll-contain rounded-2xl bg-white/10 p-2.5 backdrop-blur-md">
+                {renderLinkStatus('comment')}
                 <div className="max-h-28 space-y-1.5 overflow-y-auto pr-1 text-left">
                   {morePhotoComments && (
                     <button type="button" onClick={loadOlderPhotoComments} disabled={!isOnline || commentArchiveState === 'loading'}
