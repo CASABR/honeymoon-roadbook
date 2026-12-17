@@ -88,6 +88,40 @@ export interface LiveGuestMessage {
   replyToPreview?: string;
 }
 
+export interface LiveInteractionHistory {
+  hasMore: boolean;
+  error?: boolean;
+}
+const LIVE_INTERACTION_PAGE_SIZE = 50;
+type InteractionRow = { id: string; createdAt: number };
+function newestInteractionFirst(a: InteractionRow, b: InteractionRow) {
+  return b.createdAt - a.createdAt || (a.id === b.id ? 0 : a.id > b.id ? -1 : 1);
+}
+async function readInteractionPages(urlString: string, key: 'messages' | 'comments', pages: number,
+  token = '', current = () => true) {
+  const url = new URL(urlString);
+  const items = new Map<string, any>();
+  let hasMore = false;
+  let metadata: Record<string, any> = {};
+  for (let page = 0; page < pages && current(); page++) {
+    const response = await fetch(url.toString(), { cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : undefined });
+    if (response.status === 404) return { items: [], hasMore: false, metadata: {} };
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (page === 0) metadata = data;
+    const rows = Array.isArray(data[key]) ? data[key] : [];
+    for (const row of rows) if (typeof row?.id === 'string') items.set(row.id, row);
+    hasMore = data.hasMore === true;
+    if (!hasMore) break;
+    const last = rows.at(-1);
+    if (!last || !Number.isSafeInteger(last.createdAt) || !last.id ||
+      url.searchParams.get('beforeId') === last.id) throw new Error('Pagina LIVE non valida.');
+    url.searchParams.set('before', String(last.createdAt));
+    url.searchParams.set('beforeId', last.id);
+  }
+  return { items: [...items.values()], hasMore, metadata };
+}
+
 export interface LiveReplyTarget {
   id: string;
   authorName: string;
@@ -1036,7 +1070,8 @@ export const liveService = {
   subscribeToGuestMessages(
     tripId: string,
     includeHidden: boolean,
-    callback: (messages: LiveGuestMessage[]) => void
+    callback: (messages: LiveGuestMessage[], history?: LiveInteractionHistory) => void, pages = 1,
+    onHistoryError?: () => void
   ) {
     const base = collection(db, 'live_feeds', tripId, 'guest_messages');
     let unsubCurrent: (() => void) | null = null;
@@ -1044,26 +1079,32 @@ export const liveService = {
     let firestoreMessages: LiveGuestMessage[] = [];
     let d1Messages: LiveGuestMessage[] = [];
     let d1Loading = false;
+    const pageLimit = Math.max(1, pages) * LIVE_INTERACTION_PAGE_SIZE;
+    let legacyMore = false, remoteMore = false;
+    let legacyReady = false, remoteReady = false;
+    let refreshAgain = false;
     let legacyReactionCounts: Record<string,Record<string,number>> = {};
 
     const publishCombined = () => {
-      if (disposed) return;
-      callback([...new Map([...firestoreMessages.map(item => legacyReactionCounts[item.id] ? {...item,reactionCounts:legacyReactionCounts[item.id]} : item), ...d1Messages].map(item => [item.id, item])).values()]
+      if (disposed || (pages > 1 && (!legacyReady || !remoteReady))) return;
+      const combined = [...new Map([...firestoreMessages.map(item => legacyReactionCounts[item.id] ? {...item,reactionCounts:legacyReactionCounts[item.id]} : item), ...d1Messages].map(item => [item.id, item])).values()]
         .filter(item => !item.deleted && (includeHidden || !item.hidden))
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, 50));
+        .sort(newestInteractionFirst);
+      callback(combined.slice(0, pageLimit), { hasMore: legacyMore || remoteMore || combined.length > pageLimit });
     };
 
     // The historical Firestore feed remains readable and unchanged.
     const attach = (useStrictV2Query: boolean) => {
       const q = includeHidden
-        ? query(base, orderBy('createdAt', 'desc'), limit(50))
+        ? query(base, orderBy('createdAt', 'desc'), limit(pageLimit + 1))
         : useStrictV2Query
           ? query(base, where('publicSchemaVersion', '==', 2), where('hidden', '==', false),
-              where('deleted', '==', false), orderBy('createdAt', 'desc'), limit(50))
-          : query(base, where('hidden', '==', false), orderBy('createdAt', 'desc'), limit(50));
+              where('deleted', '==', false), orderBy('createdAt', 'desc'), limit(pageLimit + 1))
+          : query(base, where('hidden', '==', false), orderBy('createdAt', 'desc'), limit(pageLimit + 1));
 
       unsubCurrent = onSnapshot(q, (snap) => {
+        legacyReady = true;
+        legacyMore = snap.docs.length > pageLimit;
         firestoreMessages = [];
         snap.forEach((docSnap) => {
           const data = docSnap.data() as any;
@@ -1086,31 +1127,32 @@ export const liveService = {
           return;
         }
         console.warn('[LiveService] Errore sottoscrizione guest_messages:', err);
+        legacyReady = true;
+        if (pages > 1 && err?.code !== 'permission-denied') { onHistoryError?.(); return; }
         firestoreMessages = [];
         publishCombined();
       });
     };
 
     const refreshD1 = async () => {
-      if (disposed || d1Loading || (typeof document !== 'undefined' && document.hidden)) return;
+      if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
+      if (d1Loading) { refreshAgain = true; return; }
       d1Loading = true;
       try {
         const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
-        if (!LIVE_PHOTO_ORIGIN) return;
+        if (!LIVE_PHOTO_ORIGIN) { remoteReady = true; publishCombined(); return; }
         const user = auth?.currentUser;
         const privateView = includeHidden && user && !user.isAnonymous;
         const token = privateView ? await user.getIdToken() : '';
         const url = `${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/guest-messages${token ? '?includeHidden=1' : ''}`;
-        const res = await fetch(url, {
-          cache: 'no-store',
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const result = await res.json();
+        const page = await readInteractionPages(url, 'messages', pages, token, () => !disposed);
         if (disposed) return;
+        remoteReady = true;
+        remoteMore = page.hasMore;
+        const result = page.metadata;
         legacyReactionCounts = token && result.legacyReactionCounts && typeof result.legacyReactionCounts === 'object'
           ? result.legacyReactionCounts : {};
-        d1Messages = (Array.isArray(result.messages) ? result.messages : [])
+        d1Messages = page.items
           .filter((item: any) => /^d1_[a-f0-9]{32}$/.test(item?.id) && typeof item?.message === 'string')
           .map((item: any) => ({
             id: item.id,
@@ -1132,8 +1174,10 @@ export const liveService = {
         publishCombined();
       } catch (err) {
         console.warn('[LiveService] Lettura guestbook D1 temporaneamente non disponibile:', err);
+        if (!disposed && pages > 1) onHistoryError?.();
       } finally {
         d1Loading = false;
+        if (refreshAgain) { refreshAgain = false; void refreshD1(); }
       }
     };
 
@@ -1219,7 +1263,8 @@ export const liveService = {
   subscribeToPhotoComments(
     tripId: string,
     photoId: string,
-    callback: (comments: Array<{ id: string; photoId: string; authorName: string; text: string; createdAt: number }>) => void
+    callback: (comments: Array<{ id: string; photoId: string; authorName: string; text: string; createdAt: number }>, history?: LiveInteractionHistory) => void, pages = 1,
+    onHistoryError?: () => void
   ) {
     if (!db || !tripId || !photoId) {
       callback([]);
@@ -1240,8 +1285,13 @@ export const liveService = {
     let disposed = false;
     let pending = false;
     let refreshAgain = false;
+    const pageLimit = Math.max(1, pages) * LIVE_INTERACTION_PAGE_SIZE;
+    let legacyReady = false, remoteReady = false;
+    let legacyMore = false, remoteMore = false;
     const publish = () => {
-      if (!disposed) callback([...new Map([...legacy, ...remote].map(item => [item.id, item])).values()].sort((a, b) => a.createdAt - b.createdAt).slice(-50));
+      if (disposed || (pages > 1 && (!legacyReady || !remoteReady))) return;
+      const combined = [...new Map([...legacy, ...remote].map(item => [item.id, item])).values()].sort(newestInteractionFirst);
+      callback(combined.slice(0, pageLimit).reverse(), { hasMore: legacyMore || remoteMore || combined.length > pageLimit });
     };
     const refresh = async () => {
       if (disposed || (typeof document !== 'undefined' && document.hidden)) return;
@@ -1249,15 +1299,14 @@ export const liveService = {
       pending = true;
       try {
         const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
-        if (!LIVE_PHOTO_ORIGIN) return;
-        const response = await fetch(`${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/comments?postId=${encodeURIComponent(photoId)}`, { cache: 'no-store' });
-        if (!response.ok) {
-          if (response.status === 404) { remote = []; publish(); }
-          return;
-        }
-        const body = await response.json();
+        if (!LIVE_PHOTO_ORIGIN) { remoteReady = true; publish(); return; }
+        const page = await readInteractionPages(
+          `${LIVE_PHOTO_ORIGIN}/v1/live-photos/${encodeURIComponent(tripId)}/comments?postId=${encodeURIComponent(photoId)}`,
+          'comments', pages, '', () => !disposed);
         if (disposed) return;
-        remote = (Array.isArray(body.comments) ? body.comments : [])
+        remoteReady = true;
+        remoteMore = page.hasMore;
+        remote = page.items
           .filter((item: any) => /^d1pc_[a-f0-9]{32}$/.test(item?.id) && typeof item.authorName === 'string' && typeof item.text === 'string')
           .map((item: any) => ({
             id: item.id,
@@ -1276,6 +1325,7 @@ export const liveService = {
         publish();
       } catch (err) {
         console.warn('[LiveService] Commenti foto D1 temporaneamente non disponibili:', err);
+        if (!disposed && pages > 1) onHistoryError?.();
       } finally {
         pending = false;
         if (refreshAgain) { refreshAgain = false; void refresh(); }
@@ -1287,11 +1337,13 @@ export const liveService = {
       where('publicSchemaVersion', '==', 2),
       where('deleted', '==', false),
       orderBy('createdAt', 'asc'),
-      limit(50)
+      limit(pageLimit + 1)
     );
     const unsubscribe = onSnapshot(
       q,
       (snap) => {
+        legacyReady = true;
+        legacyMore = snap.docs.length > pageLimit;
         const list: Array<{ id: string; photoId: string; authorName: string; text: string; createdAt: number }> = [];
         snap.forEach((docSnap) => {
           const data = docSnap.data() as any;
@@ -1310,6 +1362,8 @@ export const liveService = {
       },
       (err) => {
         console.warn('[LiveService] Errore sottoscrizione commenti foto:', err);
+        legacyReady = true;
+        if (pages > 1 && err?.code !== 'permission-denied') { onHistoryError?.(); return; }
         legacy = [];
         publish();
       }

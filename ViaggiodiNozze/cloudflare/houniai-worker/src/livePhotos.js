@@ -9,6 +9,16 @@ export const PHOTO_UID_MINUTE_LIMIT = 3;
 const ID = /^[a-f0-9]{48}$/;
 const error = (status, message) => Object.assign(new Error(message), { status });
 
+const INTERACTION_PAGE_SIZE = 50;
+function interactionBefore(url) {
+  const stamp = url.searchParams.get('before'), id = url.searchParams.get('beforeId');
+  if (stamp === null && id === null) return null;
+  if (!stamp || !/^\d{1,15}$/.test(stamp) || !id || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+    throw error(400, 'Pagina non valida.');
+  }
+  return [Number(stamp), id];
+}
+
 function configuredServiceAccountMatchesExpected(env) {
   // Compare identities server-side; never return/log the secret, email or key.
   let email = String(env?.FIREBASE_SERVICE_ACCOUNT_EMAIL || '').trim().replace(/^["']|["']$/g, '');
@@ -416,11 +426,15 @@ export async function handleLivePhotoRequest(request, env, security) {
         if (!uid || !await security.assertEditor(uid, tripId, idToken, env)) throw error(403, 'Solo gli organizzatori possono vedere messaggi nascosti.');
       }
       await ensureGuestSchema(database);
-      const sql = privateView
-        ? 'SELECT id,author_name AS authorName,message,created_at AS createdAt,hidden,deleted,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_guest_messages WHERE trip_id=?1 ORDER BY created_at DESC LIMIT 50'
-        : 'SELECT id,author_name AS authorName,message,created_at AS createdAt,hidden,deleted,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_guest_messages WHERE trip_id=?1 AND hidden=0 AND deleted=0 ORDER BY created_at DESC LIMIT 50';
-      const rows = await database.prepare(sql).bind(tripId).all();
-      const counts = await database.prepare('SELECT r.message_id AS id,r.type,COUNT(*) AS n FROM live_guest_message_reactions r JOIN live_guest_messages m ON m.id=r.message_id AND m.trip_id=r.trip_id WHERE r.trip_id=?1 AND m.hidden=0 AND m.deleted=0 GROUP BY r.message_id,r.type').bind(tripId).all();
+      const before = interactionBefore(url);
+      const access = privateView ? ' AND deleted=0' : ' AND hidden=0 AND deleted=0';
+      const cursor = before ? ' AND (created_at < ?2 OR (created_at = ?2 AND id < ?3))' : '';
+      const sql = `SELECT id,author_name AS authorName,message,created_at AS createdAt,hidden,deleted,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_guest_messages WHERE trip_id=?1${access}${cursor} ORDER BY created_at DESC,id DESC LIMIT ${INTERACTION_PAGE_SIZE + 1}`;
+      const rows = (await database.prepare(sql).bind(tripId, ...(before ?? [])).all()).results || [];
+      const page = rows.slice(0, INTERACTION_PAGE_SIZE);
+      // Restrict reaction aggregation to the page, not every message in the trip.
+      const ids = page.filter(row => !row.hidden && !row.deleted).map(row => row.id);
+      const counts = ids.length ? await database.prepare(`SELECT message_id AS id,type,COUNT(*) AS n FROM live_guest_message_reactions WHERE trip_id=? AND message_id IN (${ids.map(() => '?').join(',')}) GROUP BY message_id,type`).bind(tripId,...ids).all() : {results:[]};
       const byMessage = new Map();
       for (const row of counts.results || []) {
         const entry = byMessage.get(row.id) || {};
@@ -434,7 +448,7 @@ export async function handleLivePhotoRequest(request, env, security) {
           (legacyReactionCounts[row.id] ??= Object.create(null))[row.type] = Number(row.n);
         }
       }
-      return reply(200, { messages: (rows.results || []).map(item => ({
+      return reply(200, { hasMore: rows.length > INTERACTION_PAGE_SIZE, messages: page.map(item => ({
         id: item.id, authorName: item.authorName, message: item.message,
         createdAt: Number(item.createdAt), hidden: Boolean(item.hidden), deleted: Boolean(item.deleted), reactionCounts: byMessage.get(item.id) || {},
         ...(item.replyToId ? { replyToId: item.replyToId, replyToAuthor: item.replyToAuthor || '', replyToPreview: item.replyToPreview || '' } : {})
@@ -444,10 +458,12 @@ export async function handleLivePhotoRequest(request, env, security) {
       const postId = validateTripId(url.searchParams.get('postId'));
       await requirePublicPhoto(security, env, tripId, postId);
       await ensurePhotoCommentSchema(database);
-      const rows = await database.prepare(
-        'SELECT id,author_name AS authorName,text,created_at AS createdAt,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_photo_comments WHERE trip_id=?1 AND post_id=?2 AND deleted=0 ORDER BY created_at DESC LIMIT 50'
-      ).bind(tripId, postId).all();
-      return reply(200, { comments: (rows.results || []).map(row => ({
+      const before = interactionBefore(url);
+      const cursor = before ? ' AND (created_at < ?3 OR (created_at = ?3 AND id < ?4))' : '';
+      const rows = (await database.prepare(
+        `SELECT id,author_name AS authorName,text,created_at AS createdAt,reply_to_id AS replyToId,reply_to_author AS replyToAuthor,reply_to_preview AS replyToPreview FROM live_photo_comments WHERE trip_id=?1 AND post_id=?2 AND deleted=0${cursor} ORDER BY created_at DESC,id DESC LIMIT ${INTERACTION_PAGE_SIZE + 1}`
+      ).bind(tripId, postId, ...(before ?? [])).all()).results || [];
+      return reply(200, { hasMore: rows.length > INTERACTION_PAGE_SIZE, comments: rows.slice(0, INTERACTION_PAGE_SIZE).map(row => ({
         id: row.id, authorName: row.authorName, text: row.text, createdAt: Number(row.createdAt),
         ...(row.replyToId ? { replyToId: row.replyToId, replyToAuthor: row.replyToAuthor || '', replyToPreview: row.replyToPreview || '' } : {})
       })) });

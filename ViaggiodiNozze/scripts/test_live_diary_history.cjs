@@ -19,13 +19,24 @@ import '../src/index.css';
 const noop = ()=>{};
 function Diary() {
   const [updates,setUpdates]=useState([]),[head,setHead]=useState();
+  const [photoComments,setPhotoComments]=useState({});
+  const subscribeComments=(id,pages,onHistory)=>{
+    if(!location.search.includes('comments')) return;
+    if(id!=='gallery-7'){onHistory({hasMore:false});return;}
+    const base=Array.from({length:pages===1?50:55},(_,i)=>({id:'c'+i,photoId:id,authorName:'Amica',text:'Commento finto '+i,createdAt:i}));
+    if(pages>1&&window.failCommentsOnce!==false){window.failCommentsOnce=false;onHistory({hasMore:true,error:true});return;}
+    setPhotoComments(old=>({...old,[id]:base}));
+    onHistory({hasMore:pages===1});
+  };
+
   useEffect(()=>liveService.subscribeToLiveUpdates('qa-diary',(rows,page)=>{setUpdates(rows);setHead(page);window.observedDiaryHead=page;},false,true),[]);
   return <LiveEditorialExperience isExternal activeTripId="qa-diary" location={null} realLocation={null}
    mapSearchUrl="" tileGrid={[]} tileLoadFailed={false} onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Ospite"
    statusMessage="" statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus="" onTempStatusChange={noop}
    onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop}
    onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
-   updates={updates} enableDiaryHistory diaryHead={head} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online />;
+   updates={updates} enableDiaryHistory diaryHead={head}
+   photoComments={photoComments} onSubscribePhotoComments={subscribeComments} onAddPhotoComment={noop} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online />;
 }
 createRoot(document.getElementById('root')!).render(<Diary/>);
 `);
@@ -111,7 +122,7 @@ export const onSnapshot=(q,options,cb,error)=>{
         const offset=q.after?allowed.findIndex(row=>row.id===q.after)+1:0;
         return {rows:allowed.slice(offset,offset+q.max)};
       });
-      await page.goto(origin+'/'+path.basename(fixture)+'/');
+      await page.goto(origin+'/'+path.basename(fixture)+'/?comments');
       await page.getByTestId('live-tab-foto').click();
       await page.getByRole('button',{name:'Apri galleria (6+)'}).click();
       const viewer=page.getByRole('dialog',{name:'Foto a schermo intero'});
@@ -138,6 +149,13 @@ export const onSnapshot=(q,options,cb,error)=>{
       assert.ok(!imageRequests.some(p=>/gallery-8[89]/.test(p)),'Private and deleted photos are never loaded');
       await viewer.getByRole('button',{name:'Foto precedente'}).click();
       await viewer.getByText('7 / 8',{exact:true}).waitFor();
+      await viewer.getByRole('button',{name:/Commenta/}).click();
+      const comments=viewer.getByTestId('live-photo-comments-panel');
+      await comments.getByRole('button',{name:'Carica commenti precedenti'}).click();
+      await comments.getByRole('button',{name:'Riprova a caricare'}).click();
+      await comments.getByText('Commento finto 54',{exact:true}).waitFor({state:'attached'});
+      assert.equal(await comments.getByRole('button',{name:'Carica commenti precedenti'}).count(),0);
+      assert.equal(await comments.getByTestId('live-photo-comment-thread').count(),55);
       await context.close();
     }
     for(const [attachmentMode,forceFallback] of [['',false],['',true],['indexed',false],['fallback',false]]){

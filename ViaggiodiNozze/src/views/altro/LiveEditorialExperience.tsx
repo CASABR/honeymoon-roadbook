@@ -181,10 +181,13 @@ export interface LiveEditorialExperienceProps {
   onAttachExistingLivePhoto?: (update: LiveUpdate, photo: LiveUpdate) => Promise<string>;
   onDeleteUpdate?: (updateId: string) => Promise<void>;
   guestMessages?: LiveGuestMessage[];
+  guestHistoryHasMore?: boolean;
+  guestHistoryStatus?: 'loading' | 'ready' | 'error';
+  onLoadOlderGuestMessages?: () => void;
   onSendGuestMessage?: (authorName: string, message: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
   onModerateGuestMessage?: (messageId: string, action: 'hide' | 'unhide' | 'delete') => Promise<void>;
   photoComments?: Record<string, LivePhotoComment[]>;
-  onSubscribePhotoComments?: (photoId: string) => (() => void) | void;
+  onSubscribePhotoComments?: (photoId: string, pages: number, onHistory: (status: {hasMore: boolean; error?: boolean}) => void) => (() => void) | void;
   onAddPhotoComment?: (photoId: string, authorName: string, text: string, replyTo?: LiveReplyTarget | null) => Promise<void>;
   onDeletePhotoComment?: (photoId: string, commentId: string) => Promise<void>;
 }
@@ -860,6 +863,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const activePhotoInteractionUpdate = activeLightboxIsPublic && activeLightboxPhoto
     ? archivedMedia.find(u => u.id === (activeLightboxPhoto.liveUpdateId || activeLightboxPhotoId) || u.photoUrl === activeLightboxPhoto.url)
     : undefined;
+  const photoCommentKey = JSON.stringify([props.activeTripId, activeLightboxPhotoId]);
+  const [commentArchive, setCommentArchive] = useState<{ key: string; pages: number; retry: number; state: 'loading' | 'ready' | 'error'; hasMore: boolean } | null>(null);
+  const commentPageCount = commentArchive?.key === photoCommentKey ? commentArchive.pages : 1;
+  const commentRetry = commentArchive?.key === photoCommentKey ? commentArchive.retry : 0;
+  const commentArchiveState = commentArchive?.key === photoCommentKey ? commentArchive.state : 'ready';
+  const morePhotoComments = commentArchive?.key === photoCommentKey && commentArchive.hasMore;
+  const loadOlderPhotoComments = () => {
+    if (!morePhotoComments || commentArchiveState === 'loading' || !isOnline) return;
+    setCommentArchive({ key: photoCommentKey, pages: commentArchiveState === 'error' ? commentPageCount : commentPageCount + 1,
+      retry: commentRetry + 1, state: 'loading', hasMore: true });
+  };
   const activePhotoCommentCount = activeLightboxPhotoId ? props.photoComments?.[activeLightboxPhotoId]?.length || 0 : 0;
   const activePhotoScope = activeLightboxPhotoId ? JSON.stringify([props.activeTripId, activeLightboxPhotoId]) : null;
   const photoCommentInput = activePhotoScope ? photoDrafts.get(activePhotoScope) || '' : '';
@@ -885,11 +899,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     setReplyingToPhotoComment(null);
     setPhotoCaptionEdit(null);
     if (!activeLightboxPhotoId || !activeLightboxIsPublic || !onSubscribePhotoCommentsRef.current) return;
-    const unsub = onSubscribePhotoCommentsRef.current(activeLightboxPhotoId);
+    let active = true;
+    const unsub = onSubscribePhotoCommentsRef.current(activeLightboxPhotoId, commentPageCount, history => {
+      if (active) setCommentArchive({ key: photoCommentKey, pages: commentPageCount, retry: commentRetry,
+        state: history.error ? 'error' : 'ready', hasMore: history.hasMore });
+    });
     return () => {
+      active = false;
       if (typeof unsub === 'function') unsub();
     };
-  }, [activeLightboxPhotoId, activeLightboxIsPublic]);
+  }, [activeLightboxPhotoId, activeLightboxIsPublic, photoCommentKey, commentPageCount, commentRetry]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2120,7 +2139,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <section id="live-interactions" data-swipe-navigation="ignore" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className="mt-3 flex-1 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
-            <span className="text-xs text-slate-500">{visibleGuestMessages.length} messaggi</span>
+            <span className="text-xs text-slate-500">{visibleGuestMessages.length}{props.guestHistoryHasMore ? '+' : ''} messaggi</span>
           </div>
 
           {/* Guestbook / Messaggi dagli Ospiti */}
@@ -2255,11 +2274,20 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     })}>{expanded ? 'Mostra meno risposte' : thread.length === 3 ? 'Mostra un’altra risposta' : `Mostra altre ${thread.length - 2} risposte`}</button>}
                   </div>;
                 })}
-                {messageThreads.length > messageThreadLimit && <button type="button"
-                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  onClick={() => setMessageThreadLimit(limit => limit + MESSAGE_THREADS_PER_PAGE)}>
-                  Carica altri messaggi
+                {(messageThreads.length > messageThreadLimit || props.guestHistoryHasMore) && <button type="button"
+                  className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  disabled={messageThreads.length <= messageThreadLimit && (!isOnline || props.guestHistoryStatus === 'loading')}
+                  onClick={() => {
+                    if (messageThreads.length > messageThreadLimit) setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+                    else {
+                      setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+                      props.onLoadOlderGuestMessages?.();
+                    }
+                  }}>
+                  {props.guestHistoryStatus === 'loading' ? 'Caricamento…' : props.guestHistoryStatus === 'error' ? 'Riprova a caricare' : 'Carica altri messaggi'}
                 </button>}
+                {props.guestHistoryHasMore && !isOnline && messageThreads.length <= messageThreadLimit &&
+                  <p role="status" className="text-xs text-slate-500">Torna online per leggere i precedenti.</p>}
               </div>
             ) : (
               <p className="text-xs text-slate-500">Nessun messaggio dagli ospiti per ora.</p>
@@ -2676,7 +2704,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   >
                     <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 truncate">Commenta…</span>
-                    {activePhotoCommentCount > 0 && <span className="ml-auto shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs tabular-nums" aria-label={activePhotoCommentCount === 1 ? '1 commento' : `${activePhotoCommentCount} commenti`}>{activePhotoCommentCount}</span>}
+                    {activePhotoCommentCount > 0 && <span className="ml-auto shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-xs tabular-nums" aria-label={activePhotoCommentCount === 1 ? '1 commento' : `${activePhotoCommentCount} commenti`}>{activePhotoCommentCount}{morePhotoComments ? '+' : ''}</span>}
                   </button>
                 )}
                 {activePhotoInteractionUpdate && (
@@ -2699,6 +2727,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             {activeLightboxIsPublic && activeCommentPanel && props.onAddPhotoComment && (
               <div id="live-photo-comments" data-testid="live-photo-comments-panel" className="mt-2 max-h-[calc(var(--live-photo-viewport,100dvh)*0.45)] overflow-y-auto overscroll-contain rounded-2xl bg-white/10 p-2.5 backdrop-blur-md">
                 <div className="max-h-28 space-y-1.5 overflow-y-auto pr-1 text-left">
+                  {morePhotoComments && (
+                    <button type="button" onClick={loadOlderPhotoComments} disabled={!isOnline || commentArchiveState === 'loading'}
+                      className="min-h-10 w-full rounded-xl bg-white/10 px-2 text-xs font-bold disabled:opacity-50">
+                      {!isOnline ? 'Torna online per leggere i precedenti' : commentArchiveState === 'loading' ? 'Caricamento…' :
+                        commentArchiveState === 'error' ? 'Riprova a caricare' : 'Carica commenti precedenti'}
+                    </button>
+                  )}
                   {(props.offlineQueueItems || [])
                     .filter(q => q.kind === 'photo_comment' && q.photoId === displayPhotos[activeLightboxIndex].id)
                     .map(qItem => (

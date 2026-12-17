@@ -163,6 +163,47 @@ async function main() {
   assert.deepEqual((await (await call('trip_test','guest-messages')).json()).messages,[],
     'Deleting a message must be irreversible even if unhidden later');
 
+  // Read the same public routes an anonymous guest uses, against 55 visible items.
+  const guestInsert = db.prepare('INSERT INTO live_guest_messages (id,trip_id,visitor_id,author_name,message,created_at,ip_hash) VALUES (?,?,?,?,?,?,?)');
+  for (let i=1;i<=55;i++) guestInsert.run('d1_'+i.toString(16).padStart(32,'0'),'trip_test','fixture','Ospite test','Messaggio '+i,i,'synthetic');
+  const mg = await (await call('trip_test','guest-messages')).json();
+  const olderMg = await (await call('trip_test','guest-messages?before='+mg.messages.at(-1).createdAt+'&beforeId='+mg.messages.at(-1).id)).json();
+  assert.equal(mg.messages.length,50);
+  assert.equal(mg.messages.at(-1).createdAt,6);
+  assert.equal(mg.hasMore,true);
+  assert.equal(olderMg.hasMore,false);
+  assert.deepEqual(olderMg.messages.map(x=>x.createdAt),[5,4,3,2,1]);
+  assert.equal(new Set([...mg.messages,...olderMg.messages].map(x=>x.id)).size,55);
+  const oldId=olderMg.messages[0].id;
+  assert.equal((await call('trip_test','guest-messages/moderate','POST',{messageId:oldId,action:'hide'},authHeaders)).status,200);
+  const moderated = await (await call('trip_test','guest-messages?before='+mg.messages.at(-1).createdAt+'&beforeId='+mg.messages.at(-1).id)).json();
+  assert.ok(!moderated.messages.some(x=>x.id===oldId));
+  assert.equal((await call('trip_test','guest-messages?before=6')).status,400);
+
+  feedStore.set('live_feeds/trip_test/updates/synth_photo',{fields:{
+    publicSchemaVersion:{integerValue:'2'},photoUrl:{stringValue:'https://example.invalid/photo.jpg'}
+  }});
+  const initialComments = await call('trip_test','comments?postId=synth_photo');
+  assert.equal(initialComments.status,200);
+  const photoInsert = db.prepare('INSERT INTO live_photo_comments (id,trip_id,post_id,author_name,text,created_at) VALUES (?,?,?,?,?,?)');
+  for (let i=1;i<=55;i++) photoInsert.run('d1pc_'+i.toString(16).padStart(32,'0'),'trip_test','synth_photo','Ospite test','Commento '+i,i);
+  const comments = await (await call('trip_test','comments?postId=synth_photo')).json();
+  const olderComments = await (await call('trip_test','comments?postId=synth_photo&before='+comments.comments.at(-1).createdAt+'&beforeId='+comments.comments.at(-1).id)).json();
+  assert.equal(comments.comments.length,50);
+  assert.equal(comments.comments.at(-1).createdAt,6);
+  assert.equal(comments.hasMore,true);
+  assert.equal(olderComments.hasMore,false);
+  assert.deepEqual(olderComments.comments.map(x=>x.createdAt),[5,4,3,2,1]);
+  assert.equal(new Set([...comments.comments,...olderComments.comments].map(x=>x.id)).size,55);
+  db.prepare('UPDATE live_photo_comments SET created_at=100 WHERE post_id=?').run('synth_photo');
+  const sameTimeHead=(await (await call('trip_test','comments?postId=synth_photo')).json()).comments;
+  const sameTimeTail=(await (await call('trip_test','comments?postId=synth_photo&before=100&beforeId='+sameTimeHead.at(-1).id)).json()).comments;
+  assert.equal(new Set([...sameTimeHead,...sameTimeTail].map(x=>x.id)).size,55,'Tie-breaker must not drop comments with equal timestamps');
+  db.prepare('UPDATE live_photo_comments SET deleted=1 WHERE id=?').run(sameTimeTail[0].id);
+  const filtered=(await (await call('trip_test','comments?postId=synth_photo&before=100&beforeId='+sameTimeHead.at(-1).id)).json()).comments;
+  assert.equal(filtered.length,4,'Deleted archive rows stay hidden');
+  console.log('PASS older pages for guest messages and photo comments, stable ties and moderation.');
+  db.prepare('DELETE FROM live_guest_messages WHERE ip_hash=?').run('synthetic');
   // The public feed must be active to accept a new guest message.
   feedStore.set('live_feeds/trip_test', { fields: { status: { stringValue: 'disabled' } } });
   const inactive = await call('trip_test','guest-messages','POST',
