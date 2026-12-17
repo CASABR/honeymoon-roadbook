@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "26fc88e3d05c637769e61d2b0a46d0e5870124bb",
+  "ref": "c368e42b0987fbb0d46fdcd0e0c63b8bda206241",
   "confirm": "CONFERMA",
-  "requestId": "pr161-live-guest-photo-pagination",
+  "requestId": "pr162-live-interaction-history-pages",
   "requestedBy": "CASABR",
-  "note": "Foto LIVE ospiti: paginazione su richiesta e collaudo mobile oltre la sesta foto, CI completata."
+  "note": "PR 162 testata in CI 50007587439. Worker pubblicato e verificato; storico LIVE su richiesta."
 }
