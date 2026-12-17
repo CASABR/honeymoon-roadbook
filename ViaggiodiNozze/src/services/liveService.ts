@@ -21,6 +21,7 @@ export type LiveFeedStatus = 'in_corso' | 'completato';
 
 export type LiveDiaryCursor = QueryDocumentSnapshot;
 export interface LiveDiaryWindow {
+  fromCache?: boolean;
   cursor: LiveDiaryCursor | null;
   hasMore: boolean;
   boundary: number | null;
@@ -794,7 +795,7 @@ export const liveService = {
    * Sottoscrizione agli updates con classificazione sicura dei record legacy,
    * esclusione automatica di cartoline eliminate/non classificate e fallback v2 su regole restrittive.
    */
-  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[], window?: LiveDiaryWindow) => void, includeUnreviewed = false, guestRead = false) {
+  subscribeToLiveUpdates(tripId: string, callback: (updates: LiveUpdate[], window?: LiveDiaryWindow, listenerFailed?: boolean) => void, includeUnreviewed = false, guestRead = false) {
     const base = collection(db, 'live_feeds', tripId, 'updates');
     let unsubCurrent: (() => void) | null = null;
     let disposed = false;
@@ -806,7 +807,7 @@ export const liveService = {
         ? query(base, orderBy('timestamp', 'desc'), limit(LIVE_HEAD_SIZE))
         : query(base, where('publicSchemaVersion', '==', 2), orderBy('timestamp', 'desc'), limit(LIVE_HEAD_SIZE));
 
-      unsubCurrent = onSnapshot(q, (snap) => {
+      unsubCurrent = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
         if (disposed) return;
         const tombstones = this.getLocalUpdateTombstones(tripId);
         const results: LiveUpdate[] = [];
@@ -826,7 +827,7 @@ export const liveService = {
           if (!includeUnreviewed && classifyLegacyLiveUpdate(data) === 'requires_classification') return;
           results.push({ ...data, id: doc.id } as LiveUpdate);
         });
-        callback(results, { cursor, boundary, hasMore: rawCount === LIVE_HEAD_SIZE, removedIds: [...removedIds] });
+        callback(results, { cursor, boundary, hasMore: rawCount === LIVE_HEAD_SIZE, fromCache: snap.metadata?.fromCache === true, removedIds: [...removedIds] });
       }, (err: any) => {
         if (disposed) return;
         if (!includeUnreviewed && !useStrictV2Query && err?.code === 'permission-denied') {
@@ -834,7 +835,7 @@ export const liveService = {
           return;
         }
         console.warn('[LiveService] Errore sottoscrizione updates:', err);
-        callback([], removedIds.size ? { cursor: null, boundary: null, hasMore: false, removedIds: [...removedIds] } : undefined);
+        callback([], removedIds.size ? { cursor: null, boundary: null, hasMore: false, removedIds: [...removedIds] } : undefined, true);
       });
     };
 

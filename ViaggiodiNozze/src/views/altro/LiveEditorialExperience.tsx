@@ -153,6 +153,8 @@ export interface LiveEditorialExperienceProps {
   updates: LiveUpdate[];
   enableDiaryHistory?: boolean;
   diaryHead?: LiveDiaryWindow;
+  diaryHeadFailed?: boolean;
+  onRetryDiaryHead?: () => void;
   diaryIncludesUnreviewed?: boolean;
   olderReactionCounts?: Record<string, LiveUpdate['reactionCounts']>;
   olderDiaryCaptions?: Record<string, string>;
@@ -627,8 +629,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   type LinkTargetKind = 'photo' | 'message' | 'comment';
   const linkBudget = useRef({photo: 0, message: 0, comment: 0});
   const [linkRetry, setLinkRetry] = useState(0);
+  const [headWaitExpired, setHeadWaitExpired] = useState(false);
   const retryLink = (kind: LinkTargetKind) => {
     linkBudget.current[kind] = 0;
+    if (kind === 'photo' && (props.diaryHeadFailed || headWaitExpired)) {
+      setHeadWaitExpired(false);
+      props.onRetryDiaryHead?.();
+    }
     setLinkNotice(null);
     setLinkRetry(n => n + 1);
   };
@@ -958,6 +965,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if (!detail) return;
       linkBudget.current = {photo: 0, message: 0, comment: 0};
       setLinkNotice(null);
+      setHeadWaitExpired(false);
       setLinkRetry(n => n + 1);
       if (tabPanel.current) tabPanel.current.scrollTop = 0;
       setPendingMessageTarget(detail.liveTab === 'messaggi' ? (detail.messageId || 'latest') : null);
@@ -993,6 +1001,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     return () => window.removeEventListener('hounigo_live_deeplink', onDeepLink);
   }, []);
 
+  const waitingForPhotoHead = Boolean(pendingDeepLinkPhotoId && activeTab === 'foto' && isOnline
+    && (!props.diaryHead || props.diaryHead.fromCache) && !props.diaryHeadFailed);
+  useEffect(() => {
+    if (!waitingForPhotoHead) return;
+    const timeout = window.setTimeout(() => setHeadWaitExpired(true), 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [waitingForPhotoHead, pendingDeepLinkPhotoId, props.activeTripId, linkRetry]);
+
   useEffect(() => {
     if (!pendingDeepLinkPhotoId || activeTab !== 'foto') return;
     const idx = displayPhotos.findIndex(p => p.id === pendingDeepLinkPhotoId || p.liveUpdateId === pendingDeepLinkPhotoId);
@@ -1002,10 +1018,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setLinkNotice(null);
       return;
     }
-    if (!isOnline || photoHistory.loading || !props.diaryHead) return;
+    if (!isOnline || photoHistory.loading) return;
+    if (props.diaryHeadFailed || (waitingForPhotoHead && headWaitExpired)) {
+      setLinkNotice({kind: 'photo', reason: 'error'});
+      return;
+    }
+    if (waitingForPhotoHead || !props.diaryHead) return;
+    setLinkNotice(previous => previous?.kind === 'photo' && previous.reason === 'error'
+      && !photoHistory.error ? null : previous);
     const removed = photoHistory.removedIds.has(pendingDeepLinkPhotoId) || diaryTombstones.has(pendingDeepLinkPhotoId);
     linkRead('photo', !removed && photoHistory.hasMore, () => { void photoHistory.load(Infinity, pendingDeepLinkPhotoId); }, Boolean(photoHistory.error));
-  }, [pendingDeepLinkPhotoId, activeTab, displayPhotos, setActiveLightboxIndex, isOnline, props.diaryHead, photoHistory.loading, photoHistory.hasMore, photoHistory.error, photoHistory.removedIds, diaryTombstones, linkRetry]);
+  }, [pendingDeepLinkPhotoId, activeTab, displayPhotos, setActiveLightboxIndex, isOnline, props.diaryHead, photoHistory.loading, photoHistory.hasMore, photoHistory.error, photoHistory.removedIds, diaryTombstones, props.diaryHeadFailed, waitingForPhotoHead, headWaitExpired, linkRetry]);
 
   useEffect(() => {
     if (!pendingMessageTarget || activeTab !== 'messaggi') return;

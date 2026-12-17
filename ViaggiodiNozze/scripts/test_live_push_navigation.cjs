@@ -45,6 +45,7 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
   const [messagePage,setMessagePage] = useState(1);
   const [messageStatus,setMessageStatus] = useState<'ready'|'loading'|'error'>('ready');
   const [photoComments,setPhotoComments] = useState<any>({});
+  const [headRetried,setHeadRetried] = useState(false);
   useEffect(()=>{
     const update=(e:Event)=>setData((e as CustomEvent).detail);
     window.addEventListener('test-push-fixtures',update);
@@ -53,7 +54,9 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
   return <><button type="button" onClick={onBack}>Esci dal LIVE fittizio</button>
     <LiveEditorialExperience isExternal={false} activeTripId="test-push-nav" location={null} realLocation={null} mapSearchUrl="" tileGrid={[]} tileLoadFailed={false} onTileError={noop} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" statusMessage="" statusUpdatedAt="" canPublish={false} isEditingStatus={false} tempStatus="" onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null} updates={[]} reactions={{}} onReaction={noop} onShare={noop} copiedLink={false} online
       onAddPhotoComment={async()=>{}} galleryPhotos={data?.photos || []} photoComments={data?.archived ? photoComments : (data?.comments || {})}
-      enableDiaryHistory={Boolean(data?.archived)} diaryHead={data?.archived ? {cursor:null,boundary:100,hasMore:true} : undefined}
+      enableDiaryHistory={Boolean(data?.archived)} diaryHead={data?.archived ? {cursor:null,boundary:100,
+        hasMore:headRetried || !data?.cachedHead, fromCache:Boolean(data?.cachedHead && !headRetried)} : undefined}
+      diaryHeadFailed={Boolean(data?.failedHead && !headRetried)} onRetryDiaryHead={()=>setHeadRetried(true)}
       guestMessages={[...(data?.messages || []), ...(data?.archived && messagePage >= 2 ? [{id:'archived-message',message:'Un vecchio messaggio',authorName:'Ospite',createdAt:42}] : [])]}
       guestHistoryStatus={data?.archived ? messageStatus : undefined} guestHistoryHasMore={Boolean(data?.archived && messagePage < 2)}
       onLoadOlderGuestMessages={()=>{
@@ -136,7 +139,12 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
     await page.getByRole('button',{name:'Riprova',exact:true}).click();
     await page.locator('#live-msg-archived-message.ring-2').waitFor();
     assert.equal(await page.evaluate(()=>window.messageAttempts),2);
+    await sendData({...data, archived:true, cachedHead:true});
     await warmPush(origin+'/?pushView=live&liveTab=foto&photoId=archived-photo&commentId=archived-comment');
+    await page.getByText('Cerco il contenuto della notifica…',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Foto non disponibile nel LIVE.',{exact:true}).count(),0,'sparse cache cannot prove a photo is missing');
+    await sendData({...data, archived:true, cachedHead:true, failedHead:true});
+    await page.getByRole('button',{name:'Riprova',exact:true}).click();
     await page.locator('#live-comment-archived-comment.ring-2').waitFor();
     await page.keyboard.press('Escape');
     await warmPush(origin+'/?pushView=live&liveTab=messaggi&messageId=actually-missing');
