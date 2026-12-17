@@ -218,6 +218,8 @@ async function isolatedContext(browser, origin, storageState) {
     const firstReply = {...older[0], id:'d1_'+ '3'.repeat(32), replyToId:row.id, message:'Prima risposta visibile'};
     const secondReply = {...older[0], id:'d1_'+ '4'.repeat(32), createdAt:older[0].createdAt + 1, replyToId:row.id, message:'Seconda risposta da espandere'};
     const messages = [row,firstReply,secondReply,...older];
+    let beforeReads=0, failOlderOnce=true;
+
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
     await interactions.route(workerOrigin + '/**', async route => {
       const url = new URL(route.request().url());
@@ -225,7 +227,21 @@ async function isolatedContext(browser, origin, storageState) {
       const base = '/v1/live-photos/' + trip;
       if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const json = body => route.fulfill({ status: 200, json: body, headers });
-      if (url.pathname === base + '/guest-messages' && method === 'GET') return json({ messages });
+      if (url.pathname === base + '/guest-messages' && method === 'GET') {
+        const before = url.searchParams.get('before');
+        const cursorId = url.searchParams.get('beforeId');
+        if (before) {
+          beforeReads++;
+          assert.ok(cursorId);
+          if (failOlderOnce) {
+            failOlderOnce=false;
+            return route.fulfill({ status:503, json:{}, headers });
+          }
+        }
+        const ordered=messages.slice().sort((a,b)=>b.createdAt-a.createdAt || (a.id>b.id?-1:1));
+        const matched=before ? ordered.filter(m=>m.createdAt<Number(before) || (m.createdAt===Number(before) && m.id<cursorId)) : ordered;
+        return json({messages:matched.slice(0,50),hasMore:matched.length>50});
+      }
       if (url.pathname === base + '/guest-messages' && method === 'POST') {
         const input = route.request().postDataJSON();
         calls.push({ kind: 'message', input, authorization: route.request().headers().authorization });
@@ -276,6 +292,21 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(calls[0].input.authorName,'Visitatore sintetico');
     assert.equal(calls[1].input.updateId,row.id);
     assert.ok(calls.every(call => !call.authorization), 'Public actions are sent without private credentials');
+    messages.push(...Array.from({length:45},(_, i)=>({
+      id:'d1_'+(800+i).toString(16).padStart(32,'0'), authorName:'Ospite fittizio',
+      message:'Archivio messaggio '+i, createdAt:row.createdAt-3000-i,
+    })));
+    await interactiveGuest.evaluate(()=>window.dispatchEvent(new Event('hounigo-guest-message-saved')));
+    await interactiveGuest.getByText('50+ messaggi',{exact:true}).waitFor();
+    assert.equal(beforeReads,0,'No historical request before the user reaches the end');
+    const more=interactiveGuest.getByRole('button',{name:'Carica altri messaggi'});
+    for(let i=0;i<7;i++) await more.click();
+    await interactiveGuest.getByRole('button',{name:'Riprova a caricare'}).click();
+    await interactiveGuest.getByText('Archivio messaggio 44',{exact:true}).waitFor();
+    assert.ok(beforeReads>=2,'The failed archive request was retried; periodic refresh can revalidate it again');
+    assert.equal(await interactiveGuest.getByText('Archivio messaggio 44',{exact:true}).count(),1,'Refreshing history never duplicates a message');
+    assert.equal(await interactiveGuest.getByText('58 messaggi',{exact:true}).count(),1);
+    assert.equal(await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).count(),0);
     await interactions.close();
 
     const normal = await isolatedContext(browser, origin);

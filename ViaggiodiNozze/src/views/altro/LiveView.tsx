@@ -177,6 +177,21 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     currentCity: string | null;
   }>({ nextTransport: null, upcomingTransports: null, currentCity: null });
   const [guestMessages, setGuestMessages] = useState<LiveGuestMessage[]>([]);
+  const guestHistoryScope = JSON.stringify([activeTripId, cloudRole, isStandaloneExternal]);
+  const [guestMessageScope, setGuestMessageScope] = useState('');
+  const [guestArchive, setGuestArchive] = useState<{ scope: string; pages: number; retry: number; state: 'loading' | 'ready' | 'error'; hasMore: boolean } | null>(null);
+  const guestPageCount = guestArchive?.scope === guestHistoryScope ? guestArchive.pages : 1;
+  const guestRetry = guestArchive?.scope === guestHistoryScope ? guestArchive.retry : 0;
+  const guestHasMore = guestArchive?.scope === guestHistoryScope && guestArchive.hasMore;
+  const guestHistoryState = guestArchive?.scope === guestHistoryScope ? guestArchive.state : 'ready';
+  const loadOlderGuestMessages = () => {
+    if (!guestHasMore || guestHistoryState === 'loading' || !navigator.onLine) return;
+    setGuestArchive({
+      scope: guestHistoryScope, pages: guestHistoryState === 'error' ? guestPageCount : guestPageCount + 1,
+      retry: guestRetry + 1, state: 'loading', hasMore: true,
+    });
+  };
+
   const [localReactions, setLocalReactions] = useState<Record<string, string>>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -394,11 +409,17 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   useEffect(() => {
     if (!activeTripId) return;
     const isPrivileged = !isStandaloneExternal && (cloudRole === 'owner' || cloudRole === 'copilota');
-    const unsubGuest = liveService.subscribeToGuestMessages(activeTripId, isPrivileged, (msgs) => {
+    let active = true;
+    const unsubGuest = liveService.subscribeToGuestMessages(activeTripId, isPrivileged, (msgs, history) => {
+      if (!active) return;
+      setGuestMessageScope(guestHistoryScope);
       setGuestMessages(msgs);
+      setGuestArchive({ scope: guestHistoryScope, pages: guestPageCount, retry: guestRetry, state: 'ready', hasMore: Boolean(history?.hasMore) });
+    }, guestPageCount, () => {
+      if (active) setGuestArchive({ scope: guestHistoryScope, pages: guestPageCount, retry: guestRetry, state: 'error', hasMore: true });
     });
-    return () => unsubGuest();
-  }, [activeTripId, cloudRole, isStandaloneExternal]);
+    return () => { active = false; unsubGuest(); };
+  }, [activeTripId, cloudRole, isStandaloneExternal, guestHistoryScope, guestPageCount, guestRetry]);
 
   useEffect(() => {
     if (!activeTripId || isStandaloneExternal) return;
@@ -2247,12 +2268,15 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     isDesignatedGuide
   );
 
-  const handleSubscribePhotoComments = useCallback((photoId: string) => {
+  const handleSubscribePhotoComments = useCallback((photoId: string, pages: number,
+    onHistory: (status: { hasMore: boolean; error?: boolean }) => void) => {
     if (!activeTripId) return;
-    return liveService.subscribeToPhotoComments(activeTripId, photoId, (comments) => {
+    return liveService.subscribeToPhotoComments(activeTripId, photoId, (comments, history) => {
       setPhotoComments(prev => ({ ...prev, [photoId]: comments }));
-    });
+      onHistory({ hasMore: Boolean(history?.hasMore) });
+    }, pages, () => onHistory({hasMore: true, error: true}));
   }, [activeTripId]);
+  useEffect(() => { setPhotoComments({}); }, [activeTripId]);
 
   if (!activeTripId) {
     return (
@@ -2412,7 +2436,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
         return text;
       } : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
-      guestMessages={guestMessages}
+      guestMessages={guestMessageScope === guestHistoryScope ? guestMessages : undefined}
+      guestHistoryHasMore={guestHasMore}
+      guestHistoryStatus={guestHistoryState}
+      onLoadOlderGuestMessages={loadOlderGuestMessages}
       onSendGuestMessage={async (authorName, message, replyTo) => {
         if (!activeTripId) return;
         if (!navigator.onLine) {
