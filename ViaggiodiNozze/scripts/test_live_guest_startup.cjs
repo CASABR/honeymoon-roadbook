@@ -303,7 +303,8 @@ async function isolatedContext(browser, origin, storageState) {
     for(let i=0;i<7;i++) await more.click();
     await interactiveGuest.getByRole('button',{name:'Riprova a caricare'}).click();
     await interactiveGuest.getByText('Archivio messaggio 44',{exact:true}).waitFor();
-    assert.equal(beforeReads,2);
+    assert.ok(beforeReads>=2,'The failed archive request was retried; periodic refresh can revalidate it again');
+    assert.equal(await interactiveGuest.getByText('Archivio messaggio 44',{exact:true}).count(),1,'Refreshing history never duplicates a message');
     assert.equal(await interactiveGuest.getByText('58 messaggi',{exact:true}).count(),1);
     assert.equal(await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).count(),0);
     await interactions.close();
