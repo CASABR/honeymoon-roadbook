@@ -37,7 +37,7 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
     return new Set(rows.map(row => row.photoUrl?.trim()).filter(Boolean)).size;
   }
 
-  async function load(minimumDiaryItems: number): Promise<number> {
+  async function load(minimumDiaryItems: number, targetPhotoId?: string): Promise<number> {
     if (!tripId || !enabled || request.current?.key === key || !hasMore) return 0;
     const token = { key };
     request.current = token;
@@ -70,7 +70,9 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
         const combined = mergeUpdates(next.updates, chunk.updates).filter(row => !excluded.has(row.id));
         next = { ...next, ...chunk, boundary: chunk.boundary ?? next.boundary, updates: combined, removedIds: chunkRemoved };
         count = countVisible(combined);
-        if (count >= minimumDiaryItems && (order === next.scanOrder || !next.hasMore)) break;
+        if (targetPhotoId
+          ? combined.some(row => row.id === targetPhotoId && Boolean(row.photoUrl?.trim())) || excluded.has(targetPhotoId)
+          : count >= minimumDiaryItems && (order === next.scanOrder || !next.hasMore)) break;
       }
     } catch {
       next = { ...next, error: 'Non riesco a caricare altri ricordi. Riprova quando torna la connessione.' };
