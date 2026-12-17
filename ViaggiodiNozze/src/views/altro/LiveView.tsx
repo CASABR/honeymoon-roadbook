@@ -1,6 +1,7 @@
 import { isTaskTappa } from '../../utils/taskTappa';
 import { usePublicLiveGps } from '../../hooks/usePublicLiveGps';
 import { useLiveMapInitialCenter } from '../../hooks/useLiveMapInitialCenter';
+import { shortestLongitudeDelta } from '../../utils/liveLongitude';
 import { useLivePublicPlannedLocation } from '../../hooks/useLivePublicPlannedLocation';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
 import { sharedCardPhotoText, isExplicitSharedCard, livePhotoCaptionText, legacyLivePhotoCaption } from '../../utils/liveSharedCards';
@@ -164,7 +165,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
 
   // Live Feed Data from Firestore
   const [liveUpdates, setLiveUpdates] = useState<LiveUpdate[]>([]);
-  const [liveDiaryHead, setLiveDiaryHead] = useState<{ key: string; tripId: string; window?: LiveDiaryWindow } | null>(null);
+  const [liveDiaryHead, setLiveDiaryHead] = useState<{ key: string; tripId: string; window?: LiveDiaryWindow; failed?: boolean } | null>(null);
+  const [diaryHeadAttempt, setDiaryHeadAttempt] = useState(0);
   const diaryScope = JSON.stringify([activeTripId, hasPrivateGalleryAccess]);
   const [olderReactionCounts, setOlderReactionCounts] = useState<Record<string, LiveUpdate['reactionCounts']>>({});
   const [olderDiaryCaptions, setOlderDiaryCaptions] = useState<Record<string, string>>({});
@@ -282,8 +284,18 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
         }
       }
     });
-    const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates, window) => {
-      setLiveUpdates(updates);
+    return () => {
+      activeHeaderSubscription = false;
+      unsubHeader();
+    };
+  }, [activeTripId]);
+
+  useEffect(() => {
+    if (!activeTripId) return;
+    let active = true;
+    const unsubUpdates = liveService.subscribeToLiveUpdates(activeTripId, (updates, window, listenerFailed) => {
+      if (!active) return;
+      if (!listenerFailed) setLiveUpdates(updates);
       setLiveDiaryHead(previous => {
         // Keep observed removals across a same-trip resubscribe (e.g. identity
         // restoration), without carrying IDs over to a different trip.
@@ -291,17 +303,18 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
           ? [...new Set([...(previous.window?.removedIds ?? []), ...(window?.removedIds ?? [])])]
           : window?.removedIds;
         return {
-          key: diaryScope, tripId: activeTripId,
-          window: removedIds?.length ? { ...(window ?? { cursor: null, boundary: null, hasMore: false }), removedIds } : window,
+          key: diaryScope, tripId: activeTripId, failed: listenerFailed,
+          window: listenerFailed && previous?.key === diaryScope && previous.window
+            ? { ...previous.window, removedIds }
+            : removedIds?.length ? { ...(window ?? { cursor: null, boundary: null, hasMore: false }), removedIds } : window,
         };
       });
     }, hasPrivateGalleryAccess, isStandaloneExternal);
     return () => {
-      activeHeaderSubscription = false;
-      unsubHeader();
+      active = false;
       unsubUpdates();
     };
-  }, [activeTripId, hasPrivateGalleryAccess, isStandaloneExternal]);
+  }, [activeTripId, diaryScope, hasPrivateGalleryAccess, isStandaloneExternal, diaryHeadAttempt]);
 
   // Legacy device-wide cache applies to the original trip only, never to public LIVE links.
   const legacyStatusCache = !isStandaloneExternal && isMasterTripCode(activeTripId)
@@ -1775,7 +1788,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     if (mapCenterMode !== 'both' || !realCoords || !plannedCoords) return mapZoom;
     const span = Math.max(
       Math.abs(realCoords.lat - plannedCoords.lat),
-      Math.abs(realCoords.lng - plannedCoords.lng)
+      Math.abs(shortestLongitudeDelta(realCoords.lng, plannedCoords.lng))
     );
     if (span > 60) return 2;
     if (span > 30) return 3;
@@ -1799,15 +1812,13 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   const getPixelOffset = (target: { lat: number; lng: number } | null, center: { lat: number; lng: number }, zoom: number) => {
     if (!target) return null;
     const n = Math.pow(2, zoom);
-    const tx = ((target.lng + 180) / 360) * n * 256;
     const tLatRad = (target.lat * Math.PI) / 180;
     const ty = (1 - Math.log(Math.tan(tLatRad) + 1 / Math.cos(tLatRad)) / Math.PI) / 2 * n * 256;
 
-    const cx = ((center.lng + 180) / 360) * n * 256;
     const cLatRad = (center.lat * Math.PI) / 180;
     const cy = (1 - Math.log(Math.tan(cLatRad) + 1 / Math.cos(cLatRad)) / Math.PI) / 2 * n * 256;
 
-    return { dx: Math.round(tx - cx), dy: Math.round(ty - cy) };
+    return { dx: Math.round(shortestLongitudeDelta(center.lng, target.lng) * n * 256 / 360), dy: Math.round(ty - cy) };
   };
 
   const realMarkerOffset = useMemo(() => {
@@ -2387,6 +2398,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       updates={liveUpdates}
       enableDiaryHistory
       diaryHead={liveDiaryHead?.key === diaryScope ? liveDiaryHead.window : undefined}
+      diaryHeadFailed={liveDiaryHead?.key === diaryScope && liveDiaryHead.failed === true}
+      onRetryDiaryHead={() => {
+        setLiveDiaryHead(previous => previous?.key === diaryScope ? {...previous, failed: false,
+          window: previous.window && {...previous.window, fromCache: true}} : previous);
+        setDiaryHeadAttempt(n => n + 1);
+      }}
       diaryIncludesUnreviewed={hasPrivateGalleryAccess}
       olderReactionCounts={olderReactionCounts}
       olderDiaryCaptions={olderDiaryCaptions}

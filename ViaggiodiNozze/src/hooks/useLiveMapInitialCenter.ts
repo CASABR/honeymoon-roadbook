@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { longitudeMidpoint } from '../utils/liveLongitude';
 
 type Point = { lat: number; lng: number };
 type Mode = 'both' | 'real' | 'planned';
@@ -10,7 +11,7 @@ function centerFor(mode: Mode, real: Point | null, planned: Point | null): Point
   if (mode === 'real') return real;
   if (mode === 'planned') return planned || real;
   return real && planned
-    ? { lat: (real.lat + planned.lat) / 2, lng: (real.lng + planned.lng) / 2 }
+    ? { lat: (real.lat + planned.lat) / 2, lng: longitudeMidpoint(real.lng, planned.lng) }
     : real || planned;
 }
 
