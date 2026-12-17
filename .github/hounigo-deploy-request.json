@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f6460135cc12ebc2249a4a9204c37ae9285a6bce",
+  "ref": "d69b97544323ffc10a23b09b84c6dff7140800f5",
   "confirm": "CONFERMA",
-  "requestId": "pr163-live-archived-targets",
+  "requestId": "pr164-live-resilience-map",
   "requestedBy": "CASABR",
-  "note": "PR 163, controlli superati nella CI 50013093765; solo PWA, nessuna modifica ai dati."
+  "note": "PR 164; CI 50020694639 completata. Solo app/PWA."
 }
