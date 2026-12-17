@@ -10,9 +10,9 @@ function mergeUpdates(archive: LiveUpdate[], recent: LiveUpdate[]): LiveUpdate[]
   return [...new Map([...archive, ...recent].map(update => [update.id, update])).values()];
 }
 
-export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, includeUnreviewed }: {
+export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, includeUnreviewed, photosOnly = false }: {
   tripId?: string | null; enabled: boolean; order: DiaryOrder; head?: LiveDiaryWindow;
-  recent: LiveUpdate[]; includeUnreviewed: boolean;
+  recent: LiveUpdate[]; includeUnreviewed: boolean; photosOnly?: boolean;
 }) {
   const key = JSON.stringify([tripId, includeUnreviewed, order]);
   const scope = useRef(key);
@@ -32,6 +32,11 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
   const hasMore = enabled && Boolean(archive ? archive.hasMore : order === 'oldest' || head?.hasMore);
   const boundary = archive?.boundary ?? (order === 'newest' ? head?.boundary : null);
 
+  function countVisible(rows: LiveUpdate[]) {
+    if (!photosOnly) return rows.filter(isDiaryUpdate).length;
+    return new Set(rows.map(row => row.photoUrl?.trim()).filter(Boolean)).size;
+  }
+
   async function load(minimumDiaryItems: number): Promise<number> {
     if (!tripId || !enabled || request.current?.key === key || !hasMore) return 0;
     const token = { key };
@@ -44,7 +49,7 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
       removedIds: archive?.removedIds,
     };
     setStored(next);
-    let count = next.updates.filter(row => !removedIds.has(row.id) && isDiaryUpdate(row)).length;
+    let count = countVisible(next.updates.filter(row => !removedIds.has(row.id)));
     try {
       for (let i = 0; i < MAX_SCANS_PER_ACTION && next.hasMore; i++) {
         let chunk;
@@ -64,7 +69,7 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
         const excluded = new Set([...removedIds, ...chunkRemoved]);
         const combined = mergeUpdates(next.updates, chunk.updates).filter(row => !excluded.has(row.id));
         next = { ...next, ...chunk, boundary: chunk.boundary ?? next.boundary, updates: combined, removedIds: chunkRemoved };
-        count = combined.filter(isDiaryUpdate).length;
+        count = countVisible(combined);
         if (count >= minimumDiaryItems && (order === next.scanOrder || !next.hasMore)) break;
       }
     } catch {
