@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c368e42b0987fbb0d46fdcd0e0c63b8bda206241",
+  "ref": "f6460135cc12ebc2249a4a9204c37ae9285a6bce",
   "confirm": "CONFERMA",
-  "requestId": "pr162-live-interaction-history-pages",
+  "requestId": "pr163-live-archived-targets",
   "requestedBy": "CASABR",
-  "note": "PR 162 testata in CI 50007587439. Worker pubblicato e verificato; storico LIVE su richiesta."
+  "note": "PR 163, controlli superati nella CI 50013093765; solo PWA, nessuna modifica ai dati."
 }
