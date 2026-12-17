@@ -2,7 +2,7 @@
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
-  "requestId": "20261211-live-photo-previews-worker-pr125",
+  "requestId": "pr162-live-interaction-history",
   "requestedBy": "CASABR",
-  "purpose": "PR 125, CI 48618336020: anteprima automatica, JPEG compatibile, revoca invariata."
+  "purpose": "PR 162 and CI 50007587439: bounded historical LIVE reads; no database or access rule changes."
 }
