@@ -197,6 +197,14 @@ export function clearStoredPushRegistration(): void {
   localStorage.removeItem(STORAGE_KEY);
 }
 
+export function getRegistrationPushSetting(registration: StoredPushRegistration, enabled?: boolean) {
+  return callPush<{ enabled: boolean }>('admin-registration-alert', {
+    tripId: registration.tripId,
+    subscriberId: registration.subscriberId,
+    ...(typeof enabled === 'boolean' ? { enabled } : {}),
+  });
+}
+
 export async function registerPushOnServer(subscription: PushSubscription, preferences: PushPreferences) {
   const identity = await getPushIdentity(subscription.endpoint);
   const previous = readStoredPushRegistration();

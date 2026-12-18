@@ -12,7 +12,7 @@ import {
   normalizeAiResponse,
   validateTripId,
 } from './core.js';
-import { dispatchDuePushJobs, enqueueLivePushEvent, getServiceAccountToken, handlePushRequest } from './push.js';
+import { dispatchDuePushJobs, enqueueLivePushEvent, getServiceAccountToken, handlePushRequest, queueNewRegistration } from './push.js';
 import { handleLivePhotoRequest } from './livePhotos.js';
 import { handleLiveInsights } from './liveInsights.js';
 
@@ -43,7 +43,7 @@ function createHttpError(code, status, retryAfter) {
   return error;
 }
 
-async function verifyFirebaseIdentity(idToken, env) {
+async function lookupFirebaseAccount(idToken, env) {
   if (!idToken || !env.FIREBASE_WEB_API_KEY) return null;
   let response;
   try {
@@ -61,7 +61,7 @@ async function verifyFirebaseIdentity(idToken, env) {
   if (!response.ok) return null;
   const payload = await response.json();
   const user = payload?.users?.[0];
-  return user?.localId && user.disabled !== true ? user.localId : null;
+  return user?.localId && user.disabled !== true ? user : null;
 }
 
 async function getFirestoreDocument(path, idToken, env) {
@@ -80,6 +80,10 @@ async function getFirestoreDocument(path, idToken, env) {
     throw createHttpError('FIRESTORE_UNAVAILABLE', 503, response.status === 429 ? 30 : undefined);
   }
   return response.json();
+}
+
+async function verifyFirebaseIdentity(idToken, env) {
+  return (await lookupFirebaseAccount(idToken, env))?.localId ?? null;
 }
 
 function resolveSettledFirestoreDoc(result) {
@@ -215,15 +219,16 @@ export async function handleRequest(request, env) {
   if (contentLength > MAX_BODY_BYTES) return json(origin, env, 413, { error: 'Contenuto troppo grande.' });
 
   const idToken = bearerToken(request);
-  let uid = null;
+  let account = null;
   try {
-    uid = await verifyFirebaseIdentity(idToken, env);
+    account = await lookupFirebaseAccount(idToken, env);
   } catch (authError) {
     return json(origin, env, 503, {
       error: 'Verifica sessione Firebase temporaneamente non disponibile. Riprova tra poco.',
       ...(authError?.retryAfter ? { retryAfter: authError.retryAfter } : {}),
     });
   }
+  const uid = account?.localId;
   if (!uid) return json(origin, env, 401, { error: 'Sessione Firebase non valida.' });
 
   let payload;
@@ -235,6 +240,14 @@ export async function handleRequest(request, env) {
     payload = JSON.parse(rawBody);
   } catch {
     return json(origin, env, 400, { error: 'Richiesta non valida.' });
+  }
+  if (pathname === '/v1/push/new-registration') {
+    try {
+      await queueNewRegistration(account, env);
+      return json(origin, env, 200, { ok: true });
+    } catch {
+      return json(origin, env, 503, { error: 'Avviso temporaneamente non disponibile.' });
+    }
   }
   const tripId = validateTripId(payload?.tripId);
   if (!tripId) return json(origin, env, 400, { error: 'Viaggio non valido.' });

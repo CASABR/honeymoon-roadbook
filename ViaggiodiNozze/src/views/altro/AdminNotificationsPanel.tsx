@@ -2,6 +2,7 @@ import {
   sendPushTestOnServer,
   readStoredPushRegistration,
   getPushTestRemainingSeconds,
+  getRegistrationPushSetting,
   recordPushTestSent
 } from '../../services/pushNotificationService';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
@@ -63,6 +64,25 @@ export function AdminNotificationsPanel({ currentTrip }: AdminNotificationsPanel
     }, 1000);
     return () => clearInterval(interval);
   }, [localTestCooldown]);
+
+  const [signupAlert, setSignupAlert] = useState<boolean | null>(null);
+  const [signupBusy, setSignupBusy] = useState(false);
+  const [signupError, setSignupError] = useState('');
+  async function checkSignupAlert(enabled?: boolean) {
+    const registration = readStoredPushRegistration();
+    if (!registration || registration.uid !== auth.currentUser?.uid) {
+      setSignupError('Attiva prima le notifiche HouniGo su questo dispositivo.');
+      return;
+    }
+    setSignupBusy(true);
+    setSignupError('');
+    try {
+      const result = await getRegistrationPushSetting(registration, enabled);
+      setSignupAlert(result.enabled);
+    } catch {
+      setSignupError('Opzione non disponibile. Riprova dalle impostazioni delle notifiche.');
+    } finally { setSignupBusy(false); }
+  }
 
   // Storico invii locale sicuro (zero PII)
   const [history, setHistory] = useState<NotificationHistoryItem[]>(() => {
@@ -239,6 +259,17 @@ export function AdminNotificationsPanel({ currentTrip }: AdminNotificationsPanel
 
   return (
     <div className="space-y-6 animate-fade-in text-slate-800 dark:text-slate-100">
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+        <h2 className="text-sm font-bold">Nuove registrazioni</h2>
+        <p className="text-xs">Un avviso privato su questo dispositivo quando qualcuno crea un account con Google. Non conta gli ospiti LIVE o chi accede di nuovo.</p>
+        <button type="button" disabled={signupBusy}
+          className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          onClick={() => void checkSignupAlert(signupAlert === null ? undefined : !signupAlert)}>
+          {signupBusy ? 'Attendi…' : signupAlert === null ? 'Controlla stato' : signupAlert ? 'Disattiva avvisi' : 'Attiva avvisi'}
+        </button>
+        {signupAlert !== null && <span className="ml-2 text-xs" role="status">{signupAlert ? 'Attivi' : 'Disattivati'}</span>}
+        {signupError && <p className="text-xs text-red-600" role="alert">{signupError}</p>}
+      </section>
       {/* ─── BARRA STATO & QUOTE FREE CLOUDFLARE ───────────────────────────────── */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
