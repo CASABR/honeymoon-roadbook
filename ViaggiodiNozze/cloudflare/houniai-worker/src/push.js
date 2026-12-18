@@ -43,6 +43,7 @@ function normalizePreferences(value) {
 }
 
 function preferenceAllows(preferences, kind) {
+  if (kind === 'new_registration') return true;
   if (kind === 'collaboration') return preferences.collaboration;
   if (kind === 'deadline_due') return preferences.deadlines;
   if (kind === 'activity_start') return preferences.activities;
@@ -268,6 +269,12 @@ async function stillAuthorized(uid, tripId, env) {
     firestoreDocument(`trips/${encodedTripId}/members/${encodeURIComponent(uid)}`, token, env),
   ]);
   return Boolean(trip && isAuthorizedEditor(uid, trip, member));
+}
+
+async function canReceiveRegistrationAlerts(uid, env) {
+  const configured = String(env.SYSTEM_ADMIN_UIDS || '').split(/[,\s]+/).filter(Boolean);
+  if (configured.includes(uid)) return true;
+  return Boolean(await firestoreDocument(`system_admins/${encodeURIComponent(uid)}`, await getServiceAccountToken(env), env));
 }
 
 async function reserveSendQuota(env) {
@@ -591,7 +598,7 @@ async function syncTripReminders(tripId, payload, env) {
 
   const [existingRes, sentRes] = await Promise.all([
     env.RATE_LIMITS.prepare(
-      "SELECT job_id, entity_key, kind, event_at, lead_minutes, due_at, attempts, meta_json FROM push_jobs WHERE trip_id = ?1 AND kind <> 'collaboration'"
+      "SELECT job_id, entity_key, kind, event_at, lead_minutes, due_at, attempts, meta_json FROM push_jobs WHERE trip_id = ?1 AND kind NOT IN ('collaboration', 'new_registration')"
     ).bind(tripId).all(),
     env.RATE_LIMITS.prepare(
       'SELECT dispatch_key FROM push_dispatches WHERE trip_id = ?1'
@@ -649,6 +656,42 @@ async function syncTripReminders(tripId, payload, env) {
   return { synced: true, scheduledCount, recoveredCount, skippedAlreadySentCount, skippedPastLeadCount, removedCount };
 }
 
+// Reuse push storage without changing any trip or storing signup PII.
+const REGISTRATION_SCOPE = '@signup';
+const registrationOptInKey = (subscriberId) => `signup-opt:${subscriberId}`;
+
+export function isNewRegistration(account, now = Date.now()) {
+  const created = Number(account?.createdAt);
+  const lastLogin = Number(account?.lastLoginAt);
+  return Boolean(account?.localId && account.emailVerified === true &&
+    account.providerUserInfo?.some?.(provider => provider.providerId === 'google.com') &&
+    Number.isFinite(created) && created > 0 && created <= now &&
+    now - created <= 15 * 60_000 && Number.isFinite(lastLogin) &&
+    lastLogin >= created && lastLogin - created <= 60_000);
+}
+
+export async function queueNewRegistration(account, env, now = Date.now()) {
+  if (!isNewRegistration(account, now)) return;
+  const db = env.RATE_LIMITS;
+  if (!db) throw new Error('PUSH_STORAGE_NOT_CONFIGURED');
+  const eventKey = `signup:${await sha256(account.localId)}`;
+  // One transaction: a returning or concurrently reporting device cannot recreate jobs.
+  await db.batch([
+    db.prepare(`
+      INSERT OR IGNORE INTO push_jobs (job_id, trip_id, subscriber_id, entity_key, kind, event_at, due_at, attempts, created_at)
+      SELECT ?1 || ':' || s.subscriber_id, s.trip_id, s.subscriber_id, ?1,
+             'new_registration', ?2, ?3, 0, ?3
+      FROM push_subscriptions s
+      JOIN push_dispatches o ON o.dispatch_key = 'signup-opt:' || s.subscriber_id
+      WHERE s.enabled = 1 AND s.uid <> ?4 AND o.created_at <= ?5
+        AND NOT EXISTS (SELECT 1 FROM push_dispatches WHERE dispatch_key = ?1)
+      LIMIT 10
+    `).bind(eventKey, now + 60 * 60_000, now, account.localId, Number(account.createdAt)),
+    db.prepare('INSERT OR IGNORE INTO push_dispatches (dispatch_key, trip_id, created_at) VALUES (?1, ?2, ?3)')
+      .bind(eventKey, REGISTRATION_SCOPE, now),
+  ]);
+}
+
 export async function handlePushRequest(path, uid, tripId, payload, env) {
   if (!env.RATE_LIMITS) throw new Error('PUSH_STORAGE_NOT_CONFIGURED');
   if (path === '/v1/push/register') {
@@ -700,6 +743,25 @@ export async function handlePushRequest(path, uid, tripId, payload, env) {
 
   if (path === '/v1/push/mutation') return scheduleMutationJobs(uid, tripId, payload, env);
   if (path === '/v1/push/sync-reminders') return syncTripReminders(tripId, payload, env);
+
+  if (path === '/v1/push/admin-registration-alert') {
+    const subscriberId = String(payload.subscriberId || '');
+    if (!/^[a-f0-9]{48}$/.test(subscriberId)) throw new Error('INVALID_SUBSCRIPTION');
+    const sub = await env.RATE_LIMITS.prepare(
+      'SELECT subscriber_id FROM push_subscriptions WHERE subscriber_id = ?1 AND uid = ?2 AND trip_id = ?3 AND enabled = 1'
+    ).bind(subscriberId, uid, tripId).first();
+    if (!sub) throw new Error('SUBSCRIPTION_NOT_FOUND');
+    if (payload.enabled === true && !await canReceiveRegistrationAlerts(uid, env)) throw new Error('NOT_AUTHORIZED');
+    const key = registrationOptInKey(subscriberId);
+    if (payload.enabled === true) {
+      await env.RATE_LIMITS.prepare('INSERT OR IGNORE INTO push_dispatches (dispatch_key, trip_id, created_at) VALUES (?1, ?2, ?3)')
+        .bind(key, REGISTRATION_SCOPE, Date.now()).run();
+    } else if (payload.enabled === false) {
+      await env.RATE_LIMITS.prepare('DELETE FROM push_dispatches WHERE dispatch_key = ?1').bind(key).run();
+    }
+    const optedIn = await env.RATE_LIMITS.prepare('SELECT created_at FROM push_dispatches WHERE dispatch_key = ?1').bind(key).first();
+    return { enabled: Boolean(optedIn) };
+  }
 
   if (path === '/v1/push/admin-send') {
     const title = String(payload.title || '').trim().slice(0, 100);
@@ -846,6 +908,14 @@ async function processJob(job, env, membershipCache) {
       console.info('[push-cron]', { kind: job.kind, outcome: 'skipped_actor' });
       continue;
     }
+    if (job.kind === 'new_registration') {
+      const currentOptIn = await env.RATE_LIMITS.prepare('SELECT created_at FROM push_dispatches WHERE dispatch_key = ?1')
+        .bind(registrationOptInKey(subscriber.subscriber_id)).first();
+      if (!currentOptIn || Number(currentOptIn.created_at) > Number(job.created_at)) continue;
+      const adminKey = `signup-admin:${subscriber.uid}`;
+      if (!membershipCache.has(adminKey)) membershipCache.set(adminKey, await canReceiveRegistrationAlerts(subscriber.uid, env));
+      if (!membershipCache.get(adminKey)) continue;
+    }
     const preferences = normalizePreferences(JSON.parse(subscriber.preferences_json));
     if (!preferenceAllows(preferences, job.kind)) {
       console.info('[push-cron]', { kind: job.kind, outcome: 'skipped_preference' });
@@ -863,16 +933,19 @@ async function processJob(job, env, membershipCache) {
     try {
       const jobMeta = parseJobMeta(job.meta_json);
       await sendPush(JSON.parse(subscriber.subscription_json), {
-        ...genericPayload(job.kind, {
+        ...(job.kind === 'new_registration' ? {
+          title: 'Nuova registrazione su HouniGo', body: 'Una persona ha appena creato un account.',
+          url: `${BASE_PATH}?pushView=oggi`, type: 'announcement',
+        } : genericPayload(job.kind, {
           eventAt: job.event_at,
           ...(jobMeta || {}),
           ...(job.event_title ? { title: job.event_title } : {}),
           ...(job.local_time ? { localTime: job.local_time } : {}),
-        }),
+        })),
         tag: `hounigo-${job.kind}-${job.job_id}`,
       }, env);
       console.info('[push-cron]', { kind: job.kind, outcome: 'sent' });
-      if (job.kind !== 'collaboration' && job.event_at != null && job.entity_key) {
+      if (job.kind !== 'collaboration' && job.kind !== 'new_registration' && job.event_at != null && job.entity_key) {
         const sentKey = await sentReminderDispatchKey(subscriber.subscriber_id, job.entity_key, job.kind, Number(job.event_at));
         await env.RATE_LIMITS.prepare('INSERT OR IGNORE INTO push_dispatches (dispatch_key, trip_id, created_at) VALUES (?1, ?2, ?3)')
           .bind(sentKey, job.trip_id, Date.now()).run();

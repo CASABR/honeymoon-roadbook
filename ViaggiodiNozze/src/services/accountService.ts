@@ -6,10 +6,12 @@ import {
   linkWithCredential,
   signInWithPopup,
   signInWithEmailAndPassword,
+  getAdditionalUserInfo,
   getRedirectResult
 } from 'firebase/auth';
 import { doc, getDoc, writeBatch, arrayUnion } from 'firebase/firestore';
 import { auth, db } from '../firebase';
+import { PUSH_WORKER_URL } from '../config/freeArchitecture';
 import { buildTripDiscoveryPlan, resolveVerifiedTripRole } from '../utils/tripDiscovery';
 import { getCustomUserDisplayName } from './userAccessService';
 
@@ -638,6 +640,24 @@ type RedirectCheckResult = {
   code?: string;
 };
 
+// Best-effort: a push service outage must never block Google sign-in.
+async function reportGoogleRegistration(user: User) {
+  if (!PUSH_WORKER_URL || user.isAnonymous) return;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`${PUSH_WORKER_URL}/new-registration`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: '{}',
+        keepalive: true,
+      });
+      if (response.status < 500) return;
+    } catch { /* Retry once without blocking sign-in. */ }
+    if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 2_000));
+  }
+}
+
 let cachedRedirectCheckPromise: Promise<RedirectCheckResult> | null = null;
 
 /**
@@ -655,6 +675,8 @@ export async function checkPendingRedirectResult(): Promise<RedirectCheckResult>
         if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('houni_oauth_redirect_pending');
       } catch {}
       if (result && result.user) {
+        const info = getAdditionalUserInfo(result);
+        if (info?.isNewUser && info.providerId === 'google.com') void reportGoogleRegistration(result.user);
         return { success: true, user: result.user };
       }
       return { success: false };
@@ -713,6 +735,7 @@ export async function loginWithGoogle(onProgress?: (stage: string) => void): Pro
     try {
       const res = await signInWithPopup(auth, provider);
       targetUser = res.user;
+      if (getAdditionalUserInfo(res)?.isNewUser) void reportGoogleRegistration(res.user);
     } catch (popupErr: any) {
       const isStandalonePWA = typeof window !== 'undefined' && Boolean((window.navigator as any)?.standalone);
       if (isStandalonePWA && (popupErr?.code === 'auth/popup-blocked' || popupErr?.code === 'auth/cancelled-popup-request' || popupErr?.code === 'auth/popup-closed-by-user')) {
