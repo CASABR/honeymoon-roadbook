@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d69b97544323ffc10a23b09b84c6dff7140800f5",
+  "ref": "219a041e4fdebe8d2333a3d39016ffd6e3555c96",
   "confirm": "CONFERMA",
-  "requestId": "pr164-live-resilience-map",
+  "requestId": "pr165-registration-alerts",
   "requestedBy": "CASABR",
-  "note": "PR 164; CI 50020694639 completata. Solo app/PWA."
+  "note": "PR 165, CI 50244194263 and production Worker 50245153713 verified."
 }
