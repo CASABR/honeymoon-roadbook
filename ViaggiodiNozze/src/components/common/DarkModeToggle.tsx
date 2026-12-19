@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-export default function DarkModeToggle() {
+export default function DarkModeToggle({variant='icon'}: {variant?:'icon'|'menu'} = {}) {
   const [isDark, setIsDark] = useState(false);
 
   useEffect(() => {
@@ -34,6 +34,12 @@ export default function DarkModeToggle() {
     // Dispatche un evento custom in modo che altri componenti (es. grafici o mappe) possano reagire
     window.dispatchEvent(new CustomEvent('theme_changed', { detail: { isDark: nextMode } }));
   };
+
+  if (variant === 'menu') return <button type="button" onClick={toggleDarkMode} aria-pressed={isDark}
+    className="flex min-h-11 w-full items-center justify-between gap-2.5 px-4 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60">
+    <span><span className="mr-2" aria-hidden="true">{isDark ? '🌙' : '☀️'}</span>Aspetto</span>
+    <span className="text-slate-500 dark:text-slate-300">{isDark ? 'Scuro' : 'Chiaro'}</span>
+  </button>;
 
   return (
     <button
