@@ -2,10 +2,8 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { TripConfig } from '../../utils/tripConfig';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { useAuthIdentity } from '../../utils/useAuthIdentity';
-import DarkModeToggle from '../common/DarkModeToggle';
 import SettingsMenu from '../common/SettingsMenu';
 import HounigoLogo from '../common/HounigoLogo';
-import { AppInfoButton } from '../common/AppInfo';
 import NotificationBellButton from '../common/NotificationBellButton';
 
 export type DesktopNavSection =
@@ -31,6 +29,8 @@ interface DesktopNavigationProps {
   bookingsCount?: number;
   onToggleMobileView?: () => void;
   onToggleTabletView?: () => void;
+  onOpenGuide?: () => void;
+  missionControl?: import('react').ReactNode;
 }
 
 export default function DesktopNavigation({
@@ -40,7 +40,9 @@ export default function DesktopNavigation({
   tripConfig,
   bookingsCount = 0,
   onToggleMobileView,
-  onToggleTabletView
+  onToggleTabletView,
+  onOpenGuide,
+  missionControl,
 }: DesktopNavigationProps) {
   const { role, isCopilota } = useDeviceRole();
   const { cloudRole } = useAuthIdentity();
@@ -188,10 +190,9 @@ export default function DesktopNavigation({
             </div>
           </div>
           <div className="flex items-center gap-1 xl:gap-1.5 shrink-0">
-            <AppInfoButton />
+            {missionControl}
             <NotificationBellButton />
-            <DarkModeToggle />
-            <SettingsMenu />
+            <SettingsMenu onOpenGuide={onOpenGuide} />
           </div>
         </div>
 
