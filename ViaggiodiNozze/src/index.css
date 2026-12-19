@@ -238,7 +238,8 @@ button, a, input, select {
 .dark .app-bottom-nav--floating .app-bottom-nav-ai > span { color: #ffb3a5; }
 
 /* Visually smaller message reactions, with the original 44px touch targets. */
-.live-message-actions .live-message-reaction {
+.live-message-actions .live-message-reaction,
+.live-diary-actions-bar .live-diary-reaction {
   position: relative;
   min-width: 44px;
   min-height: 44px;
@@ -247,7 +248,8 @@ button, a, input, select {
   border-color: transparent;
   font-size: 0.8125rem;
 }
-.live-message-actions .live-message-reaction::before {
+.live-message-actions .live-message-reaction::before,
+.live-diary-actions-bar .live-diary-reaction::before {
   position: absolute;
   inset: 8px 3px;
   content: "";
@@ -255,9 +257,12 @@ button, a, input, select {
   border-radius: 999px;
   pointer-events: none;
 }
-.dark .live-message-actions .live-message-reaction::before { border-color: #475569; }
-.live-message-actions .live-message-reaction[aria-pressed="true"]::before { border-color: #e06354; }
-.live-message-actions .live-message-reaction:focus-visible { outline: 2px solid #cf4e41; outline-offset: -2px; }
+.dark .live-message-actions .live-message-reaction::before,
+.dark .live-diary-actions-bar .live-diary-reaction::before { border-color: #475569; }
+.live-message-actions .live-message-reaction[aria-pressed="true"]::before,
+.live-diary-actions-bar .live-diary-reaction[aria-pressed="true"]::before { border-color: #e06354; }
+.live-message-actions .live-message-reaction:focus-visible,
+.live-diary-actions-bar .live-diary-reaction:focus-visible { outline: 2px solid #cf4e41; outline-offset: -2px; }
 
 .app-forced-mobile .app-workspace { padding-bottom: calc(6rem + var(--app-safe-bottom)); }
 @media (max-width: 767px) {
