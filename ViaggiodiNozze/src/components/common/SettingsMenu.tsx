@@ -8,6 +8,7 @@ import AccountSyncModal from '../modals/AccountSyncModal';
 import PushNotificationModal from '../modals/PushNotificationModal';
 import { APP_VERSION, BUILD_TIME, COMMIT_HASH, FORMATTED_RELEASE_TIME } from '../../utils/appVersion';
 import { openAppInfo } from './AppInfo';
+import DarkModeToggle from './DarkModeToggle';
 import { BACKGROUND_PUSH_ENABLED } from '../../config/freeArchitecture';
 
 /**
@@ -15,7 +16,7 @@ import { BACKGROUND_PUSH_ENABLED } from '../../config/freeArchitecture';
  * Raggruppa le opzioni essenziali e sposta gli strumenti tecnici
  * in una sezione avanzata comprimibile.
  */
-export default function SettingsMenu() {
+export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}) {
   const [open, setOpen] = useState(false);
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -232,6 +233,19 @@ export default function SettingsMenu() {
                 </div>
                 <span className="text-slate-400 text-xs">›</span>
               </button>
+
+              <div className="border-t border-slate-100 dark:border-slate-800">
+                <DarkModeToggle variant="menu" />
+              </div>
+              <details className="border-t border-slate-100 dark:border-slate-800">
+                <summary className="flex min-h-11 cursor-pointer items-center gap-2.5 px-4 text-xs font-bold text-slate-700 dark:text-slate-200">
+                  <span aria-hidden="true">ⓘ</span> Aiuto e informazioni
+                </summary>
+                {onOpenGuide && <button type="button" className="block min-h-11 w-full px-8 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                  onClick={() => {setOpen(false);onOpenGuide();}}>Guida</button>}
+                <button type="button" className="block min-h-11 w-full px-8 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                  onClick={() => {setOpen(false);openAppInfo();}}>Informazioni su HouniGo</button>
+              </details>
 
               {/* 4. Esci dal viaggio */}
               <button
