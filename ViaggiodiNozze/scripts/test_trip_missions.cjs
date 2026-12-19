@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, '..');
     await fs.writeFile(path.join(dir,'entry.tsx'), `
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import Mission, {TripMissionsButton} from '../src/components/common/TripMissionsDialog';
+import Mission, {TripMissionQuick, TripMissionsButton} from '../src/components/common/TripMissionsDialog';
 import SettingsMenu from '../src/components/common/SettingsMenu';
 import {pickMission} from '../src/utils/tripMissions';
 import '../src/index.css';
@@ -34,6 +34,7 @@ function Fixture(){
   const [open,setOpen]=useState(false),[guide,setGuide]=useState(false);
   return <main><TripMissionsButton onClick={()=>setOpen(true)} />
     <SettingsMenu onOpenGuide={()=>setGuide(true)}/>
+    {!open&&<TripMissionQuick tripId={params.get('trip')||'fixture'} uid={params.get('uid')||'a'} start="2026-12-19" end="2026-12-22" store={fakeStore} onOpen={()=>setOpen(true)} />}
     {guide&&<p>Guida di prova</p>}
     {open&&<Mission tripId={params.get('trip')||'fixture'} uid={params.get('uid')||'a'} start="2026-12-19" end="2026-12-22" store={fakeStore} onClose={()=>setOpen(false)} />}</main>;
 }
@@ -68,16 +69,22 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
 
     await p.clock.setFixedTime(new Date('2026-12-19T13:20:00Z')); // 20 December in Melbourne
     await p.goto(url);
+    const quick=p.getByRole('button',{name:'Segna fatta la missione di oggi'});
+    await quick.waitFor();
+    assert.match(await quick.textContent(),/\+5/);
+    await quick.click();
+    await quick.waitFor({state:'hidden'});
     await open();
     await panel.getByRole('region',{name:'Missione di oggi'}).waitFor();
     assert.equal(await panel.evaluate(el=>el.clientWidth===el.scrollWidth),true);
     await panel.getByText('Oggi · Osserva · 5 punti',{exact:true}).waitFor();
-    await panel.getByRole('button',{name:'Fatta',exact:true}).click();
-    await panel.getByText('5 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('10 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('Traguardi automatici (1)',{exact:true}).click();
+    await panel.getByText('Giorno 2 dall’inizio del viaggio · +5 pt',{exact:true}).waitFor();
     await close();
     await p.reload();
     await open();
-    await panel.getByText('5 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('10 punti del viaggio',{exact:true}).waitFor();
     assert.equal(await panel.getByRole('button',{name:'Fatta',exact:true}).count(),0);
     await close();
 
@@ -86,7 +93,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await panel.getByText('Oggi · Scegli · 15 punti',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'Salta',exact:true}).click();
     await panel.getByText('Saltata. Nessuna penalità.',{exact:true}).waitFor();
-    await panel.getByText('5 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('10 punti del viaggio',{exact:true}).waitFor();
     await close();
     const second=await browser.newContext({...devices['iPhone SE'],timezoneId:'Australia/Melbourne',serviceWorkers:'block'});
     await installRoutes(second);
@@ -95,12 +102,12 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await copilot.goto(url+'?uid=b');
     await copilot.getByRole('button',{name:'Missioni del viaggio'}).click();
     const theirPanel=copilot.getByRole('dialog',{name:'Missioni',exact:true});
-    await theirPanel.getByText('5 punti del viaggio',{exact:true}).waitFor();
+    await theirPanel.getByText('10 punti del viaggio',{exact:true}).waitFor();
     await theirPanel.getByText('Saltata. Nessuna penalità.',{exact:true}).waitFor();
     assert.equal(await theirPanel.getByRole('button',{name:'Fatta',exact:true}).count(),0);
     await copilot.goto(url+'?uid=b&trip=other');
     await copilot.getByRole('button',{name:'Missioni del viaggio'}).click();
-    await theirPanel.getByText('0 punti del viaggio',{exact:true}).waitFor();
+    await theirPanel.getByText('5 punti del viaggio',{exact:true}).waitFor();
     await theirPanel.getByRole('button',{name:'Fatta',exact:true}).waitFor();
     await second.close();
 
@@ -108,14 +115,15 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await open();
     await panel.getByText('Oggi · Fai · 10 punti',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'Fatta',exact:true}).click();
-    await panel.getByText('15 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('20 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('Curiosi di strada',{exact:true}).waitFor();
     await close();
 
     await p.clock.setFixedTime(new Date('2026-12-23T00:00:00Z'));
     await p.goto(url);
     await open();
     await panel.getByText('Non ci sono missioni da fare oggi.',{exact:true}).waitFor();
-    await panel.getByText('15 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('20 punti del viaggio',{exact:true}).waitFor();
     await close();
     const settings=p.getByRole('button',{name:'Apri menu impostazioni'});
     await settings.click();
