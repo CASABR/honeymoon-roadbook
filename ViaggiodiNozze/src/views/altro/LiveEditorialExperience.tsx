@@ -4,7 +4,7 @@ import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
-import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, X } from 'lucide-react';
+import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Heart, Reply, SmilePlus, X } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
@@ -624,14 +624,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useLivePhoneViewport(phoneFrame);
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
   const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
+  const [messagesNewestFirst, setMessagesNewestFirst] = useState(true);
   const [messageThreadLimit, setMessageThreadLimit] = useState(MESSAGE_THREADS_PER_PAGE);
   const [expandedMessageReplies, setExpandedMessageReplies] = useState<Set<string>>(() => new Set());
   const messageThreads = useMemo(() => groupLiveThreads((props.isExternal
     ? (props.guestMessages || []).filter(message => !message.hidden)
-    : props.guestMessages) || []), [props.guestMessages, props.isExternal]);
+    : props.guestMessages) || [], messagesNewestFirst), [props.guestMessages, props.isExternal, messagesNewestFirst]);
   useEffect(() => {
     setMessageThreadLimit(MESSAGE_THREADS_PER_PAGE);
     setExpandedMessageReplies(new Set());
+    setMessagesNewestFirst(true);
   }, [props.activeTripId]);
   const [pendingCommentTarget, setPendingCommentTarget] = useState<{photoId: string; commentId: string} | null>(null);
   type LinkTargetKind = 'photo' | 'message' | 'comment';
@@ -722,15 +724,25 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const [captionEdit, setCaptionEdit] = useState<{id:string; tripId?:string; text:string; expectedText?:string; busy:boolean; error?:string} | null>(null);
   const captionEditBusy = useRef(false);
-  const saveSharedCaption = async (update: LiveUpdate) => {
-    if (!captionEdit || captionEdit.id !== update.id || captionEdit.tripId !== tripConfig?.id || captionEditBusy.current || !props.onEditSharedCardCaption || !props.canPublish || props.isExternal) return;
+  const diaryTrip = props.activeTripId || tripConfig?.id;
+  const activeDiaryTripRef = useRef(diaryTrip);
+  activeDiaryTripRef.current = diaryTrip;
+  useEffect(() => setCaptionEdit(null), [diaryTrip]);
+  const saveDiaryCaption = async (update: LiveUpdate) => {
+    const isPhoto = canEditLivePhotoCaption(update);
+    const save = isPhoto ? props.onEditPhotoCaption : props.onEditSharedCardCaption;
+    if (!captionEdit || captionEdit.id !== update.id || captionEdit.tripId !== diaryTrip || captionEditBusy.current || !save || !isOnline || !props.canPublish || props.isExternal) return;
     captionEditBusy.current = true;
     setCaptionEdit({...captionEdit, busy:true, error:undefined});
     try {
-      await props.onEditSharedCardCaption({...update, text:captionEdit.expectedText}, captionEdit.text);
-      setCaptionEdit(null);
+      const text = await save({...update, text:captionEdit.expectedText}, captionEdit.text);
+      if (isPhoto && typeof text === 'string' && activeDiaryTripRef.current === (props.activeTripId || tripConfig?.id)) {
+        recordPhotoText(update.id, captionEdit.expectedText || '', text);
+      }
+      setCaptionEdit(current => current?.tripId === captionEdit.tripId && current?.id === captionEdit.id ? null : current);
     } catch (error) {
-      setCaptionEdit(current => current ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : null);
+      setCaptionEdit(current => current && current.tripId === captionEdit.tripId && current.id === captionEdit.id
+        ? {...current,busy:false,error:error instanceof Error ? error.message : 'Modifica non riuscita.'} : current);
     } finally { captionEditBusy.current = false; }
   };
   const [attachmentUploadId, setAttachmentUploadId] = useState<string | null>(null);
@@ -1345,10 +1357,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             if (!organizerName) setGuestAuthorInput(rememberGuestName(interactionName));
             if (target) props.onReaction(update.id,emoji,interactionName,target);
             else props.onReaction(update.id,emoji,interactionName);
-          }} aria-label={`Reazione ${emoji}${((compactDiary && !inMessage) || !canSeeInteractionReport)&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${compactDiary && !inMessage ? 'live-diary-reaction ' : inMessage ? 'live-message-reaction ' : ''}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{((compactDiary && !inMessage) || !canSeeInteractionReport) && count > 0 && (
+          }} aria-label={`Reazione ${emoji}${((compactDiary && !inMessage) || !canSeeInteractionReport)&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${compactDiary && !inMessage ? 'live-diary-reaction ' : inMessage ? 'live-message-reaction ' : ''}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{!inMessage && ((compactDiary && !inMessage) || !canSeeInteractionReport) && count > 0 && (
             compactDiary && !inMessage ? <span className="ml-0.5 text-[10px] font-bold tabular-nums" aria-hidden="true">{count > 99 ? '99+' : count}</span> : ' '+count
           )}{sending&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>
-          {(!compactDiary||inMessage)&&canSeeInteractionReport&&count>0&&<button type="button" disabled={!isOnline} onClick={event=>{event.stopPropagation();void openReactionDetail(update,emoji,target);}} aria-label={`Vedi chi ha reagito ${emoji}, ${count}`} className={`min-h-11 min-w-8 rounded-full px-1 text-xs font-bold disabled:opacity-40 ${inPhoto?'text-white':'text-slate-600 dark:text-slate-300'}`}>{count}</button>}
+          {!compactDiary&&!inMessage&&canSeeInteractionReport&&count>0&&<button type="button" disabled={!isOnline} onClick={event=>{event.stopPropagation();void openReactionDetail(update,emoji,target);}} aria-label={`Vedi chi ha reagito ${emoji}, ${count}`} className={`min-h-11 min-w-8 rounded-full px-1 text-xs font-bold disabled:opacity-40 ${inPhoto?'text-white':'text-slate-600 dark:text-slate-300'}`}>{count}</button>}
         </span>;
       })}
       {inlineAction}
@@ -1492,21 +1504,24 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       const index = displayPhotos.findIndex(item => item.id === photo.id || item.url === photo.photoUrl);
       if (index >= 0) setActiveLightboxIndex(index);
     };
-    const canEditCaption = isExplicitSharedCard(update) && props.canPublish && !props.isExternal && Boolean(props.onEditSharedCardCaption);
+    const editPhoto = canEditLivePhotoCaption(update);
+    const editCard = isExplicitSharedCard(update) || (update.publicSchemaVersion === 2 && isSharedItineraryCard(update));
+    const canEditCaption = props.canPublish && !props.isExternal &&
+      Boolean(editPhoto ? props.onEditPhotoCaption : editCard && props.onEditSharedCardCaption);
     const canAddPhoto = isExplicitSharedCard(update) && (props.canStagePhotos ?? props.canPublish) && !props.isExternal && Boolean(props.onAttachSharedCardPhoto);
     const deleteAction = props.canPublish && !props.isExternal && props.onDeleteUpdate ? (
       <button type="button" aria-label="Elimina ricordo"
         onClick={() => window.confirm('Rimuovere questo ricordo dal diario pubblico?') && props.onDeleteUpdate?.(update.id)}
         className="min-h-11 px-2 text-left text-xs font-bold text-rose-600 hover:text-rose-700">Elimina</button>
     ) : null;
-    const editingCaption = captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id;
+    const editingCaption = captionEdit?.id === update.id && captionEdit.tripId === diaryTrip;
     const reportedEmojis = canSeeInteractionReport ? REACTIONS.filter(emoji => (update.reactionCounts?.[emoji] ?? 0) > 0) : [];
     const actions = (canEditCaption || canAddPhoto || deleteAction || reportedEmojis.length > 0) ? <details data-testid="live-diary-actions" className="group">
       <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-0.5 rounded-lg px-1 text-[11px] font-bold text-[#C83E31] hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:text-[#FF8C82] dark:hover:bg-slate-800">
         Azioni <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
       </summary>
       <div className="flex flex-wrap gap-x-1 rounded-xl border border-slate-200 px-1 dark:border-slate-700">
-        {canEditCaption && !editingCaption && <button type="button" disabled={captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:tripConfig?.id,text:sharedCardCaption(update),expectedText:update.text,busy:false})} className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>}
+        {canEditCaption && !editingCaption && <button type="button" disabled={!isOnline || captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:diaryTrip,text:editPhoto ? editablePhotoCaption(update.text) : sharedCardCaption(update),expectedText:update.text,busy:false})} className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>}
         {canAddPhoto && <>
           <label className={`inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${attachmentUploadId || attachmentFailures[update.id] ? 'opacity-50' : 'cursor-pointer'}`}>
             <Camera className="h-4 w-4" aria-hidden="true" />
@@ -1544,27 +1559,27 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <>
           {sharedCardDate(update) && <p className="mt-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Data prevista: {sharedCardDate(update)?.split('-').reverse().join('/')}</p>}
           {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={120} className="mt-1 whitespace-pre-wrap text-sm leading-snug text-slate-700 dark:text-slate-200" />}
-          {canEditCaption && captionEdit && editingCaption && (
+        </>
+      ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={120} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+      {canEditCaption && captionEdit && editingCaption && (
               <div className="mt-2 space-y-2">
                 <label className="block text-xs font-bold">Didascalia pubblica
-                  <textarea rows={3} maxLength={MAX_SHARED_CARD_CAPTION} value={captionEdit.text} disabled={captionEdit.busy} onChange={event => setCaptionEdit(current => current ? {...current,text:event.target.value} : null)} className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-2 text-sm dark:border-slate-700" />
+                  <textarea rows={3} maxLength={editPhoto ? photoCaptionLimit(update.text) : MAX_SHARED_CARD_CAPTION} value={captionEdit.text} disabled={captionEdit.busy} onChange={event => setCaptionEdit(current => current ? {...current,text:event.target.value} : null)} className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-2 text-sm dark:border-slate-700" />
                 </label>
                 {captionEdit.error && <p role="alert" className="text-xs text-rose-600">{captionEdit.error}</p>}
                 <div className="flex gap-2">
                   <button type="button" disabled={captionEdit.busy} onClick={() => setCaptionEdit(null)} className="min-h-11 flex-1 rounded-xl border border-slate-300 text-xs font-bold">Annulla</button>
-                  <button type="button" disabled={captionEdit.busy} onClick={() => void saveSharedCaption(update)} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] text-xs font-bold text-white disabled:opacity-50">{captionEdit.busy ? 'Salvataggio…' : 'Salva didascalia'}</button>
+                  <button type="button" disabled={!isOnline || captionEdit.busy} onClick={() => void saveDiaryCaption(update)} className="min-h-11 flex-1 rounded-xl bg-[#C83E31] text-xs font-bold text-white disabled:opacity-50">{captionEdit.busy ? 'Salvataggio…' : 'Salva didascalia'}</button>
                 </div>
               </div>
 
           )}
-        </>
-      ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={120} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
       {update.photoUrl && (
         <button
           type="button"
           onClick={() => {
             const index = displayPhotos.findIndex(photo => photo.url === update.photoUrl || photo.id === update.id);
-            setActiveLightboxIndex(index >= 0 ? index : 0);
+            if (index >= 0) setActiveLightboxIndex(index);
           }}
           className="mt-2.5 block w-full overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-900"
         >
@@ -2357,8 +2372,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <section id="live-interactions" data-swipe-navigation="ignore" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className="mt-3 flex-1 space-y-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
-            <span className="text-xs text-slate-500">{visibleGuestMessages.length}{props.guestHistoryHasMore ? '+' : ''} messaggi</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500">{visibleGuestMessages.length}{props.guestHistoryHasMore ? '+' : ''} messaggi</span>
+              <button type="button" aria-label="Inverti ordine cronologico dei messaggi" className="min-h-11 rounded-lg px-1.5 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]"
+                onClick={() => setMessagesNewestFirst(value => !value)}>
+                {messagesNewestFirst ? 'Più recenti ↓' : 'Più vecchi ↑'}
+              </button>
+            </div>
           </div>
+
+          {!messagesNewestFirst && props.guestHistoryHasMore && <p className="text-xs text-slate-500">Ordine dei messaggi caricati. Scorri per recuperare lo storico.</p>}
 
           {/* Guestbook / Messaggi dagli Ospiti */}
           <div className="space-y-2">
@@ -2422,6 +2445,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   const expanded = expandedMessageReplies.has(rootId) || thread.some(row => row.item.id === replyingToGuestMsg?.id);
                   return <div key={rootId} className="rounded-2xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
                   {(expanded ? thread : thread.slice(0, 2)).map(({ item: msg, depth }) => {
+                    const countedReactions = REACTIONS.filter(emoji => (msg.reactionCounts?.[emoji] ?? 0) > 0);
+                    const totalReactions = countedReactions.reduce((sum, emoji) => sum + (msg.reactionCounts?.[emoji] ?? 0), 0);
+                    const showReactionTotal = !msg.hidden && !msg.deleted && totalReactions > 0;
+                    const canModerate = !props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage;
+                    const heartBadge = <span className="relative inline-flex size-7 items-center justify-center" aria-hidden="true">
+                      <Heart className="size-5 fill-[#C83E31] text-[#C83E31]" />
+                      <span className="absolute -right-1 -top-0.5 min-w-4 rounded-full bg-[#172033] px-0.5 text-center text-[9px] font-bold leading-4 text-white tabular-nums">
+                        {totalReactions > 99 ? '99+' : totalReactions}
+                      </span>
+                    </span>;
                     const replyAction = props.onSendGuestMessage && !msg.hidden && !msg.deleted ? (
                       <button type="button" onClick={event => {
                         event.stopPropagation();
@@ -2435,7 +2468,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     return <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="relative">
                       <div className="min-w-0">
-                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-12' : '' }`}>
+                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${canModerate && showReactionTotal ? 'pr-[5.5rem]' : canModerate || showReactionTotal ? 'pr-12' : '' }`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -2445,12 +2478,24 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
+                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${canModerate && showReactionTotal ? 'pr-[5.5rem]' : canModerate || showReactionTotal ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
                         {!msg.hidden && !msg.deleted && (canSeeInteractionReport || /^d1_[a-f0-9]{32}$/.test(msg.id))
                           ? renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true,replyAction)
                           : replyAction}
                       </div>
-                      {!props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage && (
+                      {showReactionTotal && (canSeeInteractionReport ? (
+                        <details className={`absolute top-0 z-10 ${canModerate ? 'right-11' : 'right-0'}`}>
+                          <summary aria-label={`Reazioni: ${totalReactions}. Vedi chi ha reagito`} className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full [&::-webkit-details-marker]:hidden">{heartBadge}</summary>
+                          <div className="absolute right-0 flex min-w-28 flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                            {countedReactions.map(emoji => <button key={emoji} type="button" disabled={!isOnline} aria-label={`Vedi chi ha reagito ${emoji}, ${msg.reactionCounts?.[emoji]}`} className="min-h-11 rounded-lg px-2 text-xs font-bold"
+                              onClick={event => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                void openReactionDetail({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},emoji,'message');
+                              }}>{emoji} {msg.reactionCounts?.[emoji]}</button>)}
+                          </div>
+                        </details>
+                      ) : <span aria-label={`Reazioni: ${totalReactions}`} role="img" className="absolute right-0 top-0 flex size-11 items-center justify-center">{heartBadge}</span>)}
+                      {canModerate && (
                         <details className="absolute right-0 top-0 z-10">
                           <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
                           <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
@@ -2500,7 +2545,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </button>}
                 {showMessageMore && canLoadMessages && props.guestHistoryStatus !== 'error' && (
                   <div ref={messageScroll} data-testid="live-message-scroll-more" className="text-center text-[11px] text-slate-500">
-                    Scorri per vedere i messaggi precedenti
+                    {messagesNewestFirst ? 'Scorri per vedere i messaggi precedenti' : 'Scorri per caricare altri messaggi'}
                   </div>
                 )}
                 {props.guestHistoryHasMore && !isOnline && messageThreads.length <= messageThreadLimit &&

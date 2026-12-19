@@ -1,7 +1,7 @@
 import { readLiveReactionNames } from '../utils/liveReactionDetails';
 import { and, or, collection, doc, getDoc, getDocsFromServer, writeBatch, runTransaction, getDocFromServer, onSnapshot, query, orderBy, where, setDoc, limit, updateDoc, deleteDoc, deleteField, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit, livePhotoCaptionText } from '../utils/liveSharedCards';
+import { isSharedItineraryCard, isExplicitSharedCard, sharedCardDate, sharedCardText, sharedCardCaption, isStableSharedCardId, matchesLegacySharedCard, resolveSharedCardChain, sharedCardPhotoParent, explicitLivePhotoCaption, diaryPhotoCaption, canAttachExistingLivePhoto, sharedCardPhotoText, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit, livePhotoCaptionText } from '../utils/liveSharedCards';
 import { getTripConfig } from '../utils/tripConfig';
 import { readGuestName, cleanGuestName } from '../utils/liveGuestIdentity';
 import {
@@ -457,7 +457,10 @@ export const liveService = {
     return runTransaction(db, async transaction => {
       const snap = await transaction.get(ref);
       const data = snap.data();
-      if (!data || data.deleted === true || typeof data.text !== 'string' || !isExplicitSharedCard({ text: data.text })) {
+      const publishedItineraryCard = data?.publicSchemaVersion === 2 && classifyLegacyLiveUpdate(data) === 'v2_verified' &&
+        isSharedItineraryCard({ title:data.title, text:data.text, photoUrl:data.photoUrl });
+      if (!data || data.deleted === true || typeof data.text !== 'string' ||
+          (!isExplicitSharedCard({ text: data.text }) && !publishedItineraryCard)) {
         throw new Error('Card condivisa non disponibile.');
       }
       if (auth.currentUser?.uid !== user.uid || data.text !== expectedText) {
