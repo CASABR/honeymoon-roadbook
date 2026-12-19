@@ -1,10 +1,9 @@
-export const MISSION_POINTS = 10;
 const missions = {
-  pause: { title: 'Dieci minuti fuori programma', text: 'Alla prossima pausa tranquilla, prenditi dieci minuti per guardarti intorno. Niente obbligo di scattare foto.' },
-  sound: { title: 'Un minuto ad ascoltare', text: 'Durante una pausa, ascolta tre suoni diversi. Quale ti ricorderà questo posto?' },
-  detail: { title: 'Il dettaglio che sfugge', text: 'In un posto in cui sei già, cerca un dettaglio che non avresti notato passando di fretta.' },
-  choice: { title: 'Togli una cosa, goditene una', text: 'Scegli una cosa facoltativa da saltare e regalati quei minuti per qualcosa che ti va davvero di fare.' },
-  souvenir: { title: 'Un ricordo senza scontrino', text: 'Scegli un dettaglio di oggi da ricordare: una frase, un odore o un sapore. Non serve comprare nulla.' },
+  pause: { points:10, mode:'Fai', title:'Dieci minuti senza programma', text:'Alla prossima pausa tranquilla, prenditi fino a dieci minuti solo per guardarti intorno. Il programma sopravvivrà.' },
+  sound: { points:5, mode:'Osserva', title:'La colonna sonora del posto', text:'Durante una pausa, ascolta tre suoni. Quale metteresti nei titoli di testa di oggi?' },
+  detail: { points:5, mode:'Osserva', title:'Turista in incognito', text:'Restando dove sei, scova un dettaglio che a uno di fretta sfuggirebbe. Missione riuscita anche senza foto.' },
+  choice: { points:15, mode:'Scegli', title:'Cambio di regia', text:'Pensa a due cose facoltative: tienine una e lascia andare l’altra. Se viaggiate insieme, votate. Anche il piano originale può vincere.' },
+  souvenir: { points:10, mode:'Fai', title:'Souvenir da zero euro', text:'Racconta o annota in una riga un dettaglio di oggi: una frase, un odore o un sapore. Niente scontrino.' },
 } as const;
 export type MissionKind = keyof typeof missions;
 export type MissionReceipt = { kind: MissionKind; status: 'done' | 'skipped' };
@@ -29,4 +28,4 @@ export function asMissionReceipt(value:unknown): MissionReceipt | null {
 
 export function isMissionDay(day:string) { return dateFormat.test(day); }
 export const missionPoints = (history: MissionHistory) =>
-  Object.values(history).filter(item=>item.status==='done').length * MISSION_POINTS;
+  Object.values(history).reduce((total, item) => total + (item.status === 'done' ? missionFor(item.kind).points : 0), 0);
