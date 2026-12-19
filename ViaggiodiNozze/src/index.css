@@ -259,8 +259,11 @@ button, a, input, select {
 }
 .dark .live-message-actions .live-message-reaction::before,
 .dark .live-diary-actions-bar .live-diary-reaction::before { border-color: #475569; }
-.live-message-actions .live-message-reaction[aria-pressed="true"]::before,
 .live-diary-actions-bar .live-diary-reaction[aria-pressed="true"]::before { border-color: #e06354; }
+.live-message-actions .live-message-reaction[aria-pressed="true"]::before {
+  border: 0;
+  background: #ff6b5f25;
+}
 .live-message-actions .live-message-reaction:focus-visible,
 .live-diary-actions-bar .live-diary-reaction:focus-visible { outline: 2px solid #cf4e41; outline-offset: -2px; }
 
