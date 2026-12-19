@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "101ab53b32a51136d57069aec1dec3460bafba32",
+  "ref": "f19a125c80a9b8369cd2fa2cd621dc61799b2913",
   "confirm": "CONFERMA",
-  "requestId": "pr176-live-story-postcards",
+  "requestId": "pr177-shared-travel-missions",
   "requestedBy": "CASABR",
-  "note": "PR 176 and combined CI 50551813172 passed. Pages only."
+  "note": "PR 177, CI 50553661507 passed. Pages only; existing private Firestore rules unchanged."
 }
