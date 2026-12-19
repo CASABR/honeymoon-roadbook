@@ -187,6 +187,12 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_message_order_and_diary_edit.cjs
 
+      - name: Test - Cartolina LIVE, swipe e recupero foto su iPhone
+        working-directory: ViaggiodiNozze
+        env:
+          VITE_LIVE_PHOTOS_WORKER_URL: https://synthetic.story.test
+        run: node scripts/test_live_story_postcard.cjs
+
       - name: Test - Foto LIVE con interruzione e ripresa della rete
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_weak_network_photos.cjs && node scripts/test_live_photo_upload_size.cjs && node scripts/test_live_photo_preview_worker.mjs
