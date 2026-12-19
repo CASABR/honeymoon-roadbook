@@ -164,6 +164,37 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
       await owner.page.locator('[data-testid="live-section-photos"] input[type=file]').setInputFiles(indices.map(i=>({name:files[i].name,mimeType:'image/png',buffer:Buffer.from(files[i].bytes)})));
       await owner.page.getByRole('button',{name:'Pubblica nel LIVE',exact:true}).click();
     };
+    const compactPhotoTab = owner.page.getByTestId('live-section-photos');
+    const cardButton = compactPhotoTab.getByRole('button',{name:'Crea cartolina'});
+    assert.equal(await guest.page.getByRole('button',{name:'Crea cartolina'}).count(),0);
+    await cardButton.click();
+    const cardDialog = owner.page.getByRole('dialog',{name:'Crea cartolina'});
+    await cardDialog.getByLabel('Foto per la cartolina').setInputFiles({name:files[0].name,mimeType:'image/png',buffer:Buffer.from(files[0].bytes)});
+    const preview = cardDialog.getByRole('img',{name:'Anteprima della cartolina HouniGo'});
+    await preview.waitFor();
+    assert.deepEqual(await preview.evaluate(async img=>{await img.decode(); return [img.naturalWidth,img.naturalHeight]}),[1080,1920]);
+    assert.ok(await cardDialog.evaluate(el=>el.clientWidth<=window.innerWidth&&el.scrollWidth===el.clientWidth));
+    await cardDialog.getByRole('textbox',{name:'Titolo della cartolina'}).fill('Da una tappa');
+    await preview.waitFor();
+    await owner.page.evaluate(()=>{
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qaStoryLink=text;}}});
+      Object.defineProperty(navigator,'canShare',{value:()=>true});
+      Object.defineProperty(navigator,'share',{value:async data=>{window.qaStoryShare={keys:Object.keys(data),type:data.files[0].type,size:data.files[0].size};}});
+    });
+    await cardDialog.getByRole('button',{name:'Copia link HouniGo'}).click();
+    const storyLink = new URL(await owner.page.evaluate(()=>window.qaStoryLink));
+    assert.deepEqual([...storyLink.searchParams],[['inizia','viaggio']]);
+    assert.equal(storyLink.hash,'');
+    await cardDialog.getByRole('button',{name:'Condividi',exact:true}).click();
+    const shared = await owner.page.evaluate(()=>window.qaStoryShare);
+    assert.deepEqual(shared.keys,['files']); assert.equal(shared.type,'image/jpeg'); assert.ok(shared.size>1000);
+    const download = owner.page.waitForEvent('download');
+    await cardDialog.getByRole('button',{name:'Salva',exact:true}).click();
+    assert.equal((await download).suggestedFilename(),'cartolina-hounigo.jpg');
+    assert.equal(getPosts().length,0,'The postcard must never publish to LIVE');
+    await cardDialog.getByRole('button',{name:'Chiudi cartolina'}).click();
+    assert.equal(await cardDialog.count(),0);
+    console.log('PASS branded vertical postcard, safe onboarding link, native share, device download and guest separation');
     await owner.ctx.setOffline(true);
     await add([0,1,2]);
     await owner.page.getByRole('dialog',{name:'Aggiungi fotografie'}).waitFor({state:'hidden'});
@@ -202,6 +233,12 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     assert.doesNotMatch(displaySource, /[?&]preview=/);
     await guest.page.keyboard.press('Escape');
     console.log('PASS lost write acknowledgement and interrupted activation, one public image per photo');
+    await cardButton.click();
+    await cardDialog.getByRole('button',{name:'Usa foto LIVE'}).click();
+    await preview.waitFor();
+    assert.equal(getPosts().length,3,'Exporting an existing LIVE photo must not publish again');
+    await cardDialog.getByRole('button',{name:'Chiudi cartolina'}).click();
+
     // Already-published card: every file is queued before the first network request.
     addCard(cardId,'Card sintetica');
     addCard(removedCardId,'Card da rimuovere');
