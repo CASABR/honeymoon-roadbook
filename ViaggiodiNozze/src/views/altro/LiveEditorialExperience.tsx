@@ -852,12 +852,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     props.guestHistoryStatus !== 'loading');
   const advanceMessages = () => {
     if (!showMessageMore || !canLoadMessages) return;
-    // Do not skip empty batches on a failed network request.
-    if (messageThreads.length > messageThreadLimit) setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
-    else {
-      setMessageThreadLimit(n => Math.min(n, messageThreads.length) + MESSAGE_THREADS_PER_PAGE);
-      props.onLoadOlderGuestMessages?.();
-    }
+    setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+    if (messageThreads.length <= messageThreadLimit) props.onLoadOlderGuestMessages?.();
   };
   const messageScroll = useLiveLoadOnScroll(activeTab === 'messaggi' && messageThreads.length > 0 && showMessageMore && canLoadMessages &&
     props.guestHistoryStatus !== 'error' && props.guestHistoryStatus !== 'loading', props.activeTripId ?? '', advanceMessages);
