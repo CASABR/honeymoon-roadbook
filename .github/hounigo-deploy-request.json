@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b08e61360d842e13183d35746421cf87cbf7f9d3",
+  "ref": "a7ba1eb8fe49f69d8d5802ab91a78e49b4bb886a",
   "confirm": "CONFERMA",
-  "requestId": "pr167-live-photo-queue",
+  "requestId": "pr168-hounigo-story-postcards",
   "requestedBy": "CASABR",
-  "note": "PR 167, CI 50424169277 and offline Copilota mobile simulations passed."
+  "note": "PR 168 and CI 50425284872 passed. Front-end only."
 }
