@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Star, X } from 'lucide-react';
-import { storageService } from '../../storage/storageService';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
-import { withTimeout } from '../../utils/withTimeout';
-import { MISSION_POINTS, missionFor, missionPoints, missionStorageKey, pickMission, readMissionHistory, recordMission, type MissionKind, type MissionReceipt } from '../../utils/tripMissions';
+import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
+import { MISSION_POINTS, missionFor, missionPoints, pickMission, type MissionHistory, type MissionReceipt } from '../../utils/tripMissions';
 
-type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void};
+type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
 
 export function TripMissionsButton({ onClick }: {onClick:()=>void}) {
   return <button type="button" onClick={onClick} aria-label="Missioni del viaggio" title="Missioni" aria-haspopup="dialog"
@@ -15,48 +14,51 @@ export function TripMissionsButton({ onClick }: {onClick:()=>void}) {
   </button>;
 }
 
-export default function TripMissionsDialog({tripId,uid,start,end,onClose}:Props) {
+export default function TripMissionsDialog({tripId,uid,start,end,onClose,store=sharedTripMissions}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const key = missionStorageKey(tripId,uid);
   const [day,setDay] = useState(getLocalIsoDate);
-  const [history,setHistory] = useState(() => readMissionHistory(localStorage,key));
-  const [suggestion,setSuggestion] = useState<{day:string; kind:MissionKind} | null>(null);
+  const [history,setHistory] = useState<MissionHistory>({});
+  const [ready,setReady] = useState(false);
+  const [online,setOnline] = useState(()=>navigator.onLine);
+  const [retry,setRetry] = useState(0);
+  const [busy,setBusy] = useState(false);
+  const saving = useRef(false);
   const [error,setError] = useState('');
   const inTrip = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && day >= start && day <= end;
   const receipt = history[day];
-  const kind = receipt?.kind || (suggestion?.day === day ? suggestion.kind : null);
-  const current = kind ? missionFor(kind) : null;
+  const current = missionFor(receipt?.kind ?? pickMission(day));
   const completed = Object.entries(history).filter(([,item])=>item.status==='done').sort(([a],[b])=>b.localeCompare(a));
 
   useEffect(() => { dialog.current?.showModal(); },[]);
   useEffect(() => {
-    const refresh = () => setDay(getLocalIsoDate());
-    const refreshStore = (event:StorageEvent) => { if (!event.key || event.key===key) setHistory(readMissionHistory(localStorage,key)); };
-    window.addEventListener('focus',refresh);
-    window.addEventListener('storage',refreshStore);
+    const refresh = () => {setDay(getLocalIsoDate());setOnline(navigator.onLine);};
+    for (const event of ['focus','online','offline']) window.addEventListener(event,refresh);
     const timer=window.setInterval(refresh,30_000);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus',refresh); window.removeEventListener('storage',refreshStore); };
-  },[key]);
+    return () => {
+      window.clearInterval(timer);
+      for (const event of ['focus','online','offline']) window.removeEventListener(event,refresh);
+    };
+  },[]);
 
   useEffect(() => {
-    if (!inTrip || receipt) return;
-    let active = true;
-    const source = storageService.getCurrentTripId() === tripId
-      ? withTimeout(storageService.getTimelineForDate(day),900,[]).catch(()=>[]) : Promise.resolve([]);
-    void source.then(rows => {
-      if (!active) return;
-      const types = storageService.getCurrentTripId() === tripId ? rows.map(item=>item.type) : [];
-      setSuggestion({day,kind:pickMission(day,types)});
-    });
-    return () => { active = false; };
-  },[day,inTrip,receipt,tripId]);
+    setReady(false);
+    setError('');
+    return store.subscribe(tripId,uid,(next,confirmed) => {
+      setHistory(next);
+      setReady(confirmed);
+    },() => {setReady(false);setError('Non riesco ad aggiornare le missioni.');});
+  },[tripId,uid,store,retry]);
 
-  function mark(status: MissionReceipt['status']) {
-    if (!inTrip || !kind || receipt || day !== getLocalIsoDate()) return;
+  async function mark(status: MissionReceipt['status']) {
+    if (!inTrip || receipt || !ready || !online || saving.current || day !== getLocalIsoDate()) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
     try {
-      setHistory(recordMission(localStorage,key,day,{kind,status}));
-      setError('');
-    } catch { setError('Non riesco a salvare su questo dispositivo. Riprova.'); }
+      const result = await store.record(tripId,uid,day,status);
+      setHistory(previous=>({...previous,[day]:result}));
+    } catch { setError('Non riesco a salvare la missione. Riprova.'); }
+    finally { saving.current=false;setBusy(false); }
   }
 
   return createPortal(<dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="trip-missions-title"
@@ -66,22 +68,24 @@ export default function TripMissionsDialog({tripId,uid,start,end,onClose}:Props)
       <button type="button" aria-label="Chiudi Missioni" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} aria-hidden="true"/></button>
     </header>
     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Una piccola sfida al giorno, se ti va.</p>
-    <p className="my-3 text-sm font-bold text-amber-800 dark:text-amber-300" aria-live="polite">{missionPoints(history)} punti</p>
-    {inTrip && current ? <section className="rounded-2xl bg-amber-50 p-3 dark:bg-slate-800" aria-label="Missione di oggi">
+    <p className="my-3 text-sm font-bold text-amber-800 dark:text-amber-300" aria-live="polite">{ready ? `${missionPoints(history)} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
+    {inTrip ? <section className="rounded-2xl bg-amber-50 p-3 dark:bg-slate-800" aria-label="Missione di oggi">
       <p className="mb-1 text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Oggi · {MISSION_POINTS} punti</p>
       <h3 className="text-base font-black">{current.title}</h3>
       <p className="mt-1 text-sm">{current.text}</p>
       {receipt ? <p className="mt-2 text-sm font-bold" role="status">{receipt.status==='done' ? 'Missione fatta!' : 'Saltata. Nessuna penalità.'}</p> :
         <div className="mt-2 flex gap-2">
-          <button type="button" onClick={()=>mark('done')} className="min-h-11 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Fatta</button>
-          <button type="button" onClick={()=>mark('skipped')} className="min-h-11 px-3 text-sm font-bold underline">Salta</button>
+          <button type="button" disabled={!ready || !online || busy} onClick={()=>void mark('done')} className="min-h-11 rounded-xl bg-slate-900 px-4 text-sm font-bold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900">Fatta</button>
+          <button type="button" disabled={!ready || !online || busy} onClick={()=>void mark('skipped')} className="min-h-11 px-3 text-sm font-bold underline disabled:opacity-50">Salta</button>
         </div>}
-    </section> : inTrip ? <p role="status" className="py-2 text-sm">Cerco una missione per oggi…</p> :
+    </section> :
       <p className="text-sm">{day < start ? 'La prima missione arriva il giorno della partenza.' : 'Non ci sono missioni da fare oggi.'}</p>}
-    {error && <p role="alert" className="mt-2 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+    {!online && <p className="mt-2 text-xs" role="status">Puoi leggere la missione offline. Segnala quando torni online.</p>}
+    {error && <div className="mt-2 text-sm text-rose-700 dark:text-rose-300"><p role="alert">{error}</p>
+      {!ready && online && <button type="button" className="min-h-11 font-bold underline" onClick={()=>setRetry(value=>value+1)}>Riprova</button>}</div>}
     {completed.length>0 && <details className="mt-3"><summary className="cursor-pointer py-2 text-sm font-bold">Missioni fatte ({completed.length})</summary>
       <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title}</li>)}</ul>
     </details>}
-    <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">I punti di questo viaggio sono salvati solo su questo dispositivo.</p>
+    <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Una missione, un punteggio per tutto il viaggio. Non si vede nel LIVE.</p>
   </dialog>,document.body);
 }
