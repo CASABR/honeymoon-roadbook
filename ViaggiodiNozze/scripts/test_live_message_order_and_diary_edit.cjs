@@ -32,7 +32,7 @@ const [updates,set]=useState([
 const write = (update,text) => {set(prev=>prev.map(row=>row.id===update.id?{...row,text}:row));return text;};
 return <Live isExternal={external} isOwner={!external} canPublish={!external} activeTripId="fixture-actions" online
   location={null} realLocation={null} tileGrid={[]} mapSearchUrl="" deviceLabel={external?'Ospite':'Organizzatore'}
-  statusMessage="" updates={updates} guestMessages={messages} reactions={{}} onReaction={noop} onTileError={noop}
+  statusMessage="" updates={updates} guestMessages={messages} reactions={{[messages[0].id]:"❤️"}} onReaction={noop} onTileError={noop}
   onShare={noop} onSendGuestMessage={noop} onModerateGuestMessage={noop}
   onEditPhotoCaption={async (update,caption)=>write(update,livePhotoCaptionText(caption))}
   onEditSharedCardCaption={async (update,caption)=>write(update,sharedCardText(undefined,caption))}
@@ -64,6 +64,15 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
         assert.equal(await badge.evaluate(e=>getComputedStyle(e).position),'absolute');
       }
       assert.equal(await threads.first().getByRole('button',{name:/^Reazione 😍/}).getByTestId('live-message-reaction-count').count(),0);
+      const selected=threads.first().getByRole('button',{name:/^Reazione ❤️ 2/});
+      assert.equal(await selected.getAttribute('aria-pressed'),'true');
+      const style=await selected.evaluate(e=>{
+        const s=getComputedStyle(e,'::before');
+        return {border:s.borderTopWidth,background:s.backgroundColor,minHeight:getComputedStyle(e).minHeight};
+      });
+      assert.equal(style.border,'0px','Selected message reaction must not have a frame');
+      assert.notEqual(style.background,'rgba(0, 0, 0, 0)','Selection still has a soft fill');
+      assert.equal(style.minHeight,'44px','Tap target stays accessible');
       if(!guest){
         await threads.first().getByLabel('Opzioni messaggio',{exact:true}).first().click();
         await threads.first().getByRole('button',{name:'Vedi chi ha reagito ❤️, 2'}).waitFor();
