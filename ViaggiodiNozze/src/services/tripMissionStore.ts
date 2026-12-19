@@ -4,7 +4,7 @@ import { asMissionReceipt, isMissionDay, MISSION_RECORD_PREFIX, pickMission, typ
 
 export interface TripMissionStore {
   subscribe(tripId:string, uid:string, onValue:(history:MissionHistory, confirmed:boolean)=>void, onError:()=>void):()=>void;
-  record(tripId:string, uid:string, day:string, status:MissionReceipt['status']):Promise<MissionReceipt>;
+  record(tripId:string, uid:string, day:string, status:MissionReceipt['status']):Promise<{receipt:MissionReceipt; created:boolean}>;
 }
 
 function requireSession(uid:string) {
@@ -44,11 +44,11 @@ export const sharedTripMissions:TripMissionStore = {
       if (snapshot.exists()) {
         const previous = asMissionReceipt(snapshot.data().value);
         if (!previous) throw new Error('Esito non valido');
-        return previous;
+        return {receipt:previous,created:false};
       }
       const receipt:MissionReceipt = {kind:pickMission(day),status};
       tx.set(ref,{id,value:receipt,updatedAt:Date.now()});
-      return receipt;
+      return {receipt,created:true};
     });
   },
 };
