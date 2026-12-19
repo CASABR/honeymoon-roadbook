@@ -1,7 +1,7 @@
 import LiveInsightsPanel from '../../components/common/LiveInsightsPanel';
 import LivePhotoImage from '../../components/common/LivePhotoImage';
 import LiveCaptionField from '../../components/common/LiveCaptionField';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
 import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, X } from 'lucide-react';
@@ -29,6 +29,8 @@ import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile } from '../../utils/fileAttachment';
+
+const StoryPostcardDialog = lazy(() => import('../../components/common/StoryPostcardDialog'));
 
 export interface LiveGalleryPhotoItem {
   id: string;
@@ -1579,6 +1581,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     </article>;
   };
 
+  const [storyOpen, setStoryOpen] = useState(false);
   const hasDepartureWithin24Hours = [
     ...(props.upcomingTransports || []),
     ...(props.nextImportantTransport ? [props.nextImportantTransport] : []),
@@ -2075,6 +2078,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer"
                 >
                   Apri galleria ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
+                </button>
+              )}
+              {!props.isExternal && (props.isOwner || props.isCopilota) && (
+                <button type="button" onClick={() => setStoryOpen(true)} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
+                  Crea cartolina
                 </button>
               )}
               {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && (
@@ -2645,6 +2653,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <p className="mt-3 text-[10px] text-slate-500">Nomi visibili solo agli organizzatori. I nomi dichiarati dagli ospiti non sono verificati.</p>
           </section>
         </div>,document.body
+      )}
+      {storyOpen && !props.isExternal && (props.isOwner || props.isCopilota) && typeof document !== 'undefined' && createPortal(
+        <Suspense fallback={null}><StoryPostcardDialog key={props.activeTripId} tripTitle={tripTitle}
+          livePhotoUrl={displayPhotos.find(photo => !photo.isCustom && !photo.pendingSync)?.url}
+          onClose={() => setStoryOpen(false)} /></Suspense>, document.body
       )}
       {pendingUploadItems.length > 0 && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="Aggiungi fotografie">
