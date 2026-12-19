@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b57d643fea8fe2b527f11acef33bf5c0d1a4cc95",
+  "ref": "b08e61360d842e13183d35746421cf87cbf7f9d3",
   "confirm": "CONFERMA",
-  "requestId": "pr166-admin-mobile",
+  "requestId": "pr167-live-photo-queue",
   "requestedBy": "CASABR",
-  "note": "PR 166, CI 50414946640 and browser widths 320/390/1280 verified; UI only."
+  "note": "PR 167, CI 50424169277 and offline Copilota mobile simulations passed."
 }
