@@ -15,7 +15,7 @@ import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 
 const MappaView = lazyWithRetry(() => import('./views/MappaView'), 'MappaView');
 const SpeseBudgetView = lazyWithRetry(() => import('./views/altro/SpeseBudgetView'), 'SpeseBudgetView');
-import DarkModeToggle from './components/common/DarkModeToggle';
+import TripMissionsDialog, { TripMissionsButton } from './components/common/TripMissionsDialog';
 import NotificationBellButton from './components/common/NotificationBellButton';
 import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
@@ -43,7 +43,7 @@ const AdminDashboardView = lazyWithRetry(() => import('./views/altro/AdminDashbo
 import { InstallPWA } from './components/InstallPWA';
 import DesktopNavigation, { type DesktopNavSection } from './components/common/DesktopNavigation';
 import { readViewMode, resolveViewMode, type ViewMode } from './utils/viewMode';
-import AppInfoModal, { AppInfoButton } from './components/common/AppInfo';
+import AppInfoModal from './components/common/AppInfo';
 
 import { isAdminLocation, isExternalLiveLocation } from './utils/externalLiveLocation';
 import StartupStatus from './components/common/StartupStatus';
@@ -636,6 +636,7 @@ export default function App() {
   }, []);
 
   // IMPORTANT: must be declared here (before any conditional returns) to comply with React Rules of Hooks
+  const [missionOpen, setMissionOpen] = useState(false);
   const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(() => {
     if (typeof localStorage !== 'undefined' && !localStorage.getItem('walkthrough_seen')) {
       return true;
@@ -971,6 +972,8 @@ export default function App() {
   };
 
   isForcedMobileViewRef.current = isCompactShell;
+  const canOpenMissions = Boolean(tripConfig?.id && currentUid && (cloudRole === 'owner' || cloudRole === 'copilota'));
+  const missionControl = canOpenMissions ? <TripMissionsButton onClick={() => setMissionOpen(true)} /> : null;
 
   return (
     <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip">
@@ -1006,6 +1009,8 @@ export default function App() {
               setIsSmartInsertOpen(true);
             }}
             tripConfig={tripConfig}
+            missionControl={missionControl}
+            onOpenGuide={() => setIsWalkthroughOpen(true)}
             onToggleMobileView={() => changeViewMode('mobile')}
             onToggleTabletView={() => changeViewMode('tablet')}
           />
@@ -1037,17 +1042,9 @@ export default function App() {
             </button>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              onClick={() => setIsWalkthroughOpen(true)}
-              className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer"
-              aria-label="Guida"
-            >
-              <span className="text-sm font-bold">?</span>
-            </button>
-            <AppInfoButton />
+            {missionControl}
             <NotificationBellButton />
-            <DarkModeToggle />
-            <SettingsMenu />
+            <SettingsMenu onOpenGuide={() => setIsWalkthroughOpen(true)} />
           </div>
         </header>
 
@@ -1194,6 +1191,9 @@ export default function App() {
       {liveFormPublished && <div role="status" className="fixed z-[100] bottom-24 left-1/2 -translate-x-1/2 w-[min(90%,24rem)] rounded-2xl bg-[#172033] px-4 py-3 text-center text-sm font-bold text-white shadow-xl">Card salvata e pubblicata nel LIVE.</div>}
 
       {/* Versione installata e cronologia aggiornamenti */}
+      {missionOpen && canOpenMissions && tripConfig && currentUid &&
+        <TripMissionsDialog key={`${tripConfig.id}:${currentUid}`} tripId={tripConfig.id} uid={currentUid}
+          start={tripConfig.startDate} end={tripConfig.endDate} onClose={() => setMissionOpen(false)} />}
       <AppInfoModal />
 
       {/* PWA Install Button */}
