@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isManagedLivePhoto } from '../../services/liveStorageService';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile } from '../../utils/fileAttachment';
-import { hounigoStoryLink, renderStoryPostcard } from '../../utils/storyPostcard';
+import { CENTER_STORY_CROP, clampStoryCrop, hounigoStoryLink, renderStoryPostcard, type StoryCrop } from '../../utils/storyPostcard';
 
 export type StoryPhoto = { id: string; url: string };
 type Props = { tripTitle: string; livePhotos: StoryPhoto[]; initialPhotoId?: string; onClose: () => void };
@@ -11,6 +11,12 @@ const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhotoId, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [cropMode, setCropMode] = useState(false);
+  const [crop, setCrop] = useState(CENTER_STORY_CROP);
+  const cropDrag = useRef<{ pointerId:number; x:number; y:number } | null>(null);
+  const nudgedCrop = (dx:number, dy:number) => setCrop(current => ({
+    x:clampStoryCrop(current.x - dx), y:clampStoryCrop(current.y - dy),
+  }));
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const [selectedId, setSelectedId] = useState(() => initialPhotoId ?? livePhotos[0]?.id);
   const [localPhoto, setLocalPhoto] = useState<File | null>(null);
@@ -21,13 +27,13 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
   const [title, setTitle] = useState(() => tripTitle.slice(0, 64));
   const [remotePhoto, setRemotePhoto] = useState<{ url: string; blob: Blob } | null>(null);
   const photo = localPhoto || (remotePhoto?.url === livePhotoUrl ? remotePhoto?.blob : null);
-  const [art, setArt] = useState<{ file: File; url: string; title: string; photo: Blob } | null>(null);
+  const [art, setArt] = useState<{ file: File; url: string; title: string; photo: Blob; crop: StoryCrop } | null>(null);
   const [loadingPhoto, setLoadingPhoto] = useState(false);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
   const [showManualCopy, setShowManualCopy] = useState(false);
   const link = hounigoStoryLink();
-  const ready = art?.title === title && art?.photo === photo && !loadingPhoto ? art : null;
+  const ready = art?.title === title && art?.photo === photo && art?.crop === crop && !loadingPhoto ? art : null;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -39,24 +45,24 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
     let url = '';
     // A short debounce keeps text editing responsive on phones.
     const wait = setTimeout(() => {
-      void renderStoryPostcard(photo, title).then(blob => {
+      void renderStoryPostcard(photo, title, crop).then(blob => {
         if (!live) return;
         const file = new File([blob], 'cartolina-hounigo.jpg', { type: 'image/jpeg' });
         url = URL.createObjectURL(file);
-        setArt({ file, url, title, photo });
+        setArt({ file, url, title, photo, crop });
       }).catch(() => {
         if (live) { setArt(null); setError('Non riesco a leggere questa foto. Prova con un’altra immagine.'); }
       });
     }, 140);
     return () => { live = false; clearTimeout(wait); if (url) URL.revokeObjectURL(url); };
-  }, [photo, title]);
+  }, [photo, title, crop]);
 
   const chooseLocalPhoto = (file?: File) => {
     if (!file) return;
     if (!isSupportedImageFile(file) || file.size > MAX_PHOTO_BYTES) {
       setError('Scegli una foto di massimo 15 MB.'); return;
     }
-    setError(''); setHint(''); setArt(null); setLoadingPhoto(false); setLocalPhoto(file);
+    setError(''); setHint(''); setArt(null); setLoadingPhoto(false); setCrop(CENTER_STORY_CROP); setCropMode(false); setLocalPhoto(file);
   };
 
   useEffect(() => {
@@ -101,7 +107,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
   const movePhoto = (direction: number) => {
     const next = localPhoto ? livePhotos[selectedIndex] : livePhotos[selectedIndex + direction];
     if (!next) return;
-    setError(''); setArt(null); setLocalPhoto(null); setSelectedId(next.id);
+    setError(''); setArt(null); setLocalPhoto(null); setCrop(CENTER_STORY_CROP); setCropMode(false); setSelectedId(next.id);
   };
 
   const copyLink = async () => {
@@ -143,9 +149,25 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
       <div className="mt-2">
         <input ref={input} aria-label="Foto per la cartolina" type="file" accept={IMAGE_FILE_ACCEPT} className="hidden"
           onChange={event => { chooseLocalPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
-        {sourceKey && <div className="relative mx-auto flex min-h-40 touch-pan-y items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
+        {sourceKey && <div className={`relative mx-auto flex min-h-40 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 ${cropMode ? 'touch-none cursor-grab active:cursor-grabbing' : 'touch-pan-y'}`}
           data-testid="story-photo-preview"
+          onPointerDown={event => {
+            if (!cropMode || !event.isPrimary || event.button !== 0 || !ready) return;
+            cropDrag.current = {pointerId:event.pointerId,x:event.clientX,y:event.clientY};
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerCancel={() => { cropDrag.current = null; }}
+          onPointerUp={event => {
+            const start = cropDrag.current;
+            if (!start || start.pointerId !== event.pointerId) return;
+            cropDrag.current = null;
+            const frame = event.currentTarget.querySelector('img')?.getBoundingClientRect();
+            const dx=event.clientX-start.x, dy=event.clientY-start.y;
+            if (!frame || Math.hypot(dx,dy) < 3) return;
+            nudgedCrop(dx / Math.max(1,frame.width * .55),dy / Math.max(1,frame.height * .45));
+          }}
           onTouchStart={event => {
+            if (cropMode) return;
             const touch = event.touches[0];
             touchStart.current = event.touches.length === 1 && touch ? {x:touch.clientX,y:touch.clientY} : null;
           }}
@@ -160,16 +182,29 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
           }}>
           {ready && <img src={ready.url} alt="Anteprima della cartolina HouniGo" draggable={false} className="max-h-[36dvh] max-w-full select-none rounded-xl object-contain" />}
           {!ready && !error && <p className="p-3 text-center text-sm" role="status">Preparo la cartolina…</p>}
-          {livePhotos.length > 1 && !localPhoto && <>
+          {livePhotos.length > 1 && !localPhoto && !cropMode && <>
             <button type="button" className="absolute left-1 min-h-11 min-w-11 rounded-full bg-white text-xl text-slate-900 shadow disabled:opacity-40"
               aria-label="Foto precedente" disabled={selectedIndex === 0} onClick={() => movePhoto(-1)}>‹</button>
             <button type="button" className="absolute right-1 min-h-11 min-w-11 rounded-full bg-white text-xl text-slate-900 shadow disabled:opacity-40"
               aria-label="Foto successiva" disabled={selectedIndex === livePhotos.length - 1} onClick={() => movePhoto(1)}>›</button>
           </>}
         </div>}
+        {(ready || cropMode) && <div className="flex flex-wrap items-center gap-x-2">
+          <button type="button" className="min-h-11 px-1 text-xs font-bold underline" aria-pressed={cropMode}
+            onClick={() => { cropDrag.current=null; touchStart.current=null; setCropMode(value=>!value); }}>{cropMode ? 'Fatto' : 'Sposta foto'}</button>
+          {cropMode && <>
+            <span className="text-xs text-slate-600 dark:text-slate-300">Trascina per inquadrare</span>
+            <button type="button" className="ml-auto min-h-11 px-1 text-xs font-bold underline" onClick={()=>setCrop(CENTER_STORY_CROP)}>Ricentra</button>
+            <div className="flex w-full justify-center gap-1" role="group" aria-label="Regola inquadratura della foto">
+              {([['sinistra','←',-.15,0],['su','↑',0,-.15],['giù','↓',0,.15],['destra','→',.15,0]] as const).map(([label,symbol,dx,dy])=>
+                <button key={label} type="button" aria-label={`Sposta foto: ${label}`} className="min-h-11 min-w-11 rounded-lg bg-slate-100 dark:bg-slate-800"
+                  onClick={()=>nudgedCrop(dx,dy)}>{symbol}</button>)}
+            </div>
+          </>}
+        </div>}
         <div className="flex flex-wrap items-center justify-between gap-x-2">
           {livePhotos.length > 0 && !localPhoto && <p className="text-xs text-slate-600 dark:text-slate-300" aria-live="polite">
-            {selectedIndex + 1} / {livePhotos.length}{livePhotos.length > 1 ? ' · Scorri per cambiare foto' : ''}
+            {selectedIndex + 1} / {livePhotos.length}{livePhotos.length > 1 && !cropMode ? ' · Scorri per cambiare foto' : ''}
           </p>}
           {localPhoto && livePhotos.length > 0 && <button type="button" className="min-h-11 text-xs font-bold" onClick={() => movePhoto(0)}>Torna alle foto LIVE</button>}
           <button type="button" className="min-h-11 text-xs font-bold underline" onClick={() => input.current?.click()}>Scegli dal telefono</button>
