@@ -89,7 +89,7 @@ export const DatabaseUsagePanel: React.FC<DatabaseUsagePanelProps> = ({
         <div className="flex items-center gap-2.5">
           <span className="text-xl">📊</span>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-2">
               <span>Utilizzo Database (Cloud Firestore Spark)</span>
               {alertInfo && (
                 <span className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${alertInfo.badgeColorClass}`}>
