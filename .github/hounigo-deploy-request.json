@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "cf24476e2172488fab502b7bb164d03ffc7fdca9",
+  "ref": "23237fdcaed4b117369007fa5dee17a2cbfc2886",
   "confirm": "CONFERMA",
-  "requestId": "pr171-live-swipe-and-diary",
+  "requestId": "pr172-live-messages-heart-diary",
   "requestedBy": "CASABR",
-  "note": "PR 171 and CI 50445280474 passed. Front-end only."
+  "note": "PR 172 and CI 50469454834 passed. Pages only; no Worker or trip changes."
 }
