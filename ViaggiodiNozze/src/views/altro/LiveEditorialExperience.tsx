@@ -778,7 +778,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
   const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
   const reactionTripId = props.activeTripId || tripConfig?.id;
-  const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string; retry?:()=>void}|null>(null);
+  const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string; retry?:()=>void; filters?: Array<{emoji:string; count:number}>; selectEmoji?: (emoji:string)=>void}|null>(null);
   const reactionDetailRequest = useRef(0);
   const reactionDetailAbort = useRef<AbortController | null>(null);
   const closeReactionDetail = () => {
@@ -793,12 +793,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   },[canSeeInteractionReport,reactionTripId]);
   const openReactionDetail = async (update: LiveUpdate,emoji:string,target?: 'message') => {
     if(!canSeeInteractionReport)return;
-    if(!reactionTripId){setReactionDetail({emoji,title:update.title,loading:false,names:[],truncated:false,error:'Viaggio non disponibile. Riapri il LIVE.'});return;}
+    const filters = target === 'message' ? REACTIONS.flatMap(value => {
+      const count = update.reactionCounts?.[value] ?? 0;
+      return count > 0 ? [{emoji:value,count}] : [];
+    }) : undefined;
+    const selectEmoji = target === 'message' ? (value:string) => void openReactionDetail(update,value,target) : undefined;
+    if(!reactionTripId){setReactionDetail({emoji,title:update.title,filters,selectEmoji,loading:false,names:[],truncated:false,error:'Viaggio non disponibile. Riapri il LIVE.'});return;}
     const seq=++reactionDetailRequest.current;
     reactionDetailAbort.current?.abort();
     const controller = new AbortController();
     reactionDetailAbort.current = controller;
-    const pending={emoji,title:update.title,loading:true,names:[],truncated:false};
+    const pending={emoji,title:update.title,filters,selectEmoji,loading:true,names:[],truncated:false};
     setReactionDetail(pending);
     try {
       const result=await liveService.getReactionNames(reactionTripId,update.id,emoji,update.reactionCounts?.[emoji] || 0,target,controller.signal);
@@ -2451,7 +2456,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     const countedReactions = REACTIONS.filter(emoji => (msg.reactionCounts?.[emoji] ?? 0) > 0);
                     const showReactionDetails = canSeeInteractionReport && !msg.hidden && !msg.deleted && countedReactions.length > 0;
                     const canModerate = !props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage;
-                    const hasMessageOptions = canModerate || showReactionDetails;
+                    const hasMessageOptions = canModerate;
+                    const messageUpdate = {id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts};
+                    const reactionReportAction = showReactionDetails ? (
+                      <button type="button" disabled={!isOnline} onClick={() => void openReactionDetail(messageUpdate,countedReactions[0],'message')}
+                        className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-slate-700 underline decoration-slate-300 underline-offset-2 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800">
+                        Chi ha reagito
+                      </button>
+                    ) : null;
                     const replyAction = props.onSendGuestMessage && !msg.hidden && !msg.deleted ? (
                       <button type="button" onClick={event => {
                         event.stopPropagation();
@@ -2477,21 +2489,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
                         <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${hasMessageOptions ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
                         {!msg.hidden && !msg.deleted && (canSeeInteractionReport || /^d1_[a-f0-9]{32}$/.test(msg.id))
-                          ? renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true,replyAction)
+                          ? renderReactionButtons(messageUpdate,false,true,true,<>{replyAction}{reactionReportAction}</>)
                           : replyAction}
                       </div>
                       {hasMessageOptions && (
                         <details className="absolute right-0 top-0 z-10">
                           <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
                           <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-                          {showReactionDetails && <div className="flex flex-wrap gap-0.5">
-                            <span className="w-full px-2 pt-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300">Chi ha reagito</span>
-                            {countedReactions.map(emoji => <button key={emoji} type="button" disabled={!isOnline} aria-label={`Vedi chi ha reagito ${emoji}, ${msg.reactionCounts?.[emoji]}`} className="min-h-11 rounded-lg px-2 text-xs font-bold"
-                              onClick={event => {
-                                event.currentTarget.closest('details')?.removeAttribute('open');
-                                void openReactionDetail({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},emoji,'message');
-                              }}>{emoji} {msg.reactionCounts?.[emoji]}</button>)}
-                          </div>}
                           {canModerate && <>
                           <button
                             type="button"
@@ -2779,6 +2783,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         <div className="fixed inset-0 z-[10010] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={closeReactionDetail}>
           <section role="dialog" aria-modal="true" aria-label="Chi ha reagito" className="max-h-[70dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-[#172033] dark:bg-slate-900 dark:text-white" onClick={e=>e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-black">{reactionDetail.emoji} Chi ha reagito</h2><p className="text-xs text-slate-500 break-words">{reactionDetail.title}</p></div><button type="button" className="min-h-10 min-w-10" aria-label="Chiudi elenco reazioni" onClick={closeReactionDetail}><X className="h-5 w-5"/></button></div>
+            {(reactionDetail.filters?.length ?? 0) > 1 && <div role="group" aria-label="Filtra per reazione" className="mt-2 flex flex-wrap gap-1">
+              {reactionDetail.filters?.map(({emoji,count}) => <button key={emoji} type="button" aria-pressed={reactionDetail.emoji === emoji}
+                aria-label={`Mostra ${emoji}, ${count}`} disabled={!isOnline}
+                className="min-h-11 min-w-11 rounded-lg px-2 text-sm font-bold aria-pressed:bg-[#FF6B5F]/15 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+                onClick={() => { if (reactionDetail.emoji !== emoji) reactionDetail.selectEmoji?.(emoji); }}>{emoji} {count}</button>)}
+            </div>}
             {reactionDetail.loading?<p className="mt-3 text-sm">Caricamento…</p>:reactionDetail.error?<div className="mt-3 space-y-2"><p role="alert" className="text-sm text-rose-600">{reactionDetail.error}</p>{reactionDetail.retry&&<button type="button" onClick={reactionDetail.retry} className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold">Riprova</button>}</div>:reactionDetail.names.length===0?<p className="mt-3 text-sm">Nessun nominativo disponibile per questa reazione.</p>:<div className="mt-3 space-y-2">{reactionDetail.names.map((r,i)=><div key={i} className="border-t border-slate-200 pt-2 dark:border-slate-700"><p className="text-sm font-bold">{r.name||'Nome non registrato'}</p>{r.source==='same_browser'&&<p className="text-[10px] text-slate-500">Nome dai messaggi dello stesso browser</p>}</div>)}</div>}
             {reactionDetail.truncated&&<p className="mt-2 text-xs text-slate-500">Elenco parziale.</p>}
             <p className="mt-3 text-[10px] text-slate-500">Nomi visibili solo agli organizzatori. I nomi dichiarati dagli ospiti non sono verificati.</p>
