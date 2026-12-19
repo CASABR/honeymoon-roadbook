@@ -53,7 +53,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotoUrl, onClose }
     setError(''); setHint(''); setArt(null); setLoadingPhoto(false); setPhoto(file);
   };
 
-  const useLivePhoto = async () => {
+  const selectPublishedPhoto = async () => {
     if (!livePhotoUrl || !isManagedLivePhoto(livePhotoUrl)) return;
     const request = ++sequence.current;
     remote.current?.abort();
@@ -116,7 +116,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotoUrl, onClose }
         <input ref={input} aria-label="Foto per la cartolina" type="file" accept={IMAGE_FILE_ACCEPT} className="hidden"
           onChange={event => { chooseLocalPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
         <button type="button" className={soft} onClick={() => input.current?.click()}>Scegli foto</button>
-        {livePhotoUrl && isManagedLivePhoto(livePhotoUrl) && <button type="button" className={soft} disabled={loadingPhoto} onClick={() => void useLivePhoto()}>Usa foto LIVE</button>}
+        {livePhotoUrl && isManagedLivePhoto(livePhotoUrl) && <button type="button" className={soft} disabled={loadingPhoto} onClick={() => void selectPublishedPhoto()}>Usa foto LIVE</button>}
       </div>
       <label className="mt-3 block text-sm font-bold">Titolo della cartolina
         <input value={title} onChange={event => { setError(''); setArt(null); setTitle(event.target.value); }} maxLength={64}
