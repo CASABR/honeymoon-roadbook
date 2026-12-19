@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "219a041e4fdebe8d2333a3d39016ffd6e3555c96",
+  "ref": "b57d643fea8fe2b527f11acef33bf5c0d1a4cc95",
   "confirm": "CONFERMA",
-  "requestId": "pr165-registration-alerts",
+  "requestId": "pr166-admin-mobile",
   "requestedBy": "CASABR",
-  "note": "PR 165, CI 50244194263 and production Worker 50245153713 verified."
+  "note": "PR 166, CI 50414946640 and browser widths 320/390/1280 verified; UI only."
 }
