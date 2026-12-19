@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "25056a45415fa2297cd1f33e594166267a6d2a63",
+  "ref": "ca905695e3bd3a452ec122f1ace043d4ca0748d9",
   "confirm": "CONFERMA",
-  "requestId": "pr173-live-message-emoji-badges",
+  "requestId": "pr174-frameless-live-message-reaction",
   "requestedBy": "CASABR",
-  "note": "PR 173 and CI 50470891457 passed. Pages only."
+  "note": "PR 174 and CI 50471748913 passed. Pages only."
 }
