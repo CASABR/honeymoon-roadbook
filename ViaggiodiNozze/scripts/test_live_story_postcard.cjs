@@ -24,8 +24,8 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     const ctx=await browser.newContext({...devices['iPhone 13 mini'],acceptDownloads:true,serviceWorkers:'block'});
     const page=await ctx.newPage();
     const pixels=await page.evaluate(()=>{
-      const canvas=document.createElement('canvas');canvas.width=20;canvas.height=20;
-      const ctx=canvas.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,20,20);
+      const canvas=document.createElement('canvas');canvas.width=24;canvas.height=100;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,24,52);ctx.fillStyle='#0000ff';ctx.fillRect(0,52,24,48);
       return canvas.toDataURL('image/jpeg').split(',')[1];
     });
     let requests=[], retryOk=false;
@@ -61,6 +61,27 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     await page.getByRole('button',{name:'Riprova'}).click();
     await img.waitFor();
     assert.equal(await title.inputValue(),'Tengo questo titolo');
+    const readPixel = () => img.evaluate(async element=>{
+      await element.decode();
+      const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
+      const ctx=canvas.getContext('2d');ctx.drawImage(element,540,770,1,1,0,0,1,1);
+      return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
+    });
+    const center = await readPixel();
+    await page.getByRole('button',{name:'Sposta foto',exact:true}).click();
+    const cropBox=await img.boundingBox();
+    const xx=Math.round(cropBox.x+cropBox.width*.5),yy=Math.round(cropBox.y+cropBox.height*.52);
+    await dispatch('touchStart',xx,yy);
+    await dispatch('touchMove',xx,yy-28);
+    await dispatch('touchMove',xx,yy-100);
+    await dispatch('touchEnd',xx,yy-100);
+    await img.waitFor();
+    assert.notDeepEqual(await readPixel(),center,'drag changes the real postcard crop');
+    assert.equal(requests.filter(([id])=>id==='c').length,2,'drag does not cycle or reload the photo');
+    await page.getByRole('button',{name:'Ricentra',exact:true}).click();
+    await img.waitFor();
+    assert.deepEqual(await readPixel(),center,'reset restores the centered crop');
+    await page.getByRole('button',{name:'Fatto',exact:true}).click();
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Salva',exact:true}).click()]);
     assert.equal(download.suggestedFilename(),'cartolina-hounigo.jpg');
     await page.getByRole('button',{name:'Foto precedente'}).click();
