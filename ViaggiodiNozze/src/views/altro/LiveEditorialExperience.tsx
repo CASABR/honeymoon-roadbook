@@ -173,6 +173,7 @@ export interface LiveEditorialExperienceProps {
   onCancelOfflineItem?: (id: string) => void;
   galleryPhotos?: LiveGalleryPhotoItem[];
   canStagePhotos?: boolean;
+  photoSyncPhase?: 'sending' | 'limit' | 'retry' | 'waiting';
   onRetryPhotoUploads?: () => void;
   onPhotosStaged?: () => void;
   onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
@@ -1205,6 +1206,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
 
   const latestPhoto = displayPhotos[0] || null;
+  const queuedPhotoCount = props.isExternal ? 0 : displayPhotos.filter(photo => photo.pendingSync && !photo.syncBlockedReason).length;
+  const queuedPhotoStatus = !isOnline ? 'Invio quando torna la connessione, con il LIVE aperto.'
+    : props.photoSyncPhase === 'sending' ? 'Invio in corso.'
+    : props.photoSyncPhase === 'limit' ? 'Limite di invio raggiunto. Riprovo tra poco.'
+    : props.photoSyncPhase === 'retry' ? 'Invio interrotto. Riprovo tra poco.'
+    : 'In attesa di invio.';
   const visibleGuestMessages = useMemo(
     () => (props.guestMessages || []).filter(m => !m.hidden),
     [props.guestMessages]
@@ -2078,7 +2085,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   </button>
                 </>
               )}
-              {isOnline && !props.isExternal && props.onRetryPhotoUploads && displayPhotos.some(photo => photo.pendingSync && !photo.syncBlockedReason) && (
+              {isOnline && !props.isExternal && props.onRetryPhotoUploads && queuedPhotoCount > 0 && props.photoSyncPhase !== 'sending' && props.photoSyncPhase !== 'limit' && (
                 <button type="button" onClick={props.onRetryPhotoUploads} className="min-h-10 rounded-full border border-amber-400 px-3 text-xs font-bold">
                   Riprova invio
                 </button>
@@ -2086,6 +2093,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </div>
           </div>
 
+          {queuedPhotoCount > 0 && (
+            <p role="status" data-testid="live-photo-queue-status" className="text-xs leading-5 text-slate-600 dark:text-slate-300">
+              <strong>{queuedPhotoCount === 1 ? '1 foto salvata' : `${queuedPhotoCount} foto salvate`} sul dispositivo.</strong>{' '}{queuedPhotoStatus}
+            </p>
+          )}
           {latestPhoto ? (
             <figure
               key={`latest-photo-${photoRevealVersion}`}

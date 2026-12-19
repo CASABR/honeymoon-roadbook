@@ -558,8 +558,10 @@ export const liveService = {
       const { isManagedLivePhoto, confirmLivePhotoPublication, deleteLivePhoto } = await import('./liveStorageService');
       if (isManagedLivePhoto(safe.photoUrl)) {
         try {
-          if (stablePhoto) await ensureStablePhotoVisible(tripId, safe.photoUrl, updateRef.id);
-          else await confirmLivePhotoPublication(tripId, safe.photoUrl, updateRef.id);
+          // The fresh post was just committed. The Worker verifies the exact
+          // post and atomically marks the image public before acknowledging.
+          // Reserve the public-image probe for recovery of an existing post.
+          await confirmLivePhotoPublication(tripId, safe.photoUrl, updateRef.id);
         }
         catch (err) {
           if (stablePhoto) throw err; // Preserve the same post for an idempotent retry.

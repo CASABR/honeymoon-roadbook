@@ -59,8 +59,8 @@ import '../src/index.css';
 createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExternal={window.name==='guest'} tripId="${trip}"/>);
 `);
     const aliases={
-      'virtual:qa-auth':"export const auth={currentUser:window.name==='guest'?{uid:'guest',isAnonymous:true}:{uid:'qa-owner',isAnonymous:false,getIdToken:async()=> 'synthetic-only'},authStateReady:async()=>{}}; export const db={};",
-      'virtual:qa-role':"export { assertCanMutate, getAuthoritativeCloudRole, isCloudAuthorized } from '/src/utils/useAuthIdentity.ts'; export const useAuthIdentity=()=>({cloudRole:window.name==='guest'?'viewer':'owner',currentUid:window.name==='guest'?'guest':'qa-owner'}); export const getAuthorizedLocalEditorRole=()=>window.name==='guest'?null:'owner';export const isTripAuthRevoked=()=>false;",
+      'virtual:qa-auth':"export const auth={currentUser:window.name==='guest'?{uid:'guest',isAnonymous:true}:{uid:'qa-'+window.name,isAnonymous:false,getIdToken:async()=> 'synthetic-only'},authStateReady:async()=>{}}; export const db={};",
+      'virtual:qa-role':"export { assertCanMutate, getAuthoritativeCloudRole, isCloudAuthorized } from '/src/utils/useAuthIdentity.ts'; export const useAuthIdentity=()=>({cloudRole:window.name==='guest'?'viewer':window.name,currentUid:window.name==='guest'?'guest':'qa-'+window.name}); export const getAuthorizedLocalEditorRole=()=>window.name==='guest'?null:window.name;export const isTripAuthRevoked=()=>false;",
       'virtual:qa-firestore':firestore
     };
     server=await createServer({root,define:{'import.meta.env.VITE_LIVE_PHOTOS_WORKER_URL':JSON.stringify(photoOrigin)},server:{host:'127.0.0.1',port:0},plugins:[{
@@ -78,6 +78,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
     const docs=new Map([['trips/'+trip,{ownerUid:'qa-owner',title:'Viaggio fittizio'}]]);
+    docs.set('trips/'+trip+'/members/qa-copilota',{role:'copilota'});
     const images=new Map(), slots=[];
     const postPrefix='live_feeds/'+trip+'/updates/';
     const cardText = "Card condivisa dall'itinerario";
@@ -86,7 +87,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     const addCard=(id,title)=>docs.set(postPrefix+id,{title,text:cardText,timestamp:123456,publicSchemaVersion:2});
     const getPosts=()=>[...docs.entries()].filter(([key,doc])=>key.startsWith(postPrefix)&&doc.photoUrl);
     const pages=[];
-    let uploads=0, failedActivation=false, lostCommit=false, permitActivation=false, dropUpload=false;
+    let uploads=0, failedActivation=false, lostCommit=false, permitActivation=false, dropUpload=false, limitUpload=false;
     const publishCloud=()=>{
       for(const page of pages)page.evaluate(()=>window.cloudUpdate?.()).catch(()=>{});
     };
@@ -125,6 +126,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
         const respond=(status,json)=>r.fulfill({status,headers,contentType:'application/json',body:JSON.stringify(json)});
         const id=url.pathname.split('/')[4];
         if(method==='POST'&&!id){
+          if (limitUpload) { limitUpload = false; return respond(429,{error:'Simulated burst limit'}); }
           if (dropUpload) { dropUpload = false; return r.abort(); }
           const photoId=(++uploads).toString(16).padStart(48,'0');
           images.set(photoId,{bytes:r.request().postDataBuffer(),public:false});
@@ -149,7 +151,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
       await page.getByTestId('live-tab-foto').click();
       return {page,ctx};
     }
-    const owner=await device('owner'), guest=await device('guest');
+    const owner=await device('copilota'), guest=await device('guest');
     const gallery=()=>owner.page.evaluate(()=>JSON.parse(localStorage.getItem('hounigo_live_gallery')||'[]'));
     const files=await owner.page.evaluate(async()=>{
       return Promise.all(['red','blue','green','magenta','yellow'].map(async(color,i)=>{
@@ -166,6 +168,8 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await add([0,1,2]);
     await owner.page.getByRole('dialog',{name:'Aggiungi fotografie'}).waitFor({state:'hidden'});
     assert.equal((await gallery()).filter(p=>p.pendingSync===true).length,3,'Every selected photo must survive an offline batch');
+    await owner.page.getByTestId('live-photo-queue-status').getByText('3 foto salvate sul dispositivo.').waitFor();
+    assert.equal(await guest.page.getByTestId('live-photo-queue-status').count(),0);
     assert.equal(await guest.page.getByTestId('live-open-gallery-btn').count(),0,'Guest never sees local drafts');
     console.log('PASS multiple offline images are retained privately');
     await owner.ctx.setOffline(false);
@@ -183,7 +187,6 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await owner.page.getByTestId('live-tab-foto').click();
     assert.equal((await gallery()).filter(p=>p.pendingSync===true).length,3,'Drafts must survive reopening the app');
     permitActivation=true;
-    await owner.page.getByRole('button',{name:'Riprova invio'}).click();
     await until(async()=>getPosts().length===3 && (await gallery()).every(x=>!x.pendingSync),'Queue did not finish on focus/connection recovery');
     assert.equal(new Set(slots).size,3);
     assert.equal(images.size,3);
@@ -255,5 +258,18 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     assert.equal((await gallery()).filter(p=>p.pendingSync===true && !p.sharedCardId).length,1);
     assert.equal(getPosts().length,6);
     console.log('PASS storage failure retains unaccepted selection');
+    await dialog.getByRole('button',{name:'Annulla'}).click();
+    // Shorten only the quota timer in this local browser, never in the app.
+    await owner.page.evaluate(()=>{
+      const delay=window.setTimeout.bind(window);
+      window.setTimeout=(fn,ms,...args)=>delay(fn,ms===61_000?1800:ms,...args);
+    });
+    limitUpload=true;
+    await owner.ctx.setOffline(false);
+    await owner.page.getByTestId('live-photo-queue-status').getByText('Limite di invio raggiunto.',{exact:false}).waitFor();
+    assert.equal(getPosts().length,6);
+    await until(async()=>getPosts().length===7 && (await gallery()).filter(p=>p.pendingSync && !p.sharedCardId).length===0,'Copilota queue did not auto-resume after burst limit');
+    assert.equal(await owner.page.getByTestId('live-photo-queue-status').count(),0);
+    console.log('PASS Copilota sees queued quota retry and upload resumes without touching the photo');
   } finally {if(browser)await browser.close();if(server)await server.close();fs.rmSync(fixtures,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});
