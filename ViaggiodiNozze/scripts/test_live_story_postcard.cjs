@@ -1,0 +1,71 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { chromium, devices } = require('playwright');
+const root = path.resolve(__dirname, '..');
+(async () => {
+  const {createServer} = await import('vite');
+  const dir = await fs.mkdtemp(path.join(root, 'qa-live-story-'));
+  let browser, server;
+  try {
+    await fs.writeFile(path.join(dir,'index.html'), '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div><script type="module" src="entry.tsx"></script>');
+    await fs.writeFile(path.join(dir,'entry.tsx'), `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import StoryPostcardDialog from '../src/components/common/StoryPostcardDialog';
+import '../src/index.css';
+const photo = id=>({id,url:'https://synthetic.story.test/v1/live-photos/fixture/'+id.repeat(48)});
+createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTitle="Viaggio di prova" livePhotos={['a','b','c'].map(photo)} initialPhotoId="b" onClose={()=>{}}/>);
+`);
+    server=await createServer({root,mode:'development',server:{host:'127.0.0.1',port:0,hmr:false}});
+    await server.listen();
+    const origin='http://127.0.0.1:'+server.httpServer.address().port;
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
+    const ctx=await browser.newContext({...devices['iPhone 13 mini'],acceptDownloads:true,serviceWorkers:'block'});
+    const page=await ctx.newPage();
+    const pixels=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=20;canvas.height=20;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#ff0000';ctx.fillRect(0,0,20,20);
+      return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    let requests=[], retryOk=false;
+    await ctx.route('**/*',route=>{
+      const u=new URL(route.request().url());
+      if(u.origin===origin)return route.continue();
+      if(u.origin!=='https://synthetic.story.test')return route.abort();
+      const id=u.pathname.split('/').pop()?.[0], preview=u.searchParams.has('preview');
+      requests.push([id,preview,route.request().headers().authorization]);
+      if(id==='b'&&!preview)return route.fulfill({status:404,headers:{'access-control-allow-origin':origin}});
+      if(id==='c'&&!retryOk)return route.fulfill({status:429,headers:{'access-control-allow-origin':origin}});
+      return route.fulfill({status:200,contentType:'image/jpeg',headers:{'access-control-allow-origin':origin},body:Buffer.from(pixels,'base64')});
+    });
+    await page.goto(origin+'/'+path.basename(dir)+'/',{waitUntil:'domcontentloaded'});
+    const img=page.getByRole('img',{name:'Anteprima della cartolina HouniGo'});
+    await img.waitFor();
+    assert.deepEqual(requests,[['b',false,undefined],['b',true,undefined]]);
+    const title=page.getByRole('textbox',{name:'Titolo'});
+    await title.fill('Tengo questo titolo');
+    const box=await page.getByTestId('story-photo-preview').boundingBox();
+    const x=Math.round(box.x+box.width*.72),y=Math.round(box.y+box.height*.52);
+    const cdp=await ctx.newCDPSession(page);
+    const dispatch=(type,x0,y0)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x0,y:y0}]});
+    await dispatch('touchStart',x,y);
+    await dispatch('touchMove',x-24,y+1);
+    await dispatch('touchMove',x-90,y+3);
+    await dispatch('touchEnd',x-90,y+3);
+    await page.getByText('3 / 3 · Scorri per cambiare foto',{exact:true}).waitFor();
+    await page.getByRole('alert').waitFor();
+    assert.equal(await img.count(),0,'never export previous photo after failure');
+    assert.equal(requests.filter(([id])=>id==='c').length,1,'avoid retrying server throttling automatically');
+    retryOk=true;
+    await page.getByRole('button',{name:'Riprova'}).click();
+    await img.waitFor();
+    assert.equal(await title.inputValue(),'Tengo questo titolo');
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Salva',exact:true}).click()]);
+    assert.equal(download.suggestedFilename(),'cartolina-hounigo.jpg');
+    await page.getByRole('button',{name:'Foto precedente'}).click();
+    await page.getByText('2 / 3 · Scorri per cambiare foto',{exact:true}).waitFor();
+    await img.waitFor();
+    console.log('PASS cartolina LIVE: foto scelta, recupero anteprima, swipe, retry senza doppioni, salvataggio mobile');
+  } finally {await browser?.close();await server?.close();await fs.rm(dir,{recursive:true,force:true});}
+})().catch(err=>{console.error(err);process.exitCode=1;});
