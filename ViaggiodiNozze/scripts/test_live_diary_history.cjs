@@ -250,6 +250,33 @@ export const onSnapshot=(q,options,cb,error)=>{
       assert.equal(await diary.getByRole('button',{name:'+2 foto'}).count(),1);
       assert.ok(imagePaths.filter(p=>p.startsWith('/attached')).length<=3,'Only preview images requested');
       if(!forceFallback){
+        const edge = diary.getByTestId('live-diary-scroll-more');
+        await edge.scrollIntoViewIfNeeded();
+        assert.equal(await diary.getByText('Post recente 0',{exact:true}).count(),0,'Scrolling the marker into view programmatically does not consume a page');
+        await edge.evaluate(node=>{
+          const move=(type,x,y)=>{const touch=new Touch({identifier:1,target:node,clientX:x,clientY:y});node.dispatchEvent(new TouchEvent(type,{bubbles:true,touches:type==='touchend'?[]:[touch],changedTouches:[touch]}));};
+          move('touchstart',100,480);move('touchend',220,474);
+        });
+        await page.getByTestId('live-section-photos').waitFor();
+        assert.equal(reads.filter(r=>r.kind==='older').length,0,'Horizontal swipe switches tabs without reading diary history');
+        await page.getByTestId('live-section-photos').evaluate(node=>{
+          const start=new Touch({identifier:1,target:node,clientX:240,clientY:490});
+          const end=new Touch({identifier:1,target:node,clientX:120,clientY:490});
+          node.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
+          node.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+        });
+        await diary.waitFor();
+        await edge.scrollIntoViewIfNeeded();
+        await edge.evaluate(node=>{
+          const start=new Touch({identifier:1,target:node,clientX:120,clientY:490});
+          const end=new Touch({identifier:1,target:node,clientX:122,clientY:400});
+          node.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
+          node.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+        });
+        await diary.getByText('Post recente 0',{exact:true}).waitFor();
+        await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
+        await nav.getByText('Pagine 1–2',{exact:true}).waitFor();
+        assert.equal(reads.filter(r=>r.kind==='older').length,0,'Cached pages are added without a network read');
         await nav.getByRole('button',{name:'Dopo →'}).click();
         await diary.getByText('Post recente 0',{exact:true}).waitFor();
         await nav.getByRole('button',{name:'Carica altri →'}).click();

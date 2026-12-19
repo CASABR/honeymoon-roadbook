@@ -281,7 +281,17 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(await interactiveGuest.getByText('Seconda risposta da espandere',{exact:true}).count(),0);
     await interactiveGuest.getByRole('button',{name:'Mostra un’altra risposta'}).click();
     await interactiveGuest.getByText('Seconda risposta da espandere',{exact:true}).waitFor();
-    await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).click();
+    const swipeForOlderMessages = async () => {
+      const edge=interactiveGuest.getByTestId('live-message-scroll-more');
+      await edge.scrollIntoViewIfNeeded();
+      await edge.evaluate(node=>{
+        const start=new Touch({identifier:1,target:node,clientX:110,clientY:500});
+        const end=new Touch({identifier:1,target:node,clientX:111,clientY:390});
+        node.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
+        node.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+      });
+    };
+    await swipeForOlderMessages();
     await interactiveGuest.getByText('Conversazione precedente 8',{exact:true}).waitFor();
     assert.equal(await interactiveGuest.getByTestId('live-message-thread').count(),11);
     assert.equal(await interactiveGuest.getByRole('button',{name:'Carica altri messaggi'}).count(),0);

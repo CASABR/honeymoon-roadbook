@@ -23,6 +23,7 @@ import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
 import { useLiveDiaryCardPhotos } from '../../hooks/useLiveDiaryCardPhotos';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
+import { useLiveLoadOnScroll } from '../../hooks/useLiveLoadOnScroll';
 import { usePublicDayPlan } from '../../hooks/useLiveDayPlan';
 import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedCardDate, upcomingSharedCards, unifiedDiaryEntries, MAX_SHARED_CARD_CAPTION, sharedCardPhotos, isDiaryUpdate, explicitLivePhotoCaption, MAX_LIVE_PHOTO_CAPTION, canAttachExistingLivePhoto, canEditLivePhotoCaption, editablePhotoCaption, photoCaptionLimit } from '../../utils/liveSharedCards';
 import { getTripConfig } from '../../utils/tripConfig';
@@ -394,6 +395,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   type LiveSectionTab = 'mappa' | 'foto' | 'diario' | 'messaggi';
   const [activeTab, setActiveTab] = useState<LiveSectionTab>('mappa');
   const [diaryPage, setDiaryPage] = useState(1);
+  const [diaryExtraPages, setDiaryExtraPages] = useState(0);
+  const diaryScrollRevision = useRef(0);
+  const diaryAdvanceBusy = useRef(false);
   const [diaryOrder, setDiaryOrder] = useState<'newest' | 'oldest'>('newest');
   const diaryHistory = useLiveDiaryHistory({
     tripId: props.activeTripId, enabled: Boolean(props.enableDiaryHistory), order: diaryOrder,
@@ -451,10 +455,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const diaryPageSize = diaryHistory.pageSize;
   const totalDiaryPages = Math.max(1, Math.ceil(diaryUpdates.length / diaryPageSize));
   const currentDiaryPage = Math.min(diaryPage, totalDiaryPages);
+  const diaryEndPage = Math.min(totalDiaryPages, currentDiaryPage + diaryExtraPages);
   const paginatedUpdates = useMemo(() => {
     const start = (currentDiaryPage - 1) * diaryPageSize;
-    return diaryUpdates.slice(start, start + diaryPageSize);
-  }, [diaryUpdates, currentDiaryPage, diaryPageSize]);
+    return diaryUpdates.slice(start, diaryEndPage * diaryPageSize);
+  }, [diaryUpdates, currentDiaryPage, diaryEndPage, diaryPageSize]);
   const diaryCardIds = useMemo(() => paginatedUpdates.flatMap(entry =>
     entry.kind === 'update' && isExplicitSharedCard(entry.update) ? [entry.update.id] : []), [paginatedUpdates]);
   const linkedPhotos = useLiveDiaryCardPhotos({
@@ -809,7 +814,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, [activeTab, paginatedUpdates, archivedMedia]);
 
   useEffect(() => { setDiaryPage(page => Math.min(page, totalDiaryPages)); }, [totalDiaryPages]);
-  useEffect(() => { setDiaryPage(1); }, [props.activeTripId, props.diaryIncludesUnreviewed]);
+  const resetDiaryScroll = useCallback(() => { diaryScrollRevision.current++; setDiaryExtraPages(0); }, []);
+  useEffect(() => { setDiaryPage(1); resetDiaryScroll(); }, [props.activeTripId, props.diaryIncludesUnreviewed, resetDiaryScroll]);
+  useEffect(() => { diaryScrollRevision.current++; }, [activeTab]);
   useEffect(() => {
     if (activeTab !== 'diario' || !isOnline || !diaryHistory.hasMore || diaryHistory.loading
         || diaryHistory.started || diaryUpdates.length >= diaryPageSize) return;
@@ -817,18 +824,39 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   }, [activeTab, isOnline, diaryHistory.hasMore, diaryHistory.loading, diaryHistory.started, diaryUpdates.length,
     diaryPageSize, props.activeTripId, diaryOrder, props.diaryIncludesUnreviewed, diaryHistory.load]);
   const moveDiaryPage = (page: number) => {
+    resetDiaryScroll();
     setDiaryPage(page);
     document.getElementById('live-diary')?.scrollIntoView({ block: 'start' });
   };
-  const advanceDiary = async () => {
-    if (diaryHistory.loading) return;
-    if (currentDiaryPage < totalDiaryPages) { moveDiaryPage(currentDiaryPage + 1); return; }
+  const advanceDiary = async (append = false) => {
+    if (diaryHistory.loading || diaryAdvanceBusy.current) return;
+    const page = append ? diaryEndPage : currentDiaryPage;
+    const reveal = () => append ? setDiaryExtraPages(n => n + 1) : moveDiaryPage(page + 1);
+    if (page < totalDiaryPages) { reveal(); return; }
+    if (!isOnline || !diaryHistory.hasMore) return;
+    const revision = diaryScrollRevision.current;
     const visibleBefore = diaryUpdates.length;
-    const page = currentDiaryPage;
-    const count = await diaryHistory.load((page + 1) * diaryPageSize);
-    // If the previous page was only partially filled, first reveal the extra entries there.
-    if (visibleBefore >= page * diaryPageSize && count > page * diaryPageSize) moveDiaryPage(page + 1);
+    diaryAdvanceBusy.current = true;
+    try {
+      const count = await diaryHistory.load((page + 1) * diaryPageSize);
+      // Fill a partial page before extending the list.
+      if (revision === diaryScrollRevision.current && visibleBefore >= page * diaryPageSize && count > page * diaryPageSize) reveal();
+    } finally { diaryAdvanceBusy.current = false; }
   };
+  const showDiaryMore = diaryEndPage < totalDiaryPages || diaryHistory.hasMore;
+  const diaryScroll = useLiveLoadOnScroll(activeTab === 'diario' && showDiaryMore && !diaryHistory.loading &&
+    !diaryHistory.error && (diaryEndPage < totalDiaryPages || isOnline), JSON.stringify([props.activeTripId, diaryOrder, currentDiaryPage]), () => { void advanceDiary(true); });
+
+  const showMessageMore = messageThreads.length > messageThreadLimit || Boolean(props.guestHistoryHasMore);
+  const canLoadMessages = messageThreads.length > messageThreadLimit || Boolean(isOnline && props.onLoadOlderGuestMessages &&
+    props.guestHistoryStatus !== 'loading');
+  const advanceMessages = () => {
+    if (!showMessageMore || !canLoadMessages) return;
+    setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+    if (messageThreads.length <= messageThreadLimit) props.onLoadOlderGuestMessages?.();
+  };
+  const messageScroll = useLiveLoadOnScroll(activeTab === 'messaggi' && messageThreads.length > 0 && showMessageMore && canLoadMessages &&
+    props.guestHistoryStatus !== 'error' && props.guestHistoryStatus !== 'loading', props.activeTripId ?? '', advanceMessages);
 
   useEffect(() => {
     if (activeLightboxIndex === null && pendingUploadItems.length === 0) return;
@@ -1264,6 +1292,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     markTabSeen(tab);
   };
 
+  const tabSwipeStart = useRef<{ id: number; x: number; y: number; at: number } | null>(null);
+  const tabSwipeBlocked = (target: EventTarget | null) => !(target instanceof Element) || Boolean(
+    target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], dialog, [data-live-tab-swipe="ignore"], .leaflet-container, [class*="overflow-x-auto"], [class*="overflow-x-scroll"]'),
+  );
+
   const hasTabNovelty = (tab: LiveSectionTab) =>
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
@@ -1393,7 +1426,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const renderDiaryPagination = () => (
     <nav aria-label="Paginazione diario in basso" className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-2 text-xs dark:border-slate-700">
       <button type="button" disabled={currentDiaryPage === 1 || diaryHistory.loading} onClick={() => moveDiaryPage(currentDiaryPage - 1)} className="min-h-10 px-2 font-bold disabled:opacity-30">← Prima</button>
-      <span className="text-slate-500 tabular-nums">Pagina {currentDiaryPage}{!diaryHistory.hasMore && ' / ' + totalDiaryPages}</span>
+      <span className="text-slate-500 tabular-nums">{diaryEndPage > currentDiaryPage ? `Pagine ${currentDiaryPage}–${diaryEndPage}` : `Pagina ${currentDiaryPage}`}{!diaryHistory.hasMore && ' / ' + totalDiaryPages}</span>
       <button type="button" disabled={diaryHistory.loading || (currentDiaryPage === totalDiaryPages && (!diaryHistory.hasMore || !isOnline))} onClick={() => void advanceDiary()} className="min-h-10 px-2 font-bold disabled:opacity-30">
         {diaryHistory.loading ? 'Caricamento…' : currentDiaryPage < totalDiaryPages ? 'Dopo →' : diaryHistory.hasMore ? 'Carica altri →' : 'Dopo →'}
       </button>
@@ -1589,7 +1622,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     transport.departureUtcMs - effectiveNowMs <= 24 * 60 * 60_000);
 
   return (
-    <div ref={phoneFrame} data-swipe-navigation="ignore" className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
+    <div ref={phoneFrame} data-swipe-navigation="ignore"
+      onTouchStart={event => {
+        tabSwipeStart.current = null;
+        if (event.touches.length !== 1 || tabSwipeBlocked(event.target)) return;
+        const t = event.touches[0];
+        // Preserve the iPhone's own edge/back gesture.
+        if (t.clientX <= 22 || t.clientX >= window.innerWidth - 22) return;
+        tabSwipeStart.current = { id: t.identifier, x: t.clientX, y: t.clientY, at: performance.now() };
+      }}
+      onTouchCancel={() => { tabSwipeStart.current = null; }}
+      onTouchEnd={event => {
+        const start = tabSwipeStart.current;
+        tabSwipeStart.current = null;
+        if (!start || event.touches.length || tabSwipeBlocked(event.target) || performance.now() - start.at > 800) return;
+        const end = Array.from(event.changedTouches).find(touch => touch.identifier === start.id);
+        if (!end) return;
+        const dx = end.clientX - start.x, dy = end.clientY - start.y;
+        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+        const tabs: LiveSectionTab[] = ['mappa', 'foto', 'diario', 'messaggi'];
+        const tab = tabs[tabs.indexOf(activeTab) + (dx < 0 ? 1 : -1)];
+        if (tab) handleSelectTab(tab);
+      }}
+      className={`hounigo-live-entry live-phone-frame mx-auto flex min-h-[100dvh] w-full max-w-5xl lg:max-w-7xl flex-col ${props.isExternal ? 'overflow-x-clip live-guest-content' : 'overflow-x-hidden'} px-3 pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] text-slate-900 dark:text-slate-100 sm:px-6`}>
       {/* A. INTESTAZIONE ESSENZIALE + ORARI ITALIA / LOCALE */}
       <header
         data-testid="live-section-header"
@@ -1860,7 +1915,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </div>
               ) : props.tileGrid && (hasRealLocation || hasPlannedLocation) ? (
                 <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <div data-testid="live-map-canvas" className="live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
+                  <div data-testid="live-map-canvas" data-live-tab-swipe="ignore" className="live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
                     <LiveMapTiles key={props.tileGrid.tiles.map(tile => tile.key).join('|')} grid={props.tileGrid} />
 
                   {props.onChangeMapZoom && props.mapZoom !== undefined && (
@@ -2193,7 +2248,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <section id="live-diary" data-testid="live-section-diary" aria-labelledby="live-diary-title">
             <div className="flex flex-wrap items-center gap-x-1">
               <h2 id="live-diary-title" className="mr-auto text-base font-black tracking-tight text-[#172033] dark:text-white sm:text-2xl">Diario di viaggio</h2>
-              <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryReactionIntent(null);setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');setDiaryPage(1);}}
+              <button type="button" aria-label="Inverti ordine cronologico del diario" onClick={() => {setDiaryReactionIntent(null);setDiaryOrder(order => order === 'newest' ? 'oldest' : 'newest');resetDiaryScroll();setDiaryPage(1);}}
                 className="min-h-11 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800">
                 {diaryOrder === 'newest' ? 'Più recenti ↓' : 'Meno recenti ↑'}
               </button>
@@ -2244,6 +2299,11 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               {diaryHistory.error && <p role="status" className="text-xs text-rose-600">{diaryHistory.error}</p>}
               {diaryHistory.hasMore && totalDiaryPages === currentDiaryPage && !isOnline && <p role="status" className="text-xs text-slate-500">Torna online per caricare altri ricordi.</p>}
               {(totalDiaryPages > 1 || diaryHistory.hasMore) && renderDiaryPagination()}
+              {showDiaryMore && (diaryEndPage < totalDiaryPages || isOnline) && !diaryHistory.error && (
+                <div ref={diaryScroll} data-testid="live-diary-scroll-more" className="text-center text-[11px] text-slate-500">
+                  {diaryHistory.loading ? 'Caricamento…' : diaryOrder === 'newest' ? 'Scorri per vedere i ricordi precedenti' : 'Scorri per continuare'}
+                </div>
+              )}
 
             </div>
           </section>
@@ -2400,18 +2460,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     })}>{expanded ? 'Mostra meno risposte' : thread.length === 3 ? 'Mostra un’altra risposta' : `Mostra altre ${thread.length - 2} risposte`}</button>}
                   </div>;
                 })}
-                {(messageThreads.length > messageThreadLimit || props.guestHistoryHasMore) && <button type="button"
+                {showMessageMore && <button type="button"
                   className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
-                  disabled={messageThreads.length <= messageThreadLimit && (!isOnline || props.guestHistoryStatus === 'loading')}
-                  onClick={() => {
-                    if (messageThreads.length > messageThreadLimit) setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
-                    else {
-                      setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
-                      props.onLoadOlderGuestMessages?.();
-                    }
-                  }}>
+                  disabled={!canLoadMessages}
+                  onClick={advanceMessages}>
                   {props.guestHistoryStatus === 'loading' ? 'Caricamento…' : props.guestHistoryStatus === 'error' ? 'Riprova a caricare' : 'Carica altri messaggi'}
                 </button>}
+                {showMessageMore && canLoadMessages && props.guestHistoryStatus !== 'error' && (
+                  <div ref={messageScroll} data-testid="live-message-scroll-more" className="text-center text-[11px] text-slate-500">
+                    Scorri per vedere i messaggi precedenti
+                  </div>
+                )}
                 {props.guestHistoryHasMore && !isOnline && messageThreads.length <= messageThreadLimit &&
                   <p role="status" className="text-xs text-slate-500">Torna online per leggere i precedenti.</p>}
               </div>
