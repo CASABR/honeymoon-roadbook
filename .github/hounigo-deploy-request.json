@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "53c60072f478ef455a668be60e6d4d4adf7851c4",
+  "ref": "cf24476e2172488fab502b7bb164d03ffc7fdca9",
   "confirm": "CONFERMA",
-  "requestId": "pr169-live-scroll-gestures",
+  "requestId": "pr171-live-swipe-and-diary",
   "requestedBy": "CASABR",
-  "note": "PR 169 and CI 50444093208 passed. Front-end only."
+  "note": "PR 171 and CI 50445280474 passed. Front-end only."
 }
