@@ -2384,6 +2384,12 @@ html.dark .card-back-compact {
 
 /* Only the portrait phone LIVE screen uses a single viewport and one scrolling panel. */
 .live-phone-details-toggle { display: none; }
+/* Reserve lateral gestures for LIVE tabs without restricting the map canvas. */
+.live-phone-frame > [data-testid="live-section-header"],
+.live-phone-frame > [role="tablist"],
+.live-tab-panel[data-live-swipe-tab]:not([data-live-swipe-tab="mappa"]) {
+  touch-action: pan-y pinch-zoom;
+}
 .live-tab-panel { display: contents; }
 @media (max-width: 639px) and (min-height: 470px) and (orientation: portrait) {
   .app-safe-shell:has(.live-phone-frame) {

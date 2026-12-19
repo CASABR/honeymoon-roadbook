@@ -118,6 +118,29 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(await canvas.evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'LIVE map swipes never navigate the organizer workspace');
       assert.equal(await p.getByTestId('live-section-header').evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'Whole LIVE prevents accidental outer navigation');
       assert.equal(await p.evaluate(()=>window.blocksMainNavigationSwipe(document.body)),false,'Outside LIVE, swipe handling is unchanged');
+      if(w===393 && process.env.TEST_WEBKIT!=='1') {
+        // Use the browser input pipeline (move/scroll/gesture arbitration), not dispatchEvent.
+        const input=await ctx.newCDPSession(p);
+        const drag=async (x,y,dx,dy)=>{
+          await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+          for(let i=1;i<=5;i++) await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/5,y:y+dy*i/5,id:0}]});
+          await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        };
+        const mapPos=await canvas.boundingBox();
+        await drag(mapPos.x+mapPos.width/2,mapPos.y+55,-100,4);
+        assert.equal(await p.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true','Dragging the map must not change tab');
+        const tabsPos=await p.getByRole('tablist').boundingBox();
+        await drag(tabsPos.x+tabsPos.width/2,tabsPos.y+tabsPos.height/2,-52,5);
+        await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-foto"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
+        const photoPos=await p.getByTestId('live-section-photos').boundingBox();
+        await drag(photoPos.x+photoPos.width/2,photoPos.y+30,-100,12);
+        await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-diario"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
+        const diaryPos=await p.getByTestId('live-section-diary').boundingBox();
+        await drag(diaryPos.x+diaryPos.width/2,Math.min(diaryPos.y+150,630),12,-100);
+        assert.equal(await p.getByTestId('live-tab-diario').getAttribute('aria-selected'),'true','Scrolling the diary is not a tab gesture');
+        await p.getByTestId('live-tab-mappa').click();
+        await input.detach();
+      }
       const plus=canvas.getByRole('button',{name:'Ingrandisci mappa'});
       const minus=canvas.getByRole('button',{name:'Riduci mappa'});
       await plus.tap();

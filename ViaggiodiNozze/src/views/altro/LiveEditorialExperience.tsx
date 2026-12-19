@@ -1292,7 +1292,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     markTabSeen(tab);
   };
 
-  const tabSwipeStart = useRef<{ id: number; x: number; y: number; at: number } | null>(null);
+  const tabSwipeStart = useRef<{ id: number; x: number; y: number; axis?: 'horizontal' | 'vertical' } | null>(null);
+  useEffect(() => {
+    const frame = phoneFrame.current;
+    if (!frame) return;
+    const trackSwipe = (event: TouchEvent) => {
+      const start = tabSwipeStart.current;
+      if (!start) return;
+      if (event.touches.length !== 1 || event.touches[0].identifier !== start.id) {
+        tabSwipeStart.current = null;
+        return;
+      }
+      const dx = Math.abs(event.touches[0].clientX - start.x);
+      const dy = Math.abs(event.touches[0].clientY - start.y);
+      if (!start.axis) {
+        if (dx >= 14 && dx > dy * 1.4) start.axis = 'horizontal';
+        else if (dy >= 14 && dy >= dx) start.axis = 'vertical';
+      }
+      // Claim only a clearly lateral gesture. Vertical scrolling and pinch stay native.
+      if (start.axis === 'horizontal' && event.cancelable) event.preventDefault();
+    };
+    frame.addEventListener('touchmove', trackSwipe, { passive: false });
+    return () => frame.removeEventListener('touchmove', trackSwipe);
+  }, []);
   const tabSwipeBlocked = (target: EventTarget | null) => !(target instanceof Element) || Boolean(
     target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], dialog, [data-live-tab-swipe="ignore"], .leaflet-container, [class*="overflow-x-auto"], [class*="overflow-x-scroll"]'),
   );
@@ -1628,18 +1650,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         if (event.touches.length !== 1 || tabSwipeBlocked(event.target)) return;
         const t = event.touches[0];
         // Preserve the iPhone's own edge/back gesture.
-        if (t.clientX <= 22 || t.clientX >= window.innerWidth - 22) return;
-        tabSwipeStart.current = { id: t.identifier, x: t.clientX, y: t.clientY, at: performance.now() };
+        if (t.clientX <= 18 || t.clientX >= window.innerWidth - 18) return;
+        tabSwipeStart.current = { id: t.identifier, x: t.clientX, y: t.clientY };
       }}
       onTouchCancel={() => { tabSwipeStart.current = null; }}
       onTouchEnd={event => {
         const start = tabSwipeStart.current;
         tabSwipeStart.current = null;
-        if (!start || event.touches.length || tabSwipeBlocked(event.target) || performance.now() - start.at > 800) return;
+        if (!start || start.axis === 'vertical' || event.touches.length || tabSwipeBlocked(event.target)) return;
         const end = Array.from(event.changedTouches).find(touch => touch.identifier === start.id);
         if (!end) return;
         const dx = end.clientX - start.x, dy = end.clientY - start.y;
-        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+        if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
         const tabs: LiveSectionTab[] = ['mappa', 'foto', 'diario', 'messaggi'];
         const tab = tabs[tabs.indexOf(activeTab) + (dx < 0 ? 1 : -1)];
         if (tab) handleSelectTab(tab);
@@ -1851,7 +1873,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </div>
       )}
 
-      <div ref={tabPanel} data-testid="live-tab-panel" className="live-tab-panel">
+      <div ref={tabPanel} data-testid="live-tab-panel" data-live-swipe-tab={activeTab} className="live-tab-panel">
         {activeTab === 'foto' && renderLinkStatus('photo')}
         {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
