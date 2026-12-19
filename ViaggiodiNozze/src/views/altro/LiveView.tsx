@@ -977,6 +977,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   }, [activeTripId, currentUid, hasPrivateGalleryAccess]);
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const photoSyncScope = JSON.stringify([activeTripId, currentUid]);
+  const [photoSyncStatus, setPhotoSyncStatus] = useState<{
+    scope: string; phase: 'sending' | 'limit' | 'retry' | 'waiting';
+  } | null>(null);
   const [photoCaptionInput, setPhotoCaptionInput] = useState('');
   const [showCaptionModal, setShowCaptionModal] = useState(false);
   const [pendingPhotoUrl, setPendingPhotoUrl] = useState<string | null>(null);
@@ -1142,6 +1146,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const skipped = new Set<string>();
+    const setPhase = (phase: 'sending' | 'limit' | 'retry' | 'waiting') => {
+      if (!cancelled) setPhotoSyncStatus({ scope: photoSyncScope, phase });
+    };
+    setPhase('waiting');
     const allowed = () => navigator.onLine && auth.currentUser?.uid === currentUid
       && getTripConfig()?.id === activeTripId && !isTripAuthRevoked(activeTripId);
     const flush = async () => {
@@ -1153,7 +1161,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
             !skipped.has(p.id) && !hiddenPhotoIds.has(p.id) && !syncingOfflinePhotoIdsRef.current.has(p.id) &&
             p.url?.startsWith('data:image/') && canReadLocalLivePhoto(p, activeTripId, currentUid, localGalleryRole, false))
             .sort((a, b) => a.timestamp - b.timestamp)[0];
-          if (!photo) return;
+          if (!photo) { setPhase('waiting'); return; }
+          setPhase('sending');
           syncingOfflinePhotoIdsRef.current.add(photo.id);
           try {
             const stillQueued = () => allowed() && readLivePhotoGallery().some(item =>
@@ -1201,10 +1210,16 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       } catch (error) {
         // A dropped request may not fire an offline event. Bound retries, and let the minute quota reset.
         const status = (error as { status?: number } | null)?.status;
-        if (!cancelled && allowed() && status !== 401 && status !== 403 && attempt < 3) {
-          const delay = status === 429 ? 61_000 : 1500 * 2 ** attempt;
+        const denied = status === 401 || status === 403;
+        const maxAttempts = status === 429 ? 3 : 5;
+        const willRetry = !denied && attempt < maxAttempts;
+        setPhase(willRetry ? (status === 429 ? 'limit' : 'retry') : 'waiting');
+        if (!cancelled && allowed() && willRetry) {
+          const delay = status === 429 ? 61_000 : attempt < 3 ? 1500 * 2 ** attempt : 30_000;
           attempt++;
-          retryTimer = setTimeout(() => void flush(), delay);
+          retryTimer = setTimeout(() => {
+            if (document.visibilityState === 'visible') void flush();
+          }, delay);
         }
       } finally {
         busy = false;
@@ -1219,6 +1234,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     const resume = () => { if (document.visibilityState === 'visible') wake(); };
     window.addEventListener(LIVE_PHOTO_STAGED_EVENT, wake);
     window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
     document.addEventListener('visibilitychange', resume);
     wake();
     return () => {
@@ -1226,9 +1242,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       clearTimeout(retryTimer);
       window.removeEventListener(LIVE_PHOTO_STAGED_EVENT, wake);
       window.removeEventListener('focus', wake);
+      window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', resume);
     };
-  }, [isOnline, isStandaloneExternal, activeTripId, currentUid, cloudRole, localGalleryRole, hasPrivateGalleryAccess, hiddenPhotoIds]);
+  }, [isOnline, isStandaloneExternal, activeTripId, currentUid, cloudRole, localGalleryRole, hasPrivateGalleryAccess, hiddenPhotoIds, photoSyncScope]);
 
   // Eliminazione foto dalla galleria (FASE 1)
   const deletingPhotoIds = useRef(new Set<string>());
@@ -2425,6 +2442,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       }}
       galleryPhotos={allLiveGalleryPhotos}
       canStagePhotos={hasPrivateGalleryAccess && deviceRole !== 'viewer'}
+      photoSyncPhase={photoSyncStatus?.scope === photoSyncScope ? photoSyncStatus.phase : 'waiting'}
       onPhotosStaged={() => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT))}
       onRetryPhotoUploads={hasPrivateGalleryAccess && (cloudRole === 'owner' || cloudRole === 'copilota')
         ? () => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT)) : undefined}
