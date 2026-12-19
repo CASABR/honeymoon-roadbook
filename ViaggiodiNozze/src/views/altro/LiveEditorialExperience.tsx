@@ -4,7 +4,7 @@ import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
-import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Heart, Reply, SmilePlus, X } from 'lucide-react';
+import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, X } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
@@ -1357,7 +1357,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             if (!organizerName) setGuestAuthorInput(rememberGuestName(interactionName));
             if (target) props.onReaction(update.id,emoji,interactionName,target);
             else props.onReaction(update.id,emoji,interactionName);
-          }} aria-label={`Reazione ${emoji}${((compactDiary && !inMessage) || !canSeeInteractionReport)&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${compactDiary && !inMessage ? 'live-diary-reaction ' : inMessage ? 'live-message-reaction ' : ''}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{!inMessage && ((compactDiary && !inMessage) || !canSeeInteractionReport) && count > 0 && (
+          }} aria-label={`Reazione ${emoji}${(inMessage || compactDiary || !canSeeInteractionReport)&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${compactDiary && !inMessage ? 'live-diary-reaction ' : inMessage ? 'live-message-reaction ' : ''}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{inMessage ? <span className="relative inline-flex items-center leading-none" aria-hidden="true">
+              {emoji}
+              {count > 0 && <span data-testid="live-message-reaction-count" className="absolute -right-2 -top-1.5 min-w-3 rounded-full bg-[#172033] px-px text-center text-[8px] font-bold leading-3 text-white tabular-nums ring-1 ring-white dark:bg-slate-200 dark:text-slate-900 dark:ring-slate-900">{count > 99 ? '99+' : count}</span>}
+            </span> : emoji}{!inMessage && ((compactDiary && !inMessage) || !canSeeInteractionReport) && count > 0 && (
             compactDiary && !inMessage ? <span className="ml-0.5 text-[10px] font-bold tabular-nums" aria-hidden="true">{count > 99 ? '99+' : count}</span> : ' '+count
           )}{sending&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>
           {!compactDiary&&!inMessage&&canSeeInteractionReport&&count>0&&<button type="button" disabled={!isOnline} onClick={event=>{event.stopPropagation();void openReactionDetail(update,emoji,target);}} aria-label={`Vedi chi ha reagito ${emoji}, ${count}`} className={`min-h-11 min-w-8 rounded-full px-1 text-xs font-bold disabled:opacity-40 ${inPhoto?'text-white':'text-slate-600 dark:text-slate-300'}`}>{count}</button>}
@@ -2446,15 +2449,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   return <div key={rootId} className="rounded-2xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
                   {(expanded ? thread : thread.slice(0, 2)).map(({ item: msg, depth }) => {
                     const countedReactions = REACTIONS.filter(emoji => (msg.reactionCounts?.[emoji] ?? 0) > 0);
-                    const totalReactions = countedReactions.reduce((sum, emoji) => sum + (msg.reactionCounts?.[emoji] ?? 0), 0);
-                    const showReactionTotal = !msg.hidden && !msg.deleted && totalReactions > 0;
+                    const showReactionDetails = canSeeInteractionReport && !msg.hidden && !msg.deleted && countedReactions.length > 0;
                     const canModerate = !props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage;
-                    const heartBadge = <span className="relative inline-flex size-7 items-center justify-center" aria-hidden="true">
-                      <Heart className="size-5 fill-[#C83E31] text-[#C83E31]" />
-                      <span className="absolute -right-1 -top-0.5 min-w-4 rounded-full bg-[#172033] px-0.5 text-center text-[9px] font-bold leading-4 text-white tabular-nums">
-                        {totalReactions > 99 ? '99+' : totalReactions}
-                      </span>
-                    </span>;
+                    const hasMessageOptions = canModerate || showReactionDetails;
                     const replyAction = props.onSendGuestMessage && !msg.hidden && !msg.deleted ? (
                       <button type="button" onClick={event => {
                         event.stopPropagation();
@@ -2468,7 +2465,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     return <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="relative">
                       <div className="min-w-0">
-                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${canModerate && showReactionTotal ? 'pr-[5.5rem]' : canModerate || showReactionTotal ? 'pr-12' : '' }`}>
+                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${hasMessageOptions ? 'pr-12' : '' }`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -2478,27 +2475,24 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${canModerate && showReactionTotal ? 'pr-[5.5rem]' : canModerate || showReactionTotal ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
+                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${hasMessageOptions ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
                         {!msg.hidden && !msg.deleted && (canSeeInteractionReport || /^d1_[a-f0-9]{32}$/.test(msg.id))
                           ? renderReactionButtons({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},false,true,true,replyAction)
                           : replyAction}
                       </div>
-                      {showReactionTotal && (canSeeInteractionReport ? (
-                        <details className={`absolute top-0 z-10 ${canModerate ? 'right-11' : 'right-0'}`}>
-                          <summary aria-label={`Reazioni: ${totalReactions}. Vedi chi ha reagito`} className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full [&::-webkit-details-marker]:hidden">{heartBadge}</summary>
-                          <div className="absolute right-0 flex min-w-28 flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                      {hasMessageOptions && (
+                        <details className="absolute right-0 top-0 z-10">
+                          <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
+                          <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                          {showReactionDetails && <div className="flex flex-wrap gap-0.5">
+                            <span className="w-full px-2 pt-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300">Chi ha reagito</span>
                             {countedReactions.map(emoji => <button key={emoji} type="button" disabled={!isOnline} aria-label={`Vedi chi ha reagito ${emoji}, ${msg.reactionCounts?.[emoji]}`} className="min-h-11 rounded-lg px-2 text-xs font-bold"
                               onClick={event => {
                                 event.currentTarget.closest('details')?.removeAttribute('open');
                                 void openReactionDetail({id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts},emoji,'message');
                               }}>{emoji} {msg.reactionCounts?.[emoji]}</button>)}
-                          </div>
-                        </details>
-                      ) : <span aria-label={`Reazioni: ${totalReactions}`} role="img" className="absolute right-0 top-0 flex size-11 items-center justify-center">{heartBadge}</span>)}
-                      {canModerate && (
-                        <details className="absolute right-0 top-0 z-10">
-                          <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
-                          <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                          </div>}
+                          {canModerate && <>
                           <button
                             type="button"
                             onClick={event => {
@@ -2521,6 +2515,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           >
                             Elimina
                           </button>
+                          </>}
                           </div>
                         </details>
                       )}
