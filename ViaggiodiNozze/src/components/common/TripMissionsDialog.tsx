@@ -22,6 +22,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const [online,setOnline] = useState(()=>navigator.onLine);
   const [retry,setRetry] = useState(0);
   const [busy,setBusy] = useState(false);
+  const [celebration,setCelebration] = useState<{points:number;title?:string} | null>(null);
   const saving = useRef(false);
   const [error,setError] = useState('');
   const inTrip = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && day >= start && day <= end;
@@ -57,16 +58,36 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
     setError('');
     try {
       const result = await store.record(tripId,uid,day,status);
-      setHistory(previous=>({...previous,[day]:result}));
+      setHistory(previous=>({...previous,[day]:result.receipt}));
+      if (result.created && result.receipt.status === 'done') {
+        const points = missionFor(result.receipt.kind).points;
+        const before = tripMissionRank(total).current;
+        const after = tripMissionRank(total+points).current;
+        setCelebration({points,title:before.title===after.title ? undefined : after.title});
+      }
     } catch { setError('Non riesco a salvare la missione. Riprova.'); }
     finally { saving.current=false;setBusy(false); }
   }
 
-  return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry:()=>setRetry(n=>n+1)};
+  return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
+}
+
+function MissionCelebration({points,title,onClose}:{points:number;title?:string;onClose:()=>void}) {
+  const panel = useRef<HTMLDialogElement>(null);
+  useEffect(() => {panel.current?.showModal();},[]);
+  return createPortal(<dialog ref={panel} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="mission-complete-title"
+    className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-xs rounded-3xl bg-white p-5 text-center text-slate-900 shadow-xl backdrop:bg-black/50 dark:bg-slate-900 dark:text-slate-100">
+    <Star size={30} aria-hidden="true" className="mx-auto mb-2 fill-amber-300 text-amber-600"/>
+    <h2 id="mission-complete-title" className="text-xl font-black">Missione completata!</h2>
+    <p className="mt-1 text-sm font-bold">+{points} punti al viaggio</p>
+    {title && <p className="mt-2 text-sm">Nuovo titolo: <strong>{title}</strong></p>}
+    <button type="button" onClick={onClose} className="mt-4 min-h-11 w-full rounded-xl bg-slate-900 px-4 text-sm font-bold text-white dark:bg-white dark:text-slate-900">Fatto</button>
+  </dialog>,document.body);
 }
 
 export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void}) {
   const board = useTripMissionBoard(props);
+  if (board.celebration) return <MissionCelebration {...board.celebration} onClose={board.dismissCelebration} />;
   if (!board.inTrip || !board.ready || !board.online || board.receipt) return null;
   return <section aria-label="Missione di oggi nella schermata Viaggio" className="mb-2 rounded-xl bg-amber-50 px-2.5 text-slate-800 dark:bg-slate-800 dark:text-white">
     <div className="flex items-center justify-between gap-2">
@@ -82,10 +103,10 @@ export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void
 
 export default function TripMissionsDialog({onClose,start,...props}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry} = useTripMissionBoard({start,...props});
+  const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
   const rank = tripMissionRank(total);
   useEffect(() => { dialog.current?.showModal(); },[]);
-  return createPortal(<dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="trip-missions-title"
+  return <>{createPortal(<dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="trip-missions-title"
     className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-1.25rem)] max-w-sm overflow-y-auto rounded-3xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-black/55 dark:bg-slate-900 dark:text-slate-100">
     <header className="flex items-center justify-between gap-2">
       <h2 id="trip-missions-title" className="text-xl font-black">Missioni</h2>
@@ -118,5 +139,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
       <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title} · +{missionFor(item.kind).points} pt</li>)}</ul>
     </details>}
     <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Una missione, un punteggio per tutto il viaggio. Non si vede nel LIVE.</p>
-  </dialog>,document.body);
+  </dialog>,document.body)}
+  {celebration && <MissionCelebration {...celebration} onClose={dismissCelebration} />}
+  </>;
 }
