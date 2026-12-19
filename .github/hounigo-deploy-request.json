@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "23237fdcaed4b117369007fa5dee17a2cbfc2886",
+  "ref": "25056a45415fa2297cd1f33e594166267a6d2a63",
   "confirm": "CONFERMA",
-  "requestId": "pr172-live-messages-heart-diary",
+  "requestId": "pr173-live-message-emoji-badges",
   "requestedBy": "CASABR",
-  "note": "PR 172 and CI 50469454834 passed. Pages only; no Worker or trip changes."
+  "note": "PR 173 and CI 50470891457 passed. Pages only."
 }
