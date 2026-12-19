@@ -174,7 +174,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await preview.waitFor();
     assert.deepEqual(await preview.evaluate(async img=>{await img.decode(); return [img.naturalWidth,img.naturalHeight]}),[1080,1920]);
     assert.ok(await cardDialog.evaluate(el=>el.clientWidth<=window.innerWidth&&el.scrollWidth===el.clientWidth));
-    await cardDialog.getByRole('textbox',{name:'Titolo della cartolina'}).fill('Da una tappa');
+    await cardDialog.getByRole('textbox',{name:'Titolo',exact:true}).fill('Da una tappa');
     await preview.waitFor();
     await owner.page.evaluate(()=>{
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qaStoryLink=text;}}});
@@ -185,7 +185,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     const storyLink = new URL(await owner.page.evaluate(()=>window.qaStoryLink));
     assert.deepEqual([...storyLink.searchParams],[['inizia','viaggio']]);
     assert.equal(storyLink.hash,'');
-    await cardDialog.getByRole('button',{name:'Condividi',exact:true}).click();
+    await cardDialog.getByRole('button',{name:'Condividi cartolina',exact:true}).click();
     const shared = await owner.page.evaluate(()=>window.qaStoryShare);
     assert.deepEqual(shared.keys,['files']); assert.equal(shared.type,'image/jpeg'); assert.ok(shared.size>1000);
     const download = owner.page.waitForEvent('download');
@@ -234,7 +234,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     await guest.page.keyboard.press('Escape');
     console.log('PASS lost write acknowledgement and interrupted activation, one public image per photo');
     await cardButton.click();
-    await cardDialog.getByRole('button',{name:'Usa foto LIVE'}).click();
+    await cardDialog.getByText(/^1 \/ [1-9]\d*(?: · Scorri per cambiare foto)?$/).waitFor();
     await preview.waitFor();
     assert.equal(getPosts().length,3,'Exporting an existing LIVE photo must not publish again');
     await cardDialog.getByRole('button',{name:'Chiudi cartolina'}).click();

@@ -228,16 +228,14 @@ createRoot(document.getElementById('root')!).render(guest
         await reaction.click();
         assert.deepEqual(await p.evaluate(()=>window.reactionRequests),[['d1_'+'a'.repeat(32),'❤️','Organizzatore test','message']]);
         assert.equal(await p.getByRole('dialog',{name:'Chi ha reagito'}).count(),0);
-        await thread.getByLabel('Opzioni messaggio',{exact:true}).first().click();
-        await thread.getByRole('button',{name:'Vedi chi ha reagito ❤️, 1'}).click();
+        await thread.getByRole('button',{name:'Chi ha reagito',exact:true}).click();
         const report=p.getByRole('dialog',{name:'Chi ha reagito'});
         await report.getByText('Ospite test',{exact:true}).waitFor();
         assert.deepEqual(await p.evaluate(()=>window.reportRequests),[['qa-screen','d1_'+'a'.repeat(32),'❤️',1,'message']]);
         await report.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
         if(w===393) {
           await p.evaluate(()=>window.failReactionReport=true);
-          await thread.getByLabel('Opzioni messaggio',{exact:true}).first().click();
-        await thread.getByRole('button',{name:'Vedi chi ha reagito ❤️, 1'}).click();
+          await thread.getByRole('button',{name:'Chi ha reagito',exact:true}).click();
           await report.getByRole('alert').getByText(/non ha risposto in tempo/).waitFor();
           await report.getByRole('button',{name:'Riprova'}).click();
           await report.getByText('Ospite test',{exact:true}).waitFor();
