@@ -14,6 +14,8 @@ const root = path.resolve(__dirname, '..');
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import Live from '../src/views/altro/LiveEditorialExperience';
+import {liveService} from '../src/services/liveService';
+liveService.getReactionNames = async (_trip, _id, emoji, _count, target) => ({names:target==='message'?[{name:emoji==='❤️'?'Persona cuore':'Persona risata',source:'fixture'}]:[],truncated:false});
 import {sharedCardText,livePhotoCaptionText} from '../src/utils/liveSharedCards';
 import '../src/index.css';
 const noop = ()=>{};
@@ -73,9 +75,22 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       assert.equal(style.border,'0px','Selected message reaction must not have a frame');
       assert.notEqual(style.background,'rgba(0, 0, 0, 0)','Selection still has a soft fill');
       assert.equal(style.minHeight,'44px','Tap target stays accessible');
+      const report=threads.first().getByRole('button',{name:'Chi ha reagito',exact:true});
+      const reportDialog=page.getByRole('dialog',{name:'Chi ha reagito'});
       if(!guest){
+        await report.click();
+        await reportDialog.getByText('Persona cuore',{exact:true}).waitFor();
+        await reportDialog.getByRole('button',{name:'Mostra 😂, 1',exact:true}).click();
+        await reportDialog.getByText('Persona risata',{exact:true}).waitFor();
+        assert.equal(await reportDialog.getByText('Persona cuore',{exact:true}).count(),0);
+        await reportDialog.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
         await threads.first().getByLabel('Opzioni messaggio',{exact:true}).first().click();
-        await threads.first().getByRole('button',{name:'Vedi chi ha reagito ❤️, 2'}).waitFor();
+        await threads.first().getByRole('button',{name:'Nascondi',exact:true}).first().waitFor();
+        await threads.first().getByLabel('Opzioni messaggio',{exact:true}).first().click();
+      }else{
+        assert.equal(await report.count(),0);
+        await selected.click();
+        assert.equal(await reportDialog.count(),0);
       }
       await order.click();
       await threads.first().getByText('Secondo ospite',{exact:true}).waitFor();
