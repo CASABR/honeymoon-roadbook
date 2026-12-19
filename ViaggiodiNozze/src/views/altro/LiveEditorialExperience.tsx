@@ -29,6 +29,7 @@ import { isSharedItineraryCard, isExplicitSharedCard, sharedCardCaption, sharedC
 import { getTripConfig } from '../../utils/tripConfig';
 import { groupLiveThreads } from '../../utils/liveThreads';
 import { publicPhotoCaption, isTripPhotoOrigin } from '../../utils/livePhotoOrigin';
+import { isManagedLivePhoto } from '../../services/liveStorageService';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile } from '../../utils/fileAttachment';
 
 const StoryPostcardDialog = lazy(() => import('../../components/common/StoryPostcardDialog'));
@@ -877,7 +878,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       document.body.style.overflow = 'hidden';
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (activeLightboxIndex === null) return;
+      if (activeLightboxIndex === null || (event.target instanceof Element && event.target.closest('[data-story-postcard-dialog]'))) return;
       if (event.key === 'Escape') {
         setPendingCommentTarget(null);
         setActiveLightboxIndex(null);
@@ -1664,7 +1665,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     </article>;
   };
 
-  const [storyOpen, setStoryOpen] = useState(false);
+  const [storySelection, setStorySelection] = useState<{ photoId?: string } | null>(null);
+  const storyPhotos = useMemo(() => displayPhotos.filter(photo => !photo.isCustom && !photo.pendingSync && isManagedLivePhoto(photo.url)), [displayPhotos]);
   const hasDepartureWithin24Hours = [
     ...(props.upcomingTransports || []),
     ...(props.nextImportantTransport ? [props.nextImportantTransport] : []),
@@ -2186,7 +2188,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </button>
               )}
               {!props.isExternal && (props.isOwner || props.isCopilota) && (
-                <button type="button" onClick={() => setStoryOpen(true)} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
+                <button type="button" onClick={() => setStorySelection({})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
                   Crea cartolina
                 </button>
               )}
@@ -2785,10 +2787,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           </section>
         </div>,document.body
       )}
-      {storyOpen && !props.isExternal && (props.isOwner || props.isCopilota) && typeof document !== 'undefined' && createPortal(
+      {storySelection && !props.isExternal && (props.isOwner || props.isCopilota) && typeof document !== 'undefined' && createPortal(
         <Suspense fallback={null}><StoryPostcardDialog key={props.activeTripId} tripTitle={tripTitle}
-          livePhotoUrl={displayPhotos.find(photo => !photo.isCustom && !photo.pendingSync)?.url}
-          onClose={() => setStoryOpen(false)} /></Suspense>, document.body
+          livePhotos={storyPhotos} initialPhotoId={storySelection.photoId}
+          onClose={() => setStorySelection(null)} /></Suspense>, document.body
       )}
       {pendingUploadItems.length > 0 && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-[9998] flex items-end justify-center bg-black/70 p-3 sm:items-center" role="dialog" aria-modal="true" aria-label="Aggiungi fotografie">
@@ -2820,6 +2822,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="relative z-10 flex shrink-0 items-center justify-between" onClick={event => event.stopPropagation()}>
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold tabular-nums">{activeLightboxIndex + 1} / {displayPhotos.length}{photoHistory.hasMore ? '+' : ''}</span>
             <div className="flex items-center gap-2">
+              {!props.isExternal && (props.isOwner || props.isCopilota) && storyPhotos.some(photo => photo.id === openPhotoId) && (
+                <button type="button" onClick={() => setStorySelection({photoId:openPhotoId ?? undefined})}
+                  className="min-h-11 rounded-full bg-white/15 px-3 text-xs font-bold hover:bg-white/25">Crea cartolina</button>
+              )}
               {props.canPublish && !props.isExternal && props.onDeletePhoto && (
                 <button
                   type="button"
