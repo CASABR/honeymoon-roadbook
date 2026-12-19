@@ -420,6 +420,26 @@ export const liveService = {
     }
     return text;
   },
+  async editLiveDiaryLocation(tripId: string, update: LiveUpdate, location: string): Promise<string> {
+    const user = auth.currentUser;
+    const validSession = () => Boolean(user && !user.isAnonymous && auth.currentUser?.uid === user.uid && getTripConfig()?.id === tripId);
+    if (!user || !tripId || !update.id || !navigator.onLine || !validSession()) throw new Error('Serve una connessione nel viaggio attivo.');
+    const { isMember } = await verifyPrivilegedLivePublisher(tripId,user.uid);
+    if (!isMember || !validSession()) throw new Error('Sessione non autorizzata.');
+    const locationName = cleanString(location,MAX_LOCATION);
+    const ref = doc(db,'live_feeds',tripId,'updates',update.id);
+    await runTransaction(db,async tx => {
+      const current = (await tx.get(ref)).data();
+      if (!validSession() || !current || classifyLegacyLiveUpdate(current) !== 'v2_verified' ||
+          (current.locationName || '') !== (update.locationName || '')) {
+        throw new Error('Questo ricordo è cambiato o non è modificabile. Riaprilo e riprova.');
+      }
+      tx.update(ref,{locationName});
+    });
+    const data=(await getDocFromServer(ref)).data();
+    if (!validSession() || !data || data.deleted || (data.locationName || '')!==locationName) throw new Error('Salvataggio non confermato.');
+    return locationName;
+  },
   async editLivePhotoCaption(tripId: string, update: LiveUpdate, caption: string): Promise<string> {
     const user = auth.currentUser;
     if (!user || user.isAnonymous || !tripId || !canEditLivePhotoCaption(update)) throw new Error('Foto LIVE non disponibile.');
