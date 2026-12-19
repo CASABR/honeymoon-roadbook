@@ -191,6 +191,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_weak_network_photos.cjs && node scripts/test_live_photo_upload_size.cjs && node scripts/test_live_photo_preview_worker.mjs
 
+      - name: Test - Missioni private e menu impostazioni su iPhone
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_trip_missions.cjs
+
       - name: Test - Synchronization replay on two offline and online clients
         working-directory: ViaggiodiNozze
         run: node scripts/test_offline_sync_two_clients.cjs
