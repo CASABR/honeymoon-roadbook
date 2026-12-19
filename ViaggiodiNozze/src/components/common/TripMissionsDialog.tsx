@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Star, X } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
-import { MISSION_POINTS, missionFor, missionPoints, pickMission, type MissionHistory, type MissionReceipt } from '../../utils/tripMissions';
+import { missionFor, missionPoints, pickMission, type MissionHistory, type MissionReceipt } from '../../utils/tripMissions';
 
 type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
 
@@ -70,7 +70,7 @@ export default function TripMissionsDialog({tripId,uid,start,end,onClose,store=s
     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Una piccola sfida al giorno, se ti va.</p>
     <p className="my-3 text-sm font-bold text-amber-800 dark:text-amber-300" aria-live="polite">{ready ? `${missionPoints(history)} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
     {inTrip ? <section className="rounded-2xl bg-amber-50 p-3 dark:bg-slate-800" aria-label="Missione di oggi">
-      <p className="mb-1 text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Oggi · {MISSION_POINTS} punti</p>
+      <p className="mb-1 text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Oggi · {current.mode} · {current.points} punti</p>
       <h3 className="text-base font-black">{current.title}</h3>
       <p className="mt-1 text-sm">{current.text}</p>
       {receipt ? <p className="mt-2 text-sm font-bold" role="status">{receipt.status==='done' ? 'Missione fatta!' : 'Saltata. Nessuna penalità.'}</p> :
@@ -84,7 +84,7 @@ export default function TripMissionsDialog({tripId,uid,start,end,onClose,store=s
     {error && <div className="mt-2 text-sm text-rose-700 dark:text-rose-300"><p role="alert">{error}</p>
       {!ready && online && <button type="button" className="min-h-11 font-bold underline" onClick={()=>setRetry(value=>value+1)}>Riprova</button>}</div>}
     {completed.length>0 && <details className="mt-3"><summary className="cursor-pointer py-2 text-sm font-bold">Missioni fatte ({completed.length})</summary>
-      <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title}</li>)}</ul>
+      <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title} · +{missionFor(item.kind).points} pt</li>)}</ul>
     </details>}
     <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Una missione, un punteggio per tutto il viaggio. Non si vede nel LIVE.</p>
   </dialog>,document.body);
