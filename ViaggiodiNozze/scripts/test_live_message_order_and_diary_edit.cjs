@@ -56,10 +56,16 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       await order.click();
       await threads.first().getByText('Primo ospite',{exact:true}).waitFor();
       assert.equal(await threads.first().getByText('Risposta nel suo gruppo',{exact:true}).count(),1);
-      const total=threads.first().getByLabel(/^Reazioni: 3/);
-      assert.equal(await total.count(),1);
+      assert.equal(await threads.first().getByLabel(/^Reazioni: 3/).count(),0);
+      for (const [emoji, n] of [['❤️','2'],['😂','1']]) {
+        const reaction=threads.first().getByRole('button',{name:new RegExp('^Reazione '+emoji+' '+n)});
+        const badge=reaction.getByTestId('live-message-reaction-count');
+        assert.equal(await badge.textContent(),n);
+        assert.equal(await badge.evaluate(e=>getComputedStyle(e).position),'absolute');
+      }
+      assert.equal(await threads.first().getByRole('button',{name:/^Reazione 😍/}).getByTestId('live-message-reaction-count').count(),0);
       if(!guest){
-        await total.click();
+        await threads.first().getByLabel('Opzioni messaggio',{exact:true}).first().click();
         await threads.first().getByRole('button',{name:'Vedi chi ha reagito ❤️, 2'}).waitFor();
       }
       await order.click();
@@ -83,7 +89,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       }
       await ctx.close();
     }
-    console.log('PASS ordine dei gruppi e risposte, badge cuore, modifica in loco, ruoli e layout mobile');
+    console.log('PASS ordine dei gruppi e risposte, numeri sulle emoji, modifica in loco, ruoli e layout mobile');
   } finally {
     await browser?.close();
     await server?.close();
