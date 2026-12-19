@@ -13,7 +13,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return image.decode().then(() => image);
 }
 
-export async function renderStoryPostcard(photo: Blob, title: string): Promise<Blob> {
+export type StoryCrop = { x: number; y: number };
+export const CENTER_STORY_CROP: StoryCrop = { x: 0.5, y: 0.5 };
+export function clampStoryCrop(value: number) {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.5;
+}
+export async function renderStoryPostcard(photo: Blob, title: string, crop = CENTER_STORY_CROP): Promise<Blob> {
   const source = URL.createObjectURL(photo);
   const canvas = document.createElement('canvas');
   try {
@@ -43,7 +48,7 @@ export async function renderStoryPostcard(photo: Blob, title: string): Promise<B
     ctx.roundRect(76, 321, w, h, 22);
     ctx.clip();
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, 76, 321, w, h);
+    ctx.drawImage(image, (image.naturalWidth - sw) * clampStoryCrop(crop.x), (image.naturalHeight - sh) * clampStoryCrop(crop.y), sw, sh, 76, 321, w, h);
     ctx.restore();
 
     const label = title.trim().replace(/\s+/gu, ' ') || 'Saluti dal viaggio';
