@@ -1292,7 +1292,29 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     markTabSeen(tab);
   };
 
-  const tabSwipeStart = useRef<{ id: number; x: number; y: number; at: number } | null>(null);
+  const tabSwipeStart = useRef<{ id: number; x: number; y: number; axis?: 'horizontal' | 'vertical' } | null>(null);
+  useEffect(() => {
+    const frame = phoneFrame.current;
+    if (!frame) return;
+    const trackSwipe = (event: TouchEvent) => {
+      const start = tabSwipeStart.current;
+      if (!start) return;
+      if (event.touches.length !== 1 || event.touches[0].identifier !== start.id) {
+        tabSwipeStart.current = null;
+        return;
+      }
+      const dx = Math.abs(event.touches[0].clientX - start.x);
+      const dy = Math.abs(event.touches[0].clientY - start.y);
+      if (!start.axis) {
+        if (dx >= 14 && dx > dy * 1.4) start.axis = 'horizontal';
+        else if (dy >= 14 && dy >= dx) start.axis = 'vertical';
+      }
+      // Claim only a clearly lateral gesture. Vertical scrolling and pinch stay native.
+      if (start.axis === 'horizontal' && event.cancelable) event.preventDefault();
+    };
+    frame.addEventListener('touchmove', trackSwipe, { passive: false });
+    return () => frame.removeEventListener('touchmove', trackSwipe);
+  }, []);
   const tabSwipeBlocked = (target: EventTarget | null) => !(target instanceof Element) || Boolean(
     target.closest('input, textarea, select, [contenteditable="true"], [aria-modal="true"], dialog, [data-live-tab-swipe="ignore"], .leaflet-container, [class*="overflow-x-auto"], [class*="overflow-x-scroll"]'),
   );
@@ -1301,7 +1323,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     tab !== activeTab && Boolean(latestSignals[tab]) && seenSignals[tab] !== latestSignals[tab];
 
   const renderReactionButtons = (update:LiveUpdate, inPhoto=false, inMessage=false, compactDiary=false, inlineAction?: React.ReactNode) => (
-    <div className={inMessage?'live-message-actions flex flex-wrap items-center':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-2 flex flex-wrap items-center gap-x-1 border-t border-slate-100 pt-1 dark:border-slate-800'} aria-label="Reazioni">
+    <div className={compactDiary && !inMessage ? 'live-diary-actions-bar mt-2 flex flex-wrap items-center gap-x-0.5 border-t border-slate-100 dark:border-slate-800' : inMessage?'live-message-actions flex flex-wrap items-center':inPhoto?'mt-2 flex flex-wrap gap-1.5':'mt-2 flex flex-wrap items-center gap-x-1 border-t border-slate-100 pt-1 dark:border-slate-800'} aria-label="Reazioni">
       {!compactDiary && !organizerName && <label className="w-full text-xs">Nome per reagire <input aria-required="true" aria-label="Nome per le reazioni" type="text" maxLength={40} autoComplete="nickname" value={guestAuthorInput} onChange={e=>setGuestAuthorInput(e.target.value)} onBlur={commitGuestName} placeholder="Il tuo nome" className={inPhoto?'ml-1 rounded-lg bg-white/15 px-2 py-1 text-white':'ml-1 rounded-lg border border-slate-200 bg-transparent px-2 py-1'} /></label>}
       {!compactDiary && !interactionName && <p className="w-full text-[11px]" role="status">Inserisci il tuo nome per lasciare una reazione. Verrà ricordato per le prossime.</p>}
       {REACTIONS.map(emoji=>{
@@ -1323,8 +1345,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             if (!organizerName) setGuestAuthorInput(rememberGuestName(interactionName));
             if (target) props.onReaction(update.id,emoji,interactionName,target);
             else props.onReaction(update.id,emoji,interactionName);
-          }} aria-label={`Reazione ${emoji}${!canSeeInteractionReport&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${inMessage ? "live-message-reaction " : ""}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{!canSeeInteractionReport&&count>0?' '+count:''}{sending&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>
-          {canSeeInteractionReport&&count>0&&<button type="button" disabled={!isOnline} onClick={event=>{event.stopPropagation();void openReactionDetail(update,emoji,target);}} aria-label={`Vedi chi ha reagito ${emoji}, ${count}`} className={`min-h-11 min-w-8 rounded-full px-1 text-xs font-bold disabled:opacity-40 ${inPhoto?'text-white':'text-slate-600 dark:text-slate-300'}`}>{count}</button>}
+          }} aria-label={`Reazione ${emoji}${((compactDiary && !inMessage) || !canSeeInteractionReport)&&count?' '+count:''}${organizerName?', come '+organizerName:''}`} aria-pressed={selected} className={`${compactDiary && !inMessage ? 'live-diary-reaction ' : inMessage ? 'live-message-reaction ' : ''}min-h-11 min-w-11 rounded-full border ${compactDiary ? 'px-1.5' : 'px-3'} text-sm disabled:opacity-40 ${inPhoto?'border-white/30 text-white': 'border-slate-200 dark:border-slate-700'} ${selected?'bg-[#FF6B5F]/20 border-[#FF6B5F]':''}`}>{emoji}{((compactDiary && !inMessage) || !canSeeInteractionReport) && count > 0 && (
+            compactDiary && !inMessage ? <span className="ml-0.5 text-[10px] font-bold tabular-nums" aria-hidden="true">{count > 99 ? '99+' : count}</span> : ' '+count
+          )}{sending&&<span className="ml-1 inline-block h-2.5 w-2.5 animate-spin rounded-full border border-current border-r-transparent" aria-hidden="true"/>}</button>
+          {(!compactDiary||inMessage)&&canSeeInteractionReport&&count>0&&<button type="button" disabled={!isOnline} onClick={event=>{event.stopPropagation();void openReactionDetail(update,emoji,target);}} aria-label={`Vedi chi ha reagito ${emoji}, ${count}`} className={`min-h-11 min-w-8 rounded-full px-1 text-xs font-bold disabled:opacity-40 ${inPhoto?'text-white':'text-slate-600 dark:text-slate-300'}`}>{count}</button>}
         </span>;
       })}
       {inlineAction}
@@ -1476,8 +1500,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         className="min-h-11 px-2 text-left text-xs font-bold text-rose-600 hover:text-rose-700">Elimina</button>
     ) : null;
     const editingCaption = captionEdit?.id === update.id && captionEdit.tripId === tripConfig?.id;
-    const actions = (canEditCaption || canAddPhoto || deleteAction) ? <details data-testid="live-diary-actions" className="group">
-      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-lg px-2 text-xs font-bold text-[#C83E31] hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:text-[#FF8C82] dark:hover:bg-slate-800">
+    const reportedEmojis = canSeeInteractionReport ? REACTIONS.filter(emoji => (update.reactionCounts?.[emoji] ?? 0) > 0) : [];
+    const actions = (canEditCaption || canAddPhoto || deleteAction || reportedEmojis.length > 0) ? <details data-testid="live-diary-actions" className="group">
+      <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-0.5 rounded-lg px-1 text-[11px] font-bold text-[#C83E31] hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:text-[#FF8C82] dark:hover:bg-slate-800">
         Azioni <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
       </summary>
       <div className="flex flex-wrap gap-x-1 rounded-xl border border-slate-200 px-1 dark:border-slate-700">
@@ -1496,6 +1521,13 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             onClick={() => setExistingPhotoPicker(picker ? null : {parentId:update.id})} disabled={Boolean(existingPhotoPicker?.busy)}
             className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Scegli una foto già nel LIVE</button>}
         </>}
+        {reportedEmojis.length > 0 && <div className="flex w-full flex-wrap items-center gap-x-1 border-b border-slate-100 dark:border-slate-800">
+          <span className="px-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Chi ha reagito</span>
+          {reportedEmojis.map(emoji => <button key={emoji} type="button" disabled={!isOnline}
+            className="min-h-11 min-w-11 rounded-lg px-1 text-xs font-bold disabled:opacity-40"
+            aria-label={`Vedi chi ha reagito ${emoji}, ${update.reactionCounts?.[emoji]}`}
+            onClick={() => void openReactionDetail(update, emoji)}>{emoji} {update.reactionCounts?.[emoji]}</button>)}
+        </div>}
         {deleteAction}
       </div>
     </details> : null;
@@ -1628,18 +1660,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         if (event.touches.length !== 1 || tabSwipeBlocked(event.target)) return;
         const t = event.touches[0];
         // Preserve the iPhone's own edge/back gesture.
-        if (t.clientX <= 22 || t.clientX >= window.innerWidth - 22) return;
-        tabSwipeStart.current = { id: t.identifier, x: t.clientX, y: t.clientY, at: performance.now() };
+        if (t.clientX <= 18 || t.clientX >= window.innerWidth - 18) return;
+        tabSwipeStart.current = { id: t.identifier, x: t.clientX, y: t.clientY };
       }}
       onTouchCancel={() => { tabSwipeStart.current = null; }}
       onTouchEnd={event => {
         const start = tabSwipeStart.current;
         tabSwipeStart.current = null;
-        if (!start || event.touches.length || tabSwipeBlocked(event.target) || performance.now() - start.at > 800) return;
+        if (!start || start.axis === 'vertical' || event.touches.length || tabSwipeBlocked(event.target)) return;
         const end = Array.from(event.changedTouches).find(touch => touch.identifier === start.id);
         if (!end) return;
         const dx = end.clientX - start.x, dy = end.clientY - start.y;
-        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.65) return;
+        if (Math.abs(dx) < 46 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
         const tabs: LiveSectionTab[] = ['mappa', 'foto', 'diario', 'messaggi'];
         const tab = tabs[tabs.indexOf(activeTab) + (dx < 0 ? 1 : -1)];
         if (tab) handleSelectTab(tab);
@@ -1851,7 +1883,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </div>
       )}
 
-      <div ref={tabPanel} data-testid="live-tab-panel" className="live-tab-panel">
+      <div ref={tabPanel} data-testid="live-tab-panel" data-live-swipe-tab={activeTab} className="live-tab-panel">
         {activeTab === 'foto' && renderLinkStatus('photo')}
         {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}

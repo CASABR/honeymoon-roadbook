@@ -37,7 +37,7 @@ return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVis
   ],pixelOffset:{x:0,y:0}}} mapZoom={zoom} onChangeMapZoom={step=>setZoom(z=>Math.max(2,Math.min(16,z+step)))} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
   statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
-  updates={updates} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
+  updates={updates.map((row,i)=>i===0?{...row,reactionCounts:{'❤️':2,'😍':42,'😂':7,'👋':104}}:row)} onDeleteUpdate={noop} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
   isOwner={!guest} isGpsHolder={!guest} onModerateGuestMessage={(...args)=>{window.moderationCalls.push(args);}}
   onSendGuestMessage={async (...args)=>{window.messageRequests.push(args);}}
   guestMessages={[
@@ -56,7 +56,7 @@ createRoot(document.getElementById('root')!).render(guest
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=process.env.TEST_WEBKIT==='1' ? await webkit.launch() : await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
-    for(const [w,h,guest] of [[393,852,true],[375,667,true],[320,568,true],[393,852,false],[375,667,false]]){
+    for(const [w,h,guest] of [[393,852,true],[375,667,true],[320,568,true],[393,852,false],[375,667,false],[320,568,false]]){
       const ctx=await browser.newContext({...devices['iPhone 15'],viewport:{width:w,height:h},serviceWorkers:'block'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
       await ctx.route('**/mock-map-broken.svg',r=>r.abort());
@@ -118,6 +118,29 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(await canvas.evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'LIVE map swipes never navigate the organizer workspace');
       assert.equal(await p.getByTestId('live-section-header').evaluate(node=>window.blocksMainNavigationSwipe(node)),true,'Whole LIVE prevents accidental outer navigation');
       assert.equal(await p.evaluate(()=>window.blocksMainNavigationSwipe(document.body)),false,'Outside LIVE, swipe handling is unchanged');
+      if(w===393 && process.env.TEST_WEBKIT!=='1') {
+        // Use the browser input pipeline (move/scroll/gesture arbitration), not dispatchEvent.
+        const input=await ctx.newCDPSession(p);
+        const drag=async (x,y,dx,dy)=>{
+          await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+          for(let i=1;i<=5;i++) await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/5,y:y+dy*i/5,id:0}]});
+          await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        };
+        const mapPos=await canvas.boundingBox();
+        await drag(mapPos.x+mapPos.width/2,mapPos.y+55,-100,4);
+        assert.equal(await p.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true','Dragging the map must not change tab');
+        const tabsPos=await p.getByRole('tablist').boundingBox();
+        await drag(tabsPos.x+tabsPos.width/2,tabsPos.y+tabsPos.height/2,-52,5);
+        await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-foto"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
+        const photoPos=await p.getByTestId('live-section-photos').boundingBox();
+        await drag(photoPos.x+photoPos.width/2,photoPos.y+30,-100,12);
+        await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-diario"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
+        const diaryPos=await p.getByTestId('live-section-diary').boundingBox();
+        await drag(diaryPos.x+diaryPos.width/2,Math.min(diaryPos.y+150,630),12,-100);
+        assert.equal(await p.getByTestId('live-tab-diario').getAttribute('aria-selected'),'true','Scrolling the diary is not a tab gesture');
+        await p.getByTestId('live-tab-mappa').click();
+        await input.detach();
+      }
       const plus=canvas.getByRole('button',{name:'Ingrandisci mappa'});
       const minus=canvas.getByRole('button',{name:'Riduci mappa'});
       await plus.tap();
@@ -142,6 +165,27 @@ createRoot(document.getElementById('root')!).render(guest
       await p.getByTestId('live-tab-diario').click();
       const atDiaryOpen=await p.getByRole('tablist').boundingBox();
       assert.ok(atDiaryOpen.y < fit.tabs,'Diary uses its own shorter header');
+      const diaryCount = p.getByTestId('live-section-diary').getByRole('button',{name:/^Reazione ❤️ 2/});
+      const diaryRow = p.locator('.live-diary-actions-bar').filter({has:p.getByRole('button',{name:/^Reazione ❤️ 2/})});
+      await diaryCount.waitFor();
+      assert.equal(await diaryRow.locator('button.live-diary-reaction').count(),4);
+      const pills=await diaryRow.locator('button.live-diary-reaction').evaluateAll(els=>els.map(el=>{const box=el.getBoundingClientRect();return [box.top,box.width,box.height];}));
+      assert.ok(pills.every(([top,width,height])=>Math.abs(top-pills[0][0])<1&&width>=44&&height>=44));
+      assert.ok(await diaryRow.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      const diaryActions=diaryRow.getByText('Azioni',{exact:false}).first();
+      if(guest) {
+        assert.equal(await diaryRow.getByTestId('live-diary-actions').count(),0);
+      } else {
+        const actionBox=await diaryActions.boundingBox();
+        assert.ok(Math.abs(actionBox.y-pills[0][0])<1,'Closed reactions and Actions share one row even at 320px');
+        await diaryActions.click();
+        await diaryRow.getByRole('button',{name:'Vedi chi ha reagito ❤️, 2'}).click();
+        const diaryReport=p.getByRole('dialog',{name:'Chi ha reagito'});
+        await diaryReport.getByText('Ospite test',{exact:true}).waitFor();
+        await diaryReport.getByRole('button',{name:'Chiudi elenco reazioni'}).click();
+        await diaryActions.click();
+        await p.evaluate(()=>{window.reportRequests=[];});
+      }
       const pane=p.getByTestId('live-tab-panel');
       await pane.evaluate(el=>el.scrollTop=10000);
       assert.ok(await pane.evaluate(el=>el.scrollTop)>0);
