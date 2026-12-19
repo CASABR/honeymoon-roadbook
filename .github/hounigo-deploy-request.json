@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0b9cc8ff345feefce63e3428b1bf90ae020183f5",
+  "ref": "101ab53b32a51136d57069aec1dec3460bafba32",
   "confirm": "CONFERMA",
-  "requestId": "pr175-visible-live-reaction-names",
+  "requestId": "pr176-live-story-postcards",
   "requestedBy": "CASABR",
-  "note": "PR 175 and CI 50550215733 passed. Pages only."
+  "note": "PR 176 and combined CI 50551813172 passed. Pages only."
 }
