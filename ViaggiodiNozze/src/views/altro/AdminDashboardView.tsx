@@ -1246,10 +1246,10 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="space-y-6 pt-1 animate-fade-in pb-16 max-w-6xl mx-auto font-sans">
+    <div className="w-full min-w-0 max-w-6xl space-y-6 pt-1 animate-fade-in pb-16 mx-auto font-sans [overflow-wrap:anywhere]">
       {/* ─── HEADER BAR AMMINISTRATIVO ───────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-col xl:flex-row xl:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onBack}
@@ -1259,7 +1259,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
             ← Esci
           </button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-2xl">🛡️</span>
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
                 Console Admin Globale
@@ -1288,9 +1288,21 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Selettore Tab Interno */}
-          <div className="bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl flex items-center gap-1 border border-slate-200 dark:border-slate-700">
+          <div className="bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl flex min-w-0 max-w-full flex-wrap items-center gap-1 border border-slate-200 dark:border-slate-700">
+            <button
+              type="button"
+              aria-pressed={activeAdminTab === 'notifications'}
+              onClick={() => setActiveAdminTab('notifications')}
+              className={`min-h-11 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeAdminTab === 'notifications'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-100 hover:bg-indigo-200'
+              }`}
+            >
+              🔔 Notifiche Push
+            </button>
             <button
               type="button"
               onClick={() => setActiveAdminTab('trips')}
@@ -1323,17 +1335,6 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
               }`}
             >
               👥 Ultimi Accessi
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveAdminTab('notifications')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeAdminTab === 'notifications'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              🔔 Notifiche Push
             </button>
             <button
               type="button"
@@ -1489,7 +1490,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       {currentAdminUser && !currentAdminUser.isAnonymous ? 'PERSISTENTE (RECUPERABILE)' : 'EFFIMERA (ANONIMA)'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 mt-1">
                     <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
                       UID: {currentAdminUser?.uid || 'Non autenticato'}{' '}
                       {currentAdminUser?.email ? `• ${currentAdminUser.email}` : ''}
@@ -1590,7 +1591,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
             {/* Distinzione Ruoli: Owner Viaggio vs Amministratore Globale */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
               <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 text-xs space-y-1">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                     <span>📍</span>
                     <span>Ruolo Viaggio Locale</span>
@@ -1613,7 +1614,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                   ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50'
                   : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-800'
               }`}>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
                     <span>🌐</span>
                     <span>Console Admin Globale</span>
@@ -1806,7 +1807,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                   <select
                     value={sortBy}
                     onChange={e => setSortBy(e.target.value as any)}
-                    className="flex-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                    className="min-w-0 flex-1 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="activity">Ultima Attività</option>
                     <option value="storage">Spazio Occupato (Stimato)</option>
