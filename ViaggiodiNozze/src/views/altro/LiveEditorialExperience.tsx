@@ -2496,7 +2496,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         <details className="absolute right-0 top-0 z-10">
                           <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
                           <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
-                          {canModerate && <>
                           <button
                             type="button"
                             onClick={event => {
@@ -2519,7 +2518,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           >
                             Elimina
                           </button>
-                          </>}
                           </div>
                         </details>
                       )}
