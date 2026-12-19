@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a7ba1eb8fe49f69d8d5802ab91a78e49b4bb886a",
+  "ref": "53c60072f478ef455a668be60e6d4d4adf7851c4",
   "confirm": "CONFERMA",
-  "requestId": "pr168-hounigo-story-postcards",
+  "requestId": "pr169-live-scroll-gestures",
   "requestedBy": "CASABR",
-  "note": "PR 168 and CI 50425284872 passed. Front-end only."
+  "note": "PR 169 and CI 50444093208 passed. Front-end only."
 }
