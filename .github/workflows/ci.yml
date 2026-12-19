@@ -183,6 +183,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_diary_history.cjs
 
+      - name: Test - Ordine messaggi, cuore e modifica del Diario
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_live_message_order_and_diary_edit.cjs
+
       - name: Test - Foto LIVE con interruzione e ripresa della rete
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_weak_network_photos.cjs && node scripts/test_live_photo_upload_size.cjs && node scripts/test_live_photo_preview_worker.mjs
