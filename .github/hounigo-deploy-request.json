@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3515a57b7ca1983faacaf431231c5e678fbc3880",
+  "ref": "0e6d05d90d799c83e5d5e1f6369c83427d229c43",
   "confirm": "CONFERMA",
-  "requestId": "pr182-compact-live-messages",
+  "requestId": "pr183-hounigo-level-stamps",
   "requestedBy": "CASABR",
-  "note": "PR 182 exact CI 50560179487 passed including compactness and organizer-only details. Pages only."
+  "note": "PR 183 exact CI 50560824355 passed. Levels and score unchanged; Pages only."
 }
