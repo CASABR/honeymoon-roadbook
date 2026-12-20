@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1e9b5588c36264cf9e99115584dd3379216071de",
+  "ref": "c2b00c223d58de1f3f8b8647cf967bdaa010faa1",
   "confirm": "CONFERMA",
-  "requestId": "pr180-diary-photo-capture-location",
+  "requestId": "pr181-automatic-trip-missions",
   "requestedBy": "CASABR",
-  "note": "PR 180 exact CI 50558422387 passed with PR 179. Pages only."
+  "note": "PR 181 exact CI 50559506819 passed. Pages only; no rules changes."
 }

@@ -2564,7 +2564,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     const messageUpdate = {id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts};
                     const reactionReportAction = showReactionDetails ? (
                       <button type="button" disabled={!isOnline} aria-label="Chi ha reagito" title="Chi ha reagito" onClick={() => void openReactionDetail(messageUpdate,countedReactions[0],'message')}
-                        className="absolute right-0 top-0 z-[1] flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800" style={canModerate ? { right: 44 } : undefined}>
+                        className="absolute right-0 top-0 z-[1] flex min-h-6 min-w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800" style={canModerate ? { right: 44 } : undefined}>
                         <Users className="h-4 w-4" aria-hidden="true" />
                       </button>
                     ) : null;
@@ -2581,7 +2581,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     return <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="relative">
                       <div className="min-w-0">
-                        <div className={`flex flex-wrap content-center items-center gap-x-2 gap-y-0.5 ${showReactionDetails && hasMessageOptions ? 'min-h-11 pr-[88px]' : (showReactionDetails || hasMessageOptions) ? 'min-h-11 pr-11' : ''}`}>
+                        <div className={`flex flex-wrap content-center items-center gap-x-2 gap-y-0.5 ${showReactionDetails && hasMessageOptions ? 'min-h-6 pr-[88px]' : (showReactionDetails || hasMessageOptions) ? 'min-h-6 pr-11' : ''}`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -2599,7 +2599,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                       {reactionReportAction}
                       {hasMessageOptions && (
                         <details className="absolute right-0 top-0 z-10">
-                          <summary aria-label="Opzioni messaggio" className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
+                          <summary aria-label="Opzioni messaggio" className="flex min-h-6 min-w-11 cursor-pointer list-none items-center justify-center rounded-full text-xl font-black text-slate-600 hover:bg-slate-100 [&::-webkit-details-marker]:hidden dark:text-slate-300 dark:hover:bg-slate-800">···</summary>
                           <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-xl border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                           <button
                             type="button"
