@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c2b00c223d58de1f3f8b8647cf967bdaa010faa1",
+  "ref": "3515a57b7ca1983faacaf431231c5e678fbc3880",
   "confirm": "CONFERMA",
-  "requestId": "pr181-automatic-trip-missions",
+  "requestId": "pr182-compact-live-messages",
   "requestedBy": "CASABR",
-  "note": "PR 181 exact CI 50559506819 passed. Pages only; no rules changes."
+  "note": "PR 182 exact CI 50560179487 passed including compactness and organizer-only details. Pages only."
 }
