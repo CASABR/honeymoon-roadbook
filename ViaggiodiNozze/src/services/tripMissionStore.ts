@@ -1,8 +1,11 @@
-import { collection, doc, documentId, endAt, onSnapshot, orderBy, query, runTransaction, startAt } from 'firebase/firestore';
+import { collection, doc, documentId, getDocsFromServer, limit, where, endAt, onSnapshot, orderBy, query, runTransaction, startAt } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { asMissionReceipt, isMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
 
+import { emptyAutoProgress, stopProgress, type AutoProgress } from '../utils/tripMissionProgress';
+
 export interface TripMissionStore {
+  loadAutomatic?(tripId:string, uid:string, start:string, end:string):Promise<AutoProgress>;
   subscribe(tripId:string, uid:string, onValue:(history:MissionHistory, confirmed:boolean, challenges:TripChallengeHistory)=>void, onError:()=>void):()=>void;
   completeChallenge(tripId:string, uid:string, id:TripChallengeId):Promise<{created:boolean}>;
   record(tripId:string, uid:string, day:string, status:MissionReceipt['status']):Promise<{receipt:MissionReceipt; created:boolean}>;
@@ -14,6 +17,31 @@ function requireSession(uid:string) {
 }
 
 export const sharedTripMissions:TripMissionStore = {
+  async loadAutomatic(tripId,uid,start,end) {
+    const firestore = requireSession(uid);
+    // Only confirmed cloud state; no mission-specific writer or public tracking.
+    const [stops,members] = await Promise.allSettled([
+      getDocsFromServer(query(collection(firestore,'trips',tripId,'tappe'),limit(160))),
+      getDocsFromServer(query(collection(firestore,'trips',tripId,'members'),where('role','==','copilota'),limit(10))),
+    ]);
+    requireSession(uid);
+    const progress = {...emptyAutoProgress};
+    if (stops.status==='fulfilled') {
+      const confirmed = stops.value.docs.filter(row=>!row.metadata.hasPendingWrites);
+      Object.assign(progress,stopProgress(confirmed.map(row=>row.data()),start,end));
+      // A partial window or unsynced local write cannot establish an incomplete total.
+      if (stops.value.size===160 || confirmed.length!==stops.value.size) {
+        if (progress.planner!==2) progress.planner=null;
+        if (progress.pins!==3) progress.pins=null;
+      }
+    }
+    if (members.status==='fulfilled') {
+      const confirmed = members.value.docs.filter(row=>!row.metadata.hasPendingWrites);
+      if (confirmed.some(row=>!row.data().deleted && !row.data().revokedAt)) progress.copilot=1;
+      else if (confirmed.length===members.value.size && members.value.size<10) progress.copilot=0;
+    }
+    return progress;
+  },
   subscribe(tripId,uid,onValue,onError) {
     try {
       const firestore = requireSession(uid);
