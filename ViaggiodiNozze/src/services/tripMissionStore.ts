@@ -2,7 +2,7 @@ import { collection, doc, documentId, getDocsFromServer, limit, where, endAt, on
 import { auth, db } from '../firebase';
 import { asMissionReceipt, isMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
 
-import { emptyAutoProgress, stopProgress, type AutoProgress } from '../utils/tripMissionProgress';
+import { emptyAutoProgress, stopProgress, transferProgress, type AutoProgress } from '../utils/tripMissionProgress';
 
 export interface TripMissionStore {
   loadAutomatic?(tripId:string, uid:string, start:string, end:string):Promise<AutoProgress>;
@@ -20,9 +20,10 @@ export const sharedTripMissions:TripMissionStore = {
   async loadAutomatic(tripId,uid,start,end) {
     const firestore = requireSession(uid);
     // Only confirmed cloud state; no mission-specific writer or public tracking.
-    const [stops,members] = await Promise.allSettled([
+    const [stops,members,transports] = await Promise.allSettled([
       getDocsFromServer(query(collection(firestore,'trips',tripId,'tappe'),limit(160))),
       getDocsFromServer(query(collection(firestore,'trips',tripId,'members'),where('role','==','copilota'),limit(10))),
+      getDocsFromServer(query(collection(firestore,'trips',tripId,'trasporti'),limit(100))),
     ]);
     requireSession(uid);
     const progress = {...emptyAutoProgress};
@@ -33,12 +34,18 @@ export const sharedTripMissions:TripMissionStore = {
       if (stops.value.size===160 || confirmed.length!==stops.value.size) {
         if (progress.planner!==2) progress.planner=null;
         if (progress.pins!==3) progress.pins=null;
+        if (progress.timedDay!==2) progress.timedDay=null;
       }
     }
     if (members.status==='fulfilled') {
       const confirmed = members.value.docs.filter(row=>!row.metadata.hasPendingWrites);
       if (confirmed.some(row=>!row.data().deleted && !row.data().revokedAt)) progress.copilot=1;
       else if (confirmed.length===members.value.size && members.value.size<10) progress.copilot=0;
+    }
+    if (transports.status==='fulfilled') {
+      const confirmed=transports.value.docs.filter(row=>!row.metadata.hasPendingWrites);
+      if (transferProgress(confirmed.map(row=>row.data()),start,end)) progress.transfer=1;
+      else if (confirmed.length===transports.value.size && transports.value.size<100) progress.transfer=0;
     }
     return progress;
   },
