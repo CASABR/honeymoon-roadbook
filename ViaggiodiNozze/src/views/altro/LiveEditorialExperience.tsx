@@ -1,3 +1,4 @@
+import { withTimeout } from '../../utils/withTimeout';
 import LiveInsightsPanel from '../../components/common/LiveInsightsPanel';
 import LivePhotoImage from '../../components/common/LivePhotoImage';
 import LiveCaptionField from '../../components/common/LiveCaptionField';
@@ -180,7 +181,9 @@ export interface LiveEditorialExperienceProps {
   photoSyncPhase?: 'sending' | 'limit' | 'retry' | 'waiting';
   onRetryPhotoUploads?: () => void;
   onPhotosStaged?: () => void;
-  onUploadPhoto?: (file: File, caption?: string) => Promise<void>;
+  onUploadPhoto?: (file: File, caption?: string, publicLocation?: string) => Promise<void>;
+  onSuggestPhotoLocation?: (file: File) => Promise<string>;
+  onEditDiaryLocation?: (update: LiveUpdate, place: string) => Promise<string>;
   onDeletePhoto?: (photoId: string) => Promise<boolean>;
   onEditPhotoCaption?: (update: LiveUpdate, caption: string) => Promise<string>;
   onEditSharedCardCaption?: (update: LiveUpdate, caption: string) => Promise<void>;
@@ -412,13 +415,19 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     order: 'newest', head: props.diaryHead, recent: props.updates, includeUnreviewed: false, photosOnly: true,
   });
   const [existingPhotoPicker, setExistingPhotoPicker] = useState<{ parentId: string; selectedId?: string; busy?: boolean; error?: string } | null>(null);
+  const [localDiaryLocations,setLocalDiaryLocations] = useState<Record<string,{before:string;after:string}>>({});
   const [photoAttachmentTexts, setPhotoAttachmentTexts] = useState<Record<string, { before: string[]; after: string }>>({});
   const [photoCaptionEdit, setPhotoCaptionEdit] = useState<{id: string; draft: string; before: string; busy?: boolean; error?: string} | null>(null);
   const photoCaptionBusy = useRef(false);
   const applyPhotoEdit = useCallback((update: LiveUpdate) => {
     const patch = photoAttachmentTexts[update.id];
-    return patch && patch.before.includes(update.text || '') ? {...update, text:patch.after} : update;
-  }, [photoAttachmentTexts]);
+    const location = localDiaryLocations[update.id];
+    return {
+      ...update,
+      text: patch && patch.before.includes(update.text || '') ? patch.after : update.text,
+      locationName: location && (update.locationName || '')===location.before ? location.after : update.locationName,
+    };
+  },[photoAttachmentTexts,localDiaryLocations]);
   const existingPhotoBusy = useRef(false);
   const recordPhotoText = (id: string, before: string, after: string) => {
     setPhotoAttachmentTexts(prev => ({
@@ -437,6 +446,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useEffect(() => {
     setExistingPhotoPicker(null);
     setPhotoAttachmentTexts({});
+    setLocalDiaryLocations({});
     setPhotoCaptionEdit(null);
   }, [props.activeTripId]);
   const diaryTombstones = useMemo(() => {
@@ -448,7 +458,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const includeDiaryStatus = !props.enableDiaryHistory || !diaryHistory.hasMore || (!diaryHistory.findingOldest && diaryHistory.boundary != null
     && (diaryOrder === 'newest' ? effectiveStatusTimestamp >= diaryHistory.boundary : effectiveStatusTimestamp <= diaryHistory.boundary));
   const diaryUpdates = useMemo(() => unifiedDiaryEntries(diaryHistory.updates.filter(update => !diaryTombstones.has(update.id)).map(update => ({
-    ...update, text: props.olderDiaryCaptions?.[update.id] ?? applyPhotoEdit(update).text,
+    ...applyPhotoEdit(update), text: props.olderDiaryCaptions?.[update.id] ?? applyPhotoEdit(update).text,
     reactionCounts: props.olderReactionCounts?.[update.id] ?? update.reactionCounts,
   })), diaryOrder, includeDiaryStatus ? { message: props.statusMessage, timestamp: props.statusTimestamp } : undefined),
   [diaryHistory.updates, diaryTombstones, applyPhotoEdit, props.olderDiaryCaptions, props.olderReactionCounts, diaryOrder,
@@ -482,7 +492,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       const existing = photos.get(update.id);
       if (existing) {
         if (!existing.isCustom && !existing.pendingSync) photos.set(update.id, {
-          ...existing, caption: publicPhotoCaption(update, 'Scatto dal viaggio'),
+          ...existing, caption: publicPhotoCaption(update, 'Scatto dal viaggio'), location: update.locationName ?? existing.location,
         });
         continue;
       }
@@ -567,7 +577,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   const [handoverFeedback, setHandoverFeedback] = useState<string | null>(null);
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  const [pendingUploadItems, setPendingUploadItems] = useState<Array<{ id: string; file: File; preview: string; name: string }>>([]);
+  const [pendingUploadItems, setPendingUploadItems] = useState<Array<{ id: string; file: File; preview: string; name: string; place?: string; placeEdited?: boolean; locating?: boolean }>>([]);
   const pendingPreviewUrls = useRef(new Set<string>());
   useEffect(() => () => {
     pendingPreviewUrls.current.forEach(url => URL.revokeObjectURL(url));
@@ -723,12 +733,28 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     }
   }, [showRealMarker, currentRealMarkerDx, currentRealMarkerDy]);
 
+  const [locationEdit,setLocationEdit] = useState<{id:string; tripId?:string; text:string; expected:string; busy:boolean; error?:string} | null>(null);
+  const locationEditBusy = useRef(false);
   const [captionEdit, setCaptionEdit] = useState<{id:string; tripId?:string; text:string; expectedText?:string; busy:boolean; error?:string} | null>(null);
   const captionEditBusy = useRef(false);
   const diaryTrip = props.activeTripId || tripConfig?.id;
   const activeDiaryTripRef = useRef(diaryTrip);
   activeDiaryTripRef.current = diaryTrip;
-  useEffect(() => setCaptionEdit(null), [diaryTrip]);
+  useEffect(() => {setCaptionEdit(null);setLocationEdit(null);}, [diaryTrip]);
+  const saveDiaryLocation = async (update:LiveUpdate) => {
+    const edit = locationEdit;
+    if (!edit || edit.id!==update.id || edit.tripId!==diaryTrip || locationEditBusy.current || !props.onEditDiaryLocation || !isOnline || props.isExternal || !props.canPublish) return;
+    locationEditBusy.current=true;
+    setLocationEdit({...edit,busy:true,error:undefined});
+    try {
+      const after = await props.onEditDiaryLocation({...update,locationName:edit.expected},edit.text);
+      if (activeDiaryTripRef.current!==edit.tripId) return;
+      setLocalDiaryLocations(prev=>({...prev,[update.id]:{before:prev[update.id]?.before ?? edit.expected,after}}));
+      setLocationEdit(null);
+    } catch (error) {
+      if (activeDiaryTripRef.current===edit.tripId) setLocationEdit({...edit,busy:false,error:error instanceof Error ? error.message : 'Posizione non salvata.'});
+    } finally {locationEditBusy.current=false;}
+  };
   const saveDiaryCaption = async (update: LiveUpdate) => {
     const isPhoto = canEditLivePhotoCaption(update);
     const save = isPhoto ? props.onEditPhotoCaption : props.onEditSharedCardCaption;
@@ -1182,7 +1208,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const handlePhotoFileSelected = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files ? Array.from(event.target.files) : [];
-    const valid: Array<{ id: string; file: File; preview: string; name: string }> = [];
+    const valid: Array<{ id: string; file: File; preview: string; name: string; place?: string; placeEdited?: boolean; locating?: boolean }> = [];
     const rejected: string[] = [];
     const availableSlots = Math.max(0, 5 - pendingUploadItems.length);
     files.forEach(file => {
@@ -1196,11 +1222,19 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         file,
         preview,
-        name: file.name
+        name: file.name, locating: Boolean(props.onSuggestPhotoLocation)
       });
     });
     setUploadError(rejected.length ? `Non posso usare: ${rejected.slice(0, 2).join(', ')}. Scegli fino a 5 immagini per volta, massimo 15 MB ciascuna.` : null);
     setPendingUploadItems(current => [...current, ...valid]);
+    for (const item of valid) {
+      if (!props.onSuggestPhotoLocation) break;
+      void withTimeout(props.onSuggestPhotoLocation(item.file),1500,'').catch(()=>'').then(place=>{
+        setPendingUploadItems(current=>current.map(photo=>photo.id!==item.id ? photo : {
+          ...photo, locating:false, place:photo.placeEdited ? photo.place : place,
+        }));
+      });
+    }
     event.target.value = '';
   };
 
@@ -1213,7 +1247,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const photoConfirmBusy = useRef(false);
   const handleConfirmPhotoUpload = async () => {
-    if (photoConfirmBusy.current || !pendingUploadItems.length || !props.onUploadPhoto) return;
+    if (photoConfirmBusy.current || !pendingUploadItems.length || pendingUploadItems.some(item=>item.locating) || !props.onUploadPhoto) return;
     photoConfirmBusy.current = true;
     setIsUploadingPhoto(true);
     setUploadError(null);
@@ -1222,7 +1256,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     try {
       for (const item of pendingUploadItems) {
         try {
-          await props.onUploadPhoto(item.file, pendingCaptionInput.trim() || undefined);
+          await props.onUploadPhoto(item.file, pendingCaptionInput.trim() || undefined, item.place ?? '');
           releasePreview(item.preview);
         } catch (error) {
           remaining.push(item);
@@ -1232,6 +1266,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if (remaining.length < pendingUploadItems.length) props.onPhotosStaged?.();
       setPendingUploadItems(remaining);
       if (remaining.length === 0) setPendingCaptionInput('');
+      setPreviewPhotoId(null);
+      setPreviewAdvanceAfterLoad(null);
       setPhotoRevealVersion(version => version + 1);
       setUploadError(errorMessage || null);
     } finally {
@@ -1254,6 +1290,31 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
 
   const latestPhoto = displayPhotos[0] || null;
+  const [previewPhotoId,setPreviewPhotoId] = useState<string | null>(null);
+  const [previewAdvanceAfterLoad,setPreviewAdvanceAfterLoad] = useState<{tripId?:string | null;photoId:string} | null>(null);
+  const previewTouch = useRef<{id:number;x:number;y:number} | null>(null);
+  const previewSwipeAt = useRef(0);
+  const previewIndex = Math.max(0,displayPhotos.findIndex(photo=>photo.id===previewPhotoId));
+  const previewPhoto = displayPhotos[previewIndex] ?? null;
+  useEffect(() => {setPreviewPhotoId(null);setPreviewAdvanceAfterLoad(null);},[props.activeTripId]);
+  useEffect(() => {
+    if (!previewAdvanceAfterLoad) return;
+    if (previewAdvanceAfterLoad.tripId !== props.activeTripId || previewAdvanceAfterLoad.photoId !== previewPhoto?.id) {
+      setPreviewAdvanceAfterLoad(null);
+    } else if (!photoHistory.loading) {
+      const next = displayPhotos[previewIndex+1];
+      if (next) setPreviewPhotoId(next.id);
+      setPreviewAdvanceAfterLoad(null);
+    }
+  },[previewAdvanceAfterLoad,props.activeTripId,previewPhoto?.id,previewIndex,displayPhotos,photoHistory.loading]);
+  const movePreview = (direction:number) => {
+    const next = displayPhotos[previewIndex+direction];
+    if (next) {setPreviewAdvanceAfterLoad(null);setPreviewPhotoId(next.id);return;}
+    if (direction > 0 && previewPhoto && photoHistory.hasMore && isOnline && !photoHistory.loading && !previewAdvanceAfterLoad) {
+      setPreviewAdvanceAfterLoad({tripId:props.activeTripId,photoId:previewPhoto.id});
+      loadOlderPhotos();
+    }
+  };
   const queuedPhotoCount = props.isExternal ? 0 : displayPhotos.filter(photo => photo.pendingSync && !photo.syncBlockedReason).length;
   const queuedPhotoStatus = !isOnline ? 'Invio quando torna la connessione, con il LIVE aperto.'
     : props.photoSyncPhase === 'sending' ? 'Invio in corso.'
@@ -1524,13 +1585,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         className="min-h-11 px-2 text-left text-xs font-bold text-rose-600 hover:text-rose-700">Elimina</button>
     ) : null;
     const editingCaption = captionEdit?.id === update.id && captionEdit.tripId === diaryTrip;
+    const mayEditLocation = Boolean(!props.isExternal && props.canPublish && props.onEditDiaryLocation && update.publicSchemaVersion===2);
+    const editingLocation = locationEdit?.id===update.id && locationEdit.tripId===diaryTrip;
     const reportedEmojis = canSeeInteractionReport ? REACTIONS.filter(emoji => (update.reactionCounts?.[emoji] ?? 0) > 0) : [];
-    const actions = (canEditCaption || canAddPhoto || deleteAction || reportedEmojis.length > 0) ? <details data-testid="live-diary-actions" className="group">
+    const actions = (canEditCaption || mayEditLocation || canAddPhoto || deleteAction || reportedEmojis.length > 0) ? <details data-testid="live-diary-actions" className="group">
       <summary className="flex min-h-11 w-fit cursor-pointer list-none items-center gap-0.5 rounded-lg px-1 text-[11px] font-bold text-[#C83E31] hover:bg-slate-50 [&::-webkit-details-marker]:hidden dark:text-[#FF8C82] dark:hover:bg-slate-800">
         Azioni <span aria-hidden="true" className="group-open:rotate-180">⌄</span>
       </summary>
       <div className="flex flex-wrap gap-x-1 rounded-xl border border-slate-200 px-1 dark:border-slate-700">
         {canEditCaption && !editingCaption && <button type="button" disabled={!isOnline || captionEdit?.busy} onClick={() => setCaptionEdit({id:update.id,tripId:diaryTrip,text:editPhoto ? editablePhotoCaption(update.text) : sharedCardCaption(update),expectedText:update.text,busy:false})} className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica didascalia</button>}
+        {mayEditLocation && !editingLocation && <button type="button" disabled={!isOnline || locationEdit?.busy}
+          onClick={()=>setLocationEdit({id:update.id,tripId:diaryTrip,text:update.locationName||'',expected:update.locationName||'',busy:false})}
+          className="min-h-11 px-2 text-left text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">Modifica posizione</button>}
         {canAddPhoto && <>
           <label className={`inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82] ${attachmentUploadId || attachmentFailures[update.id] ? 'opacity-50' : 'cursor-pointer'}`}>
             <Camera className="h-4 w-4" aria-hidden="true" />
@@ -1570,6 +1636,18 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           {sharedCardCaption(update) && <ExpandableLiveText key={update.id + sharedCardCaption(update)} text={sharedCardCaption(update)} limit={120} className="mt-1 whitespace-pre-wrap text-sm leading-snug text-slate-700 dark:text-slate-200" />}
         </>
       ) : update.text && <ExpandableLiveText key={update.id} text={explicitLivePhotoCaption(update.text) || update.text} limit={120} className="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-200" />}
+      {mayEditLocation && locationEdit && editingLocation && <div className="mt-2 space-y-2">
+        <label className="block text-xs font-bold">Posizione pubblica
+          <input value={locationEdit.text} maxLength={120} disabled={locationEdit.busy} placeholder="Località dello scatto"
+            onChange={event=>setLocationEdit(current=>current ? {...current,text:event.target.value} : current)}
+            className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-transparent px-2 text-base" />
+        </label>
+        {locationEdit.error && <p role="alert" className="text-xs text-rose-600">{locationEdit.error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={locationEdit.busy} onClick={()=>setLocationEdit(null)} className="min-h-11 rounded-xl border border-slate-300 px-3 text-xs font-bold">Annulla</button>
+          <button type="button" disabled={locationEdit.busy || !isOnline} onClick={()=>void saveDiaryLocation(update)} className="min-h-11 rounded-xl bg-[#C83E31] px-3 text-xs font-bold text-white disabled:opacity-50">Salva posizione</button>
+        </div>
+      </div>}
       {canEditCaption && captionEdit && editingCaption && (
               <div className="mt-2 space-y-2">
                 <label className="block text-xs font-bold">Didascalia pubblica
@@ -2186,14 +2264,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <button
                   type="button"
                   data-testid="live-open-gallery-btn"
-                  onClick={() => setActiveLightboxIndex(0)}
+                  onClick={() => setActiveLightboxIndex(previewIndex)}
                   className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer"
                 >
                   Apri galleria ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
                 </button>
               )}
               {!props.isExternal && (props.isOwner || props.isCopilota) && (
-                <button type="button" onClick={() => setStorySelection({})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
+                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
                   Crea cartolina
                 </button>
               )}
@@ -2218,59 +2296,82 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <strong>{queuedPhotoCount === 1 ? '1 foto salvata' : `${queuedPhotoCount} foto salvate`} sul dispositivo.</strong>{' '}{queuedPhotoStatus}
             </p>
           )}
-          {latestPhoto ? (
+          {previewPhoto ? (
             <figure
               key={`latest-photo-${photoRevealVersion}`}
               className={`mx-auto max-w-3xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 ${photoRevealVersion > 0 ? 'hounigo-photo-saved-reveal' : ''}`}
             >
-              <div className="live-phone-gallery-hero relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
+              <div data-live-tab-swipe="ignore" className="live-phone-gallery-hero relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
+                
                 <button
                   type="button"
                   data-testid="live-latest-photo-trigger"
-                  onClick={() => setActiveLightboxIndex(0)}
+                  onClick={event => {
+                    if (event.detail > 0 && Date.now() - previewSwipeAt.current < 400) return;
+                    setActiveLightboxIndex(previewIndex);
+                  }}
+                  style={{touchAction:'pan-y pinch-zoom'}}
+                  onTouchStart={event => {
+                    const touch = event.touches[0];
+                    previewTouch.current = event.touches.length===1 && touch && touch.clientX>18 && touch.clientX<window.innerWidth-18
+                      ? {id:touch.identifier,x:touch.clientX,y:touch.clientY} : null;
+                  }}
+                  onTouchCancel={() => {previewTouch.current=null;}}
+                  onTouchEnd={event => {
+                    const start=previewTouch.current;
+                    previewTouch.current=null;
+                    if (!start || event.touches.length) return;
+                    const touch=Array.from(event.changedTouches).find(value=>value.identifier===start.id);
+                    if (!touch) return;
+                    const dx=touch.clientX-start.x,dy=touch.clientY-start.y;
+                    if (Math.abs(dx)<38 || Math.abs(dx)<=Math.abs(dy)*1.4) return;
+                    previewSwipeAt.current=Date.now();
+                    event.stopPropagation();
+                    movePreview(dx<0 ? 1 : -1);
+                  }}
                   className="h-full w-full cursor-pointer"
                   aria-label="Apri galleria fotografica a schermo intero"
                 >
                   <LivePhotoImage
                     preview
-                    src={latestPhoto.url}
+                    src={previewPhoto.url}
                     loading="eager"
                     fetchPriority="high"
                     decoding="async"
-                    alt={latestPhoto.caption || 'Ultima foto del viaggio'}
+                    alt={previewPhoto.caption || 'Ultima foto del viaggio'}
                     className="h-full w-full object-cover"
                   />
                 </button>
-                {latestPhoto.inheritedFromTrip && !latestPhoto.pendingSync && (
+                {previewPhoto.inheritedFromTrip && !previewPhoto.pendingSync && (
                   <span data-testid="live-trip-photo-origin" title="Foto proveniente dal viaggio" aria-label="Foto proveniente dal viaggio" className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1.5 text-xs font-bold text-white">
                     <MapPin className="h-4 w-4" aria-hidden="true" /> Dal viaggio
                   </span>
                 )}
-                {latestPhoto.pendingSync && !props.isExternal && (
+                {previewPhoto.pendingSync && !props.isExternal && (
                   <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                    {latestPhoto.syncBlockedReason ? 'Solo sul dispositivo · card rimossa' : 'Solo sul dispositivo · in attesa di invio'}
+                    {previewPhoto.syncBlockedReason ? 'Solo sul dispositivo · card rimossa' : 'Solo sul dispositivo · in attesa di invio'}
                   </span>
                 )}
                 {props.canPublish && !props.isExternal && props.onDeletePhoto && (
                   <button
                     type="button"
                     disabled={deletingPhotoId !== null}
-                    onClick={() => void removePhoto(latestPhoto)}
+                    onClick={() => void removePhoto(previewPhoto)}
                     className="absolute right-3 top-3 min-h-9 rounded-full bg-black/65 px-3 text-xs font-bold text-white cursor-pointer"
                     aria-label="Elimina foto"
                   >
-                    {deletingPhotoId === latestPhoto.id ? 'Rimozione…' : 'Elimina'}
+                    {deletingPhotoId === previewPhoto.id ? 'Rimozione…' : 'Elimina'}
                   </button>
                 )}
                 <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                  Tocca per sfogliare ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
+                  {displayPhotos.length > 1 || photoHistory.hasMore ? `Scorri · ${previewIndex + 1}/${displayPhotos.length}${photoHistory.hasMore ? '+' : ''}` : 'Tocca per ingrandire'}
                 </span>
               </div>
               <figcaption className="p-3.5 sm:p-4">
-                <ExpandableLiveText key={latestPhoto.id + (latestPhoto.caption || '')} text={latestPhoto.caption || 'Momento dal viaggio'} limit={100} className="break-words text-sm font-semibold leading-snug text-[#172033] dark:text-white" />
+                <ExpandableLiveText key={previewPhoto.id + (previewPhoto.caption || '')} text={previewPhoto.caption || 'Momento dal viaggio'} limit={100} className="break-words text-sm font-semibold leading-snug text-[#172033] dark:text-white" />
                 <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">
-                  {latestPhoto.location ? `${latestPhoto.location} · ` : ''}
-                  <time title={formatUpdateDate(latestPhoto.timestamp)}>{formatRelativeTime(new Date(latestPhoto.timestamp), effectiveNowMs)}</time>
+                  {previewPhoto.location ? `${previewPhoto.location} · ` : ''}
+                  <time title={formatUpdateDate(previewPhoto.timestamp)}>{formatRelativeTime(new Date(previewPhoto.timestamp), effectiveNowMs)}</time>
                 </p>
               </figcaption>
             </figure>
@@ -2806,12 +2907,23 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[1.75rem] bg-white p-5 text-[#172033] dark:bg-[#172033] dark:text-white">
             <div className="flex items-center justify-between"><h3 className="text-lg font-black">Aggiungi {pendingUploadItems.length === 1 ? 'foto' : `${pendingUploadItems.length} foto`}</h3><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="h-11 w-11 rounded-full text-xl" aria-label="Chiudi">×</button></div>
             <div className="mt-3 grid grid-cols-3 gap-2">
-              {pendingUploadItems.map(item => <div key={item.id} className="relative aspect-square overflow-hidden rounded-xl bg-slate-100"><img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" /><button type="button" disabled={isUploadingPhoto} onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button></div>)}
+              {pendingUploadItems.map(item => <div key={item.id} className="min-w-0">
+                <div className="relative aspect-square overflow-hidden rounded-xl bg-slate-100">
+                  <img src={item.preview} alt={item.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <button type="button" disabled={isUploadingPhoto} onClick={() => { releasePreview(item.preview); setPendingUploadItems(items => items.filter(current => current.id !== item.id)); }} className="absolute right-1 top-1 h-8 w-8 rounded-full bg-black/70 text-white" aria-label={`Rimuovi ${item.name}`}>×</button>
+                </div>
+                {props.onSuggestPhotoLocation && <label className="mt-1 block text-xs font-semibold">Località pubblica
+                  <input aria-label={`Località pubblica: ${item.name}`} disabled={isUploadingPhoto} maxLength={120} value={item.place ?? ''}
+                    placeholder={item.locating ? 'Cerco nella foto…' : 'Facoltativa'}
+                    className="mt-0.5 min-h-11 w-full rounded-lg border border-slate-300 bg-transparent px-1.5 text-base"
+                    onChange={event=>{const place=event.target.value;setPendingUploadItems(items=>items.map(photo=>photo.id===item.id ? {...photo,place,placeEdited:true,locating:false} : photo));}} />
+                </label>}
+              </div>)}
             </div>
             <div className="mt-4"><LiveCaptionField value={pendingCaptionInput} onChange={setPendingCaptionInput} disabled={isUploadingPhoto} maxLength={MAX_LIVE_PHOTO_CAPTION}/></div>
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Le foto saranno visibili agli ospiti dopo la pubblicazione. Se manca la connessione, verranno conservate sul dispositivo in attesa di invio.</p>
             {uploadError && <p className="mt-2 text-xs font-semibold text-rose-600">{uploadError}</p>}
-            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Pubblica nel LIVE'}</button></div>
+            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length || pendingUploadItems.some(item=>item.locating)} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Pubblica nel LIVE'}</button></div>
           </div>
         </div>,
         document.body

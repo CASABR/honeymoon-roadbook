@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "caf0ff12096c22a4d7e2738ff9c500638456fda9",
+  "ref": "1e9b5588c36264cf9e99115584dd3379216071de",
   "confirm": "CONFERMA",
-  "requestId": "pr178-travel-mission-board",
+  "requestId": "pr180-diary-photo-capture-location",
   "requestedBy": "CASABR",
-  "note": "PR 178, CI 50556067027 passed. Pages only; existing private Firestore rules unchanged."
+  "note": "PR 180 exact CI 50558422387 passed with PR 179. Pages only."
 }

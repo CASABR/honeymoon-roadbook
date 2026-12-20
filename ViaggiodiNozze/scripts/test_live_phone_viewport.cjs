@@ -30,6 +30,10 @@ const updates=Array.from({length:9},(_,i)=>({id:'m'+i,title:'Ricordo fittizio '+
 function Shell() {
 const [zoom, setZoom] = React.useState(12);
 return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVisitPrivacy tripId="qa-screen" excluded={false} /> : undefined} activeTripId="qa-screen" location={null} realLocation={null}
+  galleryPhotos={[
+    {id:'preview-a',url:'/mock-map-visible.svg?zoom=photo-a',caption:'Anteprima prima foto',timestamp:now},
+    {id:'preview-b',url:'/mock-map-visible.svg?zoom=photo-b',caption:'Anteprima seconda foto',timestamp:now-1000}
+  ]}
   remoteGpsLocation={{coords:{lat:-41.3,lng:174.8},city:'Wellington',status:'active',updatedAt:new Date(now)}}
   lastKnownLocation={null} mapCenterMode="both" mapSearchUrl="#map" tileGrid={{tiles:[
     {key:'tile0-'+zoom,url:'/mock-map-broken.svg'},
@@ -132,6 +136,15 @@ createRoot(document.getElementById('root')!).render(guest
         const tabsPos=await p.getByRole('tablist').boundingBox();
         await drag(tabsPos.x+tabsPos.width/2,tabsPos.y+tabsPos.height/2,-52,5);
         await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-foto"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
+        const hero=p.getByTestId('live-latest-photo-trigger');
+        await hero.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
+        const heroPos=await hero.boundingBox();
+        await drag(heroPos.x+heroPos.width*.65,heroPos.y+heroPos.height*.45,-90,4);
+        await hero.getByRole('img',{name:'Anteprima seconda foto'}).waitFor();
+        assert.equal(await p.getByTestId('live-tab-foto').getAttribute('aria-selected'),'true','Preview swipes stay in Photos');
+        assert.equal(await p.getByRole('dialog',{name:'Foto a schermo intero'}).count(),0,'A swipe must not be interpreted as a tap');
+        await drag(heroPos.x+heroPos.width*.35,heroPos.y+heroPos.height*.45,90,4);
+        await hero.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
         const photoPos=await p.getByTestId('live-section-photos').boundingBox();
         await drag(photoPos.x+photoPos.width/2,photoPos.y+30,-100,12);
         await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-diario"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
