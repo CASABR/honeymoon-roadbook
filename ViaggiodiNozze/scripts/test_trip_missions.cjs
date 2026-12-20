@@ -117,6 +117,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     assert.equal(await panel.evaluate(el=>el.clientWidth===el.scrollWidth),true);
     await panel.getByText('Oggi · Osserva · 5 punti',{exact:true}).waitFor();
     await panel.getByText('10 punti del viaggio',{exact:true}).waitFor();
+    assert.equal(await panel.getByTestId('hounigo-level-stamp').getAttribute('data-level'),'0');
     await panel.getByText('Giorni di viaggio (1)',{exact:true}).click();
     await panel.getByText('Giorno 2 dall’inizio del viaggio · +5 pt',{exact:true}).waitFor();
     await close();
@@ -159,9 +160,12 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await panel.getByText('Oggi · Fai · 10 punti',{exact:true}).waitFor();
     await panel.getByRole('button',{name:'Fatta',exact:true}).click();
     await celebrate.getByText('Nuovo titolo: Curiosi di strada',{exact:true}).waitFor();
+    assert.equal(await celebrate.getByTestId('hounigo-level-stamp').getAttribute('data-level'),'15');
     await celebrate.getByRole('button',{name:'Fatto',exact:true}).click();
     await panel.getByText('20 punti del viaggio',{exact:true}).waitFor();
     await panel.getByText('Curiosi di strada',{exact:true}).waitFor();
+    assert.equal(await panel.getByTestId('hounigo-level-stamp').getAttribute('data-level'),'15');
+    assert.equal(await panel.getByTestId('hounigo-level-stamp').count(),1);
     const board=panel.getByRole('region',{name:'Sfide del viaggio'});
     assert.equal(await board.locator('summary').count(),5);
     assert.equal(await panel.getByRole('progressbar').count(),1);
@@ -194,3 +198,4 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     console.log('PASS missione giornaliera, punti condivisi con il copilota, isolamento viaggi e menu compatto');
   } finally {await browser?.close();await server?.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});
+

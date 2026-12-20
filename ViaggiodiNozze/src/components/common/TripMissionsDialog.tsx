@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Star, X, Compass, Check, ChevronDown, Flag, MapPinned, Route, Users } from 'lucide-react';
+import { Star, X, Check, ChevronDown, Flag, MapPinned, Route, Users } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
 import { earnedTripMilestones, tripMissionRank, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
 
+import TripPassportStamp, {type RankThreshold} from './TripPassportStamp';
 import { automaticTripMissions, type AutoProgress } from '../../utils/tripMissionProgress';
 
 type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
@@ -25,7 +26,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const [online,setOnline] = useState(()=>navigator.onLine);
   const [retry,setRetry] = useState(0);
   const [busy,setBusy] = useState(false);
-  const [celebration,setCelebration] = useState<{points:number;title?:string} | null>(null);
+  const [celebration,setCelebration] = useState<{points:number;title?:string;threshold?:RankThreshold} | null>(null);
   const saving = useRef(false);
   const [error,setError] = useState('');
   const inTrip = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && day >= start && day <= end;
@@ -67,7 +68,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
         const points = missionFor(result.receipt.kind).points;
         const before = tripMissionRank(total).current;
         const after = tripMissionRank(total+points).current;
-        setCelebration({points,title:before.title===after.title ? undefined : after.title});
+        setCelebration({points,title:before.title===after.title ? undefined : after.title,threshold:before.points===after.points ? undefined : after.points});
       }
     } catch { setError('Non riesco a salvare la missione. Riprova.'); }
     finally { saving.current=false;setBusy(false); }
@@ -85,7 +86,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
       if (result.created) {
         const before = tripMissionRank(total).current;
         const after = tripMissionRank(total+challenge.points).current;
-        setCelebration({points:challenge.points,title:before.title===after.title ? undefined : after.title});
+        setCelebration({points:challenge.points,title:before.title===after.title ? undefined : after.title,threshold:before.points===after.points ? undefined : after.points});
       }
     } catch { setError('Non riesco a salvare la sfida. Riprova.'); }
     finally { saving.current = false; setBusy(false); }
@@ -93,12 +94,14 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,challenges,completeTripChallenge,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
 }
 
-function MissionCelebration({points,title,onClose}:{points:number;title?:string;onClose:()=>void}) {
+function MissionCelebration({points,title,threshold,onClose}:{points:number;title?:string;threshold?:RankThreshold;onClose:()=>void}) {
   const panel = useRef<HTMLDialogElement>(null);
   useEffect(() => {panel.current?.showModal();},[]);
   return createPortal(<dialog ref={panel} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="mission-complete-title"
     className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-xs rounded-3xl bg-white p-5 text-center text-slate-900 shadow-xl backdrop:bg-black/50 dark:bg-slate-900 dark:text-slate-100">
-    <Star size={30} aria-hidden="true" className="mx-auto mb-2 fill-amber-300 text-amber-600"/>
+    {threshold!==undefined
+      ? <TripPassportStamp threshold={threshold} reveal className="mx-auto mb-2 size-[72px]" />
+      : <Star size={30} aria-hidden="true" className="mx-auto mb-2 fill-amber-300 text-amber-600"/>}
     <h2 id="mission-complete-title" className="text-xl font-black">Missione completata!</h2>
     <p className="mt-1 text-sm font-bold">+{points} punti al viaggio</p>
     {title && <p className="mt-2 text-sm">Nuovo titolo: <strong>{title}</strong></p>}
@@ -165,12 +168,16 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
       <button type="button" aria-label="Chiudi Missioni" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} aria-hidden="true"/></button>
     </header>
     <div className="relative my-2 overflow-hidden rounded-2xl bg-linear-to-br from-[#182743] to-[#153b43] p-3 text-white" aria-live="polite">
-      <Compass aria-hidden="true" size={98} className="pointer-events-none absolute -right-4 -top-5 rotate-12 text-white/10" />
-      {ready && <p className="text-base font-black">{rank.current.title}</p>}
-      <p className="text-sm font-bold text-amber-300">{ready ? `${total} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          {ready && <p className="text-base font-black leading-snug">{rank.current.title}</p>}
+          <p className="text-sm font-bold text-amber-300">{ready ? `${total} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
+        </div>
+        {ready && <TripPassportStamp threshold={rank.current.points} className="size-12 shrink-0" />}
+      </div>
       {ready && <div role="progressbar" aria-label="Progresso verso il prossimo titolo" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
         className="my-1.5 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-amber-300 transition-[width] motion-reduce:transition-none" style={{width:`${progress}%`}} /></div>}
-      {ready && rank.next && <p className="text-xs text-slate-200">A {rank.next.points} punti: {rank.next.title}</p>}
+      {ready && rank.next && <p className="text-xs text-slate-200">{rank.next.points-total} punti al prossimo livello: {rank.next.title}</p>}
     </div>
     <section className="mt-4" aria-labelledby="auto-missions-title">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -262,3 +269,4 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
   {celebration && <MissionCelebration {...celebration} onClose={dismissCelebration} />}
   </>;
 }
+
