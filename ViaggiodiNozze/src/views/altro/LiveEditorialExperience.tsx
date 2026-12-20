@@ -803,7 +803,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
-  const canSeeInteractionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota || props.canPublish);
+  const canSeeMessageReactionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota);
+  const canSeeInteractionReport = canSeeMessageReactionReport || (!props.isExternal && Boolean(props.canPublish));
   const reactionTripId = props.activeTripId || tripConfig?.id;
   const [reactionDetail,setReactionDetail] = useState<{emoji:string; title:string; loading:boolean; names:Array<{name:string;source:string}>; truncated:boolean; error?:string; retry?:()=>void; filters?: Array<{emoji:string; count:number}>; selectEmoji?: (emoji:string)=>void}|null>(null);
   const reactionDetailRequest = useRef(0);
@@ -817,9 +818,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   useEffect(() => {
     closeReactionDetail();
     return () => { reactionDetailRequest.current++; reactionDetailAbort.current?.abort(); };
-  },[canSeeInteractionReport,reactionTripId]);
+  },[canSeeInteractionReport,canSeeMessageReactionReport,reactionTripId]);
   const openReactionDetail = async (update: LiveUpdate,emoji:string,target?: 'message') => {
-    if(!canSeeInteractionReport)return;
+    if(target==='message' ? !canSeeMessageReactionReport : !canSeeInteractionReport)return;
     const filters = target === 'message' ? REACTIONS.flatMap(value => {
       const count = update.reactionCounts?.[value] ?? 0;
       return count > 0 ? [{emoji:value,count}] : [];
@@ -2557,7 +2558,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   return <div key={rootId} className="rounded-2xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900" data-testid="live-message-thread">
                   {(expanded ? thread : thread.slice(0, 2)).map(({ item: msg, depth }) => {
                     const countedReactions = REACTIONS.filter(emoji => (msg.reactionCounts?.[emoji] ?? 0) > 0);
-                    const showReactionDetails = canSeeInteractionReport && !msg.hidden && !msg.deleted && countedReactions.length > 0;
+                    const showReactionDetails = canSeeMessageReactionReport && !msg.hidden && !msg.deleted && countedReactions.length > 0;
                     const canModerate = !props.isExternal && (props.isOwner || props.isCopilota) && props.onModerateGuestMessage;
                     const hasMessageOptions = canModerate;
                     const messageUpdate = {id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts};

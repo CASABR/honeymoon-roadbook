@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "4832267ec6d5f979304301c604e008be2908ddea",
+  "ref": "1e9b5588c36264cf9e99115584dd3379216071de",
   "confirm": "CONFERMA",
-  "requestId": "pr179-live-photo-preview-swipe",
+  "requestId": "pr180-diary-photo-capture-location",
   "requestedBy": "CASABR",
-  "note": "PR 179, exact CI 50557386670 passed. Pages only."
+  "note": "PR 180 exact CI 50558422387 passed with PR 179. Pages only."
 }

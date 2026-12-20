@@ -45,13 +45,14 @@ const messages=[
 ];
 function Fixture(){
 const external=location.search.includes('guest');
+const copilot=location.search.includes('copilot');
 const [updates,set]=useState([
 {id:'fixture-photo',title:'Foto in Diario',locationName:'Posizione vecchia',text:livePhotoCaptionText('Didascalia originale'),photoUrl:'https://fixture.invalid/photo.jpg',timestamp:900,publicSchemaVersion:2},
 {id:'fixture-card',title:'Check-in: Post storico',text:'Aggiornamento dal diario di viaggio',timestamp:800,publicSchemaVersion:2},
 {id:'fixture-private',title:'Check-in: non pubblicato',text:'Aggiornamento dal diario di viaggio',timestamp:700,publicSchemaVersion:1}
 ]);
 const write = (update,text) => {set(prev=>prev.map(row=>row.id===update.id?{...row,text}:row));return text;};
-return <Live isExternal={external} isOwner={!external} canPublish={!external} activeTripId="fixture-actions" online
+return <Live isExternal={external} isOwner={!external && !copilot} isCopilota={copilot} canPublish={!external} activeTripId="fixture-actions" online
   location={null} realLocation={null} tileGrid={[]} mapSearchUrl="" deviceLabel={external?'Ospite':'Organizzatore'}
   statusMessage="" updates={updates} guestMessages={messages} reactions={{[messages[0].id]:"❤️"}} onReaction={noop} onTileError={noop}
   onShare={noop} onSendGuestMessage={noop} onModerateGuestMessage={noop}
@@ -68,11 +69,12 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
-    for(const guest of [false,true]){
+    for(const mode of ['owner','guest','copilot']){
+      const guest=mode==='guest';
       const ctx=await browser.newContext({...devices['iPhone 13 mini'],serviceWorkers:'block'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
       const page=await ctx.newPage();
-      await page.goto(origin+'/'+path.basename(dir)+'/'+(guest?'?guest':''),{waitUntil:'domcontentloaded'});
+      await page.goto(origin+'/'+path.basename(dir)+'/'+('?'+mode),{waitUntil:'domcontentloaded'});
       await page.getByTestId('live-tab-messaggi').click();
       const threads=page.getByTestId('live-message-thread');
       await threads.first().getByText('Secondo ospite',{exact:true}).waitFor();
@@ -133,6 +135,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       await order.click();
       await threads.first().getByText('Secondo ospite',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
+      if(mode==='copilot'){await ctx.close();continue;}
       await page.getByTestId('live-tab-diario').click();
       const entry=id=>page.locator(`[data-update-id="${id}"]`);
       if(guest){
