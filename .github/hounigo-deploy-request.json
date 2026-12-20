@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0e6d05d90d799c83e5d5e1f6369c83427d229c43",
+  "ref": "d869dd8d5f32376ddaadc9920dcee325146e4f98",
   "confirm": "CONFERMA",
-  "requestId": "pr183-hounigo-level-stamps",
+  "requestId": "pr184-hounigo-past-missions",
   "requestedBy": "CASABR",
-  "note": "PR 183 exact CI 50560824355 passed. Levels and score unchanged; Pages only."
+  "note": "PR 184 exact CI 50564412567 passed. Mission history and two new automatic challenges; Pages only."
 }
