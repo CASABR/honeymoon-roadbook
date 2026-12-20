@@ -3,6 +3,24 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
+function taggedJpeg(original) {
+  const tiff=Buffer.alloc(128);
+  tiff.write('II',0);tiff.writeUInt16LE(42,2);tiff.writeUInt32LE(8,4);
+  tiff.writeUInt16LE(1,8);
+  tiff.writeUInt16LE(0x8825,10);tiff.writeUInt16LE(4,12);tiff.writeUInt32LE(1,14);tiff.writeUInt32LE(26,18);
+  tiff.writeUInt16LE(4,26);
+  const entry=(i,tag,type,count,value)=>{
+    const offset=28+i*12;
+    tiff.writeUInt16LE(tag,offset);tiff.writeUInt16LE(type,offset+2);tiff.writeUInt32LE(count,offset+4);
+    if(typeof value==='string')tiff.write(value,offset+8);
+    else tiff.writeUInt32LE(value,offset+8);
+  };
+  entry(0,1,2,2,'S');entry(1,2,5,3,80);entry(2,3,2,2,'E');entry(3,4,5,3,104);
+  [41,17,11,174,46,34].forEach((value,i)=>{tiff.writeUInt32LE(value,80+i*8);tiff.writeUInt32LE(1,84+i*8);});
+  const app1=Buffer.from([0xff,0xe1,0,136]);
+  return Buffer.concat([original.subarray(0,2),app1,Buffer.from('Exif\x00\x00','binary'),tiff,original.subarray(2)]);
+}
+
 
 (async () => {
   const { createServer } = await import('vite');
@@ -15,6 +33,7 @@ import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import Live from '../src/views/altro/LiveEditorialExperience';
 import {liveService} from '../src/services/liveService';
+import {suggestPhotoCapturePlace} from '../src/utils/livePhotoCaptureLocation';
 liveService.getReactionNames = async (_trip, _id, emoji, _count, target) => ({names:target==='message'?[{name:emoji==='❤️'?'Persona cuore':'Persona risata',source:'fixture'}]:[],truncated:false});
 import {sharedCardText,livePhotoCaptionText} from '../src/utils/liveSharedCards';
 import '../src/index.css';
@@ -27,7 +46,7 @@ const messages=[
 function Fixture(){
 const external=location.search.includes('guest');
 const [updates,set]=useState([
-{id:'fixture-photo',title:'Foto in Diario',text:livePhotoCaptionText('Didascalia originale'),photoUrl:'https://fixture.invalid/photo.jpg',timestamp:900,publicSchemaVersion:2},
+{id:'fixture-photo',title:'Foto in Diario',locationName:'Posizione vecchia',text:livePhotoCaptionText('Didascalia originale'),photoUrl:'https://fixture.invalid/photo.jpg',timestamp:900,publicSchemaVersion:2},
 {id:'fixture-card',title:'Check-in: Post storico',text:'Aggiornamento dal diario di viaggio',timestamp:800,publicSchemaVersion:2},
 {id:'fixture-private',title:'Check-in: non pubblicato',text:'Aggiornamento dal diario di viaggio',timestamp:700,publicSchemaVersion:1}
 ]);
@@ -36,6 +55,9 @@ return <Live isExternal={external} isOwner={!external} canPublish={!external} ac
   location={null} realLocation={null} tileGrid={[]} mapSearchUrl="" deviceLabel={external?'Ospite':'Organizzatore'}
   statusMessage="" updates={updates} guestMessages={messages} reactions={{[messages[0].id]:"❤️"}} onReaction={noop} onTileError={noop}
   onShare={noop} onSendGuestMessage={noop} onModerateGuestMessage={noop}
+  onSuggestPhotoLocation={suggestPhotoCapturePlace}
+  onUploadPhoto={async (_file,_caption,place)=>{(window.savedPlaces??=[]).push(place);}}
+  onEditDiaryLocation={async (update,place)=>{set(prev=>prev.map(row=>row.id===update.id?{...row,locationName:place}:row));return place;}}
   onEditPhotoCaption={async (update,caption)=>write(update,livePhotoCaptionText(caption))}
   onEditSharedCardCaption={async (update,caption)=>write(update,sharedCardText(undefined,caption))}
   onAttachSharedCardPhoto={async ()=>{}} />;
@@ -99,6 +121,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       const entry=id=>page.locator(`[data-update-id="${id}"]`);
       if(guest){
         assert.equal(await page.getByRole('button',{name:'Modifica didascalia',exact:true}).count(),0);
+        assert.equal(await page.getByRole('button',{name:'Modifica posizione',exact:true}).count(),0);
       }else{
         for(const [id,caption] of [['fixture-photo','Foto corretta'],['fixture-card','Card corretta']]){
           const row=entry(id);
@@ -110,6 +133,33 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
         }
         assert.equal(await entry('fixture-card').getByLabel('Aggiungi foto alla card LIVE').count(),1);
         assert.equal(await entry('fixture-private').getByRole('button',{name:'Modifica didascalia',exact:true}).count(),0);
+        const photo=entry('fixture-photo');
+        await photo.getByRole('button',{name:'Modifica posizione'}).click();
+        const place=photo.getByRole('textbox',{name:'Posizione pubblica'});
+        assert.equal(await place.inputValue(),'Posizione vecchia');
+        await place.fill('Porto di prova');
+        await photo.getByRole('button',{name:'Salva posizione'}).click();
+        await photo.getByText('⌖ Porto di prova',{exact:true}).waitFor();
+        await photo.getByText('Foto corretta',{exact:true}).waitFor();
+        await photo.getByRole('button',{name:'Modifica posizione'}).click();
+        await place.fill('');
+        await photo.getByRole('button',{name:'Salva posizione'}).click();
+        await photo.getByText('⌖ Porto di prova',{exact:true}).waitFor({state:'hidden'});
+        await page.getByTestId('live-tab-foto').click();
+        const bytes=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]),'base64');
+        await page.getByTestId('live-section-photos').locator('input[type=file]').setInputFiles([
+          {name:'originale.jpg',mimeType:'image/jpeg',buffer:taggedJpeg(bytes)},
+          {name:'senza-gps.jpg',mimeType:'image/jpeg',buffer:bytes},
+        ]);
+        const suggested=page.getByRole('textbox',{name:'Località pubblica: originale.jpg'});
+        await page.waitForFunction(()=>document.querySelector('[aria-label="Località pubblica: originale.jpg"]')?.value==='Wellington');
+        assert.equal(await suggested.inputValue(),'Wellington');
+        assert.equal(await page.getByRole('textbox',{name:'Località pubblica: senza-gps.jpg'}).inputValue(),'');
+        await suggested.fill('Wellington, NZ');
+        await page.getByRole('button',{name:'Pubblica nel LIVE',exact:true}).click();
+        await page.waitForFunction(()=>window.savedPlaces?.length===2);
+        assert.deepEqual(await page.evaluate(()=>window.savedPlaces),['Wellington, NZ','']);
+
       }
       await ctx.close();
     }

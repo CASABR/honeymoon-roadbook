@@ -4,6 +4,7 @@ import { useLiveMapInitialCenter } from '../../hooks/useLiveMapInitialCenter';
 import { shortestLongitudeDelta } from '../../utils/liveLongitude';
 import { useLivePublicPlannedLocation } from '../../hooks/useLivePublicPlannedLocation';
 import { compressLivePhotoToDataUrl } from '../../utils/livePhotoImage';
+import { suggestPhotoCapturePlace } from '../../utils/livePhotoCaptureLocation';
 import { sharedCardPhotoText, isExplicitSharedCard, livePhotoCaptionText, legacyLivePhotoCaption } from '../../utils/liveSharedCards';
 import { publishLivePhotoOnce, stableLivePhotoId } from '../../services/livePhotoPublication';
 import { loadPredeparturePhoto, type JournalPhotoRecord } from '../../services/photoJournalService';
@@ -1115,7 +1116,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
 
   // The explicitly confirmed selection is persisted before any upload, one file at a time.
   const syncingOfflinePhotoIdsRef = useRef<Set<string>>(new Set());
-  const stagePhotoUpload = async (file: File, caption?: string, parent?: LiveUpdate) => {
+  const stagePhotoUpload = async (file: File, caption?: string, parent?: LiveUpdate, publicLocation?: string) => {
     if (!hasPrivateGalleryAccess || !file || !activeTripId || !currentUid) throw new Error('Accedi come Owner o Copilota per caricare foto.');
     if (parent) {
       if (!isExplicitSharedCard(parent) || liveService.getLocalUpdateTombstones(activeTripId).has(parent.id)) {
@@ -1123,6 +1124,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       }
       sharedCardPhotoText(parent.id);
     }
+    const location = publicLocation ?? await suggestPhotoCapturePlace(file);
     const url = await compressImage(file);
     const id = await stableLivePhotoId(parent ? JSON.stringify([parent.id, url]) : url);
     if (auth.currentUser?.uid !== currentUid || getTripConfig()?.id !== activeTripId || isTripAuthRevoked(activeTripId)) {
@@ -1132,7 +1134,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     const photo: LiveGalleryPhotoItem = {
       id, tripId: activeTripId, userId: currentUid, url, explicitCaption,
       caption: parent?.title || explicitCaption || 'Foto dal viaggio',
-      sharedCardId: parent?.id, sharedCardTitle: parent?.title, location: currentLocation?.city || 'In viaggio',
+      sharedCardId: parent?.id, sharedCardTitle: parent?.title, location: location.trim().slice(0,120) || undefined,
       timestamp: Date.now(), isCustom: true, pendingSync: true
     };
     setGalleryCustomPhotos(stageLiveGalleryPhoto(photo));
@@ -1183,7 +1185,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
             }
             const caption = photo.explicitCaption ?? legacyLivePhotoCaption(photo.caption);
             const result = await publishLivePhotoOnce(activeTripId, photo.url, photo.sharedCardId
-              ? { title: photo.sharedCardTitle || 'Foto della card', text: sharedCardPhotoText(photo.sharedCardId) }
+              ? { title: photo.sharedCardTitle || 'Foto della card', text: sharedCardPhotoText(photo.sharedCardId), locationName: photo.location }
               : { title: caption ? 'Ricordo fotografico' : 'Foto dal viaggio', text: livePhotoCaptionText(caption), locationName: photo.location },
             currentUid, stillQueued, !photo.sharedCardId && photo.explicitCaption !== undefined);
             if (stillQueued()) {
@@ -2446,7 +2448,20 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       onPhotosStaged={() => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT))}
       onRetryPhotoUploads={hasPrivateGalleryAccess && (cloudRole === 'owner' || cloudRole === 'copilota')
         ? () => window.dispatchEvent(new Event(LIVE_PHOTO_STAGED_EVENT)) : undefined}
-      onUploadPhoto={hasPrivateGalleryAccess ? stagePhotoUpload : undefined}
+      onUploadPhoto={hasPrivateGalleryAccess ? (file,caption,location) => stagePhotoUpload(file,caption,undefined,location) : undefined}
+      onSuggestPhotoLocation={hasPrivateGalleryAccess ? async file => {
+        if (!activeTripId || storageService.getCurrentTripId() !== activeTripId) return '';
+        const tappe = await storageService.getTappe().catch(()=>[]);
+        if (storageService.getCurrentTripId() !== activeTripId) return '';
+        return suggestPhotoCapturePlace(file,tappe);
+      } : undefined}
+      onEditDiaryLocation={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? async (update,place) => {
+        if (!activeTripId) throw new Error('Viaggio non disponibile.');
+        const locationName = await liveService.editLiveDiaryLocation(activeTripId,update,place);
+        if (reactionTripRef.current !== activeTripId) throw new Error('Viaggio cambiato.');
+        setLiveUpdates(prev => prev.map(item => item.id === update.id ? {...item,locationName} : item));
+        return locationName;
+      } : undefined}
       onDeletePhoto={hasPrivateGalleryAccess ? handleDeletePhoto : undefined}
       onEditPhotoCaption={hasPrivateGalleryAccess && deviceRole !== 'viewer' ? async (photo, caption) => {
         if (!activeTripId) throw new Error('Viaggio non disponibile.');
