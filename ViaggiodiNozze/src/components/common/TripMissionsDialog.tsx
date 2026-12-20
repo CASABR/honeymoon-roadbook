@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Star, X, Compass, Check, ChevronDown, Flag } from 'lucide-react';
+import { Star, X, Compass, Check, ChevronDown, Flag, MapPinned, Route, Users } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
 import { earnedTripMilestones, tripMissionRank, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
+
+import { automaticTripMissions, type AutoProgress } from '../../utils/tripMissionProgress';
 
 type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
 
@@ -111,7 +113,7 @@ export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void
   return <section aria-label="Missione di oggi nella schermata Viaggio" className="mb-2 rounded-xl bg-amber-50 px-2.5 text-slate-800 dark:bg-slate-800 dark:text-white">
     <div className="flex items-center justify-between gap-2">
       <button type="button" onClick={onOpen} className="min-w-0 min-h-11 flex-1 truncate text-left text-xs font-bold" title={board.current.title}>
-        <span className="mr-1 text-amber-700 dark:text-amber-300" aria-hidden="true">★</span> {board.current.quick}
+        <span className="mr-1 text-amber-700 dark:text-amber-300" aria-hidden="true">★</span> Spunto di oggi: {board.current.quick}
       </button>
       <button type="button" disabled={board.busy} onClick={()=>void board.mark('done')} aria-label="Segna fatta la missione di oggi"
         className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-emerald-800 underline disabled:opacity-50 dark:text-emerald-300">Fatta · +{board.current.points}</button>
@@ -120,9 +122,38 @@ export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void
   </section>;
 }
 
+const taskIcons = {planner:Route,pins:MapPinned,copilot:Users};
+
 export default function TripMissionsDialog({onClose,start,...props}:Props) {
+  const [automatic,setAutomatic] = useState<AutoProgress | null>(null);
+  const [autoLoading,setAutoLoading] = useState(false);
+  const {tripId,uid,end,store=sharedTripMissions} = props;
+  useEffect(()=>{
+    let active=true;
+    let inFlight=false;
+    const update=async ()=>{
+      if (!store.loadAutomatic || !navigator.onLine || inFlight) return;
+      inFlight=true;
+      setAutoLoading(true);
+      try {
+        const next=await store.loadAutomatic(tripId,uid,start,end);
+        if (active) setAutomatic(previous=>({
+          planner:next.planner ?? previous?.planner ?? null,
+          pins:next.pins ?? previous?.pins ?? null,
+          copilot:next.copilot ?? previous?.copilot ?? null,
+        }));
+      } catch { /* No progress is inferred if confirmation is unavailable. */ }
+      finally {if (active) setAutoLoading(false);inFlight=false;}
+    };
+    void update();
+    window.addEventListener('focus',update);
+    window.addEventListener('online',update);
+    return ()=>{active=false;window.removeEventListener('focus',update);window.removeEventListener('online',update);};
+  },[tripId,uid,start,end,store]);
   const dialog = useRef<HTMLDialogElement>(null);
   const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry,challenges,completeTripChallenge,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
+  const autoDone = automaticTripMissions.filter(item=>(automatic?.[item.id] ?? -1)>=item.target);
+  const autoPoints = autoDone.reduce((points,item)=>points+item.points,0);
   const rank = tripMissionRank(total);
   const progress = rank.next ? Math.min(100, Math.max(0, Math.round(100*(total-rank.current.points)/(rank.next.points-rank.current.points)))) : 100;
   const finishedChallenges = Object.keys(challenges).length;
@@ -133,7 +164,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
       <div><p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-300">Il vostro viaggio</p><h2 id="trip-missions-title" className="text-xl font-black">Missioni</h2></div>
       <button type="button" aria-label="Chiudi Missioni" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} aria-hidden="true"/></button>
     </header>
-    <div className="relative my-2 overflow-hidden rounded-2xl bg-[#182743] p-3.5 text-white" aria-live="polite">
+    <div className="relative my-2 overflow-hidden rounded-2xl bg-linear-to-br from-[#182743] to-[#153b43] p-3 text-white" aria-live="polite">
       <Compass aria-hidden="true" size={98} className="pointer-events-none absolute -right-4 -top-5 rotate-12 text-white/10" />
       {ready && <p className="text-base font-black">{rank.current.title}</p>}
       <p className="text-sm font-bold text-amber-300">{ready ? `${total} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
@@ -141,6 +172,41 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         className="my-1.5 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-amber-300 transition-[width] motion-reduce:transition-none" style={{width:`${progress}%`}} /></div>}
       {ready && rank.next && <p className="text-xs text-slate-200">A {rank.next.points} punti: {rank.next.title}</p>}
     </div>
+    <section className="mt-4" aria-labelledby="auto-missions-title">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 id="auto-missions-title" className="text-base font-black">Sfide automatiche</h3>
+        <span className="whitespace-nowrap rounded-full bg-teal-100 px-2 py-1 text-[11px] font-bold text-teal-950 dark:bg-teal-900 dark:text-teal-100">
+          {automatic ? `+${autoPoints} punti sfide` : 'Progressi del viaggio'}
+        </span>
+      </div>
+      <div className="space-y-2">
+        {automaticTripMissions.map(item=>{
+          const count=automatic?.[item.id] ?? null;
+          const done=count!==null && count>=item.target;
+          const Icon=taskIcons[item.id];
+          return <div key={item.id} className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-white px-2.5 py-2 dark:border-slate-700 dark:bg-slate-800">
+            <span className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl ${done?'bg-emerald-100 text-emerald-900':'bg-[#e9effc] text-[#243e7a]'}`}>
+              {done?<Check size={18} aria-hidden="true"/>:<Icon size={18} aria-hidden="true"/>}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold leading-tight">{item.title}</p>
+              <p className="mt-0.5 text-xs leading-snug text-slate-600 dark:text-slate-300">{item.text}</p>
+              {count!==null && <div className="mt-1.5 flex gap-1" aria-hidden="true">
+                {Array.from({length:item.target},(_,i)=><span key={i} className={`h-1 w-5 rounded-full ${i<count?'bg-teal-600 dark:bg-teal-300':'bg-slate-200 dark:bg-slate-600'}`} />)}
+              </div>}
+            </div>
+            <span className="shrink-0 text-right">
+              <span className="block text-xs font-extrabold text-teal-800 dark:text-teal-200">+{item.points} pt</span>
+              <span className="mt-0.5 block text-[11px] text-slate-600 dark:text-slate-300">{done?'Fatta':count!==null?`${count}/${item.target}`:autoLoading?'…':'Da aggiornare'}</span>
+            </span>
+          </div>;
+        })}
+      </div>
+      <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Si aggiornano da sole quando le modifiche sono sincronizzate.</p>
+    </section>
+    <details className="mt-3 rounded-xl border border-slate-200 px-2.5 dark:border-slate-700">
+      <summary className="cursor-pointer py-2 text-sm font-bold">Spunti facoltativi</summary>
+      <div className="pb-2">
     {inTrip ? <section className="rounded-2xl border border-[#f1d8ae] bg-[#fff1da] p-3 dark:border-slate-700 dark:bg-slate-800" aria-label="Missione di oggi">
       <p className="mb-1 text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Oggi · {current.mode} · {current.points} punti</p>
       <h3 className="text-base font-black">{current.title}</h3>
@@ -158,7 +224,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{finishedChallenges}/{tripChallenges.length} fatte</span>
       </div>
       <p className="mb-2 mt-0.5 text-xs text-slate-600 dark:text-slate-300">Sceglile quando vuoi, una volta per viaggio.</p>
-      <div className="grid gap-2 min-[365px]:grid-cols-2">
+      <div className="grid items-start gap-2 min-[365px]:grid-cols-2">
         {tripChallenges.map((challenge,index)=>{
           const done = Boolean(challenges[challenge.id]);
           return <details key={challenge.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
@@ -180,10 +246,12 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         })}
       </div>
     </section>
+      </div>
+    </details>
     {!online && <p className="mt-2 text-xs" role="status">Puoi leggere la missione offline. Segnala quando torni online.</p>}
     {error && <div className="mt-2 text-sm text-rose-700 dark:text-rose-300"><p role="alert">{error}</p>
       {!ready && online && <button type="button" className="min-h-11 font-bold underline" onClick={retry}>Riprova</button>}</div>}
-    {milestones.length>0 && <details className="mt-2"><summary className="cursor-pointer py-2 text-sm font-bold">Traguardi automatici ({milestones.length})</summary>
+    {milestones.length>0 && <details className="mt-2"><summary className="cursor-pointer py-2 text-sm font-bold">Giorni di viaggio ({milestones.length})</summary>
       <ul className="space-y-1 text-sm">{milestones.map(item=><li key={item.days}>Giorno {item.days} dall’inizio del viaggio · +{item.points} pt</li>)}</ul>
     </details>}
     {completed.length>0 && <details className="mt-3"><summary className="cursor-pointer py-2 text-sm font-bold">Missioni fatte ({completed.length})</summary>
