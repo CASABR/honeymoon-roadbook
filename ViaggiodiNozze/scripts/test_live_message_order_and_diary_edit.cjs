@@ -39,19 +39,20 @@ import {sharedCardText,livePhotoCaptionText} from '../src/utils/liveSharedCards'
 import '../src/index.css';
 const noop = ()=>{};
 const messages=[
-{id:'d1_'+ '1'.repeat(32),authorName:'Primo ospite',message:'Primo testo',createdAt:100,reactionCounts:{'❤️':2,'😂':1}},
+{id:'d1_'+ '1'.repeat(32),authorName:'Primo ospite',message:"Primo testo con abbastanza parole per verificare che prima di leggere tutto si veda un estratto breve e che l’intero messaggio rimanga comunque disponibile senza alterare la posizione delle azioni.",createdAt:100,reactionCounts:{'❤️':2,'😂':1}},
 {id:'d1_'+ '2'.repeat(32),authorName:'Secondo ospite',message:'Secondo testo',createdAt:200},
 {id:'d1_'+ '3'.repeat(32),authorName:'Risposta',message:'Risposta nel suo gruppo',createdAt:300,replyToId:'d1_'+ '1'.repeat(32)}
 ];
 function Fixture(){
 const external=location.search.includes('guest');
+const copilot=location.search.includes('copilot');
 const [updates,set]=useState([
 {id:'fixture-photo',title:'Foto in Diario',locationName:'Posizione vecchia',text:livePhotoCaptionText('Didascalia originale'),photoUrl:'https://fixture.invalid/photo.jpg',timestamp:900,publicSchemaVersion:2},
 {id:'fixture-card',title:'Check-in: Post storico',text:'Aggiornamento dal diario di viaggio',timestamp:800,publicSchemaVersion:2},
 {id:'fixture-private',title:'Check-in: non pubblicato',text:'Aggiornamento dal diario di viaggio',timestamp:700,publicSchemaVersion:1}
 ]);
 const write = (update,text) => {set(prev=>prev.map(row=>row.id===update.id?{...row,text}:row));return text;};
-return <Live isExternal={external} isOwner={!external} canPublish={!external} activeTripId="fixture-actions" online
+return <Live isExternal={external} isOwner={!external && !copilot} isCopilota={copilot} canPublish={!external} activeTripId="fixture-actions" online
   location={null} realLocation={null} tileGrid={[]} mapSearchUrl="" deviceLabel={external?'Ospite':'Organizzatore'}
   statusMessage="" updates={updates} guestMessages={messages} reactions={{[messages[0].id]:"❤️"}} onReaction={noop} onTileError={noop}
   onShare={noop} onSendGuestMessage={noop} onModerateGuestMessage={noop}
@@ -68,11 +69,12 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
-    for(const guest of [false,true]){
+    for(const mode of ['owner','guest','copilot']){
+      const guest=mode==='guest';
       const ctx=await browser.newContext({...devices['iPhone 13 mini'],serviceWorkers:'block'});
       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
       const page=await ctx.newPage();
-      await page.goto(origin+'/'+path.basename(dir)+'/'+(guest?'?guest':''),{waitUntil:'domcontentloaded'});
+      await page.goto(origin+'/'+path.basename(dir)+'/'+('?'+mode),{waitUntil:'domcontentloaded'});
       await page.getByTestId('live-tab-messaggi').click();
       const threads=page.getByTestId('live-message-thread');
       await threads.first().getByText('Secondo ospite',{exact:true}).waitFor();
@@ -99,6 +101,22 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       assert.equal(style.minHeight,'44px','Tap target stays accessible');
       const report=threads.first().getByRole('button',{name:'Chi ha reagito',exact:true});
       const reportDialog=page.getByRole('dialog',{name:'Chi ha reagito'});
+      const thread=threads.first();
+      const longMessage=thread.locator('p').filter({hasText:/^Primo testo/});
+      const preview=await longMessage.textContent();
+      assert.ok(preview.endsWith('…') && preview.length<=73,'Visible message preview stays short');
+      await thread.getByRole('button',{name:'Leggi tutto',exact:true}).click();
+      assert.equal(await longMessage.textContent(),"Primo testo con abbastanza parole per verificare che prima di leggere tutto si veda un estratto breve e che l’intero messaggio rimanga comunque disponibile senza alterare la posizione delle azioni.");
+      await thread.getByRole('button',{name:'Mostra meno',exact:true}).click();
+      const reply=thread.getByRole('button',{name:'Rispondi',exact:true}).first();
+      assert.equal((await reply.textContent()).trim(),'','Reply is icon-only');
+      assert.ok((await reply.boundingBox()).width>=44,'Reply retains a touch target');
+      if(!guest){
+        assert.equal((await report.textContent()).trim(),'','Reaction report is icon-only');
+        const textBox=await longMessage.boundingBox(), reportBox=await report.boundingBox();
+        assert.ok(textBox.y>=reportBox.y+reportBox.height,'Actions are above, not next to the body');
+        assert.ok(textBox.x+textBox.width>reportBox.x+reportBox.width,'Text spans the actions column');
+      }
       if(!guest){
         await report.click();
         await reportDialog.getByText('Persona cuore',{exact:true}).waitFor();
@@ -117,6 +135,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       await order.click();
       await threads.first().getByText('Secondo ospite',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
+      if(mode==='copilot'){await ctx.close();continue;}
       await page.getByTestId('live-tab-diario').click();
       const entry=id=>page.locator(`[data-update-id="${id}"]`);
       if(guest){
