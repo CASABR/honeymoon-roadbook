@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Star, X, Check, ChevronDown, Flag, MapPinned, Route, Users } from 'lucide-react';
+import { Star, X, Check, ChevronDown, Flag, MapPinned, Route, Users, Clock3, ArrowRightLeft } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
 import { earnedTripMilestones, tripMissionRank, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
@@ -34,7 +34,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const current = missionFor(receipt?.kind ?? pickMission(day));
   const milestones = earnedTripMilestones(day,start,end);
   const total = missionPoints(history) + challengePoints(challenges) + milestones.reduce((sum,item)=>sum+item.points,0);
-  const completed = Object.entries(history).filter(([,item])=>item.status==='done').sort(([a],[b])=>b.localeCompare(a));
+  const pastDays = Object.entries(history).filter(([date])=>date<day && date>=start && date<=end).sort(([a],[b])=>b.localeCompare(a));
 
   useEffect(() => {
     const refresh = () => {setDay(getLocalIsoDate());setOnline(navigator.onLine);};
@@ -91,7 +91,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
     } catch { setError('Non riesco a salvare la sfida. Riprova.'); }
     finally { saving.current = false; setBusy(false); }
   }
-  return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,challenges,completeTripChallenge,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
+  return {day,inTrip,receipt,current,pastDays,milestones,total,error,online,busy,ready,mark,challenges,completeTripChallenge,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
 }
 
 function MissionCelebration({points,title,threshold,onClose}:{points:number;title?:string;threshold?:RankThreshold;onClose:()=>void}) {
@@ -125,10 +125,11 @@ export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void
   </section>;
 }
 
-const taskIcons = {planner:Route,pins:MapPinned,copilot:Users};
+const taskIcons = {planner:Route,pins:MapPinned,copilot:Users,timedDay:Clock3,transfer:ArrowRightLeft};
 
 export default function TripMissionsDialog({onClose,start,...props}:Props) {
   const [automatic,setAutomatic] = useState<AutoProgress | null>(null);
+  const [showHistory,setShowHistory] = useState(false);
   const [autoLoading,setAutoLoading] = useState(false);
   const {tripId,uid,end,store=sharedTripMissions} = props;
   useEffect(()=>{
@@ -144,6 +145,8 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
           planner:next.planner ?? previous?.planner ?? null,
           pins:next.pins ?? previous?.pins ?? null,
           copilot:next.copilot ?? previous?.copilot ?? null,
+          timedDay:next.timedDay ?? previous?.timedDay ?? null,
+          transfer:next.transfer ?? previous?.transfer ?? null,
         }));
       } catch { /* No progress is inferred if confirmation is unavailable. */ }
       finally {if (active) setAutoLoading(false);inFlight=false;}
@@ -154,7 +157,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
     return ()=>{active=false;window.removeEventListener('focus',update);window.removeEventListener('online',update);};
   },[tripId,uid,start,end,store]);
   const dialog = useRef<HTMLDialogElement>(null);
-  const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry,challenges,completeTripChallenge,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
+  const {day,inTrip,receipt,current,pastDays,milestones,total,error,online,busy,ready,mark,retry,challenges,completeTripChallenge,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
   const autoDone = automaticTripMissions.filter(item=>(automatic?.[item.id] ?? -1)>=item.target);
   const autoPoints = autoDone.reduce((points,item)=>points+item.points,0);
   const rank = tripMissionRank(total);
@@ -179,6 +182,11 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         className="my-1.5 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-amber-300 transition-[width] motion-reduce:transition-none" style={{width:`${progress}%`}} /></div>}
       {ready && rank.next && <p className="text-xs text-slate-200">{rank.next.points-total} punti al prossimo livello: {rank.next.title}</p>}
     </div>
+    <div role="group" aria-label="Vista missioni" className="my-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+      <button type="button" aria-pressed={!showHistory} onClick={()=>setShowHistory(false)} className="min-h-11 rounded-lg text-sm font-bold aria-pressed:bg-white aria-pressed:shadow-sm dark:aria-pressed:bg-slate-700">Sfide</button>
+      <button type="button" aria-pressed={showHistory} onClick={()=>setShowHistory(true)} className="min-h-11 rounded-lg text-sm font-bold aria-pressed:bg-white aria-pressed:shadow-sm dark:aria-pressed:bg-slate-700">Passate</button>
+    </div>
+    {!showHistory ? <>
     <section className="mt-4" aria-labelledby="auto-missions-title">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h3 id="auto-missions-title" className="text-base font-black">Sfide automatiche</h3>
@@ -258,12 +266,25 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
     {!online && <p className="mt-2 text-xs" role="status">Puoi leggere la missione offline. Segnala quando torni online.</p>}
     {error && <div className="mt-2 text-sm text-rose-700 dark:text-rose-300"><p role="alert">{error}</p>
       {!ready && online && <button type="button" className="min-h-11 font-bold underline" onClick={retry}>Riprova</button>}</div>}
-    {milestones.length>0 && <details className="mt-2"><summary className="cursor-pointer py-2 text-sm font-bold">Giorni di viaggio ({milestones.length})</summary>
-      <ul className="space-y-1 text-sm">{milestones.map(item=><li key={item.days}>Giorno {item.days} dall’inizio del viaggio · +{item.points} pt</li>)}</ul>
-    </details>}
-    {completed.length>0 && <details className="mt-3"><summary className="cursor-pointer py-2 text-sm font-bold">Missioni fatte ({completed.length})</summary>
-      <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title} · +{missionFor(item.kind).points} pt</li>)}</ul>
-    </details>}
+    </> : <section aria-label="Missioni passate" className="space-y-3">
+      {autoDone.length>0 && <div>
+        <h3 className="mb-1 text-sm font-black">Automatiche completate</h3>
+        <ul className="space-y-1 text-sm">{autoDone.map(item=><li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 p-2 dark:bg-slate-800"><span>{item.title}</span><strong className="shrink-0">+{item.points} pt</strong></li>)}</ul>
+      </div>}
+      <div>
+        <h3 className="mb-1 text-sm font-black">Missioni dei giorni scorsi</h3>
+        {!ready && <p className="text-xs text-slate-600 dark:text-slate-300">{online ? 'Aggiorno lo storico…' : 'Storico non sincronizzato.'}</p>}
+        {pastDays.length===0 && ready && <p className="text-sm">Non ci sono ancora missioni giornaliere registrate.</p>}
+        <ul className="space-y-1 text-sm">{pastDays.map(([date,item])=><li key={date} className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-white p-2 dark:bg-slate-800"><span><time dateTime={date} className="mr-2 font-bold">{date.slice(8,10)}/{date.slice(5,7)}{date.slice(0,4)!==day.slice(0,4)?'/'+date.slice(0,4):''}</time>{missionFor(item.kind).title}</span><strong>{item.status==='done'?`+${missionFor(item.kind).points} pt`:'Saltata'}</strong></li>)}</ul>
+      </div>
+      {finishedChallenges>0 && <div>
+        <h3 className="mb-1 text-sm font-black">Spunti del viaggio fatti</h3>
+        <ul className="space-y-1 text-sm">{tripChallenges.filter(item=>challenges[item.id]).map(item=><li key={item.id}>{item.title} · +{item.points} pt</li>)}</ul>
+      </div>}
+      {milestones.length>0 && <div><h3 className="mb-1 text-sm font-black">Giorni di viaggio</h3>
+        <ul className="space-y-1 text-sm">{milestones.map(item=><li key={item.days}>Giorno {item.days} dall’inizio del viaggio · +{item.points} pt</li>)}</ul>
+      </div>}
+    </section>}
     <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Punteggio condiviso con i copiloti. Le sfide non si vedono nel LIVE.</p>
   </dialog>,document.body)}
   {celebration && <MissionCelebration {...celebration} onClose={dismissCelebration} />}
