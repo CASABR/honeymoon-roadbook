@@ -21,10 +21,13 @@ const params=new URLSearchParams(location.search);
 const fakeStore={
   subscribe(tripId,uid,onValue,onError){
     let active=true;
-    const load=()=>fetch('/__mission-fixture/'+tripId).then(r=>r.json()).then(data=>{if(active)onValue(data,true);}).catch(()=>{if(active)onError();});
+    const load=()=>fetch('/__mission-fixture/'+tripId).then(r=>r.json()).then(data=>{if(active)onValue(data.daily,true,data.challenges);}).catch(()=>{if(active)onError();});
     void load();
     const timer=setInterval(load,100);
     return ()=>{active=false;clearInterval(timer);};
+  },
+  completeChallenge(tripId,uid,id){
+    return fetch('/__mission-fixture/'+tripId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({challenge:id})}).then(r=>r.json());
   },
   record(tripId,uid,day,status){
     return fetch('/__mission-fixture/'+tripId,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day,kind:pickMission(day),status})}).then(r=>r.json());
@@ -51,13 +54,18 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       if(u.origin!==origin)return r.abort();
       if(!u.pathname.startsWith('/__mission-fixture/'))return r.continue();
       const trip=u.pathname.split('/').pop();
-      const rows=trips.get(trip)||{};
+      const rows=trips.get(trip)||{daily:{},challenges:{}};
       if(r.request().method()==='POST'){
-        const {day,kind,status}=r.request().postDataJSON();
-        const created=!rows[day];
-        rows[day]??={kind,status};
+        const {day,kind,status,challenge}=r.request().postDataJSON();
         trips.set(trip,rows);
-        return r.fulfill({json:{receipt:rows[day],created}});
+        if(challenge){
+          const created=!rows.challenges[challenge];
+          rows.challenges[challenge]=true;
+          return r.fulfill({json:{created}});
+        }
+        const created=!rows.daily[day];
+        rows.daily[day]??={kind,status};
+        return r.fulfill({json:{receipt:rows.daily[day],created}});
       }
       return r.fulfill({json:rows});
     });
@@ -124,13 +132,25 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await celebrate.getByRole('button',{name:'Fatto',exact:true}).click();
     await panel.getByText('20 punti del viaggio',{exact:true}).waitFor();
     await panel.getByText('Curiosi di strada',{exact:true}).waitFor();
+    const board=panel.getByRole('region',{name:'Sfide del viaggio'});
+    assert.equal(await board.locator('summary').count(),5);
+    assert.equal(await panel.getByRole('progressbar').count(),1);
+    const card=board.locator('details').filter({hasText:'Il piano B che vince'});
+    await card.locator('summary').click();
+    await card.getByRole('button',{name:'Completa: Il piano B che vince'}).click();
+    await celebrate.getByText('+15 punti al viaggio',{exact:true}).waitFor();
+    await celebrate.getByRole('button',{name:'Fatto',exact:true}).click();
+    await panel.getByText('35 punti del viaggio',{exact:true}).waitFor();
+    await board.getByText('1/5 fatte',{exact:true}).waitFor();
+    assert.equal(await card.getByRole('button',{name:'Completa: Il piano B che vince'}).count(),0);
     await close();
 
     await p.clock.setFixedTime(new Date('2026-12-23T00:00:00Z'));
     await p.goto(url);
     await open();
     await panel.getByText('Non ci sono missioni da fare oggi.',{exact:true}).waitFor();
-    await panel.getByText('20 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('35 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByRole('region',{name:'Sfide del viaggio'}).getByText('1/5 fatte',{exact:true}).waitFor();
     await close();
     const settings=p.getByRole('button',{name:'Apri menu impostazioni'});
     await settings.click();

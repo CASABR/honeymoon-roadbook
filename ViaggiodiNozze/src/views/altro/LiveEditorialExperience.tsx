@@ -1266,6 +1266,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if (remaining.length < pendingUploadItems.length) props.onPhotosStaged?.();
       setPendingUploadItems(remaining);
       if (remaining.length === 0) setPendingCaptionInput('');
+      setPreviewPhotoId(null);
+      setPreviewAdvanceAfterLoad(null);
       setPhotoRevealVersion(version => version + 1);
       setUploadError(errorMessage || null);
     } finally {
@@ -1288,6 +1290,31 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
 
   const latestPhoto = displayPhotos[0] || null;
+  const [previewPhotoId,setPreviewPhotoId] = useState<string | null>(null);
+  const [previewAdvanceAfterLoad,setPreviewAdvanceAfterLoad] = useState<{tripId?:string | null;photoId:string} | null>(null);
+  const previewTouch = useRef<{id:number;x:number;y:number} | null>(null);
+  const previewSwipeAt = useRef(0);
+  const previewIndex = Math.max(0,displayPhotos.findIndex(photo=>photo.id===previewPhotoId));
+  const previewPhoto = displayPhotos[previewIndex] ?? null;
+  useEffect(() => {setPreviewPhotoId(null);setPreviewAdvanceAfterLoad(null);},[props.activeTripId]);
+  useEffect(() => {
+    if (!previewAdvanceAfterLoad) return;
+    if (previewAdvanceAfterLoad.tripId !== props.activeTripId || previewAdvanceAfterLoad.photoId !== previewPhoto?.id) {
+      setPreviewAdvanceAfterLoad(null);
+    } else if (!photoHistory.loading) {
+      const next = displayPhotos[previewIndex+1];
+      if (next) setPreviewPhotoId(next.id);
+      setPreviewAdvanceAfterLoad(null);
+    }
+  },[previewAdvanceAfterLoad,props.activeTripId,previewPhoto?.id,previewIndex,displayPhotos,photoHistory.loading]);
+  const movePreview = (direction:number) => {
+    const next = displayPhotos[previewIndex+direction];
+    if (next) {setPreviewAdvanceAfterLoad(null);setPreviewPhotoId(next.id);return;}
+    if (direction > 0 && previewPhoto && photoHistory.hasMore && isOnline && !photoHistory.loading && !previewAdvanceAfterLoad) {
+      setPreviewAdvanceAfterLoad({tripId:props.activeTripId,photoId:previewPhoto.id});
+      loadOlderPhotos();
+    }
+  };
   const queuedPhotoCount = props.isExternal ? 0 : displayPhotos.filter(photo => photo.pendingSync && !photo.syncBlockedReason).length;
   const queuedPhotoStatus = !isOnline ? 'Invio quando torna la connessione, con il LIVE aperto.'
     : props.photoSyncPhase === 'sending' ? 'Invio in corso.'
@@ -2237,14 +2264,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <button
                   type="button"
                   data-testid="live-open-gallery-btn"
-                  onClick={() => setActiveLightboxIndex(0)}
+                  onClick={() => setActiveLightboxIndex(previewIndex)}
                   className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer"
                 >
                   Apri galleria ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
                 </button>
               )}
               {!props.isExternal && (props.isOwner || props.isCopilota) && (
-                <button type="button" onClick={() => setStorySelection({})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
+                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
                   Crea cartolina
                 </button>
               )}
@@ -2269,59 +2296,82 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               <strong>{queuedPhotoCount === 1 ? '1 foto salvata' : `${queuedPhotoCount} foto salvate`} sul dispositivo.</strong>{' '}{queuedPhotoStatus}
             </p>
           )}
-          {latestPhoto ? (
+          {previewPhoto ? (
             <figure
               key={`latest-photo-${photoRevealVersion}`}
               className={`mx-auto max-w-3xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 ${photoRevealVersion > 0 ? 'hounigo-photo-saved-reveal' : ''}`}
             >
-              <div className="live-phone-gallery-hero relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
+              <div data-live-tab-swipe="ignore" className="live-phone-gallery-hero relative aspect-[4/3] max-h-[58vh] w-full bg-slate-100 dark:bg-slate-950">
+                
                 <button
                   type="button"
                   data-testid="live-latest-photo-trigger"
-                  onClick={() => setActiveLightboxIndex(0)}
+                  onClick={event => {
+                    if (event.detail > 0 && Date.now() - previewSwipeAt.current < 400) return;
+                    setActiveLightboxIndex(previewIndex);
+                  }}
+                  style={{touchAction:'pan-y pinch-zoom'}}
+                  onTouchStart={event => {
+                    const touch = event.touches[0];
+                    previewTouch.current = event.touches.length===1 && touch && touch.clientX>18 && touch.clientX<window.innerWidth-18
+                      ? {id:touch.identifier,x:touch.clientX,y:touch.clientY} : null;
+                  }}
+                  onTouchCancel={() => {previewTouch.current=null;}}
+                  onTouchEnd={event => {
+                    const start=previewTouch.current;
+                    previewTouch.current=null;
+                    if (!start || event.touches.length) return;
+                    const touch=Array.from(event.changedTouches).find(value=>value.identifier===start.id);
+                    if (!touch) return;
+                    const dx=touch.clientX-start.x,dy=touch.clientY-start.y;
+                    if (Math.abs(dx)<38 || Math.abs(dx)<=Math.abs(dy)*1.4) return;
+                    previewSwipeAt.current=Date.now();
+                    event.stopPropagation();
+                    movePreview(dx<0 ? 1 : -1);
+                  }}
                   className="h-full w-full cursor-pointer"
                   aria-label="Apri galleria fotografica a schermo intero"
                 >
                   <LivePhotoImage
                     preview
-                    src={latestPhoto.url}
+                    src={previewPhoto.url}
                     loading="eager"
                     fetchPriority="high"
                     decoding="async"
-                    alt={latestPhoto.caption || 'Ultima foto del viaggio'}
+                    alt={previewPhoto.caption || 'Ultima foto del viaggio'}
                     className="h-full w-full object-cover"
                   />
                 </button>
-                {latestPhoto.inheritedFromTrip && !latestPhoto.pendingSync && (
+                {previewPhoto.inheritedFromTrip && !previewPhoto.pendingSync && (
                   <span data-testid="live-trip-photo-origin" title="Foto proveniente dal viaggio" aria-label="Foto proveniente dal viaggio" className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1.5 text-xs font-bold text-white">
                     <MapPin className="h-4 w-4" aria-hidden="true" /> Dal viaggio
                   </span>
                 )}
-                {latestPhoto.pendingSync && !props.isExternal && (
+                {previewPhoto.pendingSync && !props.isExternal && (
                   <span className="pointer-events-none absolute left-3 top-3 rounded-full bg-amber-500/90 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs">
-                    {latestPhoto.syncBlockedReason ? 'Solo sul dispositivo · card rimossa' : 'Solo sul dispositivo · in attesa di invio'}
+                    {previewPhoto.syncBlockedReason ? 'Solo sul dispositivo · card rimossa' : 'Solo sul dispositivo · in attesa di invio'}
                   </span>
                 )}
                 {props.canPublish && !props.isExternal && props.onDeletePhoto && (
                   <button
                     type="button"
                     disabled={deletingPhotoId !== null}
-                    onClick={() => void removePhoto(latestPhoto)}
+                    onClick={() => void removePhoto(previewPhoto)}
                     className="absolute right-3 top-3 min-h-9 rounded-full bg-black/65 px-3 text-xs font-bold text-white cursor-pointer"
                     aria-label="Elimina foto"
                   >
-                    {deletingPhotoId === latestPhoto.id ? 'Rimozione…' : 'Elimina'}
+                    {deletingPhotoId === previewPhoto.id ? 'Rimozione…' : 'Elimina'}
                   </button>
                 )}
                 <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
-                  Tocca per sfogliare ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
+                  {displayPhotos.length > 1 || photoHistory.hasMore ? `Scorri · ${previewIndex + 1}/${displayPhotos.length}${photoHistory.hasMore ? '+' : ''}` : 'Tocca per ingrandire'}
                 </span>
               </div>
               <figcaption className="p-3.5 sm:p-4">
-                <ExpandableLiveText key={latestPhoto.id + (latestPhoto.caption || '')} text={latestPhoto.caption || 'Momento dal viaggio'} limit={100} className="break-words text-sm font-semibold leading-snug text-[#172033] dark:text-white" />
+                <ExpandableLiveText key={previewPhoto.id + (previewPhoto.caption || '')} text={previewPhoto.caption || 'Momento dal viaggio'} limit={100} className="break-words text-sm font-semibold leading-snug text-[#172033] dark:text-white" />
                 <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">
-                  {latestPhoto.location ? `${latestPhoto.location} · ` : ''}
-                  <time title={formatUpdateDate(latestPhoto.timestamp)}>{formatRelativeTime(new Date(latestPhoto.timestamp), effectiveNowMs)}</time>
+                  {previewPhoto.location ? `${previewPhoto.location} · ` : ''}
+                  <time title={formatUpdateDate(previewPhoto.timestamp)}>{formatRelativeTime(new Date(previewPhoto.timestamp), effectiveNowMs)}</time>
                 </p>
               </figcaption>
             </figure>

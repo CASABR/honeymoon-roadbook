@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Star, X } from 'lucide-react';
+import { Star, X, Compass, Check, ChevronDown, Flag } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
-import { earnedTripMilestones, tripMissionRank, missionFor, missionPoints, pickMission, type MissionHistory, type MissionReceipt } from '../../utils/tripMissions';
+import { earnedTripMilestones, tripMissionRank, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
 
 type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
 
@@ -18,6 +18,7 @@ type BoardProps = Omit<Props,'onClose'>;
 function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:BoardProps) {
   const [day,setDay] = useState(getLocalIsoDate);
   const [history,setHistory] = useState<MissionHistory>({});
+  const [challenges,setChallenges] = useState<TripChallengeHistory>({});
   const [ready,setReady] = useState(false);
   const [online,setOnline] = useState(()=>navigator.onLine);
   const [retry,setRetry] = useState(0);
@@ -29,7 +30,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const receipt = history[day];
   const current = missionFor(receipt?.kind ?? pickMission(day));
   const milestones = earnedTripMilestones(day,start,end);
-  const total = missionPoints(history) + milestones.reduce((sum,item)=>sum+item.points,0);
+  const total = missionPoints(history) + challengePoints(challenges) + milestones.reduce((sum,item)=>sum+item.points,0);
   const completed = Object.entries(history).filter(([,item])=>item.status==='done').sort(([a],[b])=>b.localeCompare(a));
 
   useEffect(() => {
@@ -45,8 +46,9 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   useEffect(() => {
     setReady(false);
     setError('');
-    return store.subscribe(tripId,uid,(next,confirmed) => {
+    return store.subscribe(tripId,uid,(next,confirmed,tripChallengesDone) => {
       setHistory(next);
+      setChallenges(tripChallengesDone);
       setReady(confirmed);
     },() => {setReady(false);setError('Non riesco ad aggiornare le missioni.');});
   },[tripId,uid,store,retry]);
@@ -69,7 +71,24 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
     finally { saving.current=false;setBusy(false); }
   }
 
-  return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
+  async function completeTripChallenge(id:TripChallengeId) {
+    const challenge = tripChallenges.find(item=>item.id===id);
+    if (!challenge || !inTrip || !ready || !online || saving.current || challenges[id] || day!==getLocalIsoDate()) return;
+    saving.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await store.completeChallenge(tripId,uid,id);
+      setChallenges(previous=>({...previous,[id]:true}));
+      if (result.created) {
+        const before = tripMissionRank(total).current;
+        const after = tripMissionRank(total+challenge.points).current;
+        setCelebration({points:challenge.points,title:before.title===after.title ? undefined : after.title});
+      }
+    } catch { setError('Non riesco a salvare la sfida. Riprova.'); }
+    finally { saving.current = false; setBusy(false); }
+  }
+  return {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,challenges,completeTripChallenge,celebration,dismissCelebration:()=>setCelebration(null),retry:()=>setRetry(n=>n+1)};
 }
 
 function MissionCelebration({points,title,onClose}:{points:number;title?:string;onClose:()=>void}) {
@@ -103,22 +122,26 @@ export function TripMissionQuick({onOpen,...props}:BoardProps & {onOpen:()=>void
 
 export default function TripMissionsDialog({onClose,start,...props}:Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
+  const {day,inTrip,receipt,current,completed,milestones,total,error,online,busy,ready,mark,retry,challenges,completeTripChallenge,celebration,dismissCelebration} = useTripMissionBoard({start,...props});
   const rank = tripMissionRank(total);
+  const progress = rank.next ? Math.min(100, Math.max(0, Math.round(100*(total-rank.current.points)/(rank.next.points-rank.current.points)))) : 100;
+  const finishedChallenges = Object.keys(challenges).length;
   useEffect(() => { dialog.current?.showModal(); },[]);
   return <>{createPortal(<dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="trip-missions-title"
-    className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-1.25rem)] max-w-sm overflow-y-auto rounded-3xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-black/55 dark:bg-slate-900 dark:text-slate-100">
+    className="fixed inset-0 m-auto max-h-[88dvh] w-[calc(100%-1rem)] max-w-lg overflow-y-auto rounded-3xl bg-[#fffdf8] p-4 text-slate-900 shadow-xl backdrop:bg-black/55 dark:bg-slate-900 dark:text-slate-100">
     <header className="flex items-center justify-between gap-2">
-      <h2 id="trip-missions-title" className="text-xl font-black">Missioni</h2>
+      <div><p className="text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-300">Il vostro viaggio</p><h2 id="trip-missions-title" className="text-xl font-black">Missioni</h2></div>
       <button type="button" aria-label="Chiudi Missioni" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800"><X size={20} aria-hidden="true"/></button>
     </header>
-    <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Una piccola sfida al giorno, se ti va.</p>
-    <div className="my-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800" aria-live="polite">
-      {ready && <p className="text-sm font-black">{rank.current.title}</p>}
-      <p className="text-sm font-bold text-amber-800 dark:text-amber-300">{ready ? `${total} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
-      {ready && rank.next && <p className="text-xs text-slate-600 dark:text-slate-300">A {rank.next.points} punti: {rank.next.title}</p>}
+    <div className="relative my-2 overflow-hidden rounded-2xl bg-[#182743] p-3.5 text-white" aria-live="polite">
+      <Compass aria-hidden="true" size={98} className="pointer-events-none absolute -right-4 -top-5 rotate-12 text-white/10" />
+      {ready && <p className="text-base font-black">{rank.current.title}</p>}
+      <p className="text-sm font-bold text-amber-300">{ready ? `${total} punti del viaggio` : online ? 'Aggiorno i punti…' : 'Punti da aggiornare'}</p>
+      {ready && <div role="progressbar" aria-label="Progresso verso il prossimo titolo" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}
+        className="my-1.5 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-amber-300 transition-[width] motion-reduce:transition-none" style={{width:`${progress}%`}} /></div>}
+      {ready && rank.next && <p className="text-xs text-slate-200">A {rank.next.points} punti: {rank.next.title}</p>}
     </div>
-    {inTrip ? <section className="rounded-2xl bg-amber-50 p-3 dark:bg-slate-800" aria-label="Missione di oggi">
+    {inTrip ? <section className="rounded-2xl border border-[#f1d8ae] bg-[#fff1da] p-3 dark:border-slate-700 dark:bg-slate-800" aria-label="Missione di oggi">
       <p className="mb-1 text-xs font-bold uppercase text-amber-800 dark:text-amber-300">Oggi · {current.mode} · {current.points} punti</p>
       <h3 className="text-base font-black">{current.title}</h3>
       <p className="mt-1 text-sm">{current.text}</p>
@@ -129,6 +152,34 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         </div>}
     </section> :
       <p className="text-sm">{day < start ? 'La prima missione arriva il giorno della partenza.' : 'Non ci sono missioni da fare oggi.'}</p>}
+    <section className="mt-4" aria-labelledby="trip-challenges-title">
+      <div className="flex items-center justify-between gap-2">
+        <h3 id="trip-challenges-title" className="flex items-center gap-1.5 text-base font-black"><Flag size={16} aria-hidden="true" /> Sfide del viaggio</h3>
+        <span className="text-xs font-bold text-slate-600 dark:text-slate-300">{finishedChallenges}/{tripChallenges.length} fatte</span>
+      </div>
+      <p className="mb-2 mt-0.5 text-xs text-slate-600 dark:text-slate-300">Sceglile quando vuoi, una volta per viaggio.</p>
+      <div className="grid gap-2 min-[365px]:grid-cols-2">
+        {tripChallenges.map((challenge,index)=>{
+          const done = Boolean(challenges[challenge.id]);
+          return <details key={challenge.id} className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+            <summary className="relative block min-h-[72px] cursor-pointer list-none p-2.5 pr-7 [&::-webkit-details-marker]:hidden">
+              <div className="mb-1 flex items-center gap-1.5">
+                <span aria-hidden="true" className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-sm font-bold ${index%2===0 ? 'bg-[#f3e7fb] text-violet-900' : 'bg-[#dff2e7] text-emerald-900'}`}>{done ? <Check size={14} /> : challenge.icon}</span>
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">{done ? 'Fatta' : `+${challenge.points} pt`}</span>
+              </div>
+              <span className="block text-xs font-extrabold leading-snug">{challenge.title}</span>
+              <ChevronDown size={14} aria-hidden="true" className="absolute right-2 top-3 text-slate-500" />
+            </summary>
+            <div className="px-2.5 pb-2.5">
+              <p className="text-xs leading-relaxed text-slate-700 dark:text-slate-200">{challenge.text}</p>
+              {!done && <button type="button" aria-label={`Completa: ${challenge.title}`} disabled={!inTrip || !ready || !online || busy}
+                className="mt-1 min-h-11 rounded-lg px-2 text-xs font-bold text-emerald-900 underline disabled:opacity-40 dark:text-emerald-300"
+                onClick={()=>void completeTripChallenge(challenge.id)}>Segna fatta</button>}
+            </div>
+          </details>;
+        })}
+      </div>
+    </section>
     {!online && <p className="mt-2 text-xs" role="status">Puoi leggere la missione offline. Segnala quando torni online.</p>}
     {error && <div className="mt-2 text-sm text-rose-700 dark:text-rose-300"><p role="alert">{error}</p>
       {!ready && online && <button type="button" className="min-h-11 font-bold underline" onClick={retry}>Riprova</button>}</div>}
@@ -138,7 +189,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
     {completed.length>0 && <details className="mt-3"><summary className="cursor-pointer py-2 text-sm font-bold">Missioni fatte ({completed.length})</summary>
       <ul className="space-y-2 pb-2 text-sm">{completed.map(([date,item])=><li key={date}><time dateTime={date}>{date.slice(8,10)}/{date.slice(5,7)}</time> · {missionFor(item.kind).title} · +{missionFor(item.kind).points} pt</li>)}</ul>
     </details>}
-    <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Una missione, un punteggio per tutto il viaggio. Non si vede nel LIVE.</p>
+    <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">Punteggio condiviso con i copiloti. Le sfide non si vedono nel LIVE.</p>
   </dialog>,document.body)}
   {celebration && <MissionCelebration {...celebration} onClose={dismissCelebration} />}
   </>;

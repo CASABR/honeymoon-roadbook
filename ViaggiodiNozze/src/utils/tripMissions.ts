@@ -49,3 +49,17 @@ export function tripMissionRank(points:number) {
   const next = ranks.findIndex(rank=>rank.points>points);
   return {current: next===-1 ? ranks[ranks.length-1] : ranks[Math.max(0,next-1)], next: next===-1 ? null : ranks[next]};
 }
+
+export const tripChallenges = [
+  {id:'postcard',icon:'✎',mode:'Osserva',points:5,title:'Cartolina senza foto',text:'Descrivi un posto in una frase, senza nominarlo. Se viaggiate insieme, fate indovinare all’altro.'},
+  {id:'souvenirs',icon:'◇',mode:'Fai',points:10,title:'Tre souvenir da zero euro',text:'Raccogli in tre momenti diversi un ricordo ciascuno: un suono, un dettaglio, una frase. Basta ricordarli o scriverli.'},
+  {id:'improvise',icon:'↗',mode:'Scegli',points:15,title:'Il piano B che vince',text:'Quando cambia qualcosa, confronta due alternative fattibili e scegli quella che vi va di più. Anche riposarsi conta.'},
+  {id:'local-soundtrack',icon:'♫',mode:'Fai',points:10,title:'La sigla del viaggio',text:'Scegli tre suoni o tre canzoni che assoceresti a momenti diversi del viaggio. Nessun acquisto e nessuna playlist obbligatoria.'},
+  {id:'best-of',icon:'★',mode:'Scegli',points:15,title:'Il vostro podio improbabile',text:'A un certo punto, eleggi tre momenti: il più buffo, il più bello e il più inaspettato. Se siete in più persone, sceglieteli insieme.'},
+] as const;
+export type TripChallengeId = typeof tripChallenges[number]['id'];
+export type TripChallengeHistory = Partial<Record<TripChallengeId,true>>;
+export const TRIP_CHALLENGE_PREFIX = MISSION_RECORD_PREFIX + 'challenge_';
+export const isTripChallengeId = (id:string):id is TripChallengeId => tripChallenges.some(item=>item.id===id);
+export const challengePoints = (history:TripChallengeHistory) =>
+  tripChallenges.reduce((sum,challenge)=>sum+(history[challenge.id] ? challenge.points : 0),0);
