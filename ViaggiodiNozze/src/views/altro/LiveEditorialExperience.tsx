@@ -5,7 +5,7 @@ import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
-import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, X } from 'lucide-react';
+import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, Users, X } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
@@ -2562,9 +2562,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     const hasMessageOptions = canModerate;
                     const messageUpdate = {id:msg.id,title:msg.authorName,timestamp:msg.createdAt,reactionCounts:msg.reactionCounts};
                     const reactionReportAction = showReactionDetails ? (
-                      <button type="button" disabled={!isOnline} onClick={() => void openReactionDetail(messageUpdate,countedReactions[0],'message')}
-                        className="absolute right-0 top-0 z-[1] min-h-11 w-24 rounded-lg px-1 text-[11px] font-bold text-slate-700 underline decoration-slate-300 underline-offset-2 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800" style={canModerate ? { right: 44 } : undefined}>
-                        Chi ha reagito
+                      <button type="button" disabled={!isOnline} aria-label="Chi ha reagito" title="Chi ha reagito" onClick={() => void openReactionDetail(messageUpdate,countedReactions[0],'message')}
+                        className="absolute right-0 top-0 z-[1] flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-slate-800" style={canModerate ? { right: 44 } : undefined}>
+                        <Users className="h-4 w-4" aria-hidden="true" />
                       </button>
                     ) : null;
                     const replyAction = props.onSendGuestMessage && !msg.hidden && !msg.deleted ? (
@@ -2573,14 +2573,14 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         setGuestMsgError(null);
                         setGuestMsgSuccess(null);
                         setReplyingToGuestMsg({id:msg.id,authorName:msg.authorName,preview:msg.message.slice(0,100)});
-                      }} className="inline-flex min-h-11 shrink-0 items-center gap-1 px-2 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]">
-                        <Reply className="h-3 w-3" aria-hidden="true" />Rispondi
+                      }} aria-label="Rispondi" title="Rispondi" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[#C83E31] hover:bg-[#FF6B5F]/10 dark:text-[#FF8C82]">
+                        <Reply className="h-4 w-4" aria-hidden="true" />
                       </button>
                     ) : null;
                     return <div key={msg.id} id={`live-msg-${msg.id}`} className={`${highlightedTarget === `msg-${msg.id}` ? 'rounded-lg ring-2 ring-[#FF6B5F] bg-[#FF6B5F]/10' : ''} ${depth ? 'mt-2 border-l-2 border-[#FF6B5F]/40 pl-2 pt-1' : ''} ${depth === 2 ? 'ml-3' : ''} ${msg.hidden ? 'opacity-60' : ''}`}>
                     <div className="relative">
                       <div className="min-w-0">
-                        <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 ${showReactionDetails ? (hasMessageOptions ? 'pr-36' : 'pr-24') : hasMessageOptions ? 'pr-12' : ''}`}>
+                        <div className={`flex flex-wrap content-center items-center gap-x-2 gap-y-0.5 ${showReactionDetails && hasMessageOptions ? 'min-h-11 pr-[88px]' : (showReactionDetails || hasMessageOptions) ? 'min-h-11 pr-11' : ''}`}>
                           <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
                           <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
@@ -2590,7 +2590,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           )}
                         </div>
                         {depth === 0 && msg.replyToId && <p className="mt-1 text-[10px] text-slate-500">Risposta a un messaggio non disponibile</p>}
-                        <ExpandableLiveText text={msg.message} limit={120} className={`mt-0.5 break-words text-sm leading-snug ${showReactionDetails ? (hasMessageOptions ? 'pr-36' : 'pr-24') : hasMessageOptions ? 'pr-11' : ''} text-slate-700 dark:text-slate-200`} />
+                        <ExpandableLiveText text={msg.message} limit={72} className="mt-0.5 w-full break-words text-sm leading-snug text-slate-700 dark:text-slate-200" />
                         {!msg.hidden && !msg.deleted && (canSeeInteractionReport || /^d1_[a-f0-9]{32}$/.test(msg.id))
                           ? renderReactionButtons(messageUpdate,false,true,true,replyAction)
                           : replyAction}

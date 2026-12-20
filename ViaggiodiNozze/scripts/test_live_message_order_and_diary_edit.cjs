@@ -39,7 +39,7 @@ import {sharedCardText,livePhotoCaptionText} from '../src/utils/liveSharedCards'
 import '../src/index.css';
 const noop = ()=>{};
 const messages=[
-{id:'d1_'+ '1'.repeat(32),authorName:'Primo ospite',message:'Primo testo',createdAt:100,reactionCounts:{'❤️':2,'😂':1}},
+{id:'d1_'+ '1'.repeat(32),authorName:'Primo ospite',message:"Primo testo con abbastanza parole per verificare che prima di leggere tutto si veda un estratto breve e che l’intero messaggio rimanga comunque disponibile senza alterare la posizione delle azioni.",createdAt:100,reactionCounts:{'❤️':2,'😂':1}},
 {id:'d1_'+ '2'.repeat(32),authorName:'Secondo ospite',message:'Secondo testo',createdAt:200},
 {id:'d1_'+ '3'.repeat(32),authorName:'Risposta',message:'Risposta nel suo gruppo',createdAt:300,replyToId:'d1_'+ '1'.repeat(32)}
 ];
@@ -99,6 +99,22 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
       assert.equal(style.minHeight,'44px','Tap target stays accessible');
       const report=threads.first().getByRole('button',{name:'Chi ha reagito',exact:true});
       const reportDialog=page.getByRole('dialog',{name:'Chi ha reagito'});
+      const thread=threads.first();
+      const longMessage=thread.locator('p').filter({hasText:/^Primo testo/});
+      const preview=await longMessage.textContent();
+      assert.ok(preview.endsWith('…') && preview.length<=73,'Visible message preview stays short');
+      await thread.getByRole('button',{name:'Leggi tutto',exact:true}).click();
+      assert.equal(await longMessage.textContent(),"Primo testo con abbastanza parole per verificare che prima di leggere tutto si veda un estratto breve e che l’intero messaggio rimanga comunque disponibile senza alterare la posizione delle azioni.");
+      await thread.getByRole('button',{name:'Mostra meno',exact:true}).click();
+      const reply=thread.getByRole('button',{name:'Rispondi',exact:true}).first();
+      assert.equal((await reply.textContent()).trim(),'','Reply is icon-only');
+      assert.ok((await reply.boundingBox()).width>=44,'Reply retains a touch target');
+      if(!guest){
+        assert.equal((await report.textContent()).trim(),'','Reaction report is icon-only');
+        const textBox=await longMessage.boundingBox(), reportBox=await report.boundingBox();
+        assert.ok(textBox.y>=reportBox.y+reportBox.height,'Actions are above, not next to the body');
+        assert.ok(textBox.x+textBox.width>reportBox.x+reportBox.width,'Text spans the actions column');
+      }
       if(!guest){
         await report.click();
         await reportDialog.getByText('Persona cuore',{exact:true}).waitFor();
