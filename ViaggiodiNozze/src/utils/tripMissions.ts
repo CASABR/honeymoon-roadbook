@@ -38,7 +38,7 @@ export function earnedTripMilestones(today:string,start:string,end:string) {
   const elapsed = Math.floor((Date.parse(today < end ? today : end) - Date.parse(start))/86_400_000)+1;
   return milestones.filter(item=>item.days<=elapsed);
 }
-const ranks = [
+export const tripMissionRanks = [
   {points:0,title:'Piede fuori casa'},
   {points:15,title:'Curiosi di strada'},
   {points:40,title:'Esploratori in proprio'},
@@ -46,8 +46,8 @@ const ranks = [
   {points:150,title:'Maestri dell’imprevisto'},
 ] as const;
 export function tripMissionRank(points:number) {
-  const next = ranks.findIndex(rank=>rank.points>points);
-  return {current: next===-1 ? ranks[ranks.length-1] : ranks[Math.max(0,next-1)], next: next===-1 ? null : ranks[next]};
+  const next = tripMissionRanks.findIndex(rank=>rank.points>points);
+  return {current: next===-1 ? tripMissionRanks[tripMissionRanks.length-1] : tripMissionRanks[Math.max(0,next-1)], next: next===-1 ? null : tripMissionRanks[next]};
 }
 
 export const tripChallenges = [

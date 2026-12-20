@@ -56,6 +56,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
     const ctx=await browser.newContext({...devices['iPhone SE'],viewport:{width:320,height:640},timezoneId:'Australia/Melbourne',serviceWorkers:'block'});
     const trips=new Map();
+    let holdReads=false;
     const installRoutes=context=>context.route('**/*',r=>{
       const u=new URL(r.request().url());
       if(u.origin!==origin)return r.abort();
@@ -74,7 +75,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
         rows.daily[day]??={kind,status};
         return r.fulfill({json:{receipt:rows.daily[day],created}});
       }
-      return r.fulfill({json:rows});
+      return holdReads ? r.abort() : r.fulfill({json:rows});
     });
     await installRoutes(ctx);
     const p=await ctx.newPage();
@@ -82,6 +83,18 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     const panel=p.getByRole('dialog',{name:'Missioni',exact:true});
     const open=()=>p.getByRole('button',{name:'Missioni del viaggio'}).click();
     const close=()=>panel.getByRole('button',{name:'Chiudi Missioni'}).click();
+    // First open without any stored board or network result: all goal thresholds stay visible.
+    holdReads=true;
+    const cold=await ctx.newPage();
+    await cold.goto(url+'?trip=cold');
+    await cold.getByRole('button',{name:'Missioni del viaggio'}).click();
+    await cold.getByRole('button',{name:'Livelli',exact:true}).click();
+    const coldRanks=cold.getByRole('region',{name:'Livelli del viaggio'});
+    await coldRanks.getByText('150 pt',{exact:true}).waitFor();
+    assert.equal(await coldRanks.locator('[aria-current="step"]').count(),0);
+    await cold.close();
+    holdReads=false;
+
 
     await p.clock.setFixedTime(new Date('2026-12-19T13:20:00Z')); // 20 December in Melbourne
     await p.goto(url);
@@ -112,6 +125,20 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await auto.getByText('+25 punti sfide',{exact:true}).waitFor();
     await auto.getByText('2/3',{exact:true}).waitFor();
     assert.equal(await auto.getByText('Fatta',{exact:true}).count(),2);
+    await panel.getByRole('button',{name:'Livelli',exact:true}).click();
+    const ranks=panel.getByRole('region',{name:'Livelli del viaggio'});
+    assert.deepEqual(await ranks.getByTestId('hounigo-level-stamp').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-level'))),['0','15','40','80','150']);
+    assert.equal(await ranks.locator('[aria-current="step"]').count(),1);
+    assert.equal(await ranks.evaluate(el=>el.clientWidth===el.scrollWidth),true);
+    await close();
+    holdReads=true;
+    await open();
+    await panel.getByText('Ultimi punti salvati · in aggiornamento',{exact:true}).waitFor();
+    await panel.getByRole('button',{name:'Livelli',exact:true}).click();
+    assert.equal(await ranks.locator('[aria-current="step"]').count(),1);
+    holdReads=false;
+
+    await panel.getByRole('button',{name:'Sfide',exact:true}).click();
     fixture.stops.push({titolo:'Tre',data:'2026-12-20',coordinate:{lat:1,lng:4}});
     await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
     await auto.getByText('+45 punti sfide',{exact:true}).waitFor();

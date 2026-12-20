@@ -1197,7 +1197,7 @@ export default function App() {
 
       {/* Versione installata e cronologia aggiornamenti */}
       {missionOpen && canOpenMissions && tripConfig && currentUid &&
-        <TripMissionsDialog key={`${tripConfig.id}:${currentUid}`} tripId={tripConfig.id} uid={currentUid}
+        <TripMissionsDialog key={JSON.stringify([tripConfig.id,currentUid,tripConfig.startDate,tripConfig.endDate])} tripId={tripConfig.id} uid={currentUid}
           start={tripConfig.startDate} end={tripConfig.endDate} onClose={() => setMissionOpen(false)} />}
       <AppInfoModal />
 
