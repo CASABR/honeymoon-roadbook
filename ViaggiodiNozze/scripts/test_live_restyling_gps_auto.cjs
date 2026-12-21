@@ -34,8 +34,9 @@ console.log('✓ [PASS] Ultima posizione conosciuta gestita con timestamp effett
 console.log('--- TEST 3: SAFEGUARD FOTOGRAFIE E MESSAGGI OSPITI NON OPERATIVI ---');
 assert.ok(liveExpSource.includes('Bacheca Pensieri dal Pubblico (Sola Lettura)'), 'LiveEditorialExperience deve mostrare la bacheca in sola lettura per visitatori');
 assert.ok(liveExpSource.includes('L\'invio diretto di messaggi pubblici dal browser non è attualmente attivo'), 'LiveEditorialExperience non deve promettere invio messaggi pubblici operativi');
-assert.ok(liveExpSource.includes('La condivisione su cloud storage non è attiva in questa versione'), 'LiveEditorialExperience non deve mostrare foto cloud come funzionanti');
-console.log('✓ [PASS] Messaggi pubblici ospiti e foto cloud mostrati correttamente come non operativi/sola lettura\n');
+assert.ok(!liveExpSource.includes('La condivisione su cloud storage non è attiva in questa versione'), 'Non mostrare un avviso obsoleto quando la pubblicazione LIVE è attiva');
+assert.ok(liveExpSource.includes('Le foto diventano visibili agli ospiti dopo l’invio.'), 'Non promettere visibilità prima dell’invio');
+console.log('✓ [PASS] Stato sola lettura e visibilità foto dopo invio corretti\n');
 
 console.log('--- TEST 4: COMPATIBILITÀ REGOLE FIRESTORE GPS ---');
 const firestoreRules = fs.readFileSync(path.join(__dirname, '../firestore.rules'), 'utf8');

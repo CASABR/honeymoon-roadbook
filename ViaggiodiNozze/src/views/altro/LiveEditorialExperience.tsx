@@ -5,7 +5,7 @@ import LiveCaptionField from '../../components/common/LiveCaptionField';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { reactionFeedback } from '../../utils/liveReactionFeedback';
-import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, Users, X } from 'lucide-react';
+import { MapPin, Camera, BookOpen, MessageCircle, Compass, Clock, Radio, MapPinOff, Reply, SmilePlus, Users, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { liveService, type LiveUpdate, type LiveGuestMessage, type LiveReplyTarget, type LiveDiaryWindow } from '../../services/liveService';
 import type { LiveOfflineQueueItem } from '../../utils/liveOfflineQueue';
 import { GPS_STALE_THRESHOLD_MS, type LiveGpsDevice, type LiveGpsLease, type LiveGpsLocation } from '../../services/liveGpsService';
@@ -1519,7 +1519,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <button
                     type="submit"
                     disabled={isSendingGuestMsg || (!isOnline && !props.canWriteOffline) || !interactionName || !guestMessageInput.trim()}
-                    className="min-h-11 shrink-0 rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white transition hover:bg-[#e85c50] disabled:opacity-40"
+                    className="min-h-11 shrink-0 rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-[#172033] transition hover:bg-[#e85c50] disabled:opacity-40"
                   >
                     {isSendingGuestMsg ? 'Invio…' : 'Invia'}
                   </button>
@@ -1793,7 +1793,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span className="text-[11px] font-black tracking-[0.18em] text-[#FF6B5F]">LIVE</span>
+                <span className="text-[11px] font-black tracking-[0.18em] text-[#C83E31] dark:text-[#FF8C82]">LIVE</span>
                 <span className={`inline-flex items-center gap-1 text-[11px] font-bold ${gpsVisualState.tone}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${gpsVisualState.dot}`} />
                   {gpsVisualState.label}
@@ -1808,7 +1808,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </div>
 
         {/* Orari compatti: evita duplicazione se il fuso è identico a quello italiano */}
-        {(activeTab === 'mappa' || activeTab === 'foto') && <div
+        {activeTab === 'mappa' && <div
           data-testid="live-dual-clock"
           className="mt-2 grid grid-cols-2 gap-2 sm:max-w-lg"
           aria-label="Orario locale del viaggio e orario italiano"
@@ -2022,7 +2022,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                           type="button"
                           onClick={() => props.onChangeMapCenterMode?.(mode)}
                           disabled={mode === 'real' && !hasRealLocation}
-                          className={`min-h-9 rounded-full px-2 disabled:opacity-35 ${props.mapCenterMode === mode ? 'bg-[#FF6B5F] text-white' : 'text-white/75'}`}
+                          className={`min-h-9 rounded-full px-2 disabled:opacity-35 ${props.mapCenterMode === mode ? 'bg-[#FF6B5F] text-[#172033]' : 'text-white/75'}`}
                           aria-pressed={props.mapCenterMode === mode}
                         >
                           {mode === 'both' ? 'GPS + Programma' : mode === 'real' ? 'GPS' : 'Programma'}
@@ -2033,7 +2033,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               {!props.isExternal && !props.gpsStopPending && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
                 <div data-testid="live-gps-recovery" className="mb-2 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
                   <p className="text-xs font-bold text-[#172033] dark:text-white">{isLeasePaused ? 'Condivisione in pausa.' : isLeaseStopped ? 'Condivisione interrotta.' : isLeaseActive || isStaleGps ? 'Segnale non recente. Il GPS prova a riprendere automaticamente con l’app aperta.' : 'Attiva la condivisione una sola volta per aggiornare automaticamente il LIVE.'}</p>
-                  <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40">
+                  <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="mt-2 min-h-10 w-full rounded-full bg-[#FF6B5F] px-3 text-xs font-bold text-[#172033] disabled:opacity-40">
                     {props.isDetectingGps ? (props.gpsStage === 'publishing' ? 'Posizione trovata, invio…' : 'Acquisizione GPS…') : isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                   </button>
                   {!isOnline && <p role="status" className="mt-1 text-xs text-slate-500">Connessione assente: riprova quando sei online.</p>}
@@ -2067,7 +2067,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         <>
                           <span key={lastDetectedDate?.getTime()} className="hounigo-live-gps-confirmed absolute h-14 w-14 rounded-full bg-[#FF6B5F]/30" />
                           <span className="relative h-5 w-5 rounded-full border-3 border-white bg-[#FF6B5F] shadow-lg" />
-                          <span className="mt-2 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#FF6B5F] px-2.5 py-0.5 text-[10px] font-black text-white shadow-lg tracking-wide uppercase">
+                          <span className="mt-2 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#FF6B5F] px-2.5 py-0.5 text-[10px] font-black text-[#172033] shadow-lg tracking-wide uppercase">
                             <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
                             Dove siamo · LIVE
                           </span>
@@ -2257,29 +2257,30 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div>
               <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Fotografie</p>
               <h2 id="live-photos-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">
-                {displayPhotos.length ? `Ultimo scatto (${displayPhotos.length}${photoHistory.hasMore ? '+' : ''})` : 'Galleria del viaggio'}
+                Foto del viaggio
               </h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className={props.isExternal ? "flex flex-wrap items-center gap-2" : "flex w-full flex-wrap items-center gap-1 sm:w-auto sm:gap-2"}>
               {displayPhotos.length > 0 && (
                 <button
                   type="button"
                   data-testid="live-open-gallery-btn"
                   onClick={() => setActiveLightboxIndex(previewIndex)}
-                  className="min-h-10 rounded-full bg-[#172033] px-3.5 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer"
+                  aria-label={`Apri galleria (${displayPhotos.length}${photoHistory.hasMore ? '+' : ''})`}
+                  className="min-h-11 rounded-full bg-[#172033] px-2 text-xs font-bold text-white dark:bg-white dark:text-[#172033] cursor-pointer sm:px-3.5"
                 >
-                  Apri galleria ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
+                  {props.isExternal ? 'Apri galleria' : 'Galleria'} ({displayPhotos.length}{photoHistory.hasMore ? '+' : ''})
                 </button>
               )}
               {!props.isExternal && (props.isOwner || props.isCopilota) && (
-                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
+                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-11 rounded-full border border-slate-300 px-2 text-xs font-bold dark:border-slate-600 sm:px-3">
                   Crea cartolina
                 </button>
               )}
               {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && (
                 <>
                   <input ref={fileUploadInputRef} type="file" accept={IMAGE_FILE_ACCEPT} multiple className="hidden" onChange={handlePhotoFileSelected} />
-                  <button type="button" onClick={() => fileUploadInputRef.current?.click()} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">
+                  <button type="button" onClick={() => fileUploadInputRef.current?.click()} className="min-h-11 rounded-full bg-[#FF6B5F] px-2 text-xs font-bold text-[#172033] cursor-pointer sm:px-3.5">
                     Aggiungi foto
                   </button>
                 </>
@@ -2339,7 +2340,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     loading="eager"
                     fetchPriority="high"
                     decoding="async"
-                    alt={previewPhoto.caption || 'Ultima foto del viaggio'}
+                    alt={previewPhoto.caption || 'Foto del viaggio'}
                     className="h-full w-full object-cover"
                   />
                 </button>
@@ -2364,6 +2365,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     {deletingPhotoId === previewPhoto.id ? 'Rimozione…' : 'Elimina'}
                   </button>
                 )}
+                {(displayPhotos.length > 1 || photoHistory.hasMore) && <>
+                  <button type="button" aria-label="Foto più recente" onClick={()=>movePreview(-1)} disabled={previewIndex===0}
+                    className="absolute left-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-black/65 text-white disabled:invisible focus-visible:ring-2 focus-visible:ring-white">
+                    <ChevronLeft size={22} aria-hidden="true"/>
+                  </button>
+                  <button type="button" aria-label="Foto precedente" onClick={()=>movePreview(1)}
+                    disabled={previewIndex>=displayPhotos.length-1 && (!photoHistory.hasMore || !isOnline || photoHistory.loading || !!previewAdvanceAfterLoad)}
+                    className="absolute right-2 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full bg-black/65 text-white disabled:opacity-40 focus-visible:ring-2 focus-visible:ring-white">
+                    <ChevronRight size={22} aria-hidden="true"/>
+                  </button>
+                </>}
                 <span className="pointer-events-none absolute bottom-3 right-3 rounded-full bg-black/70 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-xs">
                   {displayPhotos.length > 1 || photoHistory.hasMore ? `Scorri · ${previewIndex + 1}/${displayPhotos.length}${photoHistory.hasMore ? '+' : ''}` : 'Tocca per ingrandire'}
                 </span>
@@ -2393,10 +2405,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             </div>
           )}
 
-          {props.canPublish && !props.isExternal && (
-            <div className="mx-auto max-w-3xl rounded-xl border border-slate-200/60 bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 dark:border-slate-700/60 dark:bg-slate-800/60 dark:text-slate-400">
-              📷 Foto salvate sul dispositivo locale. La condivisione su cloud storage non è attiva in questa versione.
-            </div>
+          {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && queuedPhotoCount===0 && (
+            <p className="mx-auto max-w-3xl px-1 text-xs leading-snug text-slate-600 dark:text-slate-300">
+              Le foto diventano visibili agli ospiti dopo l’invio.
+            </p>
           )}
         </section>
       )}
@@ -2420,7 +2432,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 <textarea rows={3} maxLength={500} autoFocus value={props.liveTextMessage} onChange={event => props.onLiveTextChange(event.target.value)} placeholder="Racconta un momento…" className="mt-2 w-full resize-none rounded-2xl border border-slate-300 bg-[#F8F7F3] p-2.5 text-sm dark:border-slate-700 dark:bg-[#172033]" />
                 {props.messageError && <p className="mt-2 text-xs font-semibold text-rose-600">{props.messageError}</p>}
                 {props.messageSuccess && <p className="mt-2 text-xs font-semibold text-emerald-600">{props.messageSuccess}</p>}
-                <div className="mt-2.5 flex justify-end gap-2"><button type="button" onClick={() => setIsComposerOpen(false)} className="min-h-10 px-3 text-xs font-bold text-slate-500">Annulla</button><button type="submit" disabled={props.isSendingMessage || !props.liveTextMessage.trim() || (!isOnline && !props.canWriteOffline)} className="min-h-10 rounded-full bg-[#FF6B5F] px-4 text-xs font-bold text-white disabled:opacity-40">{props.isSendingMessage ? 'Pubblicazione…' : 'Pubblica'}</button></div>
+                <div className="mt-2.5 flex justify-end gap-2"><button type="button" onClick={() => setIsComposerOpen(false)} className="min-h-10 px-3 text-xs font-bold text-slate-500">Annulla</button><button type="submit" disabled={props.isSendingMessage || !props.liveTextMessage.trim() || (!isOnline && !props.canWriteOffline)} className="min-h-10 rounded-full bg-[#FF6B5F] px-4 text-xs font-bold text-[#172033] disabled:opacity-40">{props.isSendingMessage ? 'Pubblicazione…' : 'Pubblica'}</button></div>
               </form>
             )}
 
@@ -2582,8 +2594,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                     <div className="relative">
                       <div className="min-w-0">
                         <div className={`flex flex-wrap content-center items-center gap-x-2 gap-y-0.5 ${showReactionDetails && hasMessageOptions ? 'min-h-6 pr-[88px]' : (showReactionDetails || hasMessageOptions) ? 'min-h-6 pr-11' : ''}`}>
-                          <span className="text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
-                          <span className="text-[10px] text-slate-400">{formatUpdateDate(msg.createdAt)}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere] text-xs font-extrabold text-[#172033] dark:text-white">{msg.authorName}</span>
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300">{formatUpdateDate(msg.createdAt)}</span>
                           {msg.hidden && (
                             <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
                               Nascosto
@@ -2695,7 +2707,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {(props.isOwner || props.isDesignatedGuide) && (
-                    <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer">
+                    <button type="button" onClick={props.onStartGps} disabled={props.isDetectingGps || props.gpsStopPending || !isOnline} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-[#172033] disabled:opacity-40 cursor-pointer">
                       {isLeasePaused ? 'Riprendi GPS' : isLeaseStopped ? 'Condividi GPS' : permissionDenied || isLeaseActive || isStaleGps ? 'Aggiorna GPS ora' : 'Condividi GPS'}
                     </button>
                   )}
@@ -2713,7 +2725,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   )}
                   {isLeasePaused && (props.isOwner || props.isDesignatedGuide) && (
                     <>
-                      <button type="button" onClick={props.onResumeGps} disabled={!isOnline || props.gpsStopPending} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-white cursor-pointer">Riprendi GPS</button>
+                      <button type="button" onClick={props.onResumeGps} disabled={!isOnline || props.gpsStopPending} className="min-h-10 rounded-full bg-[#FF6B5F] px-3.5 text-xs font-bold text-[#172033] cursor-pointer">Riprendi GPS</button>
                       <button type="button" onClick={props.onStopGps} disabled={props.gpsStopPending} className="min-h-10 rounded-full border border-rose-300 px-3.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:text-rose-300 cursor-pointer">Interrompi</button>
                     </>
                   )}
@@ -2924,7 +2936,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="mt-4"><LiveCaptionField value={pendingCaptionInput} onChange={setPendingCaptionInput} disabled={isUploadingPhoto} maxLength={MAX_LIVE_PHOTO_CAPTION}/></div>
             <p className="mt-3 text-[11px] leading-5 text-slate-500">Le foto saranno visibili agli ospiti dopo la pubblicazione. Se manca la connessione, verranno conservate sul dispositivo in attesa di invio.</p>
             {uploadError && <p className="mt-2 text-xs font-semibold text-rose-600">{uploadError}</p>}
-            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length || pendingUploadItems.some(item=>item.locating)} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-white disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Pubblica nel LIVE'}</button></div>
+            <div className="mt-4 flex gap-2"><button type="button" onClick={clearPendingPhotos} disabled={isUploadingPhoto} className="min-h-11 flex-1 rounded-full border border-slate-300 text-xs font-bold dark:border-slate-700">Annulla</button><button type="button" onClick={handleConfirmPhotoUpload} disabled={isUploadingPhoto || !pendingUploadItems.length || pendingUploadItems.some(item=>item.locating)} className="min-h-11 flex-1 rounded-full bg-[#FF6B5F] text-xs font-bold text-[#172033] disabled:opacity-40">{isUploadingPhoto ? 'Salvataggio…' : 'Pubblica nel LIVE'}</button></div>
           </div>
         </div>,
         document.body
@@ -3252,7 +3264,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <button
                     type="submit"
                     disabled={isSendingPhotoComment || (!isOnline && !props.canWriteOffline)}
-                    className="min-h-11 shrink-0 rounded-xl bg-[#FF6B5F] px-3 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+                    className="min-h-11 shrink-0 rounded-xl bg-[#FF6B5F] px-3 text-xs font-bold text-[#172033] disabled:opacity-40 cursor-pointer"
                   >
                     {isSendingPhotoComment ? '…' : 'Invia'}
                   </button>

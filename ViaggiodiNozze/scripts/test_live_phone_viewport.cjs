@@ -39,7 +39,7 @@ return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVis
     {key:'tile0-'+zoom,url:'/mock-map-broken.svg'},
     {key:'tile1-'+zoom,url:'/mock-map-visible.svg?zoom='+zoom},
   ],pixelOffset:{x:0,y:0}}} mapZoom={zoom} onChangeMapZoom={step=>setZoom(z=>Math.max(2,Math.min(16,z+step)))} gpsError={null} isDetectingGps={false} canControlGps={false} deviceLabel="Owner" nowMs={now}
-  statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" canPublish={!guest} isEditingStatus={false} tempStatus=""
+  statusMessage="Aggiornamento sintetico" statusTimestamp={now-10000} statusUpdatedAt="" onUploadPhoto={guest?undefined:async()=>{}} canStagePhotos={!guest} canPublish={!guest} isEditingStatus={false} tempStatus=""
   onTempStatusChange={noop} onToggleStatusEdit={noop} onSaveStatus={noop} liveTextMessage="" onLiveTextChange={noop} onSendMessage={noop} isSendingMessage={false} messageError={null} messageSuccess={null}
   updates={updates.map((row,i)=>i===0?{...row,reactionCounts:{'❤️':2,'😍':42,'😂':7,'👋':104}}:row)} onDeleteUpdate={noop} reactions={{}} organizerReactionName={guest ? undefined : "Organizzatore test"} onReaction={(...args)=>{window.reactionRequests.push(args);}} onShare={noop} copiedLink={false} online
   isOwner={!guest} isGpsHolder={!guest} onModerateGuestMessage={(...args)=>{window.moderationCalls.push(args);}}
@@ -96,6 +96,20 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(await p.getByTestId('live-map-empty-state').count(),0,'One failed tile must not hide the map');
       assert.equal(await p.getByTestId('live-map-canvas').getByRole('link',{name:/Apri mappa/}).count(),0,'Location summary must not overlay the map');
       await p.getByTestId('live-map-summary').getByRole('link',{name:/Apri mappa/}).waitFor();
+      await p.getByTestId('live-tab-foto').click();
+      await p.getByRole('heading',{name:'Foto del viaggio'}).waitFor();
+      assert.equal(await p.getByTestId('live-dual-clock').count(),0);
+      assert.equal(await p.getByRole('button',{name:'Aggiungi foto',exact:true}).count(),guest?0:1);
+      assert.equal(await p.getByRole('button',{name:'Crea cartolina',exact:true}).count(),guest?0:1);
+      if(!guest){
+        const add=p.getByRole('button',{name:'Aggiungi foto',exact:true});
+        const gallery=p.getByRole('button',{name:'Apri galleria (2)',exact:true});
+        const card=p.getByRole('button',{name:'Crea cartolina',exact:true});
+        const boxes=await Promise.all([add,gallery,card].map(b=>b.boundingBox()));
+        assert.ok(boxes.every(b=>b.height>=44&&b.x+b.width<=w),'Photo controls are accessible and fit the phone');
+        assert.equal(await add.evaluate(e=>getComputedStyle(e).color),'rgb(23, 32, 51)','Coral CTA uses high-contrast ink');
+      }
+      await p.getByTestId('live-tab-mappa').click();
       const fit=await p.evaluate(()=>{
         const box=s=>document.querySelector(s)?.getBoundingClientRect();
         const panel=box('[data-testid="live-tab-panel"]');
@@ -138,6 +152,16 @@ createRoot(document.getElementById('root')!).render(guest
         await p.waitForFunction(()=>document.querySelector('[data-testid="live-tab-foto"]')?.getAttribute('aria-selected')==='true',null,{timeout:1600});
         const hero=p.getByTestId('live-latest-photo-trigger');
         await hero.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
+        assert.equal(await p.getByTestId('live-dual-clock').count(),0,'Photos give the first viewport back to the gallery');
+        await p.getByRole('heading',{name:'Foto del viaggio'}).waitFor();
+        const olderPhoto=p.getByRole('button',{name:'Foto precedente',exact:true});
+        assert.equal((await olderPhoto.boundingBox()).width,44);
+        await olderPhoto.click();
+        await hero.getByRole('img',{name:'Anteprima seconda foto'}).waitFor();
+        assert.equal(await olderPhoto.isDisabled(),true);
+        await p.getByRole('button',{name:'Foto più recente',exact:true}).click();
+        await hero.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
+
         const heroPos=await hero.boundingBox();
         await drag(heroPos.x+heroPos.width*.65,heroPos.y+heroPos.height*.45,-90,4);
         await hero.getByRole('img',{name:'Anteprima seconda foto'}).waitFor();
