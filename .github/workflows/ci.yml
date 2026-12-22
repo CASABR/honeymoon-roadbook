@@ -171,6 +171,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_restaurant_decimal_money.cjs
 
+      - name: Test - Gesti prezzo e annullamento in tutte le categorie
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_activity_price_gesture_mobile.cjs
+
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_push_navigation.cjs

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { ChevronDown, Pencil, Wallet } from 'lucide-react';
 import Modal from '../common/Modal';
+import ManagedCardPrice from '../cards/ManagedCardPrice';
+import { cancellationPayment, cancelledActivityNet, priceEntityAsActivity } from '../../utils/activityCancellation';
 import { normalizeFinancialFieldsToEur, detectCurrencyFromValue } from '../../services/currencyService';
 import type { Spesa } from '../../types';
 import { getActiveTripId } from '../../storage/indexedDB';
@@ -34,9 +36,12 @@ function describeExpense(expense: LocalExpense) {
   } else if (legacyApproximation) {
     original = new Intl.NumberFormat('it-IT', { style: 'currency', currency: legacyApproximation.originalCurrency }).format(legacyApproximation.originalCost);
   }
+  const payment = cancellationPayment(priceEntityAsActivity('spese', expense));
+  const cancelledNet = expense.cancellation && (!payment.isCurrencyUnresolved || expense.cancellation.refundStatus === 'nessun_addebito')
+    ? cancelledActivityNet(payment, expense.cancellation).net : undefined;
   return {
     ...expense,
-    cents: !expense.currencyUncertain && amount !== null ? Math.round(amount * 100) : null,
+    cents: cancelledNet !== undefined ? Math.round(cancelledNet * 100) : !expense.currencyUncertain && amount !== null ? Math.round(amount * 100) : null,
     estimated: expense.conversionType === 'stimata' || Boolean(legacyApproximation),
     original,
     categoryLabel: labelByCategory.get(manualExpenseCategoryChoice(expense)) || 'Extra',
@@ -61,7 +66,7 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
     ? getSimulatedRole() === simulated
     : Boolean(currentUid && auth.currentUser?.uid === currentUid && getAuthorizedLocalEditorRole(tripId, currentUid)));
   const startEdit = (source: LocalExpense) => {
-    if (!mayEdit()) return;
+    if (!mayEdit() || source.cancellation) return;
     const legacy = legacyQuickExpenseFx(source);
     const amount = source.originalCurrency && source.originalCost !== undefined ? `${source.originalCost} ${source.originalCurrency}`
       : legacy ? `${legacy.originalCost} ${legacy.originalCurrency}` : source.currencyUncertain ? '' : `${source.amount} EUR`;
@@ -181,17 +186,21 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       </summary>
       <ul className="divide-y divide-slate-100 px-3 pb-1 text-sm dark:divide-slate-800">
         {rows.map(row => (
-          <li key={row.id}><button type="button" aria-label={`Modifica spesa ${row.title || 'Spesa'}`} onClick={() => { const source = snapshot?.rows.find(expense => expense.id === row.id); if (source) startEdit(source); }} className="flex min-h-11 w-full min-w-0 items-start justify-between gap-3 py-2 text-left">
-            <div className="min-w-0">
-              <p className="break-words font-medium text-slate-900 dark:text-slate-100">{row.title || 'Spesa'}</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">{row.categoryLabel}{row.status === 'da_saldare' ? ' · Da saldare' : ''}</p>
+          <li key={row.id} className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 py-2">
+            <button type="button" aria-label={`Modifica spesa ${row.title || 'Spesa'}`} disabled={Boolean(row.cancellation)} onClick={() => { const source = snapshot?.rows.find(expense => expense.id === row.id); if (source) startEdit(source); }} className="flex min-w-0 flex-1 items-start gap-2 text-left">
+              <div className="min-w-0 flex-1"><p className="break-words font-medium text-slate-900 dark:text-slate-100">{row.title || 'Spesa'}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{row.categoryLabel}{row.cancellation ? ' · Prezzo annullato' : row.status === 'da_saldare' ? ' · Da saldare' : ''}</p></div>
+              {!row.cancellation && <Pencil aria-hidden="true" size={13} className="mt-1 shrink-0 text-slate-500 dark:text-slate-400" />}
+            </button>
+            <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+              {row.currencyUncertain && <span className="text-xs">Da verificare</span>}
+              <ManagedCardPrice category="spese" entity={row} raw={row.currencyUncertain ? (row.originalCost !== undefined && row.originalCurrency ? `${row.originalCost} ${row.originalCurrency}` : undefined) : row.amount} canEdit={mayEdit()}
+                onTogglePayment={async () => { if (!mayEdit()) return; const source = snapshot?.rows.find(expense => expense.id === row.id); if (!source) return;
+                  await storageService.saveSpesa({ ...source, status: source.status === 'saldato' ? 'da_saldare' : 'saldato' }, { tripId, revision: source.updatedAt }); }} />
+              {row.original && <p className="text-xs text-slate-500 dark:text-slate-400">{row.original}</p>}
+              {row.cancellation && row.cents !== null && <span className="text-xs">{eur.format(row.cents / 100)}</span>}
             </div>
-            <div className="flex shrink-0 items-center gap-2 text-right">
-              <div><p className="font-semibold tabular-nums">{row.cents === null ? 'Da verificare' : `${row.estimated ? '≈ ' : ''}${eur.format(row.cents / 100)}`}</p>
-              {row.original && <p className="text-xs text-slate-500 dark:text-slate-400">{row.original}</p>}</div>
-              <Pencil aria-hidden="true" size={13} className="shrink-0 text-slate-500 dark:text-slate-400" />
-            </div>
-          </button></li>
+          </li>
         ))}
       </ul>
       {hasUnverified && <p className="px-3 pb-2 text-xs text-slate-500 dark:text-slate-400">Il totale esclude gli importi da verificare.</p>}

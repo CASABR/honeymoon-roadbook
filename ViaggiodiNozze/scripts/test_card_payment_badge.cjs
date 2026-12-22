@@ -51,7 +51,7 @@ for (const name of ['Alloggio','Attivita','Shopping','Trasporto','Ristorante']) 
   const source=ts.createSourceFile(name+'.tsx',code,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
   const priceNodes=[];
   const visit=node=>{
-    if ((ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node)) && node.tagName.getText(source)==='CardRecordedPrice') priceNodes.push(node);
+    if ((ts.isJsxSelfClosingElement(node)||ts.isJsxOpeningElement(node)) && ['CardRecordedPrice','ManagedCardPrice'].includes(node.tagName.getText(source))) priceNodes.push(node);
     ts.forEachChild(node,visit);
   };
   visit(source);

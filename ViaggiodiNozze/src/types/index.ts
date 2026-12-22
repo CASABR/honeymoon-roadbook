@@ -157,6 +157,7 @@ export interface OpeningHoursInfo {
 }
 
 export interface Ristorante {
+  cancellation?: ActivityCancellation | null;
   id: string;
   nome: string;
   sottocategoria?: 'Colazione' | 'Pranzo' | 'Cena' | 'Aperitivo' | 'Street Food' | 'Altro' | 'colazione' | 'pranzo' | 'cena' | 'snack';
@@ -193,6 +194,7 @@ export interface Ristorante {
 export type StatoAlloggio = 'da_prenotare' | 'prenotato' | 'completato';
 
 export interface Alloggio {
+  cancellation?: ActivityCancellation | null;
   id: string;
   name: string;
   sottocategoria?: 'Hotel' | 'B&B' | 'Appartamento' | 'Ostello' | 'Resort' | 'Motel' | 'Guesthouse' | 'Lodge/Cabin' | 'Campeggio/Piazzola' | 'Area camper' | 'Altro';
@@ -271,6 +273,7 @@ export interface TravelDocument {
 }
 
 export interface Trasporto {
+  cancellation?: ActivityCancellation | null;
   id: string;
   type: TipoTrasporto;
   date: string; // YYYY-MM-DD
@@ -356,6 +359,7 @@ export interface RoutingCacheItem {
 }
 
 export interface Shopping {
+  cancellation?: ActivityCancellation | null;
   id: string;
   nome: string;
   sottocategoria?: string;
@@ -422,6 +426,7 @@ export type CategoriaSpesa = 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti'
 export type StatoSpesa = 'saldato' | 'da_saldare';
 
 export interface Spesa {
+  cancellation?: ActivityCancellation | null;
   id: string;
   title: string;
   amount: number;       // importo in Euro (€)

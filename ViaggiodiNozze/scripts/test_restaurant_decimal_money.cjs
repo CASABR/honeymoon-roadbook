@@ -252,7 +252,7 @@ async function run() {
     const newCard=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:newName});
     await newCard.getByText(/^~?€5,55$/).waitFor();
     assert.equal(await newCard.getByTestId('restaurant-front-payment').innerText(),'Pagato in parte');
-    assert.equal(await newCard.getByRole('button',{name:/saldat/i}).count(),0,'amount cannot toggle a payment');
+    assert.equal(await newCard.getByTestId('card-recorded-price').getAttribute('aria-pressed'),'false','partial payment remains unconfirmed');
     assert.equal(await newCard.getByText('€16,65',{exact:true}).count(),0,'front shows what was paid, not what remains');
 
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();

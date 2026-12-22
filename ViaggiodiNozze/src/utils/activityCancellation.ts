@@ -1,6 +1,41 @@
-import type { ActivityCancellation, Attivita } from '../types';
+import type { ActivityCancellation, Attivita, Alloggio, Trasporto, Ristorante, Shopping, Spesa } from '../types';
 import { detectCurrencyFromValue, roundEur } from '../services/currencyService';
+import { restaurantRecordedCost, restaurantPaidAmount } from './restaurantMoney';
 import { formatCompactEuro, resolvePaymentInfo, type PricePaymentInfo } from './priceHelper';
+
+export type PriceCategory = 'attivita' | 'alloggi' | 'trasporti' | 'ristoranti' | 'shopping' | 'spese';
+export type PriceEntity = Attivita | Alloggio | Trasporto | Ristorante | Shopping | Spesa;
+
+export function priceEntityAsActivity(category: PriceCategory, row: PriceEntity): Attivita {
+  const item = row as PriceEntity & Record<string, any>;
+  const raw = category === 'ristoranti' ? restaurantRecordedCost(item)
+    : category === 'shopping' ? item.budget || item.cost || item.costo
+    : category === 'spese' ? item.amount : item.cost;
+  const depositPaid = category === 'ristoranti' ? restaurantPaidAmount(item)
+    : item.depositPaid || item.acconto || item.amountPaid;
+  return { ...item, title: item.title || item.name || item.nome || 'Spesa', cost: raw, depositPaid } as unknown as Attivita;
+}
+
+/** Edits unrelated to cancellation may not overwrite its original debit or refund evidence. */
+export function preserveCancelledPrice<T extends PriceEntity>(category: PriceCategory, previous: T | undefined, next: T): T {
+  if (!previous) return next;
+  if (!Object.hasOwn(previous, 'cancellation')) return next;
+  if (!previous.cancellation) return { ...next, cancellation: null };
+  const before = cancellationPayment(priceEntityAsActivity(category, previous));
+  const after = cancellationPayment(priceEntityAsActivity(category, next));
+  if (before.costNum !== after.costNum || before.paidNum !== after.paidNum || before.isCurrencyUnresolved !== after.isCurrencyUnresolved) {
+    throw new Error('Ripristina il prezzo annullato prima di modificare gli importi.');
+  }
+  const restored = { ...next, cancellation: previous.cancellation } as Record<string, unknown>;
+  const original = previous as T & Record<string, unknown>;
+  for (const key of ['cost','costo','budget','amount','depositPaid','acconto','amountPaid','paymentStatus','costEstimated',
+    'originalCurrency','originalCost','originalDepositPaid','originalDepositCurrency','exchangeRate','exchangeRateDate',
+    'exchangeRateSource','depositExchangeRate','depositExchangeRateDate','depositExchangeRateSource','conversionType','depositConversionType','currencyUncertain']) {
+    if (Object.hasOwn(original, key)) restored[key] = original[key]; else delete restored[key];
+  }
+  if (category === 'spese' || category === 'ristoranti') restored.status = original.status;
+  return restored as unknown as T;
+}
 
 export function cancellationPayment(activity: Attivita) {
   const values = activity as Attivita & Parameters<typeof resolvePaymentInfo>[0];

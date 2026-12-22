@@ -54,7 +54,7 @@ export default function TimelineItemDetailModal({
   const isAlloggio = item.type === 'alloggio';
   const isRistorante = item.type === 'ristorante';
   const data = item.originalData as any;
-  const cancellation: ActivityCancellation | undefined = isAttivita ? data?.cancellation || undefined : undefined;
+  const cancellation: ActivityCancellation | undefined = data?.cancellation || undefined;
 
   const isTask = isTappa && isTaskTappa(data);
   const taskLink = isTask ? getTaskLink(data?.link) : undefined;

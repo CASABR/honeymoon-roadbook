@@ -177,6 +177,7 @@ export function prepareDuplicateItem(item: TimelineItem): PreparedDuplicate {
         cancellazioneGratuitaEntro: undefined, // Termini della specifica prenotazione azzerati
         attachments: undefined
       };
+      delete duplicatedAlloggio.cancellation;
       return {
         type: 'alloggio',
         modalTitle: 'Nuovo Alloggio (Copia)',
@@ -223,6 +224,7 @@ export function prepareDuplicateItem(item: TimelineItem): PreparedDuplicate {
       delete (duplicatedTrasporto as any).pnr;
       delete (duplicatedTrasporto as any).checkinOnlineUrl;
       delete (duplicatedTrasporto as any).checkinCutoff;
+      delete duplicatedTrasporto.cancellation;
       return {
         type: 'trasporto',
         modalTitle: 'Nuovo Trasporto (Copia)',
@@ -264,6 +266,7 @@ export function prepareDuplicateItem(item: TimelineItem): PreparedDuplicate {
       delete (duplicatedRistorante as any).bookingCode;
       delete (duplicatedRistorante as any).tavolo;
       delete (duplicatedRistorante as any).qrCode;
+      delete duplicatedRistorante.cancellation;
       return {
         type: 'ristorante',
         modalTitle: 'Nuovo Ristorante (Copia)',
@@ -307,6 +310,7 @@ export function prepareDuplicateItem(item: TimelineItem): PreparedDuplicate {
       };
       delete (duplicatedShopping as any).costo;
       delete (duplicatedShopping as any).qrCode;
+      delete duplicatedShopping.cancellation;
       return {
         type: 'shopping',
         modalTitle: 'Nuovo Shopping (Copia)',
