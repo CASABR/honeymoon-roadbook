@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c37ce6906ece5ce47dcbcf74acbde13b5fc37999",
+  "ref": "414a10adfb6b7d17e5143052f90e1aab3481c210",
   "confirm": "CONFERMA",
-  "requestId": "pr185-hounigo-level-roadmap",
+  "requestId": "pr186-price-gesture-20261222",
   "requestedBy": "CASABR",
-  "note": "PR 185 exact CI 50593926733 passed. Mission level roadmap and fast reopening; Pages only."
+  "note": "PR 186 exact CI 51009064751 and 51009104161 passed. Activity price cancellation gesture; Pages only."
 }
