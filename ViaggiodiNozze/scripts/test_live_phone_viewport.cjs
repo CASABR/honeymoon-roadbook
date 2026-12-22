@@ -53,7 +53,7 @@ return <LiveEditorialExperience isExternal={guest} guestFooter={guest ? <LiveVis
 }
 const shell=<Shell/>;
 createRoot(document.getElementById('root')!).render(guest
-  ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full flex flex-1 flex-col pt-1 pb-10">{shell}</main></div>
+  ? <div className="app-safe-shell live-guest-shell min-h-screen flex flex-col items-center"><header className="app-mobile-header live-guest-brand pb-2">HouniGo LIVE duplicato</header><main className="live-guest-workspace w-full md:max-w-2xl lg:max-w-7xl mx-auto flex flex-1 flex-col md:px-4 lg:px-8 pt-1 pb-10">{shell}</main></div>
   : <div className="app-safe-shell flex flex-col min-h-screen overflow-x-clip"><div className="flex-1 min-h-screen flex flex-col"><div data-main-scroll-container="true" className="flex-1 flex flex-col min-h-[100svh]"><header className="app-mobile-header sticky top-0 pb-1.5"><button className="min-h-11">HouniGo</button></header><main className="app-workspace flex-1 py-3 pb-24"><div>{shell}</div></main><NavBar activeTab="mappa" onTabChange={section=>window.navigationCalls.push(section)} onOpenCategorie={()=>window.navigationCalls.push("aggiungi")} onOpenSmartInsert={()=>window.navigationCalls.push("ai")}/></div></div></div>);
 `);
     server=await createServer({root,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-phone-layout'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:0}});
@@ -311,6 +311,43 @@ createRoot(document.getElementById('root')!).render(guest
     await tablet.getByTestId('live-departure-soon').getByText('Partenza entro 24 ore').waitFor();
     assert.equal(await tablet.getByTestId('live-tab-panel').evaluate(x=>getComputedStyle(x).display),'contents');
     assert.equal(await tablet.getByRole('button',{name:'Dettagli del LIVE'}).isVisible(),false);
+    // Large public screens must not revert from a two-column map to a stretched phone layout.
+    for(const [w,h] of [[768,1024],[820,1180],[1024,768],[1133,744],[1280,800],[1440,900],[1920,1080]]){
+       const ctx=await browser.newContext({viewport:{width:w,height:h},hasTouch:w<1200,isMobile:false,serviceWorkers:'block'});
+       await ctx.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+       await ctx.route('**/mock-map-broken.svg',r=>r.abort());
+       await ctx.route('**/mock-map-visible.svg?zoom=*',r=>r.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#ddd"/></svg>'}));
+       const p=await ctx.newPage();p.setDefaultTimeout(12000);
+       await p.goto(origin+'/'+path.basename(dir)+'/?guest&flight-soon');
+       for(const [id,section] of [['mappa','position'],['foto','photos'],['diario','diary'],['messaggi','messages']]){
+         await p.getByTestId('live-tab-'+id).click();
+         const content=p.getByTestId('live-section-'+section);await content.waitFor();
+         const fit=await p.evaluate(()=>document.documentElement.scrollWidth);
+         assert.ok(fit<=w,`No horizontal overflow: ${w} ${id}`);
+         const bounds=await content.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=w+1);
+         assert.equal(await p.getByTestId('live-tab-panel').evaluate(x=>getComputedStyle(x).display),'contents');
+         if(w>=1024 && id==='mappa'){
+           const map=await p.getByTestId('live-map-canvas').boundingBox(), transport=await p.getByTestId('live-next-transport-card').boundingBox();
+           assert.ok(transport.x>=map.x+map.width && transport.y+transport.height<=h,`Transport visible beside map: ${w}x${h}`);
+         }
+         if(w>=1024 && id!=='mappa'){
+           assert.ok(bounds.width<=769 && Math.abs(bounds.x+bounds.width/2-w/2)<3,`Readable centered column: ${w} ${id}`);
+         }
+         if(id==='foto'){
+           const preview=p.getByTestId('live-latest-photo-trigger');
+           await preview.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
+           await preview.click();
+           const gallery=p.getByRole('dialog',{name:'Foto a schermo intero'});
+           await gallery.getByRole('img',{name:'Anteprima prima foto'}).waitFor();
+           await gallery.getByRole('button',{name:'Foto successiva',exact:true}).click();
+           await gallery.getByRole('img',{name:'Anteprima seconda foto'}).waitFor();
+           await gallery.getByRole('button',{name:'Chiudi',exact:true}).click();
+           await gallery.waitFor({state:'hidden'});
+         }
+       }
+       console.log('PASS wide guest LIVE:',w,h);
+       await ctx.close();
+    }
     console.log('PASS iPhone portrait Owner and Guest: map visible, transport reachable, fixed tabs, inner scrolling, safe insets, keyboard and unchanged tablet layout');
   } finally {if(browser)await browser.close();if(server)await server.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

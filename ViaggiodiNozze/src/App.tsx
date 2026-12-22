@@ -637,12 +637,8 @@ export default function App() {
 
   // IMPORTANT: must be declared here (before any conditional returns) to comply with React Rules of Hooks
   const [missionOpen, setMissionOpen] = useState(false);
-  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(() => {
-    if (typeof localStorage !== 'undefined' && !localStorage.getItem('walkthrough_seen')) {
-      return true;
-    }
-    return false;
-  });
+  // Automatic guide is offered only after a successful new-trip creation, never on a restored session.
+  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -703,9 +699,7 @@ export default function App() {
 
   const handleCloseWalkthrough = () => {
     setIsWalkthroughOpen(false);
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('walkthrough_seen', 'true');
-    }
+    try { localStorage.setItem('walkthrough_seen', 'true'); } catch { /* Guide dismissal still works without storage. */ }
   };
 
   const handleTabChange = (tab: SectionTab, categoria?: CategoriaTab, subView?: any) => {
@@ -906,11 +900,15 @@ export default function App() {
         <StartupReady />
         <OnboardingView
           openAccountRecovery={openAccountRecovery}
-          onComplete={(newCfg) => {
+          onComplete={(newCfg, createdTrip) => {
             setOpenAccountRecovery(false);
             setIsAuthenticated(true);
             const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
             setTripConfig(finalCfg);
+            if (createdTrip) {
+              try { if (!localStorage.getItem('walkthrough_seen')) setIsWalkthroughOpen(true); }
+              catch { setIsWalkthroughOpen(true); }
+            }
           }}
         />
       </DeferredAppSection>
@@ -1164,7 +1162,15 @@ export default function App() {
       {/* Onboarding / Guida */}
       {isWalkthroughOpen && (
         <DeferredAppSection label="guida">
-          <WalkthroughModal isOpen={isWalkthroughOpen} onClose={handleCloseWalkthrough} />
+          <WalkthroughModal isOpen={isWalkthroughOpen} onClose={handleCloseWalkthrough}
+            onNavigate={destination => {
+              if (!isCompactShell) {
+                handleSelectDesktopSection(destination === 'viaggio' ? 'itinerario' : destination === 'aggiungi' ? 'tappe' : destination === 'copilota' ? 'gestione' : destination);
+              } else if (destination === 'viaggio') handleTabChange('oggi');
+              else if (destination === 'aggiungi') {
+                handleTabChange('oggi'); setIsCategorieOpen(true);
+              } else handleTabChange('altro', undefined, destination === 'copilota' ? 'gestione' : destination);
+            }} />
         </DeferredAppSection>
       )}
 

@@ -10,6 +10,7 @@ import { APP_VERSION, BUILD_TIME, COMMIT_HASH, FORMATTED_RELEASE_TIME } from '..
 import { openAppInfo } from './AppInfo';
 import DarkModeToggle from './DarkModeToggle';
 import { BACKGROUND_PUSH_ENABLED } from '../../config/freeArchitecture';
+import { checkPwaUpdate } from '../../utils/pwaUpdateStatus';
 
 /**
  * Menu Impostazioni compatto, ordinato e mirato.
@@ -21,6 +22,7 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showPushModal, setShowPushModal] = useState(false);
@@ -335,31 +337,28 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
                     {/* Verifica Aggiornamenti PWA */}
                     <button
                       type="button"
+                      disabled={checkingUpdate}
                       onClick={async () => {
                         if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
                           showToast('error', 'PWA non supportata da questo browser.');
                           return;
                         }
-                        showToast('ok', 'Controllo aggiornamenti PWA...');
+                        setCheckingUpdate(true);
                         try {
-                          const reg = await navigator.serviceWorker.ready;
-                          await reg.update();
-                          if (reg.waiting) {
-                            if (confirm('Una nuova versione è pronta. Ricaricare per applicare l\'aggiornamento?')) {
-                              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-                              window.location.reload();
-                            }
-                          } else {
-                            showToast('ok', 'Sei già all\'ultima versione disponibile!');
-                          }
-                        } catch (err: any) {
+                          const status = await checkPwaUpdate(navigator.serviceWorker, navigator.onLine);
+                          if (status === 'offline') showToast('error', 'Sei offline. Riprova quando torna la connessione.');
+                          else if (status === 'unavailable') showToast('error', 'Aggiornamenti non ancora disponibili. Riprova tra poco.');
+                          else if (status === 'pending') showToast('ok', 'Aggiornamento rilevato. Si applicherà appena possibile.');
+                          else showToast('ok', 'Nessun nuovo aggiornamento rilevato.');
+                          // The app's controllerchange guard owns safe reloads, never force one here.
+                        } catch {
                           showToast('error', 'Impossibile verificare aggiornamenti.');
-                        }
+                        } finally { setCheckingUpdate(false); }
                       }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer border-t border-slate-100 dark:border-slate-800"
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-50 border-t border-slate-100 dark:border-slate-800"
                     >
                       <span className="text-emerald-500">🔄</span>
-                      <span>Verifica aggiornamenti PWA</span>
+                      <span>{checkingUpdate ? 'Controllo aggiornamenti…' : 'Verifica aggiornamenti PWA'}</span>
                     </button>
 
                     {/* Versione Build Tecnica */}
