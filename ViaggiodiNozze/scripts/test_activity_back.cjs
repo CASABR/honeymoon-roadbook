@@ -333,7 +333,7 @@ async function run() {
       const program = form.getByTestId('activity-program');
       assert.equal(await program.getByRole('heading', {name:heading}).isVisible(),true);
       assert.equal(await program.getByText(startLabel,{exact:true}).isVisible(),true);
-      await form.getByPlaceholder(/es. (Safari in Jeep|Tour guidato)/).fill(title);
+      await form.getByPlaceholder('es. Museo, escursione, visita guidata...').fill(title);
       await program.getByRole('textbox',{name:addressLabel}).fill('Luogo sintetico');
       await form.getByTestId('itinerary-form-save').click();
       await form.waitFor({state:'hidden',timeout:20000});

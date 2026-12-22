@@ -432,7 +432,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
 
         const destination = deriveTripDestination(id, d);
         const ownerEmail = d.ownerEmail || d.creatorEmail || undefined;
-        const ownerName = d.ownerName || d.creatorName || (id === '0000' ? 'Nunzio' : undefined);
+        const ownerName = d.ownerName || d.creatorName || undefined;
 
         // Calcolo della dimensione documentale Firestore conforme alle specifiche ufficiali Google
         // Trasparenza Hounigo: se presente in cache di sessione, usa la stima dettagliata già calcolata
@@ -2554,7 +2554,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                   type="text"
                   value={assignCopilotName}
                   onChange={e => setAssignCopilotName(e.target.value)}
-                  placeholder="Nome visualizzato (es. Giusy)"
+                  placeholder="Nome visualizzato"
                   className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
                 />
                 <button

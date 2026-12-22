@@ -301,7 +301,7 @@ async function run() {
     const fuelDetails=fuelForm.getByTestId('shopping-notes-section');
     await fuelMain.getByText('Rifornimento',{exact:true}).waitFor();
     assert.equal(await fuelMain.getByPlaceholder('es. Distributore sulla statale').inputValue(),fuel.nome);
-    assert.equal(await fuelMain.getByPlaceholder('es. The Rocks, Sydney o link Google Maps').inputValue(),fuel.indirizzo);
+    assert.equal(await fuelMain.getByPlaceholder('es. Indirizzo, città o link Google Maps').inputValue(),fuel.indirizzo);
     assert.match(await fuelMain.getByLabel('Costo previsto',{exact:true}).inputValue(),/50/);
     assert.equal(await fuelSchedule.getAttribute('open'),null);
     assert.equal(await fuelDetails.getAttribute('open'),null);

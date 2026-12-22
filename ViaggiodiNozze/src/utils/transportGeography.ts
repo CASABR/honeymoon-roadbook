@@ -91,6 +91,26 @@ function fromPlace(location: string | undefined, iata?: string, flight = false):
   return guesses.length === 1 ? guesses[0] : undefined;
 }
 
+// Generic itinerary records have location/address but no verified country field.
+// Reuse the conservative place resolver: never infer a destination from titles,
+// category notes, providers, or the honeymoon itinerary. Conflicting evidence
+// remains unknown rather than silently grouping the card into the wrong country.
+export const UNKNOWN_RECORDED_COUNTRY = 'Paese da verificare';
+export function countryForRecordedLocation(...locations: Array<string | undefined>): string {
+  const valid = [...new Set(locations.map(location => fromPlace(location)).filter((code): code is string => !!code))];
+  if (valid.length !== 1) return UNKNOWN_RECORDED_COUNTRY;
+  const code = valid[0];
+  const flag = String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65));
+  return flag + ' ' + labelFor(code);
+}
+
+export function compareRecordedCountries(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a === UNKNOWN_RECORDED_COUNTRY) return 1;
+  if (b === UNKNOWN_RECORDED_COUNTRY) return -1;
+  return a.slice(5).localeCompare(b.slice(5), 'it');
+}
+
 function genericGroup(transport: Trasporto): string {
   const flight = transport.type === 'volo';
   const rental = transport.type === 'auto' || transport.type === 'camper';

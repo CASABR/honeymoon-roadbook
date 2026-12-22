@@ -480,7 +480,7 @@ export default function ShoppingForm({
           </label>
           <input
             type="text"
-            placeholder="es. The Rocks, Sydney o link Google Maps"
+            placeholder="es. Indirizzo, città o link Google Maps"
             value={indirizzo}
             onChange={(e) => {
               updateDraftFields({ indirizzo: e.target.value });
@@ -650,7 +650,7 @@ export default function ShoppingForm({
               setCoordinate(place.coordinate);
             }}
             label={isFuel ? "Distributore *" : "Negozio / Centro Commerciale / Mercato *"}
-            placeholder={isFuel ? "es. Distributore sulla statale" : "es. Queenstown Mall, Harrods, Conad..."}
+            placeholder={isFuel ? "es. Distributore sulla statale" : "es. Mercato, supermercato, negozio..."}
             required
           />
         </div>

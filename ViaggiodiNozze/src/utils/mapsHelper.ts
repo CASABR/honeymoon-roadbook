@@ -1,5 +1,6 @@
 import type { Trasporto, Coordinate } from '../types';
 import { lookupKnownCoordinate } from './geoCoordinatesHelper';
+import { getTripConfig } from './tripConfig';
 
 /**
  * Controlla se la stringa fornita corrisponde a un URL Google Maps
@@ -222,7 +223,8 @@ export interface TransportMapTargets {
 /**
  * Mappatura intelligente dei punti di precisione per Google Maps
  */
-export function getTransportMapTargets(transport: Trasporto): TransportMapTargets {
+export function getTransportMapTargets(transport: Trasporto, tripId = getTripConfig()?.id): TransportMapTargets {
+  const legacy = tripId === '0000';
   const { type, departureLocation, arrivalLocation, dropoffLocation, layover } = transport;
 
   // 1. NOLEGGI (Auto e Campervan)
@@ -230,7 +232,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
     let pickupQuery = departureLocation;
     let dropoffQuery = dropoffLocation || arrivalLocation;
 
-    if (!/^https?:\/\//i.test(pickupQuery)) {
+    if (legacy && !/^https?:\/\//i.test(pickupQuery)) {
       if ((departureLocation || '').toLowerCase().includes('the strand') || (departureLocation || '').toLowerCase().includes('parnell')) {
         pickupQuery = 'Snap Rentals Auckland Downtown, 60-64 The Strand, Parnell, Auckland';
       } else if ((departureLocation || '').toLowerCase().includes('assembly drive') || (departureLocation || '').toLowerCase().includes('tullamarine')) {
@@ -240,7 +242,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
       }
     }
 
-    if (!/^https?:\/\//i.test(dropoffQuery)) {
+    if (legacy && !/^https?:\/\//i.test(dropoffQuery)) {
       if ((dropoffQuery || '').toLowerCase().includes('orchard road') || (dropoffQuery || '').toLowerCase().includes('harewood')) {
         dropoffQuery = 'Snap Rentals Christchurch Airport, 170 Orchard Road, Harewood, Christchurch';
       } else if ((dropoffQuery || '').toLowerCase().includes('mcpherson') || (dropoffQuery || '').toLowerCase().includes('banksmeadow')) {
@@ -273,8 +275,8 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
 
   // 2. VOLI (Terminal esatti e aeroporti)
   if (type === 'volo') {
-    const cleanDep = mapAirportTerminal(departureLocation);
-    const cleanArr = mapAirportTerminal(arrivalLocation);
+    const cleanDep = legacy ? mapAirportTerminal(departureLocation) : departureLocation;
+    const cleanArr = legacy ? mapAirportTerminal(arrivalLocation) : arrivalLocation;
     const depUrl = resolveEntityMapUrl({
       coordinate: isGoogleMapsUrl(departureLocation) ? undefined : transport.coordinate,
       mapsUrl: isGoogleMapsUrl(departureLocation) ? departureLocation : undefined,
@@ -290,7 +292,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
     let layoverLabel: string | undefined;
 
     if (layover?.airport) {
-      const cleanLay = mapAirportTerminal(layover.airport);
+      const cleanLay = legacy ? mapAirportTerminal(layover.airport) : layover.airport;
       layoverUrl = resolveEntityMapUrl({
         coordinate: isGoogleMapsUrl(layover.airport) ? undefined : (layover as { coordinate?: Coordinate }).coordinate,
         mapsUrl: isGoogleMapsUrl(layover.airport) ? layover.airport : undefined,
@@ -316,7 +318,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
     let depQuery = departureLocation;
     let arrQuery = arrivalLocation;
 
-    if (!/^https?:\/\//i.test(depQuery)) {
+    if (legacy && !/^https?:\/\//i.test(depQuery)) {
       if ((depQuery || '').toLowerCase().includes('wellington')) {
         depQuery = 'Bluebridge Wellington Ferry Terminal, 50 Waterloo Quay, Pipitea, Wellington';
       } else if ((depQuery || '').toLowerCase().includes('cape jervis')) {
@@ -328,7 +330,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
       }
     }
 
-    if (!/^https?:\/\//i.test(arrQuery)) {
+    if (legacy && !/^https?:\/\//i.test(arrQuery)) {
       if ((arrQuery || '').toLowerCase().includes('picton')) {
         arrQuery = 'Bluebridge Picton Ferry Terminal, 1 Lagoon Road, Picton';
       } else if ((arrQuery || '').toLowerCase().includes('penneshaw')) {
@@ -363,7 +365,7 @@ export function getTransportMapTargets(transport: Trasporto): TransportMapTarget
 
   // 4. TRANSFER / TAXI / TRENO / METRO
   let transferQuery = arrivalLocation;
-  if (!/^https?:\/\//i.test(transferQuery)) {
+  if (legacy && !/^https?:\/\//i.test(transferQuery)) {
     if ((arrivalLocation || '').toLowerCase().includes('auckland apt') || (arrivalLocation || '').toLowerCase().includes('akl')) {
       transferQuery = 'Auckland Airport International Terminal';
     }
@@ -444,7 +446,8 @@ export async function getCoordinatesFromAddress(address: string, contextHint?: s
   if (!address || !address.trim()) return null;
 
   // 1. Priorità lookup interno curato
-  const known = lookupKnownCoordinate(address);
+  const legacy = getTripConfig()?.id === '0000';
+  const known = legacy ? lookupKnownCoordinate(address) : null;
   if (known) return known;
 
   let query = address.trim();
@@ -464,7 +467,7 @@ export async function getCoordinatesFromAddress(address: string, contextHint?: s
   // Se è una strada lunga senza indicazione di contesto specifico, non assegnare coordinate arbitrarie
   const lower = query.toLowerCase();
   const isGenericLongHighway = (lower === 'playford hwy' || lower === 'playford highway') && !lower.includes('kangaroo');
-  if (isGenericLongHighway) {
+  if (legacy && isGenericLongHighway) {
     return null;
   }
 
@@ -484,7 +487,7 @@ export async function getCoordinatesFromAddress(address: string, contextHint?: s
 
       // Controllo coerenza geografica: rifiuta incongruenze evidenti di stato o isola (es. Kangaroo Island vs Victoria)
       const combined = `${lower} ${contextHint || ''}`.toLowerCase();
-      if ((combined.includes('kangaroo island') || combined.includes('karatta') || combined.includes('baudin beach')) && (displayName.includes('victoria') || lat < -36.5 || lng > 140)) {
+      if (legacy && (combined.includes('kangaroo island') || combined.includes('karatta') || combined.includes('baudin beach')) && (displayName.includes('victoria') || lat < -36.5 || lng > 140)) {
         console.warn(`[Geocoding] Rifiutata corrispondenza incompatibile: ${first.display_name} per query: ${query}`);
         return null;
       }

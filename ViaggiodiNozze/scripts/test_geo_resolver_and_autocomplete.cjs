@@ -240,7 +240,7 @@ async function run() {
     // 2. Verifica bias geografico per data su ShoppingForm + omonimo locale non nasconde Photon + persistenza offline
     await page.locator('h3:visible').filter({ hasText: 'Four Square National Park' }).first().click();
     await page.waitForTimeout(250);
-    const nomeInput = page.locator('input[placeholder*="Queenstown Mall"]');
+    const nomeInput = page.locator('input[placeholder*="Mercato, supermercato"]');
     await nomeInput.fill('Cuba Street');
     await page.waitForTimeout(450);
     assert.ok(photonRequests.some((u) => u.includes('lat=-41.2865') && u.includes('lon=174.7762')), `Photon usa biasCoord della data (Wellington): ${JSON.stringify(photonRequests)}`);
