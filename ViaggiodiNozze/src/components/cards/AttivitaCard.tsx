@@ -1,4 +1,4 @@
-import { refundStatusLabel } from '../../utils/activityCancellation';
+import { canQuickCancelActivity, cancellationPayment, refundStatusLabel } from '../../utils/activityCancellation';
 import { Clock3, Footprints, Handshake, Mountain, Route, TrendingUp } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
@@ -6,7 +6,8 @@ import { storageService } from '../../storage/storageService';
 import type { Attivita, Tappa } from '../../types';
 import { resolveEntityMapUrl, hasReliableGeoDestination, getMapsActionLabel } from '../../utils/mapsHelper';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
-import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
+import { formatRecordedCardPrice } from '../../utils/priceHelper';
+import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
 import CardRecordedPrice from './CardRecordedPrice';
 import AttivitaTicketsModal from '../modals/AttivitaTicketsModal';
 import QRCodeModal from '../modals/QRCodeModal';
@@ -139,44 +140,22 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
 
   const hasCopilotNotes = Boolean(copilotNotes.trim());
 
-  const paymentInfo = resolvePaymentInfo({
-    cost: activity.cost,
-    depositPaid: (activity as any).depositPaid || (activity as any).amountPaid,
-    paymentStatus: activity.paymentStatus,
-    status: activity.status,
-    completed: (activity as any).completed,
-    currencyUncertain: (activity as any).currencyUncertain,
-    conversionType: (activity as any).conversionType,
-    depositConversionType: (activity as any).depositConversionType,
-    originalCurrency: (activity as any).originalCurrency,
-    originalCost: (activity as any).originalCost,
-    originalDepositPaid: (activity as any).originalDepositPaid,
-    exchangeRate: (activity as any).exchangeRate,
-    exchangeRateDate: (activity as any).exchangeRateDate,
-    exchangeRateSource: (activity as any).exchangeRateSource
-  });
-
-  const { isFree, isPaid, costNum, paidNum } = paymentInfo;
-
+  const paymentInfo = cancellationPayment(activity);
+  const [cancellationOpen, setCancellationOpen] = useState(false);
+  const publishActivityUpdate = (updated: Attivita) => {
+    onUpdate?.(updated);
+    window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'attivita', data: updated } }));
+  };
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (activity.cancellation || isFree || costNum <= 0) return;
-    try {
-      const newStatus = isPaid ? 'da_saldare' : 'saldato';
-      const origAcconto = (activity as any).acconto || (paidNum > 0 && paidNum < costNum ? formatCompactEuro(paidNum) : undefined);
-      const updated = {
-        ...activity,
-        paymentStatus: newStatus,
-        status: newStatus === 'saldato' ? 'prenotato' : 'da_valutare',
-        acconto: origAcconto,
-        depositPaid: newStatus === 'saldato' ? formatCompactEuro(costNum) : (origAcconto || ''),
-        amountPaid: newStatus === 'saldato' ? formatCompactEuro(costNum) : (origAcconto || ''),
-        updatedAt: Date.now()
-      } as any;
-      await storageService.saveActivity(updated);
-      if (typeof onUpdate === 'function') onUpdate(updated);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'attivita', data: updated } }));
-    } catch (e) { console.error(e); }
+    if (!canEdit || !canSeePrivateInfo || activity.cancellation) return;
+    publishActivityUpdate(await storageService.toggleActivityPayment(activity));
+  };
+  const handleHoldPrice = async () => {
+    if (!canEdit || !canSeePrivateInfo || activity.cancellation) return;
+    // Unpaid cards can be skipped in one gesture. Never infer a refund on paid or uncertain cards.
+    if (!canQuickCancelActivity(activity)) { setCancellationOpen(true); return; }
+    publishActivityUpdate(await storageService.setActivityCancellation(activity, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true }));
   };
 
   const [isTicketsOpen, setIsTicketsOpen] = useState(false);
@@ -545,8 +524,8 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
           <div className="flex items-center gap-1.5 flex-wrap">
             {activity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && activity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(activity.cancellation) : ''}</span>}
             {canSeePrivateInfo && (activity.cancellation?.refundStatus === 'nessun_addebito'
-              ? <span className="hounigo-ds-pay-badge text-red-700 dark:text-red-300" aria-label="Spesa effettiva: zero euro">€0</span>
-              : <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isTrekking && !activity.cancellation ? handleTogglePayment : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} />)}
+              ? <span className="hounigo-ds-pay-badge text-red-700 dark:text-red-300" title="Prezzo annullato: spesa effettiva €0" aria-label="Spesa effettiva: zero euro"><span className="line-through">{formatRecordedCardPrice(activity.cost, paymentInfo) || '€0'}</span></span>
+              : <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isPhotoSpot && !activity.cancellation ? handleTogglePayment : undefined} onLongPress={canEdit && !isPhotoSpot && !activity.cancellation && !paymentInfo.isFree && !paymentInfo.isPackageIncluded ? handleHoldPrice : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} />)}
           </div>
 
           <div className="hounigo-ds-actions-group">
@@ -690,6 +669,9 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
           }}
         />
       )}
+      {cancellationOpen && canEdit && canSeePrivateInfo && <ActivityCancellationDialog activity={activity}
+        onClose={() => setCancellationOpen(false)}
+        onSaved={updated => { publishActivityUpdate(updated); setCancellationOpen(false); }} />}
     </>
   );
 }

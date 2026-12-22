@@ -1,5 +1,5 @@
 import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdate, type DepositRecord, type DepositTerms, type DepositUpdate } from '../utils/depositTracker';
-import { validateCancellation } from '../utils/activityCancellation';
+import { activityPaymentTogglePatch, canQuickCancelActivity, validateCancellation } from '../utils/activityCancellation';
 import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
 import {
@@ -621,7 +621,7 @@ class StorageService {
     }
   }
 
-  async setActivityCancellation(opened: Pick<Attivita, 'id' | 'createdAt' | 'cancellation'>, cancellation: ActivityCancellation | null): Promise<Attivita> {
+  async setActivityCancellation(opened: Pick<Attivita, 'id' | 'createdAt' | 'cancellation'>, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean }): Promise<Attivita> {
     assertCanMutate('attivita');
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
@@ -639,8 +639,33 @@ class StorageService {
       if (signature(current.cancellation) !== signature(opened.cancellation)) {
         throw new Error('L’annullamento o il rimborso sono già cambiati. Riapri il popup per vedere lo stato aggiornato.');
       }
+      if (options?.requireUnpaid && !canQuickCancelActivity(current)) {
+        throw new Error('Il pagamento è cambiato o non è verificato. Apri annullamento e rimborso.');
+      }
       validateCancellation(current, cancellation);
       return { ...current, cancellation, ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.memoryCache.delete(STORES.ATTIVITA);
+    notifyDataChanged('attivita', 'save', item);
+    return item;
+  }
+
+  async toggleActivityPayment(opened: Attivita): Promise<Attivita> {
+    assertCanMutate('attivita');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('attivita'); return true; } catch { return false; }
+    };
+    const item = await idbPatchExisting<Attivita>(tripId, STORES.ATTIVITA, opened.id, current => {
+      if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
+          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          this.isTombstoneActiveSync('attivita', opened.id)) {
+        throw new Error('La scheda è cambiata. Riprova sul prezzo aggiornato.');
+      }
+      return { ...current, ...activityPaymentTogglePatch(current), ...computeMonotonicUpdatedAt(current) };
     }, mayContinue);
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(STORES.ATTIVITA);
