@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c337d759d9c1cc26629905a900e1401621cef538",
+  "ref": "da049a17ed48a5cee6187e1b1400515ec39ca98b",
   "confirm": "CONFERMA",
-  "requestId": "pr190-welcome-postcard-20261223",
+  "requestId": "pr191-independent-ui-20261223",
   "requestedBy": "CASABR",
-  "note": "PR190 exact CI 51183960999 passed all 52 steps, source and merged full diff identical. Pages only."
+  "note": "PR191 exact CI 51188470255 passed all 52 steps, source and merged full diff identical. Pages only."
 }
