@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "414a10adfb6b7d17e5143052f90e1aab3481c210",
+  "ref": "1700c43d8087bf6398652d3f9e0eff81e90db687",
   "confirm": "CONFERMA",
-  "requestId": "pr186-price-gesture-20261222",
+  "requestId": "pr187-restaurant-front-price-20261222",
   "requestedBy": "CASABR",
-  "note": "PR 186 exact CI 51009064751 and 51009104161 passed. Activity price cancellation gesture; Pages only."
+  "note": "PR 187 exact CI 51020917971 succeeded; five blob SHAs match tested source. Reversible restaurant cost confirmation; Pages only."
 }
