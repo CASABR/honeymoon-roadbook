@@ -197,7 +197,7 @@ jobs:
 
       - name: Test - Missioni private e menu impostazioni su iPhone
         working-directory: ViaggiodiNozze
-        run: node scripts/test_trip_missions.cjs
+        run: node scripts/test_trip_missions.cjs && node scripts/test_pwa_update_status.cjs && node scripts/test_client_walkthrough.cjs
 
       - name: Test - Synchronization replay on two offline and online clients
         working-directory: ViaggiodiNozze

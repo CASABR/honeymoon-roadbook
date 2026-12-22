@@ -270,6 +270,7 @@ export default function DesktopNavigation({
             return (
               <button
                 key={item.id}
+                data-guide-target={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 xl:px-3 xl:py-2.5 rounded-xl font-bold text-xs transition-all cursor-pointer text-left min-w-0 ${

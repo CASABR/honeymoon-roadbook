@@ -29,7 +29,7 @@ export type OnboardingMode =
   | 'account_login';
 
 export default function OnboardingView({ onComplete, openAccountRecovery = false }: {
-  onComplete?: (config: any) => void;
+  onComplete?: (config: any, createdTrip?: boolean) => void;
   openAccountRecovery?: boolean;
 }) {
   const [mode, setMode] = useState<OnboardingMode>(openAccountRecovery ? 'account_login' : 'select');
@@ -476,7 +476,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
 
     setLoading(false);
-    handleFinishOnboarding(undefined, newConfig, 'guida');
+    handleFinishOnboarding(undefined, newConfig, 'guida', true);
   };
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -611,7 +611,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const handleFinishOnboarding = (
     aiAction?: 'gmail' | 'manual',
     finalConfig: any = tempConfig,
-    finalRole: 'guida' | 'copilota' = tempRole
+    finalRole: 'guida' | 'copilota' = tempRole,
+    createdTrip = false
   ) => {
     const targetTripId = finalConfig?.id || '0000';
     persistDeviceSession(targetTripId, finalRole);
@@ -638,7 +639,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         try { window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash); } catch { /* Routing succeeds even if Safari rejects a history update. */ }
       }
     }
-    if (onComplete) onComplete(finalConfig);
+    if (onComplete) onComplete(finalConfig, createdTrip);
 
     if (aiAction) {
       setTimeout(() => {

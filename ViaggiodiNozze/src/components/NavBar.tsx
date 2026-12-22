@@ -107,6 +107,7 @@ export default function NavBar({
           return (
             <button
               key={tab.id}
+              data-guide-target={tab.id}
               type="button"
               aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}
@@ -146,6 +147,7 @@ export default function NavBar({
           return (
             <button
               key={tab.id}
+              data-guide-target={tab.id}
               type="button"
               aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}

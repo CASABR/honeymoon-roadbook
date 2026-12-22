@@ -1941,7 +1941,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* Navigazione principale a 4 tab: Mappa | Foto | Diario | Messaggi */}
       <nav
-        className={`mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900 lg:max-w-2xl ${props.isExternal ? 'live-guest-tabs sticky top-[calc(var(--app-safe-top)+0.25rem)] z-30' : ''}`}
+        className={`mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900 ${props.isExternal && activeTab !== 'mappa' ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : 'lg:max-w-2xl'} ${props.isExternal ? 'live-guest-tabs sticky top-[calc(var(--app-safe-top)+0.25rem)] z-30' : ''}`}
         role="tablist"
         aria-label="Sezioni LIVE"
       >
@@ -1992,7 +1992,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
       {activeTab === 'mappa' && (
-        <div className="mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4">
+        <div className={`mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start ${props.isExternal ? '' : 'xl:block xl:space-y-4'}`}>
           <div className="min-w-0 lg:col-span-7">
             <section id="live-position" data-testid="live-section-position" aria-labelledby="live-position-title" className="scroll-mt-20 md:scroll-mt-4">
               <div className="mb-2 flex items-end justify-between gap-2">
@@ -2051,7 +2051,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </div>
               ) : props.tileGrid && (hasRealLocation || hasPlannedLocation) ? (
                 <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                  <div data-testid="live-map-canvas" data-live-tab-swipe="ignore" className="live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] xl:h-auto xl:min-h-[460px] xl:max-h-none">
+                  <div data-testid="live-map-canvas" data-live-tab-swipe="ignore" className={`live-phone-map relative isolate min-h-[260px] overflow-hidden bg-slate-200 dark:bg-slate-800 sm:min-h-[420px] lg:min-h-[340px] lg:h-[calc(100dvh-16rem)] lg:max-h-[430px] ${props.isExternal ? 'xl:h-[clamp(340px,42vh,480px)] xl:max-h-[480px]' : 'xl:h-auto xl:min-h-[460px] xl:max-h-none'}`}>
                     <LiveMapTiles key={props.tileGrid.tiles.map(tile => tile.key).join('|')} grid={props.tileGrid} />
 
                   {props.onChangeMapZoom && props.mapZoom !== undefined && (
@@ -2252,7 +2252,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* C. TAB FOTO (Solo ultima foto pubblicata, cliccabile per galleria a schermo intero) */}
       {activeTab === 'foto' && (
-        <section data-testid="live-section-photos" aria-labelledby="live-photos-title" className="mt-3 flex-1 space-y-4">
+        <section data-testid="live-section-photos" aria-labelledby="live-photos-title" className={`mt-3 flex-1 space-y-4 ${props.isExternal ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : ''}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="live-map-eyebrow text-xs font-bold text-[#FF6B5F]">Fotografie</p>
@@ -2403,7 +2403,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* D. TAB DIARIO DI VIAGGIO */}
       {activeTab === 'diario' && (
-        <div data-testid="live-section-diary-interactions" className="mt-2 flex-1 space-y-4">
+        <div data-testid="live-section-diary-interactions" className={`mt-2 flex-1 space-y-4 ${props.isExternal ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : ''}`}>
           <section id="live-diary" data-testid="live-section-diary" aria-labelledby="live-diary-title">
             <div className="flex flex-wrap items-center gap-x-1">
               <h2 id="live-diary-title" className="mr-auto text-base font-black tracking-tight text-[#172033] dark:text-white sm:text-2xl">Diario di viaggio</h2>
@@ -2481,7 +2481,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* E. TAB MESSAGGI E INTERAZIONI */}
       {activeTab === 'messaggi' && (
-        <section id="live-interactions" data-swipe-navigation="ignore" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className="mt-3 flex-1 space-y-4">
+        <section id="live-interactions" data-swipe-navigation="ignore" data-testid="live-section-messages" aria-labelledby="live-interactions-title" className={`mt-3 flex-1 space-y-4 ${props.isExternal ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : ''}`}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
             <div className="flex items-center gap-2">
