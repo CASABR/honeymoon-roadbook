@@ -15,6 +15,15 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
   const [opened, setOpened] = useState<T | null>(null);
   const adapted = priceEntityAsActivity(category, entity);
   const payment = paymentInfo ?? cancellationPayment(adapted);
+  const quickRestore = entity.cancellation?.refundStatus === 'nessun_addebito' &&
+    canQuickCancelActivity({ ...adapted, cancellation: null }) &&
+    !entity.cancellation.paidEurCents && !entity.cancellation.refundEurCents;
+  const restore = async () => {
+    if (!canEdit || !entity.cancellation) return;
+    if (!quickRestore) { setOpened(entity); return; }
+    const updated = await storageService.setPriceCancellation(category, entity, null);
+    onUpdate?.(updated);
+  };
   const cancel = async () => {
     if (!canEdit || entity.cancellation) return;
     if (!canQuickCancelActivity(adapted)) { setOpened(entity); return; }
@@ -24,7 +33,8 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
   return <>
     <CardRecordedPrice raw={raw} paymentInfo={payment} cancelled={Boolean(entity.cancellation)}
       cancelledNoCharge={entity.cancellation?.refundStatus === 'nessun_addebito'}
-      onOpenCancellation={canEdit && entity.cancellation ? () => setOpened(entity) : undefined}
+      quickRestore={quickRestore}
+      onOpenCancellation={canEdit && entity.cancellation ? restore : undefined}
       onTogglePayment={canEdit && !entity.cancellation ? onTogglePayment : undefined}
       onLongPress={canEdit && !entity.cancellation && !payment.isFree && !payment.isPackageIncluded ? cancel : undefined}
       toggleLabel={toggleLabel} toggleTitle={toggleTitle} togglePressed={togglePressed} displayPrice={displayPrice} />

@@ -158,6 +158,15 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
     publishActivityUpdate(await storageService.setActivityCancellation(activity, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true }));
   };
 
+  const quickRestore = activity.cancellation?.refundStatus === 'nessun_addebito' &&
+    canQuickCancelActivity({ ...activity, cancellation: null }) &&
+    !activity.cancellation.paidEurCents && !activity.cancellation.refundEurCents;
+  const handleRestorePrice = async () => {
+    if (!canEdit || !canSeePrivateInfo || !activity.cancellation) return;
+    if (!quickRestore) { setCancellationOpen(true); return; }
+    publishActivityUpdate(await storageService.setActivityCancellation(activity, null));
+  };
+
   const [isTicketsOpen, setIsTicketsOpen] = useState(false);
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
 
@@ -523,9 +532,12 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
             {activity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && activity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(activity.cancellation) : ''}</span>}
-            {canSeePrivateInfo && (activity.cancellation?.refundStatus === 'nessun_addebito'
-              ? <button type="button" className="hounigo-ds-pay-badge text-red-700 dark:text-red-300" title="Prezzo annullato: spesa effettiva €0" aria-label="Spesa effettiva: zero euro" onClick={event => { event.stopPropagation(); if (canEdit) setCancellationOpen(true); }}><span className="line-through">{formatRecordedCardPrice(activity.cost, paymentInfo) || '€0'}</span></button>
-              : <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit && !isPhotoSpot && !activity.cancellation ? handleTogglePayment : undefined} onLongPress={canEdit && !isPhotoSpot && !activity.cancellation && !paymentInfo.isFree && !paymentInfo.isPackageIncluded ? handleHoldPrice : undefined} showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} onOpenCancellation={canEdit && activity.cancellation ? () => setCancellationOpen(true) : undefined} />)}
+            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo}
+              displayPrice={activity.cancellation?.refundStatus === 'nessun_addebito' ? formatRecordedCardPrice(activity.cost, paymentInfo) || '€0' : undefined}
+              onTogglePayment={canEdit && !isPhotoSpot && !activity.cancellation ? handleTogglePayment : undefined}
+              onLongPress={canEdit && !isPhotoSpot && !activity.cancellation && !paymentInfo.isFree && !paymentInfo.isPackageIncluded ? handleHoldPrice : undefined}
+              showFree={!isPhotoSpot} cancelled={Boolean(activity.cancellation)} cancelledNoCharge={activity.cancellation?.refundStatus === 'nessun_addebito'}
+              quickRestore={quickRestore} onOpenCancellation={canEdit && activity.cancellation ? handleRestorePrice : undefined} />}
           </div>
 
           <div className="hounigo-ds-actions-group">
