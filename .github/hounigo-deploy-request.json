@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "25d18f8e8e602ea11979aa49628aa982fa75cff7",
+  "ref": "f83cdc439542d3bfc8da810fb8f2f5c8040f0248",
   "confirm": "CONFERMA",
-  "requestId": "pr188-unified-price-gestures-20261222",
+  "requestId": "pr189-one-tap-price-restore-20261222",
   "requestedBy": "CASABR",
-  "note": "PR 188 exact CI 51026215126 succeeded including all-category gesture regression; 22 changed blob SHAs match tested source. Pages only."
+  "note": "PR 189 exact CI 51044180252 succeeded including all-category price gesture regression; merged diff exactly matches tested source. Pages only."
 }
