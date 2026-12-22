@@ -67,3 +67,16 @@ for (const [category, value] of [
   for (const [key, expected] of Object.entries(value)) assert.deepEqual(merged[key], expected);
 }
 console.log('PASS new financial metadata stays private and round-trips, including false.');
+
+const { restaurantPriceConfirmationPatch } = load(path.join(root, 'src/utils/restaurantMoney.ts'));
+const estimate = { budget: '33.36 EUR', costEstimated: true, paymentStatus: 'da_saldare', conversionType: 'stimata', originalCurrency: 'AUD', originalCost: 60 };
+const actual = { ...estimate, ...restaurantPriceConfirmationPatch(estimate) };
+assert.deepEqual(actual, { ...estimate, costEstimated: false });
+assert.deepEqual({ ...actual, ...restaurantPriceConfirmationPatch(actual) }, estimate);
+assert.throws(() => restaurantPriceConfirmationPatch({ ...estimate, depositPaid: '1 EUR' }));
+assert.throws(() => restaurantPriceConfirmationPatch({ ...estimate, originalDepositPaid: 10 }));
+assert.throws(() => restaurantPriceConfirmationPatch({ ...estimate, paymentStatus: 'saldato' }));
+assert.throws(() => restaurantPriceConfirmationPatch({ ...estimate, budget: '50 AUD', currencyUncertain: true }));
+assert.equal(budgetActualPrice({ ...oldRestaurant, rawItem: estimate }), undefined);
+assert.equal(budgetActualPrice({ ...oldRestaurant, rawItem: actual }).paidAmount, 0);
+console.log('PASS Restaurant front: reversible confirmed cost; currencies and actual payments untouched.');

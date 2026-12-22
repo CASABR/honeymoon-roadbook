@@ -1,5 +1,6 @@
 import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdate, type DepositRecord, type DepositTerms, type DepositUpdate } from '../utils/depositTracker';
 import { activityPaymentTogglePatch, canQuickCancelActivity, validateCancellation } from '../utils/activityCancellation';
+import { restaurantPriceConfirmationPatch } from '../utils/restaurantMoney';
 import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
 import {
@@ -1395,6 +1396,28 @@ class StorageService {
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione ristoranti:', err);
     }
+  }
+
+  async toggleRestaurantPriceConfirmation(opened: Ristorante): Promise<Ristorante> {
+    assertCanMutate('ristoranti');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate('ristoranti'); return true; } catch { return false; }
+    };
+    const item = await idbPatchExisting<Ristorante>(tripId, STORES.RISTORANTI, opened.id, current => {
+      if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
+          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          this.isTombstoneActiveSync('ristoranti', opened.id)) {
+        throw new Error('La scheda è cambiata. Riprova sul prezzo aggiornato.');
+      }
+      return { ...current, ...restaurantPriceConfirmationPatch(current), ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.memoryCache.delete(STORES.RISTORANTI);
+    notifyDataChanged('ristoranti', 'save', item);
+    return item;
   }
 
   async deleteRistorante(id: string): Promise<void> {

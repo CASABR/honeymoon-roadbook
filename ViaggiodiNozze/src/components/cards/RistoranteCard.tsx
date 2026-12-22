@@ -1,7 +1,7 @@
 import { Handshake } from 'lucide-react';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import type { Ristorante } from '../../types';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import UniversalAttachmentModal from '../modals/UniversalAttachmentModal';
 import { storageService } from '../../storage/storageService';
@@ -29,6 +29,9 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
   const { canEdit, canSeePrivateInfo } = useDeviceRole();
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
+  const confirmingPrice = useRef(false);
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceError, setPriceError] = useState('');
   const copilotData = (ristorante as any).noteCopilota || (ristorante as any).nota || (ristorante as any).notes || '';
   const hasCopilotNotes = Boolean(copilotData.trim());
   const isCompact = variant === 'compact';
@@ -140,12 +143,26 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
           {canSeePrivateInfo && (
             <>
               {canEdit && (paymentLabel === 'Costo previsto' || paymentLabel === 'Da saldare') ? (
-                <button type="button" aria-label="Inserisci l’importo pagato" title="Conferma l’importo o registra il pagamento"
+                <button type="button" aria-label={ristorante.costEstimated === false ? 'Torna al costo previsto' : 'Conferma importo effettivo'}
+                  title={ristorante.costEstimated === false ? 'Tocca per tornare alla stima' : 'Tocca per confermare il costo, senza segnarlo pagato'}
+                  aria-pressed={ristorante.costEstimated === false} aria-busy={priceBusy} aria-disabled={priceBusy}
                   className="rounded-md cursor-pointer focus-visible:ring-2 focus-visible:ring-amber-500"
-                  onClick={(event) => { event.stopPropagation(); onEdit(); }}>
+                  onClick={async (event) => {
+                    event.stopPropagation();
+                    if (confirmingPrice.current) return;
+                    confirmingPrice.current = true;
+                    setPriceBusy(true); setPriceError('');
+                    try {
+                      const updated = await storageService.toggleRestaurantPriceConfirmation(ristorante);
+                      onUpdate?.(updated);
+                    }
+                    catch (err) { setPriceError(err instanceof Error ? err.message : 'Prezzo non aggiornato. Riprova.'); }
+                    finally { confirmingPrice.current = false; setPriceBusy(false); }
+                  }}>
                   <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} />
                 </button>
               ) : <CardRecordedPrice raw={frontPrice} paymentInfo={paymentInfo} />}
+              {priceError && <span role="alert" className="text-[10px] text-rose-700 dark:text-rose-300">{priceError}</span>}
               {paymentLabel && <span data-testid="restaurant-front-payment" className={`text-[11px] font-semibold ${paymentInfo.isPaid ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}`}>{paymentLabel}</span>}
             </>
           )}
