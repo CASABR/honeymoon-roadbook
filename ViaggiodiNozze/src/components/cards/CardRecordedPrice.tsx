@@ -10,14 +10,15 @@ interface Props {
   showFree?: boolean;
   cancelled?: boolean;
   cancelledNoCharge?: boolean;
-  onOpenCancellation?: () => void;
+  onOpenCancellation?: () => void | Promise<void>;
+  quickRestore?: boolean;
   toggleLabel?: string;
   toggleTitle?: string;
   togglePressed?: boolean;
   displayPrice?: string;
 }
 
-export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false, cancelledNoCharge = false, onOpenCancellation, toggleLabel, toggleTitle, togglePressed, displayPrice }: Props) {
+export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false, cancelledNoCharge = false, onOpenCancellation, quickRestore = false, toggleLabel, toggleTitle, togglePressed, displayPrice }: Props) {
   const hold = useRef<{ pointer: number; x: number; y: number; start: number } | null>(null);
   const skipClick = useRef(false);
   const pending = useRef(false);
@@ -47,9 +48,16 @@ export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, o
   if (cancelled) {
     const status = cancelledNoCharge ? 'Spesa effettiva: zero euro' : paymentInfo.isCurrencyUnresolved ? 'Prezzo annullato. Valuta o cambio da verificare' : 'Prezzo annullato';
     const className = `${base} border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`;
-    if (onOpenCancellation) return <button type="button" className={className} title={`${status}. Tocca per ripristinare o gestire il rimborso`}
-      aria-label={status + '. Gestisci annullamento'} data-testid="card-recorded-price" onPointerDown={() => { skipClick.current = false; }} onClick={event => { event.stopPropagation(); if (skipClick.current || pending.current) { skipClick.current = false; return; } onOpenCancellation(); }}>
-      <span className={cancelledNoCharge ? 'line-through' : undefined}>{price}</span></button>;
+    if (onOpenCancellation) return <span className="inline-flex min-w-0 flex-col items-start">
+      <button type="button" className={className} title={`${status}. ${quickRestore ? 'Tocca per ripristinare il prezzo' : 'Tocca per gestire il rimborso'}`}
+        aria-label={status + (quickRestore ? '. Ripristina prezzo' : '. Gestisci annullamento')} aria-busy={busy} aria-disabled={busy} data-testid="card-recorded-price"
+        onPointerDown={event => { if (event.isPrimary && event.button === 0) skipClick.current = false; }}
+        onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') skipClick.current = false; }}
+        onClick={event => { event.stopPropagation(); if (skipClick.current || pending.current) { skipClick.current = false; return; } void run(onOpenCancellation); }}>
+        <span className={cancelledNoCharge ? 'line-through' : undefined}>{price}</span>
+      </button>
+      {error && <span role="alert" className="text-[10px] text-rose-700 dark:text-rose-300">{error}</span>}
+    </span>;
     return <span className={`${base} cursor-default! border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`}
       title={status} aria-label={`${price}. ${status}`} data-testid="card-recorded-price">{price}</span>;
   }
