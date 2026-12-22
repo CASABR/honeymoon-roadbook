@@ -6,8 +6,8 @@ import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import UniversalAttachmentModal from '../modals/UniversalAttachmentModal';
 import { storageService, notifyDataChanged } from '../../storage/storageService';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
-import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
-import CardRecordedPrice from './CardRecordedPrice';
+import { resolvePaymentInfo } from '../../utils/priceHelper';
+import ManagedCardPrice from './ManagedCardPrice';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -48,30 +48,10 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
     exchangeRateSource: (shopping as any).exchangeRateSource
   });
 
-  const isSaldato = paymentInfo.isPaid;
-
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (paymentInfo.isFree || paymentInfo.isPackageIncluded || paymentInfo.costNum <= 0) return;
-    try {
-      const newStatus = isSaldato ? 'da_saldare' : 'saldato';
-      const origAcconto = (shopping as any).acconto || (paymentInfo.paidNum > 0 && paymentInfo.paidNum < paymentInfo.costNum ? formatCompactEuro(paymentInfo.paidNum) : undefined);
-      const updated: Shopping = {
-        ...shopping,
-        paymentStatus: newStatus,
-        completed: newStatus === 'saldato',
-        acconto: origAcconto,
-        depositPaid: newStatus === 'saldato' ? formatCompactEuro(paymentInfo.costNum) : (origAcconto || ''),
-        updatedAt: Date.now()
-      } as any;
-
-      await storageService.saveShopping(updated);
-      notifyDataChanged('shopping', 'save', updated);
-      if (typeof onUpdate === 'function') onUpdate(updated);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'shopping', data: updated } }));
-    } catch (err) {
-      console.error('Errore durante il cambio stato pagamento shopping:', err);
-    }
+    const updated = await storageService.togglePricePayment('shopping', shopping);
+    onUpdate?.(updated);
   };
 
   const mapUrl = resolveEntityMapUrl({
@@ -162,7 +142,7 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI DISPONIBILI */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canSeePrivateInfo && <CardRecordedPrice raw={shopping.budget || (shopping as any).cost} paymentInfo={paymentInfo} onTogglePayment={canEdit ? handleTogglePayment : undefined} />}
+          {canSeePrivateInfo && <ManagedCardPrice category="shopping" entity={shopping} canEdit={canEdit} onUpdate={onUpdate} raw={shopping.budget || (shopping as any).cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
         </div>
 
         <div className="hounigo-ds-actions-group">

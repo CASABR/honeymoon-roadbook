@@ -457,7 +457,8 @@ async function run() {
     await noFrontCancellation();
     assert.equal((await frontPrice.innerText()).trim(),originalPrice,'Keep the gross price even after a partial refund');
     assert.match(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
-    assert.equal(await frontPrice.evaluate(el=>el.tagName),'SPAN','Cancellation never offers a payment toggle');
+    assert.equal(await frontPrice.getAttribute('aria-pressed'),null,'Cancellation never offers a payment toggle');
+    assert.equal(await frontPrice.evaluate(el=>el.tagName),'BUTTON','Red price opens cancellation management');
     await page.evaluate(async data => {
       const [{default:React},{default:ReactDom},{default:Detail}] = await Promise.all([
         import('/node_modules/.vite/deps/react.js'), import('/node_modules/.vite/deps/react-dom_client.js'),

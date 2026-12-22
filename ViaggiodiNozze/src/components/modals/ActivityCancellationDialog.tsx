@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ActivityCancellation, Attivita } from '../../types';
 import { storageService } from '../../storage/storageService';
-import { cancellationPayment, parseRefundCents } from '../../utils/activityCancellation';
+import { cancellationPayment, canQuickCancelActivity, parseRefundCents } from '../../utils/activityCancellation';
 import { formatEuroExact } from '../../utils/priceHelper';
 import Modal from '../common/Modal';
 
@@ -9,10 +9,12 @@ const fieldClass = 'block w-full mt-1 min-h-11 px-3 rounded-xl hounigo-card-subt
 const buttonClass = 'min-h-11 px-3 rounded-xl font-semibold text-sm';
 const formatCents = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
-export default function ActivityCancellationDialog({ activity, onClose, onSaved }: {
+export default function ActivityCancellationDialog({ activity, onClose, onSaved, saveCancellation, genericPrice = false }: {
   activity: Attivita;
   onClose: () => void;
   onSaved: (item: Attivita) => void;
+  saveCancellation?: (value: ActivityCancellation | null) => Promise<Attivita>;
+  genericPrice?: boolean;
 }) {
   const [opened] = useState(activity);
   const previous = opened.cancellation;
@@ -47,13 +49,13 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
     setSaving(true);
     setError('');
     try {
-      onSaved(await storageService.setActivityCancellation(opened, value));
+      onSaved(await (saveCancellation ? saveCancellation(value) : storageService.setActivityCancellation(opened, value)));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Non sono riuscito a salvare.');
     } finally { setSaving(false); }
   };
 
-  return <Modal isOpen title="Annullamento attività" accentVariant="rose" dismissOnBackdrop={!saving}
+  return <Modal isOpen title={genericPrice ? "Annullamento prezzo" : "Annullamento attività"} accentVariant="rose" dismissOnBackdrop={!saving}
     onClose={() => { if (!saving) onClose(); }}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <button type="button" disabled={saving} className={buttonClass} onClick={onClose}>Chiudi</button>
@@ -70,8 +72,8 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
       <div className="space-y-3 text-sm text-slate-700 dark:text-slate-200">
         <p className="font-semibold">{activity.title}</p>
         {restoring ? <p>{previous?.refundStatus === 'ricevuto'
-          ? 'L’attività torna in programma e il rimborso registrato viene rimosso dal budget.'
-          : 'L’attività torna in programma e viene ricalcolato il saldo originale.'}</p> : <>
+          ? (genericPrice ? 'Il prezzo torna attivo e il rimborso registrato viene rimosso dal budget.' : 'L’attività torna in programma e il rimborso registrato viene rimosso dal budget.')
+          : (genericPrice ? 'Il prezzo torna attivo e viene ricalcolato il saldo originale.' : 'L’attività torna in programma e viene ricalcolato il saldo originale.')}</p> : <>
           <p>La card e i biglietti restano. HouniGo non annulla la prenotazione e non richiede il rimborso al fornitore.</p>
           <label className="block font-semibold">Chi ha annullato?
             <select aria-label="Chi ha annullato?" className={fieldClass} value={reason} onChange={e => chooseReason(e.target.value as ActivityCancellation['reason'])}>
@@ -84,7 +86,7 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
               <option value="in_attesa">In attesa</option>
               <option value="non_previsto">Non previsto</option>
               <option value="ricevuto">Ricevuto</option>
-              {reason === 'viaggiatore' && <option value="nessun_addebito">Non fatta, nessun addebito</option>}
+              {reason === 'viaggiatore' && (!genericPrice || canQuickCancelActivity({ ...activity, cancellation: null })) && <option value="nessun_addebito">Non fatta, nessun addebito</option>}
             </select>
           </label>
           {status === 'nessun_addebito' && <p className="text-xs">
@@ -105,7 +107,7 @@ export default function ActivityCancellationDialog({ activity, onClose, onSaved 
             {needsPaidAmount && fullRefundCents > 0 && <button type="button" disabled={saving}
               className={buttonClass+' underline'} onClick={() => setRefund(formatCents(fullRefundCents))}>Usa il totale pagato</button>}
           </>}
-          {previous && <button type="button" disabled={saving} className={buttonClass+' underline'} onClick={() => { setError(''); setRestoring(true); }}>Ripristina attività</button>}
+          {previous && <button type="button" disabled={saving} className={buttonClass+' underline'} onClick={() => { setError(''); setRestoring(true); }}>{genericPrice ? 'Ripristina prezzo' : 'Ripristina attività'}</button>}
         </>}
         {error && <p role="alert" className="text-rose-700 dark:text-rose-300">{error}</p>}
       </div>

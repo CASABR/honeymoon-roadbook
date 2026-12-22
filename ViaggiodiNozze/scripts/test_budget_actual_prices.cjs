@@ -80,3 +80,11 @@ assert.throws(() => restaurantPriceConfirmationPatch({ ...estimate, budget: '50 
 assert.equal(budgetActualPrice({ ...oldRestaurant, rawItem: estimate }), undefined);
 assert.equal(budgetActualPrice({ ...oldRestaurant, rawItem: actual }).paidAmount, 0);
 console.log('PASS Restaurant front: reversible confirmed cost; currencies and actual payments untouched.');
+
+for (const category of ['alloggi','trasporti','ristoranti','shopping']) {
+  const value = { id: 'synthetic', cancellation: { reason: 'organizzatore', refundEurCents: 500, refundStatus: 'ricevuto' } };
+  const { publicDoc, privateCredentialsDoc } = splitEntitySecurityData(category, 'synthetic-private-trip', value);
+  assert.equal(publicDoc.cancellation, undefined);
+  assert.deepEqual(mergeEntitySecurityData(publicDoc,privateCredentialsDoc).cancellation, value.cancellation);
+}
+assert.match(fs.readFileSync(path.join(root,'firestore.rules'),'utf8'), /match \/spese\/\{docId\} \{\s*allow read, write: if isTripPrivilegedMember\(tripId\)/);

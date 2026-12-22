@@ -69,15 +69,15 @@ async function seedIndexedDB(page, dbName, fixtures) {
   );
 }
 
-async function readActivityFromDb(page, dbName, activityId, title) {
+async function readActivityFromDb(page, dbName, activityId, title, storeName = 'attivita') {
   return page.evaluate(
-    ({ name, id, title }) =>
+    ({ name, id, title, storeName }) =>
       new Promise((resolve, reject) => {
         const req = indexedDB.open(name, 8);
         req.onsuccess = () => {
           const db = req.result;
-          const tx = db.transaction(['attivita'], 'readonly');
-          const store = tx.objectStore('attivita');
+          const tx = db.transaction([storeName], 'readonly');
+          const store = tx.objectStore(storeName);
           const getReq = id ? store.get(id) : store.getAll();
           getReq.onsuccess = () => {
             db.close();
@@ -87,7 +87,7 @@ async function readActivityFromDb(page, dbName, activityId, title) {
         };
         req.onerror = () => reject(req.error);
       }),
-    { name: dbName, id: activityId, title }
+    { name: dbName, id: activityId, title, storeName }
   );
 }
 
@@ -117,7 +117,14 @@ async function run() {
     const common={dayId:'day_2026-12-01',date:'2026-12-01',endDate:'2026-12-02',time:'09:00',orarioInizio:'09:00',orarioRitrovo:'08:30',timeStatus:'confermato',timeZone:'Europe/Rome',location:'Roma',address:'Roma',coordinate:{lat:41.9,lng:12.5},cost:'120 EUR',acconto:'40 EUR',depositPaid:'40 EUR',paymentStatus:'da_saldare',status:'non_bloccato',duration:'2h',noteCopilota:'Nota privata',notes:'Nota privata',mostraNoteInCard:true,completed:false,createdAt:1,updatedAt:2,legacyMetadata:{keep:'synthetic'},attachments:[{id:'synthetic-ticket',name:'test.pdf',type:'pdf',purpose:'document',dataUrl:'data:application/pdf;base64,JVBERi0xLjQK',size:9,createdAt:'2026-12-01T00:00:00Z'}]};
     const quick={...common,id:'synthetic-empty',title:'Attività da saltare',endDate:undefined,cost:'120 EUR',acconto:'',depositPaid:'',amountPaid:'',paymentStatus:'da_saldare',status:'non_bloccato',time:'09:00',orarioInizio:'09:00',orarioRitrovo:'09:00',sottocategoria:'Museo',category:'visita'};
     const paidQuick={...quick,id:'synthetic-paid-quick',title:'Attività con acconto',acconto:'40 EUR',depositPaid:'40 EUR',time:'15:00',orarioInizio:'15:00',orarioRitrovo:'15:00'};
-    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[quick,paidQuick],tappe:[],ristoranti:[],shopping:[],alloggi:[],trasporti:[]};
+    const money={dayId:quick.dayId,data:quick.date,date:quick.date,createdAt:1,updatedAt:2,paymentStatus:'da_saldare',status:'da_saldare'};
+    const restaurant={...money,id:'restaurant-unpaid',nome:'Cena non fatta',budget:'28 EUR',costEstimated:true,orario:'19:30'};
+    const shopping={...money,id:'shopping-unpaid',nome:'Acquisto non fatto',budget:'19 EUR',orario:'14:30'};
+    const accommodation={...money,id:'accommodation-unpaid',name:'Hotel non utilizzato',location:'Roma',address:'Roma',checkIn:quick.date,checkOut:'2026-12-02',checkInTime:'17:00',cost:'60 EUR',status:'prenotato'};
+    const transport={...money,id:'transport-unpaid',carrier:'Taxi non preso',type:'taxi',departureLocation:'Roma',arrivalLocation:'Frascati',departureTime:'11:00',arrivalTime:'11:40',cost:'16 EUR',status:'pianificato'};
+    const paidRestaurant={...restaurant,id:'restaurant-paid',nome:'Cena con acconto',costEstimated:false,budget:'42 EUR',depositPaid:'12 EUR',acconto:'12 EUR'};
+    const manual={...money,id:'manual-unpaid',title:'Spesa non fatta',amount:13,category:'altro'};
+    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[quick,paidQuick],tappe:[],ristoranti:[restaurant,paidRestaurant],shopping:[shopping],alloggi:[accommodation],trasporti:[transport],spese:[manual]};
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       const vv = new EventTarget();
@@ -192,12 +199,67 @@ async function run() {
     assert.equal((await readActivityFromDb(page,DB_NAME,paidQuick.id)).cancellation,undefined);
     await paidDialog.locator('.modal-sheet-footer').getByRole('button',{name:'Chiudi',exact:true}).tap();
     await paidDialog.waitFor({state:'hidden'});
+    for (const [category, css, fixture, name] of [
+      ['ristoranti','ristorante',restaurant,restaurant.nome], ['shopping','shopping',shopping,shopping.nome],
+      ['alloggi','alloggio',accommodation,accommodation.name], ['trasporti','trasporto',transport,transport.carrier]
+    ]) {
+      const card=page.locator('.hounigo-ds-cat-'+css).filter({hasText:name}).first();
+      const price=card.getByTestId('card-recorded-price');
+      await price.waitFor();
+      await holdBadge(price,true);
+      assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).cancellation,undefined,category+' scrolling safe');
+      // A regular tap is reversible; restaurant confirms its estimate rather than inventing a payment.
+      await price.tap();
+      await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='true',{name,css});
+      await price.tap();
+      await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false',{name,css});
+      await holdBadge(price);
+      await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
+      let saved=await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category);
+      assert.equal(saved.cancellation.refundStatus,'nessun_addebito');
+      assert.equal(saved.cost??saved.budget,fixture.cost??fixture.budget,category+' original price remains');
+      assert.equal(saved.status,fixture.status,category+' reservation status remains');
+      assert.equal(await page.getByRole('dialog',{name:'Annullamento prezzo'}).count(),0,'hold must not also open the restore dialog');
+      await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).tap();
+      const dialog=page.getByRole('dialog',{name:'Annullamento prezzo'});
+      await dialog.getByRole('button',{name:'Ripristina prezzo'}).tap();
+      await dialog.getByRole('button',{name:'Conferma ripristino'}).tap();
+      await dialog.waitFor({state:'hidden'});
+      assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).cancellation,null);
+      await holdBadge(price);
+      await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
+    }
+    const paidMeal=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:paidRestaurant.nome});
+    await holdBadge(paidMeal.getByTestId('card-recorded-price'));
+    const mealDialog=page.getByRole('dialog',{name:'Annullamento prezzo'});
+    await mealDialog.waitFor();
+    assert.equal((await readActivityFromDb(page,DB_NAME,paidRestaurant.id,undefined,'ristoranti')).depositPaid,'12 EUR');
+    await mealDialog.getByLabel('Rimborso',{exact:true}).selectOption('ricevuto');
+    await mealDialog.getByLabel('Totale accreditato (€)').fill('5');
+    await mealDialog.getByRole('button',{name:'Segna come annullata'}).tap();
+    await mealDialog.waitFor({state:'hidden'});
+    const refunded=await readActivityFromDb(page,DB_NAME,paidRestaurant.id,undefined,'ristoranti');
+    assert.equal(refunded.depositPaid,'12 EUR'); assert.equal(refunded.cancellation.refundEurCents,500);
+    const day=page.getByTestId('itinerary-day-expenses'); await day.locator('summary').tap();
+    const manualPrice=day.locator('li').filter({hasText:manual.title}).getByTestId('card-recorded-price');
+    await holdBadge(manualPrice);
+    await day.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
+    assert.equal((await readActivityFromDb(page,DB_NAME,manual.id,undefined,'spese')).amount,13);
+    assert.match(await day.locator('summary').innerText(),/0,00/);
     await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
     await page.getByRole('button',{name:/Spese & Budget/}).tap();
     const quickBudget=page.locator('[data-expense-id="synthetic-empty"]');
     await quickBudget.getByText(/Non fatta, nessun addebito/).waitFor();
     await quickBudget.getByText(/0,00/).waitFor();
-    console.log('PASS tap/reverse, long hold, scroll suppression, paid guard and zero budget on mobile');
+    for(const id of [restaurant.id,shopping.id,accommodation.id,transport.id,manual.id]) {
+      const row=page.locator(`[data-expense-id="${id}"]`).first();
+      await row.getByText(/Non fatta, nessun addebito/).waitFor();
+      await row.getByText(/0,00/).waitFor();
+    }
+    const partialBudget=page.locator(`[data-expense-id="${paidRestaurant.id}"]`).first();
+    await partialBudget.getByText(/Rimborso ricevuto/).waitFor();
+    await partialBudget.getByText(/7,00/).waitFor();
+    console.log('PASS all categories: tap/reverse, hold, scroll suppression, cancel/restore, paid refund, manual expense, net budget on mobile');
 
   }finally{if(browser)await browser.close();await server.close();}
 }

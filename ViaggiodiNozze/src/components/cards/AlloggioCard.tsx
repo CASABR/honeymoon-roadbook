@@ -6,8 +6,8 @@ import { storageService, notifyDataChanged } from '../../storage/storageService'
 import type { Alloggio } from '../../types';
 import { resolveEntityMapUrl } from '../../utils/mapsHelper';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
-import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
-import CardRecordedPrice from './CardRecordedPrice';
+import { resolvePaymentInfo } from '../../utils/priceHelper';
+import ManagedCardPrice from './ManagedCardPrice';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -61,30 +61,10 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
     exchangeRateSource: (accommodation as any).exchangeRateSource
   });
 
-  const { isFree, isPaid, costNum, paidNum } = paymentInfo;
-
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isFree || costNum <= 0) return;
-    try {
-      const newStatus = isPaid ? 'da_saldare' : 'saldato';
-      const origAcconto = accommodation.acconto || (paidNum > 0 && paidNum < costNum ? formatCompactEuro(paidNum) : undefined);
-      const updated: Alloggio = {
-        ...accommodation,
-        status: (newStatus === 'saldato' ? 'completato' : 'da_prenotare') as any,
-        paymentStatus: newStatus as any,
-        acconto: origAcconto,
-        depositPaid: newStatus === 'saldato' ? formatCompactEuro(costNum) : (origAcconto || ''),
-        completed: newStatus === 'saldato',
-        updatedAt: Date.now()
-      };
-      await storageService.saveAlloggio(updated);
-      notifyDataChanged('alloggi', 'save', updated);
-      if (typeof onUpdate === 'function') onUpdate(updated);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
-    } catch (err) {
-      console.error('Errore durante il cambio stato pagamento alloggio:', err);
-    }
+    const updated = await storageService.togglePricePayment('alloggi', accommodation);
+    onUpdate?.(updated);
   };
 
   const handleToggleCheckIn = async (e: React.MouseEvent) => {
@@ -341,7 +321,7 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO, CHECK-IN/OUT & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canSeePrivateInfo && <CardRecordedPrice raw={accommodation.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit ? handleTogglePayment : undefined} />}
+          {canSeePrivateInfo && <ManagedCardPrice category="alloggi" entity={accommodation} canEdit={canEdit} onUpdate={onUpdate} raw={accommodation.cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
 
           {accommodation.checkInDone && (
             <button

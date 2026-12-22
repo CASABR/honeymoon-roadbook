@@ -1,4 +1,4 @@
-import { cancellationPayment, cancelledActivityNet } from '../utils/activityCancellation';
+import { cancellationPayment, cancelledActivityNet, priceEntityAsActivity, type PriceCategory } from '../utils/activityCancellation';
 import { storageService, notifyDataChanged } from '../storage/storageService';
 import type {
   Trasporto,
@@ -416,6 +416,19 @@ export async function getAllUnifiedBookings(): Promise<UnifiedBookingItem[]> {
   }
 
   const result = Array.from(mapById.values());
+  const priceCategory: Partial<Record<UnifiedBookingItem['rawType'], PriceCategory>> = {
+    trasporto: 'trasporti', alloggio: 'alloggi', attivita: 'attivita', ristorante: 'ristoranti', shopping: 'shopping',
+  };
+  for (const booking of result) {
+    const category = priceCategory[booking.rawType];
+    const cancellation = booking.rawItem?.cancellation;
+    if (!category || !cancellation) continue;
+    const payment = cancellationPayment(priceEntityAsActivity(category, booking.rawItem));
+    booking.cancellation = cancellation;
+    booking.cancelledNetCost = cancelledActivityNet(payment, cancellation).net;
+    booking.status = 'Annullata';
+  }
+
 
   // Ordinamento cronologico per data e orario (le date vuote vanno in coda)
   result.sort((a, b) => {

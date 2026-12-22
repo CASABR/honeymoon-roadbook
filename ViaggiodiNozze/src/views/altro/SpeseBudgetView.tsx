@@ -1,5 +1,6 @@
+import ManagedCardPrice from '../../components/cards/ManagedCardPrice';
 import { auth } from '../../firebase';
-import { cancelledActivityNet, refundStatusLabel } from '../../utils/activityCancellation';
+import { cancelledActivityNet, refundStatusLabel, priceEntityAsActivity, type PriceCategory } from '../../utils/activityCancellation';
 import type { ActivityCancellation } from '../../types';
 import ExpenseCategoryChip from '../../components/budget/ExpenseCategoryChip';
 import DepositTracker, { type TrackedDeposit } from '../../components/budget/DepositTracker';
@@ -477,7 +478,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         const paymentInput = buildPaymentInput(item, rawCost);
         if (cat === 'ristoranti') paymentInput.depositPaid = restaurantPaidAmount(item);
         const paymentInfo = resolvePaymentInfo(paymentInput);
-        const cancellation: ActivityCancellation | undefined = cat === 'attivita' ? item.cancellation || undefined : undefined;
+        const cancellation: ActivityCancellation | undefined = item.cancellation || undefined;
 
         const getSubcategoryInfo = (entity: any, category: string): { name: string; icon: string } => {
           if (category === 'trasporti') {
@@ -564,9 +565,9 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         if (cancellation) {
           const { net, refund } = cancelledActivityNet(paymentInfo, cancellation);
           list.push({
-            id: item.id, category: group, subcategory: subInfo.name, subcategoryIcon: subInfo.icon,
+            id: item.id, category: group, source, subcategory: subInfo.name, subcategoryIcon: subInfo.icon,
             title: item[titleField1] || item[titleField2] || 'Senza titolo',
-            date: item[dateField] || item.data,
+            date: item[dateField] || item.startDate || item.checkIn || item.data,
             cost: net, paidAmount: net, paid: true, cancellation, refundEur: refund,
             isEstimatedConversion: cancellation.refundStatus !== 'nessun_addebito' && paymentInfo.isEstimatedConversion,
             rawItem: item.__budgetOriginalItem || item,
@@ -658,9 +659,21 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       else if (tType === 'transfer') { subName = 'Transfer / Bus'; subIcon = '🚌'; }
       else if (tType === 'treno') { subName = 'Treni'; subIcon = '🚆'; }
 
+      const cancellation = t.cancellation || undefined;
+      if (cancellation && (!paymentInfo.isCurrencyUnresolved || cancellation.refundStatus === 'nessun_addebito')) {
+        const { net, refund } = cancelledActivityNet(paymentInfo, cancellation);
+        list.push({ id: t.id, category: 'trasporti', subcategory: subName, subcategoryIcon: subIcon,
+          title: t.carrier || `${t.departureLocation} → ${t.arrivalLocation}`, date: t.date || t.startDate,
+          cost: net, paidAmount: net, paid: true, cancellation, refundEur: refund,
+          isEstimatedConversion: cancellation.refundStatus !== 'nessun_addebito' && paymentInfo.isEstimatedConversion,
+          rawItem: t.__budgetOriginalItem || t, currencyProjection: t.__budgetOriginalItem ? t : undefined,
+          currencyIssue: t.__budgetCurrencyIssue });
+        return;
+      }
       if (paymentInfo.isCurrencyUnresolved) {
         list.push({
           id: t.id,
+          cancellation,
           category: 'trasporti',
           subcategory: subName,
           subcategoryIcon: subIcon,
@@ -1234,9 +1247,18 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           
           <div className="flex flex-col items-end shrink-0 gap-2">
             <div className="text-right">
-              <span className={`text-sm font-black ${config.text.replace('text-', 'text-').replace('600', '950')} font-mono block`}>
+              {!item.fromDepositTracker && item.rawItem && canEdit && hasLoadedExpenses && !item.isCurrencyUnresolved ? (() => {
+                const category = (item.source === 'standalone' ? 'spese' : expenseStorageCategory(item)) as PriceCategory;
+                const entity = item.rawItem;
+                const raw = priceEntityAsActivity(category, entity).cost;
+                return <ManagedCardPrice category={category} entity={entity} raw={raw} displayPrice={formatDisplayValue(rowDisplay.cost)} canEdit={true}
+                  onTogglePayment={async () => {
+                    if (category === 'ristoranti' && !item.paid && item.paidAmount === 0) await storageService.toggleRestaurantPriceConfirmation(entity);
+                    else await storageService.togglePricePayment(category, entity);
+                  }} />;
+              })() : <span className={`text-sm font-black ${config.text.replace('text-', 'text-').replace('600', '950')} font-mono block`}>
                 {formatDisplayValue(rowDisplay.cost)}
-              </span>
+              </span>}
             </div>
             {allowEdit && (
               <div className="flex items-center gap-1">

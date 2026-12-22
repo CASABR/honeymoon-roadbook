@@ -1,5 +1,5 @@
 import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdate, type DepositRecord, type DepositTerms, type DepositUpdate } from '../utils/depositTracker';
-import { activityPaymentTogglePatch, canQuickCancelActivity, validateCancellation } from '../utils/activityCancellation';
+import { activityPaymentTogglePatch, canQuickCancelActivity, validateCancellation, priceEntityAsActivity, preserveCancelledPrice, cancellationPayment, type PriceCategory, type PriceEntity } from '../utils/activityCancellation';
 import { restaurantPriceConfirmationPatch } from '../utils/restaurantMoney';
 import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
@@ -623,32 +623,88 @@ class StorageService {
   }
 
   async setActivityCancellation(opened: Pick<Attivita, 'id' | 'createdAt' | 'cancellation'>, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean }): Promise<Attivita> {
-    assertCanMutate('attivita');
+    return this.setPriceCancellation('attivita', opened as Attivita, cancellation, options);
+  }
+
+  async setPriceCancellation<T extends PriceEntity>(category: PriceCategory, opened: T, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean }): Promise<T> {
+    const store = { attivita: STORES.ATTIVITA, alloggi: STORES.ALLOGGI, trasporti: STORES.TRASPORTI,
+      ristoranti: STORES.RISTORANTI, shopping: STORES.SHOPPING, spese: STORES.SPESE }[category];
+    assertCanMutate(category);
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
       if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
-      try { assertCanMutate('attivita'); return true; } catch { return false; }
+      try { assertCanMutate(category); return true; } catch { return false; }
     };
+    if (category === 'trasporti' && cancellation && !opened.cancellation) {
+      const flight = opened as Trasporto;
+      const ticket = (flight.bookingCode?.trim() || (flight as Trasporto & { pnr?: string }).pnr?.trim() || '').toLowerCase();
+      if (flight.type === 'volo' && ticket) {
+        const peers = await this.getTransports();
+        if (peers.some(peer => peer.id !== flight.id && peer.type === 'volo' &&
+          (peer.bookingCode?.trim() || (peer as Trasporto & { pnr?: string }).pnr?.trim() || '').toLowerCase() === ticket &&
+          cancellationPayment(priceEntityAsActivity('trasporti', peer)).costNum > 0)) {
+          throw new Error('Prezzo condiviso da più tratte dello stesso biglietto: separa gli importi prima di annullare una singola tratta.');
+        }
+      }
+    }
     const signature = (value?: ActivityCancellation | null) =>
       value ? [value.reason, value.refundStatus, value.refundEurCents ?? 0, value.paidEurCents ?? 0].join(':') : '';
-    const item = await idbPatchExisting<Attivita>(tripId, STORES.ATTIVITA, opened.id, current => {
+    const item = await idbPatchExisting<T>(tripId, store, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
-          this.isTombstoneActiveSync('attivita', opened.id)) {
+          this.isTombstoneActiveSync(category, opened.id)) {
         throw new Error('La card non è più disponibile. Nessun dato modificato.');
       }
-      if (signature(current.cancellation) !== signature(opened.cancellation)) {
-        throw new Error('L’annullamento o il rimborso sono già cambiati. Riapri il popup per vedere lo stato aggiornato.');
+      if (signature(current.cancellation) !== signature(opened.cancellation) ||
+          (category !== 'attivita' && normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt))) {
+        throw new Error('La card o il rimborso sono già cambiati. Riapri il prezzo aggiornato.');
       }
-      if (options?.requireUnpaid && !canQuickCancelActivity(current)) {
+      const financial = priceEntityAsActivity(category, current);
+      if (options?.requireUnpaid && !canQuickCancelActivity(financial)) {
         throw new Error('Il pagamento è cambiato o non è verificato. Apri annullamento e rimborso.');
       }
-      validateCancellation(current, cancellation);
+      if (category !== 'attivita' && cancellation?.refundStatus === 'nessun_addebito' && !canQuickCancelActivity({ ...financial, cancellation: null })) {
+        throw new Error('Risulta un pagamento o una valuta da verificare. Registra il rimborso senza azzerare l’addebito.');
+      }
+      validateCancellation(financial, cancellation);
       return { ...current, cancellation, ...computeMonotonicUpdatedAt(current) };
     }, mayContinue);
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(STORES.ATTIVITA);
-    notifyDataChanged('attivita', 'save', item);
+    this.memoryCache.delete(store);
+    notifyDataChanged(category, 'save', item);
+    return item;
+  }
+
+  async togglePricePayment<T extends PriceEntity>(category: PriceCategory, opened: T): Promise<T> {
+    const store = { attivita: STORES.ATTIVITA, alloggi: STORES.ALLOGGI, trasporti: STORES.TRASPORTI,
+      ristoranti: STORES.RISTORANTI, shopping: STORES.SHOPPING, spese: STORES.SPESE }[category];
+    assertCanMutate(category);
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      try { assertCanMutate(category); return true; } catch { return false; }
+    };
+    const item = await idbPatchExisting<T>(tripId, store, opened.id, current => {
+      if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
+          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          current.cancellation || this.isTombstoneActiveSync(category, opened.id)) {
+        throw new Error('Prezzo non disponibile o già cambiato. Riprova.');
+      }
+      const financial = priceEntityAsActivity(category, current);
+      if (category === 'spese') {
+        const expense = current as Spesa;
+        if (expense.currencyUncertain || !(expense.amount > 0)) throw new Error('Verifica prima importo e valuta.');
+        return { ...current, status: expense.status === 'saldato' ? 'da_saldare' : 'saldato', ...computeMonotonicUpdatedAt(current) };
+      }
+      const patch = activityPaymentTogglePatch(financial);
+      return { ...current, ...patch,
+        ...(category === 'ristoranti' ? { status: patch.paymentStatus, costEstimated: false, completed: patch.paymentStatus === 'saldato' } : {}),
+        ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.memoryCache.delete(store);
+    notifyDataChanged(category, 'save', item);
     return item;
   }
 
@@ -725,6 +781,11 @@ class StorageService {
 
   async saveAccommodation(acc: Alloggio, editExisting = false): Promise<void> {
     assertCanMutate('alloggi');
+    const priceTripId = getActiveTripId();
+    const priceUid = auth.currentUser?.uid;
+    const pricePrevious = await idbGetForTrip<Alloggio>(priceTripId, STORES.ALLOGGI, acc.id);
+    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) acc = { ...acc, cancellation: pricePrevious.cancellation };
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
@@ -743,7 +804,7 @@ class StorageService {
     const cleanNotes = (acc.notes || (acc as any).nota || '').trim() || undefined;
     const cleanAcconto = acc.acconto || acc.depositPaid || undefined;
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(acc);
-    const item: Alloggio = {
+    let item: Alloggio = {
       ...acc,
       acconto: cleanAcconto,
       depositPaid: cleanAcconto,
@@ -756,6 +817,7 @@ class StorageService {
       createdAt: acc.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    item = preserveCancelledPrice('alloggi', pricePrevious, item);
     if (!await this.validateSaveAgainstTombstone('alloggi', item.id, item.createdAt)) {
       if (editExisting) throw new Error('Alloggio rimosso. Nessun dato modificato.');
       return;
@@ -764,7 +826,15 @@ class StorageService {
       await idbPutExistingAtRevision(tripId, STORES.ALLOGGI, previous, item, mayContinue);
       if (!mayContinue()) throw new Error('Alloggio salvato nel viaggio originale; sessione cambiata. Riapri la card.');
     } else {
-      await idbPut(STORES.ALLOGGI, item);
+      if (pricePrevious) {
+      item = await idbPatchExisting<Alloggio>(priceTripId, STORES.ALLOGGI, item.id, current => {
+        if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
+        return preserveCancelledPrice('alloggi', current, item);
+      }, () => {
+        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('alloggi', item.id)) return false;
+        try { assertCanMutate('alloggi'); return true; } catch { return false; }
+      });
+    } else await idbPut(STORES.ALLOGGI, item);
     }
     this.memoryCache.delete(STORES.ALLOGGI);
     notifyDataChanged('alloggi', 'save', item);
@@ -832,12 +902,17 @@ class StorageService {
 
   async saveTransport(transport: Trasporto): Promise<void> {
     assertCanMutate('trasporti');
+    const priceTripId = getActiveTripId();
+    const priceUid = auth.currentUser?.uid;
+    const pricePrevious = await idbGetForTrip<Trasporto>(priceTripId, STORES.TRASPORTI, transport.id);
+    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) transport = { ...transport, cancellation: pricePrevious.cancellation };
     const now = Date.now();
     const cleanCopilot = (transport.noteCopilota || '').trim() || undefined;
     const cleanNotes = ((transport as any).notes || (transport as any).nota || '').trim() || undefined;
     const cleanAcconto = (transport as any).acconto || transport.depositPaid || (transport as any).amountPaid || undefined;
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(transport);
-    const item: Trasporto = {
+    let item: Trasporto = {
       ...transport,
       data: transport.date,
       acconto: cleanAcconto,
@@ -850,11 +925,20 @@ class StorageService {
       createdAt: transport.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    item = preserveCancelledPrice('trasporti', pricePrevious, item);
     if (!await this.validateSaveAgainstTombstone('trasporti', item.id, item.createdAt)) {
       return;
     }
     this.memoryCache.delete(STORES.TRASPORTI);
-    await idbPut(STORES.TRASPORTI, item);
+    if (pricePrevious) {
+      item = await idbPatchExisting<Trasporto>(priceTripId, STORES.TRASPORTI, item.id, current => {
+        if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
+        return preserveCancelledPrice('trasporti', current, item);
+      }, () => {
+        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('trasporti', item.id)) return false;
+        try { assertCanMutate('trasporti'); return true; } catch { return false; }
+      });
+    } else await idbPut(STORES.TRASPORTI, item);
     notifyDataChanged('trasporti', 'save', item);
     try {
       await this.removeTombstoneIfRecreated('trasporti', item.id, item.createdAt);
@@ -1336,7 +1420,7 @@ class StorageService {
       const effectiveTime = (typeof rawTime === 'string' ? rawTime.trim() : rawTime) || undefined;
       const cleanCopilot = partial.noteCopilota !== undefined ? (partial.noteCopilota || '').trim() || undefined : existing.noteCopilota;
       const cleanNotes = partial.nota !== undefined ? (partial.nota || '').trim() || undefined : ((partial as any).notes !== undefined ? ((partial as any).notes || '').trim() || undefined : (existing.nota || (existing as any).notes));
-      const updated: Ristorante = {
+      let updated: Ristorante = {
         ...existing,
         ...partial,
         orario: effectiveTime,
@@ -1352,6 +1436,7 @@ class StorageService {
         updatedAt: Date.now()
       } as any;
       this.memoryCache.delete(STORES.RISTORANTI);
+      updated = preserveCancelledPrice('ristoranti', existing, updated);
       await idbPut(STORES.RISTORANTI, updated);
       notifyDataChanged('ristoranti', 'save', updated);
     } catch (err) {
@@ -1362,6 +1447,11 @@ class StorageService {
 
   async saveRistorante(r: Ristorante): Promise<void> {
     assertCanMutate('ristoranti');
+    const priceTripId = getActiveTripId();
+    const priceUid = auth.currentUser?.uid;
+    const pricePrevious = await idbGetForTrip<Ristorante>(priceTripId, STORES.RISTORANTI, r.id);
+    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) r = { ...r, cancellation: pricePrevious.cancellation };
     const now = Date.now();
     const cleanDate = r.data || r.date || '';
     const dayId = r.dayId || (cleanDate ? `day_${cleanDate}` : undefined);
@@ -1370,7 +1460,7 @@ class StorageService {
     const cleanCopilot = (r.noteCopilota || '').trim() || undefined;
     const cleanNotes = (r.nota || (r as any).notes || '').trim() || undefined;
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(r);
-    const item: Ristorante = {
+    let item: Ristorante = {
       ...r,
       orario: effectiveTime,
       time: effectiveTime,
@@ -1385,11 +1475,20 @@ class StorageService {
       createdAt: r.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    item = preserveCancelledPrice('ristoranti', pricePrevious, item);
     if (!await this.validateSaveAgainstTombstone('ristoranti', item.id, item.createdAt)) {
       return;
     }
     this.memoryCache.delete(STORES.RISTORANTI);
-    await idbPut(STORES.RISTORANTI, item);
+    if (pricePrevious) {
+      item = await idbPatchExisting<Ristorante>(priceTripId, STORES.RISTORANTI, item.id, current => {
+        if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
+        return preserveCancelledPrice('ristoranti', current, item);
+      }, () => {
+        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('ristoranti', item.id)) return false;
+        try { assertCanMutate('ristoranti'); return true; } catch { return false; }
+      });
+    } else await idbPut(STORES.RISTORANTI, item);
     notifyDataChanged('ristoranti', 'save', item);
     try {
       await this.removeTombstoneIfRecreated('ristoranti', item.id, item.createdAt);
@@ -1409,7 +1508,7 @@ class StorageService {
     const item = await idbPatchExisting<Ristorante>(tripId, STORES.RISTORANTI, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
           normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
-          this.isTombstoneActiveSync('ristoranti', opened.id)) {
+          current.cancellation || this.isTombstoneActiveSync('ristoranti', opened.id)) {
         throw new Error('La scheda è cambiata. Riprova sul prezzo aggiornato.');
       }
       return { ...current, ...restaurantPriceConfirmationPatch(current), ...computeMonotonicUpdatedAt(current) };
@@ -1518,7 +1617,7 @@ class StorageService {
       const effectiveTime = (typeof rawTime === 'string' ? rawTime.trim() : rawTime) || undefined;
       const cleanCopilot = partial.noteCopilota !== undefined ? (partial.noteCopilota || '').trim() || undefined : existing.noteCopilota;
       const cleanNotes = partial.nota !== undefined ? (partial.nota || '').trim() || undefined : ((partial as any).notes !== undefined ? ((partial as any).notes || '').trim() || undefined : (existing.nota || (existing as any).notes));
-      const updated: Shopping = {
+      let updated: Shopping = {
         ...existing,
         ...partial,
         orario: effectiveTime,
@@ -1534,6 +1633,7 @@ class StorageService {
         updatedAt: Date.now()
       } as any;
       this.memoryCache.delete(STORES.SHOPPING);
+      updated = preserveCancelledPrice('shopping', existing, updated);
       await idbPut(STORES.SHOPPING, updated);
       notifyDataChanged('shopping', 'save', updated);
     } catch (err) {
@@ -1544,6 +1644,11 @@ class StorageService {
 
   async saveShopping(s: Shopping, editExisting = false): Promise<void> {
     assertCanMutate('shopping');
+    const priceTripId = getActiveTripId();
+    const priceUid = auth.currentUser?.uid;
+    const pricePrevious = await idbGetForTrip<Shopping>(priceTripId, STORES.SHOPPING, s.id);
+    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) s = { ...s, cancellation: pricePrevious.cancellation };
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
@@ -1569,7 +1674,7 @@ class StorageService {
     const cleanNotes = (s.nota || (s as any).notes || '').trim() || undefined;
     const cleanAcconto = (s as any).acconto || (s as any).depositPaid || undefined;
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(s);
-    const item: Shopping = {
+    let item: Shopping = {
       ...s,
       acconto: cleanAcconto,
       depositPaid: cleanAcconto,
@@ -1589,6 +1694,7 @@ class StorageService {
       createdAt: s.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    item = preserveCancelledPrice('shopping', pricePrevious, item);
     if (!await this.validateSaveAgainstTombstone('shopping', item.id, item.createdAt)) {
       if (editExisting) throw new Error('Card rimossa. Nessun dato modificato.');
       return;
@@ -1597,7 +1703,15 @@ class StorageService {
       await idbPutExistingAtRevision(tripId, STORES.SHOPPING, previous, item, mayContinue);
       if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     } else {
-      await idbPut(STORES.SHOPPING, item);
+      if (pricePrevious) {
+      item = await idbPatchExisting<Shopping>(priceTripId, STORES.SHOPPING, item.id, current => {
+        if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
+        return preserveCancelledPrice('shopping', current, item);
+      }, () => {
+        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('shopping', item.id)) return false;
+        try { assertCanMutate('shopping'); return true; } catch { return false; }
+      });
+    } else await idbPut(STORES.SHOPPING, item);
     }
     this.memoryCache.delete(STORES.SHOPPING);
     notifyDataChanged('shopping', 'save', item);
@@ -1658,6 +1772,11 @@ class StorageService {
 
   async saveSpesa(spesa: Spesa, existing?: { tripId: string; revision?: number }): Promise<void> {
     assertCanMutate('spese');
+    const priceTripId = getActiveTripId();
+    const priceUid = auth.currentUser?.uid;
+    const pricePrevious = await idbGetForTrip<Spesa>(priceTripId, STORES.SPESE, spesa.id);
+    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) spesa = { ...spesa, cancellation: pricePrevious.cancellation };
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
       if (existing?.tripId !== getActiveTripId() || auth.currentUser?.uid !== uid) return false;
@@ -1670,12 +1789,13 @@ class StorageService {
     }
     const now = Date.now();
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(spesa);
-    const item: Spesa = {
+    let item: Spesa = {
       ...spesa,
       baseUpdatedAt: baseUpdatedAt || (spesa as any).baseUpdatedAt,
       createdAt: spesa.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    item = preserveCancelledPrice('spese', pricePrevious, item);
     if (!await this.validateSaveAgainstTombstone('spese', item.id, item.createdAt)) {
       if (existing) throw new Error('La spesa non è più disponibile.');
       return;
@@ -1686,7 +1806,15 @@ class StorageService {
       if (mayContinue()) notifyDataChanged('spese', 'save', item);
       return;
     }
-    await idbPut(STORES.SPESE, item);
+    if (pricePrevious) {
+      item = await idbPatchExisting<Spesa>(priceTripId, STORES.SPESE, item.id, current => {
+        if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
+        return preserveCancelledPrice('spese', current, item);
+      }, () => {
+        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('spese', item.id)) return false;
+        try { assertCanMutate('spese'); return true; } catch { return false; }
+      });
+    } else await idbPut(STORES.SPESE, item);
     notifyDataChanged('spese', 'save', item);
     try {
       await this.removeTombstoneIfRecreated('spese', item.id, item.createdAt);

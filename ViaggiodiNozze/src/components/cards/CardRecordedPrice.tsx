@@ -9,9 +9,15 @@ interface Props {
   label?: string;
   showFree?: boolean;
   cancelled?: boolean;
+  cancelledNoCharge?: boolean;
+  onOpenCancellation?: () => void;
+  toggleLabel?: string;
+  toggleTitle?: string;
+  togglePressed?: boolean;
+  displayPrice?: string;
 }
 
-export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false }: Props) {
+export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false, cancelledNoCharge = false, onOpenCancellation, toggleLabel, toggleTitle, togglePressed, displayPrice }: Props) {
   const hold = useRef<{ pointer: number; x: number; y: number; start: number } | null>(null);
   const skipClick = useRef(false);
   const pending = useRef(false);
@@ -27,7 +33,7 @@ export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, o
     finally { pending.current = false; setBusy(false); }
   };
   const cancelHold = () => { if (hold.current) skipClick.current = true; hold.current = null; };
-  const price = formatRecordedCardPrice(raw, paymentInfo);
+  const price = displayPrice ?? formatRecordedCardPrice(raw, paymentInfo);
   if (!price && paymentInfo.isPackageIncluded) {
     return <span className="text-xs font-extrabold uppercase tracking-wide text-sky-800 dark:text-sky-300">Incluso</span>;
   }
@@ -39,16 +45,20 @@ export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, o
   const resolvedPrice = !paymentInfo.isCurrencyUnresolved && !paymentInfo.isFree && paymentInfo.costNum > 0;
   const base = 'hounigo-ds-pay-badge font-mono';
   if (cancelled) {
-    const status = paymentInfo.isCurrencyUnresolved ? 'Attività annullata. Valuta o cambio da verificare' : 'Attività annullata';
+    const status = cancelledNoCharge ? 'Spesa effettiva: zero euro' : paymentInfo.isCurrencyUnresolved ? 'Prezzo annullato. Valuta o cambio da verificare' : 'Prezzo annullato';
+    const className = `${base} border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`;
+    if (onOpenCancellation) return <button type="button" className={className} title={`${status}. Tocca per ripristinare o gestire il rimborso`}
+      aria-label={status + '. Gestisci annullamento'} data-testid="card-recorded-price" onPointerDown={() => { skipClick.current = false; }} onClick={event => { event.stopPropagation(); if (skipClick.current || pending.current) { skipClick.current = false; return; } onOpenCancellation(); }}>
+      <span className={cancelledNoCharge ? 'line-through' : undefined}>{price}</span></button>;
     return <span className={`${base} cursor-default! border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`}
       title={status} aria-label={`${price}. ${status}`} data-testid="card-recorded-price">{price}</span>;
   }
   const toggle = resolvedPrice ? onTogglePayment : undefined;
   if (toggle || onLongPress) {
-    const title = [toggle && 'Tocca per confermare o revocare il pagamento', onLongPress && 'Tieni premuto per annullare l’attività'].filter(Boolean).join('. ');
+    const title = [toggle && (toggleTitle || 'Tocca per confermare o revocare il pagamento'), onLongPress && 'Tieni premuto per annullare il prezzo'].filter(Boolean).join('. ');
     return <span className="inline-flex min-w-0 flex-col items-start">
       <button type="button" className={`${base} ${resolvedPrice ? badge.className : 'border-slate-200 bg-slate-50 text-slate-700'}`}
-        aria-label={`${price}. ${badge.accessibleLabel}`} aria-pressed={toggle ? paymentInfo.isPaid : undefined}
+        aria-label={toggleLabel || `${price}. ${badge.accessibleLabel}`} aria-pressed={toggle ? togglePressed ?? paymentInfo.isPaid : undefined}
         aria-busy={busy} aria-disabled={busy} title={title} aria-description={title}
         aria-keyshortcuts={onLongPress ? 'Shift+Enter' : undefined}
         style={onLongPress ? { touchAction: 'pan-y', WebkitTouchCallout: 'none', userSelect: 'none' } : undefined}

@@ -8,8 +8,8 @@ import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
 import TrasportoBagagliModal from '../modals/TrasportoBagagliModal';
 import { storageService, notifyDataChanged } from '../../storage/storageService';
 import { getTransportMapTargets } from '../../utils/mapsHelper';
-import { resolvePaymentInfo, formatCompactEuro } from '../../utils/priceHelper';
-import CardRecordedPrice from './CardRecordedPrice';
+import { resolvePaymentInfo } from '../../utils/priceHelper';
+import ManagedCardPrice from './ManagedCardPrice';
 import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
@@ -266,28 +266,10 @@ export default function TrasportoCard({
     exchangeRateSource: (transport as any).exchangeRateSource
   });
 
-  const { isFree, isPackageIncluded, isPaid, costNum, paidNum } = paymentInfo;
-
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isFree || isPackageIncluded || costNum <= 0) return;
-    try {
-      const newStatus = isPaid ? 'da_saldare' : 'saldato';
-      const origAcconto = transport.acconto || (paidNum > 0 && paidNum < costNum ? formatCompactEuro(paidNum) : undefined);
-      const updated: Trasporto = {
-        ...transport,
-        paymentStatus: newStatus,
-        acconto: origAcconto,
-        depositPaid: newStatus === 'saldato' ? formatCompactEuro(costNum) : (origAcconto || ''),
-        updatedAt: Date.now()
-      };
-      await storageService.saveTransport(updated);
-      notifyDataChanged('trasporti', 'save', updated);
-      if (typeof onUpdate === 'function') onUpdate(updated);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
-    } catch (err) {
-      console.error('Errore toggle pagamento trasporto:', err);
-    }
+    const updated = await storageService.togglePricePayment('trasporti', transport);
+    onUpdate?.(updated);
   };
 
   const supportsCheckIn = ['volo', 'traghetto', 'treno', 'auto', 'camper', 'transfer'].includes(transport.type);
@@ -730,7 +712,7 @@ export default function TrasportoCard({
         {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {canSeePrivateInfo && <CardRecordedPrice raw={transport.cost} paymentInfo={paymentInfo} onTogglePayment={canEdit ? handleTogglePayment : undefined} />}
+            {canSeePrivateInfo && <ManagedCardPrice category="trasporti" entity={transport} canEdit={canEdit} onUpdate={onUpdate} raw={transport.cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
           </div>
 
           <div className="hounigo-ds-actions-group">
