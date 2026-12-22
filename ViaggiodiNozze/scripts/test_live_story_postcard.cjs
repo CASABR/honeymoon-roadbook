@@ -3,6 +3,8 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
+// Route the app's managed-photo validator to an isolated test worker.
+process.env.VITE_LIVE_PHOTOS_WORKER_URL = 'https://synthetic.story.test';
 (async () => {
   const {createServer} = await import('vite');
   const dir = await fs.mkdtemp(path.join(root, 'qa-live-story-'));
@@ -15,7 +17,7 @@ import {createRoot} from 'react-dom/client';
 import StoryPostcardDialog from '../src/components/common/StoryPostcardDialog';
 import '../src/index.css';
 const photo = id=>({id,url:'https://synthetic.story.test/v1/live-photos/fixture/'+id.repeat(48)});
-createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTitle="Viaggio di prova" livePhotos={['a','b','c'].map(photo)} initialPhotoId="b" onClose={()=>{}}/>);
+createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTitle="Viaggio Originale" livePhotos={['a','b','c'].map(photo)} initialPhotoId="b" onClose={()=>{}}/>);
 `);
     server=await createServer({root,mode:'development',server:{host:'127.0.0.1',port:0,hmr:false}});
     await server.listen();
@@ -44,6 +46,26 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     await img.waitFor();
     assert.deepEqual(requests,[['b',false,undefined],['b',true,undefined]]);
     const title=page.getByRole('textbox',{name:'Titolo'});
+    assert.equal(await title.inputValue(),'Saluti dal viaggio','internal legacy name is not shared by default');
+    const art = await img.evaluate(async element=>{
+      await element.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width=element.naturalWidth; canvas.height=element.naturalHeight;
+      const ctx=canvas.getContext('2d'); ctx.drawImage(element,0,0);
+      const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data).slice(0,3);
+      return {dimensions:[canvas.width,canvas.height],frame:pixel(91,750),pin:pixel(540,314),wall:pixel(16,750)};
+    });
+    assert.deepEqual(art.dimensions,[1080,1920]);
+    assert.ok(art.frame.every(channel=>channel>247),'white physical postcard frame');
+    assert.ok(art.pin[0]>art.pin[1]+35&&art.pin[0]>art.pin[2]+35,'red pushpin overlaps paper edge');
+    assert.ok(art.wall.some(channel=>channel<240),'wall visually distinct from white paper');
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qaStoryLink=text;}}}));
+    await page.getByRole('button',{name:'Copia link HouniGo'}).click();
+    const publicLink = new URL(await page.evaluate(()=>window.qaStoryLink));
+    assert.equal(publicLink.origin,origin);
+    assert.deepEqual([...publicLink.searchParams],[['inizia','viaggio']]);
+    assert.equal(publicLink.hash,'');
+    await page.getByText('Il link è pubblico e apre HouniGo per creare un nuovo viaggio, non il tuo. La foto da sola non è cliccabile.').waitFor();
     await title.fill('Tengo questo titolo');
     const box=await page.getByTestId('story-photo-preview').boundingBox();
     const x=Math.round(box.x+box.width*.72),y=Math.round(box.y+box.height*.52);

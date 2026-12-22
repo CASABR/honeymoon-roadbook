@@ -51,7 +51,23 @@ async function isolatedContext(browser, origin, storageState) {
       await page.goto(home + suffix, { waitUntil: 'domcontentloaded' });
       const entry = page.getByTestId('live-first-entry');
       await entry.waitFor();
-      assert.equal(await entry.innerText(), 'Entra nel LIVE\nPrivacy e condizioni');
+      assert.equal(await entry.getByRole('heading', { name: 'Viaggia con noi, anche da casa.' }).count(), 1);
+      assert.equal(await entry.getByText('Foto, tappe e aggiornamenti. Non serve registrarsi.',{ exact: true }).count(), 1);
+      assert.equal(await entry.getByRole('img',{name:'Hounigo'}).count(),1);
+      assert.equal(await entry.getByRole('button',{name:'Entra nel LIVE'}).count(),1);
+      if (suffix === variants[0]) {
+        const original = page.viewportSize();
+        for (const viewport of [{ width: 320, height: 568 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }]) {
+          await page.setViewportSize(viewport);
+          const box = await entry.boundingBox();
+          const policyBox = await entry.getByRole('link',{name:'Privacy e condizioni'}).boundingBox();
+          const buttonBox = await entry.getByRole('button',{name:'Entra nel LIVE'}).boundingBox();
+          assert.ok(box.x >= 0 && box.x + box.width <= viewport.width + 1, 'Entry fits '+viewport.width);
+          assert.ok(policyBox.y + policyBox.height <= viewport.height + 1, 'Privacy link in view at '+viewport.width);
+          assert.ok(buttonBox.height >= 44, 'Touch target');
+        }
+        await page.setViewportSize(original);
+      }
       const policy = entry.getByRole('link',{name:'Privacy e condizioni'});
       assert.match(await policy.getAttribute('href'), /privacy\.html#privacy-e-condizioni-live$/);
       assert.equal(await page.getByRole('checkbox').count(),0,'Entry is not a privacy consent form');

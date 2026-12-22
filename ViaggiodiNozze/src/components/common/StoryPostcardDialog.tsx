@@ -24,7 +24,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
   const selectedIndex = Math.max(0, livePhotos.findIndex(item => item.id === selectedId));
   const livePhotoUrl = livePhotos[selectedIndex]?.url;
   const sourceKey = localPhoto ?? livePhotoUrl;
-  const [title, setTitle] = useState(() => tripTitle.slice(0, 64));
+  const [title, setTitle] = useState(() => /^viaggio originale$/iu.test(tripTitle.trim()) ? 'Saluti dal viaggio' : tripTitle.slice(0, 64));
   const [remotePhoto, setRemotePhoto] = useState<{ url: string; blob: Blob } | null>(null);
   const photo = localPhoto || (remotePhoto?.url === livePhotoUrl ? remotePhoto?.blob : null);
   const [art, setArt] = useState<{ file: File; url: string; title: string; photo: Blob; crop: StoryCrop } | null>(null);
@@ -132,7 +132,10 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
     if (!navigator.share || !navigator.canShare?.({ files: [ready.file] })) {
       download(); return;
     }
-    try { await navigator.share({ files: [ready.file] }); }
+    try {
+      await navigator.share({ files: [ready.file] });
+      setHint('Per rendere la storia cliccabile, aggiungi in Instagram lo sticker Link con il link HouniGo.');
+    }
     catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) setHint('Instagram non compare? Usa «Salva» e apri una nuova Storia.');
     }
@@ -219,14 +222,15 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
           className="mt-1 min-h-11 w-full rounded-xl border border-slate-300 bg-transparent px-3 text-base font-normal dark:border-slate-600" />
       </label>
       {ready && <div className="mt-3 space-y-2">
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="min-h-11 rounded-xl bg-[#172033] px-3 text-sm font-bold text-white dark:bg-white dark:text-slate-900" onClick={() => void share()}>Condividi cartolina</button>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={soft} onClick={() => void copyLink()}>Copia link HouniGo</button>
           <button type="button" className={soft} onClick={download}>Salva</button>
-          <button type="button" className="min-h-11 text-xs font-bold underline" onClick={() => void copyLink()}>Copia link HouniGo</button>
+          <button type="button" className="col-span-2 min-h-11 rounded-xl bg-[#172033] px-3 text-sm font-bold text-white dark:bg-white dark:text-slate-900" onClick={() => void share()}>Condividi cartolina</button>
         </div>
+        <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Su Instagram: copia il link, condividi la cartolina e aggiungi lo sticker Link.</p>
         {showManualCopy && <input readOnly value={link} aria-label="Link HouniGo da copiare"
           onFocus={event => event.currentTarget.select()} className="min-h-11 w-full rounded-xl border border-slate-300 bg-transparent px-2 text-base" />}
-        <p className="text-xs text-slate-600 dark:text-slate-300">In Instagram: nuova Storia → scegli la cartolina → sticker Link → incolla. Il link invita a creare un viaggio, non apre il tuo.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-300">Il link è pubblico e apre HouniGo per creare un nuovo viaggio, non il tuo. La foto da sola non è cliccabile.</p>
         {hint && <p className="text-sm font-bold" role="status">{hint}</p>}
       </div>}
     </dialog>
