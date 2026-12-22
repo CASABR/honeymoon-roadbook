@@ -602,7 +602,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
         onSelectPlace={handleSelectPlace}
         biasDate={customDate}
         label={isTrekking ? 'Titolo del trekking' : isPhotoSpot ? 'Titolo dello spot' : 'Titolo Attività'}
-        placeholder={isTrekking ? 'es. Tongariro Alpine Crossing' : isPhotoSpot ? 'es. Belvedere sul lago' : 'es. Safari in Jeep, Hobbiton...'}
+        placeholder={isTrekking ? 'es. Sentiero panoramico' : isPhotoSpot ? 'es. Belvedere sul lago' : 'es. Museo, escursione, visita guidata...'}
         required
       /></div>
         <div className="min-w-0"><label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">Tipologia

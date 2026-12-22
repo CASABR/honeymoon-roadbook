@@ -1,3 +1,5 @@
+import { countryForRecordedLocation, compareRecordedCountries } from '../../utils/transportGeography';
+import { getTripConfig } from '../../utils/tripConfig';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Ristorante } from '../../types';
 import { storageService } from '../../storage/storageService';
@@ -27,6 +29,7 @@ interface RistorantiViewProps {
 }
 
 export default function RistorantiView({ onBack }: RistorantiViewProps) {
+  const legacyCountryGrouping = getTripConfig()?.id === '0000';
   const { canEdit } = useDeviceRole();
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [ristoranti, setRistoranti] = useState<Ristorante[]>([]);
@@ -193,6 +196,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
   }, [ristoranti, selectedDate]);
 
   const detectRistCountry = (r: Ristorante): string => {
+    if (!legacyCountryGrouping) return countryForRecordedLocation(r.indirizzo);
     const text = `${r.nome || ''} ${r.indirizzo || ''} ${r.nota || ''} ${r.noteCopilota || ''}`.toLowerCase();
     if (/(sydney|melbourne|kangaroo island|adelaide|cairns|brisbane|apollo bay|port campbell|grampians|phillip island|australia|\bau\b|gerringong|werri|jervis|nsw|huskisson)/.test(text)) return '🇦🇺 Australia';
     if (/(auckland|rotorua|queenstown|christchurch|wellington|lake tekapo|franz josef|punakaiki|kaikoura|coromandel|waitomo|nuova zelanda|\bnz\b|hobbiton|te puia|milford)/.test(text)) return '🇳🇿 Nuova Zelanda';
@@ -215,6 +219,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
     });
 
     const sortedCountries = Object.keys(countryMap).sort((a, b) => {
+      if (!legacyCountryGrouping) return compareRecordedCountries(a, b);
       const idxA = macroOrder.indexOf(a);
       const idxB = macroOrder.indexOf(b);
       return (idxA > -1 ? idxA : 99) - (idxB > -1 ? idxB : 99);
@@ -232,7 +237,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
         dates: sortedDates.map(date => ({ date, items: datesObj[date] }))
       };
     });
-  }, [filteredRistoranti]);
+  }, [filteredRistoranti, legacyCountryGrouping]);
 
   return (
     <div className="flex flex-col min-h-full animate-fade-in pb-10">

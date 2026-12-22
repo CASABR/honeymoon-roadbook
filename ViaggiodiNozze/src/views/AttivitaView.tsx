@@ -1,3 +1,5 @@
+import { countryForRecordedLocation, compareRecordedCountries } from '../utils/transportGeography';
+import { getTripConfig } from '../utils/tripConfig';
 import { isPhotoSpotActivity } from '../utils/activityType';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Attivita, CategoriaAttivita } from '../types';
@@ -25,6 +27,7 @@ import type { TimelineItem } from '../types';
 import DesktopEconomySummary from '../components/common/DesktopEconomySummary';
 
 export default function AttivitaView() {
+  const legacyCountryGrouping = getTripConfig()?.id === '0000';
   const { canEdit } = useDeviceRole();
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [activities, setActivities] = useState<Attivita[]>([]);
@@ -250,6 +253,7 @@ export default function AttivitaView() {
   }, [activities, categoryFilter, selectedDate]);
 
   const detectActCountry = (act: Attivita): string => {
+    if (!legacyCountryGrouping) return countryForRecordedLocation(act.address, act.location);
     const text = `${act.title || ''} ${act.location || ''} ${act.notes || ''} ${act.noteCopilota || ''}`.toLowerCase();
     if (/(sydney|melbourne|kangaroo island|adelaide|cairns|brisbane|apollo bay|port campbell|grampians|phillip island|australia|\bau\b|bondi|manly|great ocean|gerringong|werri|jervis|nsw)/.test(text)) return '🇦🇺 Australia';
     if (/(auckland|rotorua|queenstown|christchurch|wellington|lake tekapo|franz josef|punakaiki|kaikoura|coromandel|waitomo|nuova zelanda|\bnz\b|hobbiton|te puia|milford)/.test(text)) return '🇳🇿 Nuova Zelanda';
@@ -271,6 +275,7 @@ export default function AttivitaView() {
     });
 
     const sortedCountries = Object.keys(countryMap).sort((a, b) => {
+      if (!legacyCountryGrouping) return compareRecordedCountries(a, b);
       const idxA = macroOrder.indexOf(a);
       const idxB = macroOrder.indexOf(b);
       return (idxA > -1 ? idxA : 99) - (idxB > -1 ? idxB : 99);
@@ -288,7 +293,7 @@ export default function AttivitaView() {
         dates: sortedDates.map(date => ({ date, items: datesObj[date] }))
       };
     });
-  }, [filteredActivities]);
+  }, [filteredActivities, legacyCountryGrouping]);
 
   if (loading) {
     return (

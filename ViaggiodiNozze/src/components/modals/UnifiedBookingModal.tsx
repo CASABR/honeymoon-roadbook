@@ -586,7 +586,7 @@ export default function UnifiedBookingModal({
                       : category === 'alloggio'
                       ? 'Es. Hotel Grand Chancellor / Airbnb'
                       : category === 'attivita'
-                      ? 'Es. Biglietto Hobbiton Movie Set Tour'
+                      ? 'Es. Biglietto per una visita guidata'
                       : category === 'ristorante'
                       ? 'Es. Ristorante / Trattoria tipica'
                       : 'Es. Nome prenotazione'
@@ -668,7 +668,7 @@ export default function UnifiedBookingModal({
                     required
                     value={arrivalLocation}
                     onChange={e => setArrivalLocation(e.target.value)}
-                    placeholder="Es. Pechino PEK, Sydney, Rotorua"
+                    placeholder="Es. Aeroporto, città o destinazione"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 text-slate-900 dark:text-white font-semibold"
                   />
                 </div>
@@ -817,7 +817,7 @@ export default function UnifiedBookingModal({
                     type="text"
                     value={ristoranteIndirizzo}
                     onChange={e => setRistoranteIndirizzo(e.target.value)}
-                    placeholder="Es. Navigli, Milano / Waterfront, Sydney"
+                    placeholder="Es. Quartiere, città o indirizzo"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 font-semibold"
                   />
                 </div>

@@ -67,7 +67,27 @@ if (fs.existsSync(serviceAccountPath)) {
   }
 }
 
+// Old repository fixtures are NOT application inputs. If they still exist, scan
+// their booking identifiers without logging values or importing them into runtime code.
+const concreteBookingRef = value => typeof value === 'string' && /^[A-Za-z0-9-]{5,32}$/.test(value.trim()) && !/redact|mask|fixture|synth|placeholder|removed|omiss/i.test(value);
+function addLegacyReferences(value, markers) {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) { value.forEach(item => addLegacyReferences(item, markers)); return; }
+  for (const [key, item] of Object.entries(value)) {
+    if (/^(bookingRef|bookingCode|reservationCode|confirmationCode|pnr)$/i.test(key) && concreteBookingRef(item)) markers.add(item.trim());
+    addLegacyReferences(item, markers);
+  }
+}
+const legacyReferenceMarkers = new Set();
+for (const relativePath of ['../src/data/transports.json','../legacy-app/src/data/transports.json','docs/audit/roadbook-0000-2026-10-28/generated/proposed-after-sanitized.json']) {
+  const file = path.resolve(root, relativePath);
+  if (fs.existsSync(file)) addLegacyReferences(JSON.parse(fs.readFileSync(file, 'utf8')), legacyReferenceMarkers);
+}
+const fixtureMarkers = new Set();
+addLegacyReferences({list:[{bookingRef:'QA-FIXTURE-ONLY'},{bookingRef:'TEST123456'},{bookingCode:'[REMOVED]'}]},fixtureMarkers);
+assert.deepEqual([...fixtureMarkers],['TEST123456']);
 const exposedMarkers = [...privateMarkers].filter((value) => publicText.includes(value));
+const exposedLegacyReferences = [...legacyReferenceMarkers].filter(value => new RegExp('(?<![A-Za-z0-9])' + value + '(?![A-Za-z0-9])').test(publicText));
 const seedChunks = distFiles.filter((file) => /(?:^|[\\/])seed(?:Activities|Alloggi|Ristoranti|Shopping|Tappe|Transports|Milano)/i.test(file));
 const sourceMaps = distFiles.filter((file) => file.endsWith('.map'));
 const forbiddenFiles = distFiles.filter((file) => /(?:^|[\\/])(?:serviceAccountKey|\.env|.*(?:backup|receipt|credential|secret|private).*)\.(?:json|txt|zip|pdf|pem|key)$/i.test(path.relative(distDir, file)));
@@ -109,6 +129,7 @@ const privateSeedSources = walk(path.join(root, 'src')).filter(file => /(?:^|[\\
 const checks = [
   ['seed privati nelle sorgenti', privateSeedSources.length],
   ['valori privati', exposedMarkers.length],
+  ['riferimenti legacy', exposedLegacyReferences.length],
   ['chunk seed', seedChunks.length],
   ['source map', sourceMaps.length],
   ['file riservati', forbiddenFiles.length],

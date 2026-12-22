@@ -190,6 +190,10 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
         run: npm run build
 
+      - name: Verifica privacy artefatti pubblici
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_public_bundle_privacy.cjs
+
       - name: Notifica completamento prova (Dry Run)
         if: ${{ steps.params.outputs.should_deploy == 'false' }}
         run: |

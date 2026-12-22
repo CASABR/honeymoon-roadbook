@@ -58,7 +58,7 @@ export default function PreActivationDiagnosticModal({ isOpen, onClose }: PreAct
     (Boolean(currentUser?.uid) && !currentUser?.isAnonymous && Boolean(tripConfig?.ownerUid) && currentUser?.uid === tripConfig?.ownerUid);
 
   const isCopilota = cloudRole === 'copilota' && !isOwner;
-  const copilotName = currentUser?.displayName || (tripId === '0000' ? 'Giusy' : '');
+  const copilotName = currentUser?.displayName || '';
   const copilotSuffix = copilotName ? ` (${copilotName})` : '';
 
   // Diagnostica differenziata dei 4 stati operativi (senza esporre credenziali)

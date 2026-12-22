@@ -44,6 +44,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: npm run build
 
+      - name: Verifica privacy artefatti pubblici
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_public_bundle_privacy.cjs
+
       - name: Test - Budget e pagamenti multivaluta
         working-directory: ViaggiodiNozze
         run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs && node scripts/test_budget_strict_db.cjs && node scripts/test_deposit_tracker.cjs

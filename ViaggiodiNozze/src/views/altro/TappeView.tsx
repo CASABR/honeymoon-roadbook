@@ -1,3 +1,5 @@
+import { countryForRecordedLocation, compareRecordedCountries } from '../../utils/transportGeography';
+import { getTripConfig } from '../../utils/tripConfig';
 import { isTaskTappa } from '../../utils/taskTappa';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import type { Attivita, Tappa } from '../../types';
@@ -33,6 +35,7 @@ interface TappeViewProps {
 }
 
 export default function TappeView({ onBack }: TappeViewProps) {
+  const legacyCountryGrouping = getTripConfig()?.id === '0000';
   const { canEdit } = useDeviceRole();
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [tappe, setTappe] = useState<Tappa[]>([]);
@@ -236,6 +239,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
   }, [tappe, selectedDate, legacySpotByViewId]);
 
   const detectTappaCountry = (t: Tappa): string => {
+    if (!legacyCountryGrouping) return countryForRecordedLocation(t.indirizzo);
     const text = `${t.titolo || ''} ${t.indirizzo || ''} ${t.nota || ''} ${t.noteCopilota || ''}`.toLowerCase();
     if (/(sydney|melbourne|kangaroo island|adelaide|cairns|brisbane|apollo bay|port campbell|grampians|phillip island|australia|\bau\b|tullamarine|lorne|torquay|jervis|gerringong|werri|nsw|huskisson)/.test(text)) return '🇦🇺 Australia';
     if (/(auckland|rotorua|queenstown|christchurch|wellington|lake tekapo|franz josef|punakaiki|kaikoura|coromandel|waitomo|nuova zelanda|\bnz\b|hobbiton|te puia|milford|haast)/.test(text)) return '🇳🇿 Nuova Zelanda';
@@ -258,6 +262,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
     });
 
     const sortedCountries = Object.keys(countryMap).sort((a, b) => {
+      if (!legacyCountryGrouping) return compareRecordedCountries(a, b);
       const idxA = macroOrder.indexOf(a);
       const idxB = macroOrder.indexOf(b);
       return (idxA > -1 ? idxA : 99) - (idxB > -1 ? idxB : 99);
@@ -275,7 +280,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
         dates: sortedDates.map(date => ({ date, items: datesObj[date] }))
       };
     });
-  }, [filteredTappe]);
+  }, [filteredTappe, legacyCountryGrouping]);
 
   return (
     <div className="flex flex-col min-h-full animate-fade-in pb-10">

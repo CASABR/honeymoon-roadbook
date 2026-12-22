@@ -1,3 +1,5 @@
+import { countryForRecordedLocation, compareRecordedCountries } from '../utils/transportGeography';
+import { getTripConfig } from '../utils/tripConfig';
 import { useState, useEffect, useRef } from 'react';
 import type { Alloggio, TimelineItem } from '../types';
 import { storageService } from '../storage/storageService';
@@ -20,6 +22,7 @@ import { getTripDateRange, formatDate, type TripDayItem } from '../utils/tripDat
 import DesktopEconomySummary from '../components/common/DesktopEconomySummary';
 
 export default function AlloggiView() {
+  const legacyCountryGrouping = getTripConfig()?.id === '0000';
   const { canEdit } = useDeviceRole();
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [accommodations, setAccommodations] = useState<Alloggio[]>([]);
@@ -373,6 +376,7 @@ export default function AlloggiView() {
 
         // Raggruppamento per Paese -> Data quando è selezionato 'tutte'
         const detectAccCountry = (acc: Alloggio): string => {
+          if (!legacyCountryGrouping) return countryForRecordedLocation(acc.address, acc.location);
           const text = `${acc.name || ''} ${acc.address || ''} ${acc.location || ''} ${acc.noteCopilota || ''} ${acc.notes || ''}`.toLowerCase();
           if (/(sydney|melbourne|kangaroo island|adelaide|cairns|brisbane|apollo bay|port campbell|grampians|phillip island|australia|\bau\b|gerringong|werri|jervis|nsw|huskisson|blue mountains)/.test(text)) return '🇦🇺 Australia';
           if (/(auckland|rotorua|queenstown|christchurch|wellington|lake tekapo|franz josef|punakaiki|kaikoura|coromandel|waitomo|nuova zelanda|\bnz\b|hobbiton|te puia|milford)/.test(text)) return '🇳🇿 Nuova Zelanda';
@@ -394,6 +398,7 @@ export default function AlloggiView() {
         }, {});
 
         const sortedCountries = Object.keys(groupedByCountry).sort((a, b) => {
+          if (!legacyCountryGrouping) return compareRecordedCountries(a, b);
           const idxA = macroOrder.indexOf(a);
           const idxB = macroOrder.indexOf(b);
           return (idxA > -1 ? idxA : 99) - (idxB > -1 ? idxB : 99);

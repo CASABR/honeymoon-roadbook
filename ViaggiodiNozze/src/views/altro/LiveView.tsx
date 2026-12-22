@@ -81,8 +81,6 @@ const DESTINATION_ZONES: DestinationTimezone[] = [
 const DEFAULT_STATUS_MESSAGE = "Nessun aggiornamento dal viaggio.";
 const STATUS_MESSAGE_KEY = "live_travel_status_message";
 const STATUS_DATE_KEY = "live_travel_status_updated_at";
-const SPOSI_ADMIN_KEY = "is_sposi_admin";
-const SPOSI_PIN = "2026";
 const LAST_PHOTO_KEY = "live_last_photo";
 
 interface CustomLivePhoto {
@@ -807,34 +805,19 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   // La condivisione della posizione NON si attiva mai automaticamente.
   // L'aggiornamento GPS avviene solo su esplicita richiesta dell'utente tramite pulsante dedicato.
 
-  // Modalità Sposi (Admin / Master)
-  // Abilitata SOLO se l'utente ha autorizzazione Cloud effettiva (owner o copilota)
-  const [isSposiAdminManual, setIsSposiAdminManual] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem(SPOSI_ADMIN_KEY) === 'true';
-    }
-    return false;
-  });
-  const [showPinModal, setShowPinModal] = useState(false);
-  const [pinInput, setPinInput] = useState('');
-  const [pinError, setPinError] = useState(false);
-
-  // In modalità viewer o in assenza di autorizzazione cloud i comandi sposi rimangono nascosti a prescindere
-  const isSposiAdmin = useMemo(() => {
-    const isCloudAuthorized = cloudRole === 'owner' || cloudRole === 'copilota';
-    if (!isCloudAuthorized) return false;
-    if (deviceRole === 'viewer') return false;
-    if (deviceRole === 'guida' || deviceRole === 'copilota') return true;
-    return isSposiAdminManual;
-  }, [deviceRole, cloudRole, isSposiAdminManual]);
+  // The obsolete device PIN did not authorize any supported role. Publication
+  // is gated by cloud membership and the verified organiser/copilot role.
+  const isSposiAdmin = (cloudRole === 'owner' || cloudRole === 'copilota') &&
+    (deviceRole === 'guida' || deviceRole === 'copilota');
 
   // LIVE Text Messages: invio messaggi testuali da parte dei membri
   const [liveTextMessage, setLiveTextMessage] = useState('');
-  const [liveSenderTitle] = useState(() => {
-    if (deviceRole === 'guida') return 'Sposi (Guida)';
-    if (deviceRole === 'copilota') return 'Sposi (Co-pilota)';
-    return 'Amico di Viaggio';
-  });
+  const legacyLive = isMasterTripCode(activeTripId);
+  const liveSenderTitle = deviceRole === 'guida'
+    ? (legacyLive ? 'Sposi (Guida)' : 'Organizzatore')
+    : deviceRole === 'copilota'
+      ? (legacyLive ? 'Sposi (Co-pilota)' : 'Copilota')
+      : 'Amico di Viaggio';
   const [isSendingLiveMsg, setIsSendingLiveMsg] = useState(false);
   const [liveMsgError, setLiveMsgError] = useState<string | null>(null);
   const [liveMsgSuccess, setLiveMsgSuccess] = useState<string | null>(null);
@@ -876,7 +859,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     if (!navigator.onLine) {
       if (canWriteOffline && currentUid) {
         const user = auth.currentUser;
-        const derivedTitle = (user?.displayName && user.displayName.trim()) || liveSenderTitle || (deviceRole === 'guida' ? 'Sposi' : 'Co-pilota');
+        const derivedTitle = (user?.displayName && user.displayName.trim()) || liveSenderTitle || (deviceRole === 'guida' ? (legacyLive ? 'Sposi' : 'Organizzatore') : 'Co-pilota');
         try {
           enqueueLiveOfflineItem({
             kind: 'diary_message',
@@ -904,7 +887,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     try {
       // Determina il titolo del mittente in base all'utente autenticato o al ruolo verificato
       const user = auth.currentUser;
-      const derivedTitle = (user?.displayName && user.displayName.trim()) || liveSenderTitle || (deviceRole === 'guida' ? 'Sposi' : 'Co-pilota');
+      const derivedTitle = (user?.displayName && user.displayName.trim()) || liveSenderTitle || (deviceRole === 'guida' ? (legacyLive ? 'Sposi' : 'Organizzatore') : 'Co-pilota');
 
       await liveService.publishToLive(activeTripId, {
         title: derivedTitle.slice(0, 60),
@@ -1312,28 +1295,6 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     } catch (err: any) {
       console.error('Errore durante cancellazione messaggio live:', err);
       alert(err?.message || 'Errore durante la cancellazione del messaggio.');
-    }
-  };
-
-  // Verifica PIN Sposi
-  const handleVerifyPin = () => {
-    if (pinInput.trim() === SPOSI_PIN) {
-      setIsSposiAdminManual(true);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(SPOSI_ADMIN_KEY, 'true');
-      }
-      setShowPinModal(false);
-      setPinInput('');
-      setPinError(false);
-    } else {
-      setPinError(true);
-    }
-  };
-
-  const handleLogoutSposi = () => {
-    setIsSposiAdminManual(false);
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(SPOSI_ADMIN_KEY);
     }
   };
 
@@ -1927,29 +1888,31 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     // 3. Fallback contestuale in base alla località del viaggio
     const locLower = `${currentLocation?.title || ''} ${currentLocation?.city || ''}`.toLowerCase();
     
-    if (locLower.includes('filippine') || locLower.includes('manila') || locLower.includes('palawan') || locLower.includes('coron') || locLower.includes('el nido') || locLower.includes('boracay') || locLower.includes('cebu')) {
-      return DESTINATION_ZONES[4]; // Manila
-    }
-    if (locLower.includes('sydney') || locLower.includes('nsw') || locLower.includes('new south wales') || locLower.includes('blue mountains')) {
-      return DESTINATION_ZONES[1]; // Sydney
-    }
-    if (locLower.includes('adelaide') || locLower.includes('kangaroo island') || locLower.includes('barossa') || locLower.includes('south australia') || locLower.includes(' sa')) {
-      return DESTINATION_ZONES[2]; // Adelaide
-    }
-    if (locLower.includes('melbourne') || locLower.includes('victoria') || locLower.includes('great ocean road') || locLower.includes('vic')) {
-      return DESTINATION_ZONES[3]; // Melbourne
-    }
-    if (locLower.includes('pechino') || locLower.includes('beijing') || locLower.includes('china')) {
-      return DESTINATION_ZONES[5]; // Pechino
+    if (legacyLive) {
+      if (locLower.includes('filippine') || locLower.includes('manila') || locLower.includes('palawan') || locLower.includes('coron') || locLower.includes('el nido') || locLower.includes('boracay') || locLower.includes('cebu')) {
+        return DESTINATION_ZONES[4]; // Manila
+      }
+      if (locLower.includes('sydney') || locLower.includes('nsw') || locLower.includes('new south wales') || locLower.includes('blue mountains')) {
+        return DESTINATION_ZONES[1]; // Sydney
+      }
+      if (locLower.includes('adelaide') || locLower.includes('kangaroo island') || locLower.includes('barossa') || locLower.includes('south australia') || locLower.includes(' sa')) {
+        return DESTINATION_ZONES[2]; // Adelaide
+      }
+      if (locLower.includes('melbourne') || locLower.includes('victoria') || locLower.includes('great ocean road') || locLower.includes('vic')) {
+        return DESTINATION_ZONES[3]; // Melbourne
+      }
+      if (locLower.includes('pechino') || locLower.includes('beijing') || locLower.includes('china')) {
+        return DESTINATION_ZONES[5]; // Pechino
+      }
     }
     const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
     return {
-      name: currentLocation?.city || 'Ora locale',
-      country: currentLocation?.country || '',
-      flag: currentLocation?.flag || '',
+      name: legacyLive ? (currentLocation?.city || 'Ora locale') : 'Ora del dispositivo',
+      country: legacyLive ? (currentLocation?.country || '') : '',
+      flag: legacyLive ? (currentLocation?.flag || '') : '',
       timeZone: localTimeZone
     };
-  }, [liveGpsState, currentLocation]);
+  }, [liveGpsState, currentLocation, legacyLive]);
 
   // Formattatori orari
   const formatTimeInZone = (date: Date, timeZone: string) => {
@@ -2590,34 +2553,6 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
             </button>
           )}
 
-          {/* Pulsante discreto Modalità Sposi (Luchetto / Cuore) */}
-          {!isStandaloneExternal && (
-            isSposiAdmin ? (
-              <button
-                type="button"
-                onClick={handleLogoutSposi}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-800 text-[10px] font-bold border border-rose-300 transition-all cursor-pointer shadow-2xs active:scale-95"
-                title="Sei in modalità Sposi • Tocca per uscire"
-              >
-                <span>💍 Sposi</span>
-                <span className="text-[9px] text-rose-600">✕</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setPinInput('');
-                  setPinError(false);
-                  setShowPinModal(true);
-                }}
-                className="w-7 h-7 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-all cursor-pointer text-xs"
-                title="Accesso riservato Sposi"
-              >
-                🔒
-              </button>
-            )
-          )}
-
           {/* Badge discreto con puntino verde pulsante */}
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FFF0ED] border border-slate-200/80 text-[#172033] text-[10px] font-bold tracking-wider shadow-2xs">
             <span className="relative flex h-2 w-2">
@@ -3088,7 +3023,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
               {photoUpdateData.tag}
             </span>
             {/* Pulsanti gestione foto per Sposi (Guida o sbloccato) */}
-            {!isStandaloneExternal && isSposiAdmin && deviceRole !== 'viewer' && (
+            {!isStandaloneExternal && isSposiAdmin && (
               <div className="flex items-center gap-1">
                 <input
                   type="file"
@@ -3456,54 +3391,6 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
           </div>
         )}
       </div>
-
-      {/* MODAL PIN SPOSI */}
-      {showPinModal && (
-        <div className="app-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
-          <div className="app-modal-panel overflow-y-auto bg-white rounded-3xl p-6 max-w-xs w-full shadow-2xl border border-slate-100 text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl mx-auto mb-3">
-              🔒
-            </div>
-            <h3 className="font-extrabold text-slate-800 text-base">Accesso Sposi</h3>
-            <p className="text-xs text-slate-500 mt-1 mb-4">
-              Inserisci il PIN per sbloccare le funzioni di aggiornamento e upload foto.
-            </p>
-            <form onSubmit={handleVerifyPin} className="space-y-3">
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={8}
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  setPinError(false);
-                }}
-                placeholder="PIN (es. 2026)"
-                autoFocus
-                className="w-full text-center text-lg tracking-widest font-mono py-2.5 px-3 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
-              />
-              {pinError && (
-                <p className="text-[11px] text-red-600 font-semibold">PIN non corretto. Riprova.</p>
-              )}
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPinModal(false)}
-                  className="flex-1 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
-                >
-                  Annulla
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2 text-xs font-bold text-white bg-slate-900 hover:bg-black rounded-xl transition-colors cursor-pointer"
-                >
-                  Sblocca
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* MODAL DIDASCALIA FOTO */}
       {showCaptionModal && pendingPhotoUrl && (
