@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "da049a17ed48a5cee6187e1b1400515ec39ca98b",
+  "ref": "89c6ee57836e8307ddb85fc3d0f4737c3b62e5a8",
   "confirm": "CONFERMA",
-  "requestId": "pr191-independent-ui-20261223",
+  "requestId": "pr192-generic-isolation-20261223",
   "requestedBy": "CASABR",
-  "note": "PR191 exact CI 51188470255 passed all 52 steps, source and merged full diff identical. Pages only."
+  "note": "PR192 CI 51199274978: 53 successful steps, all 20 changed file hashes match merged commit. Pages only."
 }
