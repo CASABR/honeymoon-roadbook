@@ -1,6 +1,6 @@
 import type { ActivityCancellation, Attivita } from '../types';
 import { detectCurrencyFromValue, roundEur } from '../services/currencyService';
-import { resolvePaymentInfo, type PricePaymentInfo } from './priceHelper';
+import { formatCompactEuro, resolvePaymentInfo, type PricePaymentInfo } from './priceHelper';
 
 export function cancellationPayment(activity: Attivita) {
   const values = activity as Attivita & Parameters<typeof resolvePaymentInfo>[0];
@@ -8,6 +8,32 @@ export function cancellationPayment(activity: Attivita) {
   const uncertain = values.currencyUncertain ||
     Boolean(values.currency && values.currency !== 'EUR' && !values.originalCurrency && !costCurrency.isExplicitEur);
   return resolvePaymentInfo({ ...values, currencyUncertain: uncertain, depositPaid: values.depositPaid || values.acconto || values.amountPaid });
+}
+
+
+/** A quick no-charge cancellation must not erase a possibly recorded debit. */
+export function canQuickCancelActivity(activity: Attivita): boolean {
+  const values = activity as Attivita & Parameters<typeof resolvePaymentInfo>[0];
+  const payment = cancellationPayment(activity);
+  return !activity.cancellation && !payment.isCurrencyUnresolved && !payment.isPackageIncluded &&
+    !payment.isFree && payment.costNum > 0 && !payment.isPaid && payment.paidNum === 0 &&
+    values.paymentStatus !== 'saldato' && [values.depositPaid, values.acconto, values.amountPaid, values.originalDepositPaid]
+      .every(value => { const money = detectCurrencyFromValue(value); return !money.hasValue || (!money.isAmbiguous && money.amount === 0); });
+}
+
+/** Invert settlement, not booking status. Preserve a genuine partial deposit on reversal. */
+export function activityPaymentTogglePatch(activity: Attivita) {
+  const payment = cancellationPayment(activity);
+  if (activity.cancellation || payment.isFree || payment.isPackageIncluded || payment.isCurrencyUnresolved || payment.costNum <= 0) {
+    throw new Error('Prezzo non modificabile da qui. Apri la scheda.');
+  }
+  const deposit = detectCurrencyFromValue(activity.acconto);
+  const partial = !deposit.isForeign && !deposit.isAmbiguous && deposit.amount > 0 && deposit.amount < payment.costNum
+    ? deposit.amount : 0;
+  const preserved = payment.isPaid ? partial : (payment.paidNum < payment.costNum ? payment.paidNum : 0);
+  const acconto = preserved > 0 ? formatCompactEuro(preserved) : '';
+  const paid = payment.isPaid ? acconto : formatCompactEuro(payment.costNum);
+  return { paymentStatus: payment.isPaid ? 'da_saldare' as const : 'saldato' as const, acconto, depositPaid: paid, amountPaid: paid };
 }
 
 export function parseRefundCents(value: string) {

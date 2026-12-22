@@ -1,16 +1,32 @@
-import type { MouseEventHandler } from 'react';
+import { useRef, useState, type MouseEventHandler } from 'react';
 import { formatRecordedCardPrice, resolveCardPaymentBadge, type PricePaymentInfo } from '../../utils/priceHelper';
 
 interface Props {
   raw: string | number | null | undefined;
   paymentInfo: PricePaymentInfo;
   onTogglePayment?: MouseEventHandler<HTMLButtonElement>;
+  onLongPress?: () => void | Promise<void>;
   label?: string;
   showFree?: boolean;
   cancelled?: boolean;
 }
 
-export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, label, showFree = true, cancelled = false }: Props) {
+export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false }: Props) {
+  const hold = useRef<{ pointer: number; x: number; y: number; start: number } | null>(null);
+  const skipClick = useRef(false);
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (action: () => void | Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try { await action(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Prezzo non aggiornato. Riprova.'); }
+    finally { pending.current = false; setBusy(false); }
+  };
+  const cancelHold = () => { if (hold.current) skipClick.current = true; hold.current = null; };
   const price = formatRecordedCardPrice(raw, paymentInfo);
   if (!price && paymentInfo.isPackageIncluded) {
     return <span className="text-xs font-extrabold uppercase tracking-wide text-sky-800 dark:text-sky-300">Incluso</span>;
@@ -27,12 +43,55 @@ export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, l
     return <span className={`${base} cursor-default! border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`}
       title={status} aria-label={`${price}. ${status}`} data-testid="card-recorded-price">{price}</span>;
   }
-  if (resolvedPrice && onTogglePayment) return (
-    <button type="button" className={`${base} ${badge.className}`} aria-label={`${price}. ${badge.accessibleLabel}`}
-      title="Tocca per invertire stato: Saldato / Da saldare" onClick={onTogglePayment} data-testid="card-recorded-price">
-      {price}
-    </button>
-  );
+  const toggle = resolvedPrice ? onTogglePayment : undefined;
+  if (toggle || onLongPress) {
+    const title = [toggle && 'Tocca per confermare o revocare il pagamento', onLongPress && 'Tieni premuto per annullare l’attività'].filter(Boolean).join('. ');
+    return <span className="inline-flex min-w-0 flex-col items-start">
+      <button type="button" className={`${base} ${resolvedPrice ? badge.className : 'border-slate-200 bg-slate-50 text-slate-700'}`}
+        aria-label={`${price}. ${badge.accessibleLabel}`} aria-pressed={toggle ? paymentInfo.isPaid : undefined}
+        aria-busy={busy} aria-disabled={busy} title={title} aria-description={title}
+        aria-keyshortcuts={onLongPress ? 'Shift+Enter' : undefined}
+        style={onLongPress ? { touchAction: 'pan-y', WebkitTouchCallout: 'none', userSelect: 'none' } : undefined}
+        data-testid="card-recorded-price"
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0 || pending.current) return;
+          skipClick.current = false;
+          hold.current = onLongPress ? { pointer: event.pointerId, x: event.clientX, y: event.clientY, start: performance.now() } : null;
+        }}
+        onPointerMove={event => {
+          const start = hold.current;
+          if (start?.pointer === event.pointerId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) cancelHold();
+        }}
+        onPointerCancel={cancelHold} onPointerLeave={cancelHold}
+        onPointerUp={event => {
+          const start = hold.current;
+          hold.current = null;
+          if (!onLongPress || start?.pointer !== event.pointerId || performance.now() - start.start < 650) return;
+          skipClick.current = true;
+          event.stopPropagation();
+          void run(onLongPress);
+        }}
+        onContextMenu={event => {
+          if (!onLongPress) return;
+          event.preventDefault(); event.stopPropagation();
+          if (event.button === 2 && !hold.current) { skipClick.current = true; void run(onLongPress); }
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') skipClick.current = false;
+          if (!onLongPress || !event.shiftKey || event.key !== 'Enter' || event.repeat) return;
+          event.preventDefault(); event.stopPropagation();
+          void run(onLongPress);
+        }}
+        onClick={event => {
+          event.stopPropagation();
+          if (pending.current || skipClick.current) { skipClick.current = false; return; }
+          if (toggle) void run(() => toggle(event));
+        }}>
+        {price}
+      </button>
+      {error && <span role="alert" className="text-[10px] text-rose-700 dark:text-rose-300">{error}</span>}
+    </span>;
+  }
   const description = paymentInfo.isCurrencyUnresolved ? 'Valuta o cambio da verificare' : label;
   return <span className={`${base} ${resolvedPrice && !label ? badge.className : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'}`}
     title={description} aria-label={description ? `${price}. ${description}` : price} data-testid="card-recorded-price">{price}</span>;
