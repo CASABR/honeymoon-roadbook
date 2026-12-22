@@ -1,4 +1,6 @@
 import { detectCurrencyFromValue, getRawMoneyLexeme } from '../services/currencyService';
+import { resolvePaymentInfo } from './priceHelper';
+import type { Ristorante } from '../types';
 
 type RestaurantAmounts = {
   budget?: string | number | null;
@@ -39,4 +41,20 @@ export function restaurantUnverifiedPriceLabel(row: RestaurantAmounts, raw: stri
   const rawInfo = detectCurrencyFromValue(raw);
   const text = rawInfo.isForeign && !rawInfo.isAmbiguous ? rawInfo.rawText : original ?? rawInfo.rawText;
   return text && getRawMoneyLexeme(text) ? text : undefined;
+}
+
+/** A restaurant estimate can be confirmed without claiming the bill was paid.
+ * Only unpaid entries qualify; preserve all amount and currency metadata. */
+export function restaurantPriceConfirmationPatch(row: Ristorante): Pick<Ristorante, 'costEstimated'> {
+  const payment = resolvePaymentInfo({ ...row, cost: restaurantRecordedCost(row), depositPaid: restaurantPaidAmount(row) });
+  const amounts = row as Ristorante & { originalDepositPaid?: string | number };
+  const paidEvidence = [row.depositPaid, row.acconto, row.amountPaid, amounts.originalDepositPaid].some(value => {
+    const money = detectCurrencyFromValue(value);
+    return money.hasValue && (money.isAmbiguous || money.amount !== 0);
+  });
+  if (payment.isPaid || payment.paidNum > 0 || paidEvidence || row.completed ||
+      payment.isFree || payment.isPackageIncluded || payment.isCurrencyUnresolved || payment.costNum <= 0) {
+    throw new Error('Prezzo non confermabile da qui. Controlla gli importi nel retro.');
+  }
+  return { costEstimated: row.costEstimated === false };
 }
