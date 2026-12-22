@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1700c43d8087bf6398652d3f9e0eff81e90db687",
+  "ref": "25d18f8e8e602ea11979aa49628aa982fa75cff7",
   "confirm": "CONFERMA",
-  "requestId": "pr187-restaurant-front-price-20261222",
+  "requestId": "pr188-unified-price-gestures-20261222",
   "requestedBy": "CASABR",
-  "note": "PR 187 exact CI 51020917971 succeeded; five blob SHAs match tested source. Reversible restaurant cost confirmation; Pages only."
+  "note": "PR 188 exact CI 51026215126 succeeded including all-category gesture regression; 22 changed blob SHAs match tested source. Pages only."
 }
