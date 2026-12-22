@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f83cdc439542d3bfc8da810fb8f2f5c8040f0248",
+  "ref": "c337d759d9c1cc26629905a900e1401621cef538",
   "confirm": "CONFERMA",
-  "requestId": "pr189-one-tap-price-restore-20261222",
+  "requestId": "pr190-welcome-postcard-20261223",
   "requestedBy": "CASABR",
-  "note": "PR 189 exact CI 51044180252 succeeded including all-category price gesture regression; merged diff exactly matches tested source. Pages only."
+  "note": "PR190 exact CI 51183960999 passed all 52 steps, source and merged full diff identical. Pages only."
 }
