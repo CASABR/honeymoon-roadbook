@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "17145814e062b1b53fe4b79c6b54ee1242f913f7",
+  "ref": "f8879be6b7515d0e46204a215e7213ee261bfd07",
   "confirm": "CONFERMA",
-  "requestId": "pr195-v1760-20261223-verified-pages",
+  "requestId": "pr195-v1760-actual-release-history-20261223",
   "requestedBy": "CASABR",
-  "note": "PR195 CI 51249641772 58/58; exact merged tree verified. Viaggio, missioni, prezzi, onboarding e LIVE; soli asset Pages, nessuna modifica Worker/Rules/dati."
+  "note": "Solo cronologia effettiva 1.7.60 dopo Pages success; pubblicazione 04:57:00.444 UTC; versioning PASS. Nessuna modifica funzionale o dati."
 }
