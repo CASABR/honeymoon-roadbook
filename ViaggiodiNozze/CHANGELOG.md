@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.61 — 2026-12-23
+
+- Il colore del prezzo resta allineato al dato realmente salvato, anche dopo una sincronizzazione o un conflitto.
+- Revocare un pagamento non fa riapparire il saldo precedente: tutti gli importi originali e i rimborsi restano protetti.
+
 ## 1.7.60 — 2026-12-23
 
 - Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.
