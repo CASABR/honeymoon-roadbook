@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.60",
+      "publishedAt": "2026-12-23",
+      "sourceCommit": "17145814e062b1b53fe4b79c6b54ee1242f913f7",
+      "changes": [
+        "Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.",
+        "Un passaporto di missioni più leggibile e timbri dai dati reali. Prova un viaggio anche senza registrarti.",
+        "Prezzi: pressione lunga e ripristino più immediati, LIVE più chiaro, documenti e accessi più affidabili."
+      ],
+      "publishedAtIso": "2026-12-23T04:57:00.444Z"
+    },
+    {
       "version": "1.7.59",
       "publishedAt": "2026-12-23",
       "sourceCommit": "b10ba6d8d0aaa5684743cfb06dc112c8c76deac5",

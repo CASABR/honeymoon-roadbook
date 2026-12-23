@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.60 — 2026-12-23
+
+- Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.
+- Un passaporto di missioni più leggibile e timbri dai dati reali. Prova un viaggio anche senza registrarti.
+- Prezzi: pressione lunga e ripristino più immediati, LIVE più chiaro, documenti e accessi più affidabili.
+
 ## 1.7.59 — 2026-12-23
 
 - Nuovo viaggio, meno pensieri: se la rete fa i capricci puoi riprovare senza duplicare il viaggio. Documenti e assicurazione partono dalle tue informazioni.
