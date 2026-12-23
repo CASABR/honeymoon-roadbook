@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "39977ed7277f551355179c2a17c610004a10a10f",
+  "ref": "13733e96de981420c095e98f498661bad8e027c1",
   "confirm": "CONFERMA",
-  "requestId": "pr198-v1763-actual-history-20261223",
+  "requestId": "pr199-v1764-deploy-20261224",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.63, Pages confermato 12:32:36.409 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "PR 199 CI 51434928587 59/59 success. Permessi offline isolati per UID e viaggio. Nessuna modifica dati, Rules o Worker."
 }
