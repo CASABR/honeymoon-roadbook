@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b10ba6d8d0aaa5684743cfb06dc112c8c76deac5",
+  "ref": "5887e0286994b5758e2a0245b9de1863220ea85e",
   "confirm": "CONFERMA",
-  "requestId": "pr194-v1759-20261223-verified-pages",
+  "requestId": "pr194-v1759-actual-release-history-20261223",
   "requestedBy": "CASABR",
-  "note": "PR194 CI 51229089228 all 58 steps passed; merged tree verified exact; Firebase rules published and SHA verified. Release 1.7.59."
+  "note": "Solo cronologia effettiva 1.7.59 dopo Pages e Worker success; prima pubblicazione 03:37:11 UTC; test versioning PASS. Nessuna modifica funzionale o dati."
 }
