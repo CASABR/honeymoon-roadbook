@@ -19,7 +19,7 @@ function resolvePlaywright() {
   throw new Error('Playwright module not found');
 }
 
-const { chromium } = resolvePlaywright();
+const { chromium, webkit } = resolvePlaywright();
 const projectRoot = path.resolve(__dirname, '..');
 
 async function seedIndexedDB(page, dbName, fixtures) {
@@ -88,11 +88,11 @@ async function run() {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
+    browser = process.env.HOUNIGO_TEST_WEBKIT_PATH ? await webkit.launch({executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH}) : await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
     const origin='http://127.0.0.1:'+server.address().port;
     const base=origin+prefix;
     const date='2026-12-06';
-    const ID='synth-offline-ferry';
+
     const doc=new jsPDF();
     doc.text('SYNTHETIC FERRY TICKET',20,30);
     doc.addPage();
@@ -108,8 +108,22 @@ async function run() {
       ],
     };
     const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
-    const context=await browser.newContext({viewport:{width:393,height:852},serviceWorkers:'allow'});
-    await context.addInitScript(({tripId})=>{
+    // CI's production bundle has no Firebase credentials. A local-only demo is
+    // the legitimate offline editor in this isolated browser, not a forged
+    // owner record for a shared trip. Test both authorized and denied paths.
+    async function openFixture(ID, legacyUnboundRole=false) {
+      const context=await browser.newContext({viewport:{width:393,height:852},serviceWorkers:'allow'});
+      // A test-only fixed Date works on WebKit's headless port as well as Chromium.
+      // No app clock or service-worker code is changed.
+      await context.addInitScript(({fixed})=>{
+        const RealDate=Date; const timestamp=RealDate.parse(fixed);
+        window.Date=new Proxy(RealDate,{
+          construct(target,args){return new target(...(args.length?args:[timestamp]));},
+          apply(){return new RealDate(timestamp).toString();},
+          get(target,property){return property==='now'?()=>timestamp:Reflect.get(target,property);}
+        });
+      },{fixed:date+'T09:00:00Z'});
+    await context.addInitScript(({tripId,legacyUnboundRole})=>{
       sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
       localStorage.setItem('houni_authenticated','true');
       localStorage.setItem('houni_trip_id',tripId);
@@ -119,12 +133,11 @@ async function run() {
       localStorage.setItem('ios_install_prompt_dismissed_v1','true');
       localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
       localStorage.setItem('roadbook_trip_config',JSON.stringify({id:tripId,title:'Collaudo offline',startDate:'2026-12-05',endDate:'2026-12-08'}));
-      localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
-    },{tripId:ID});
+      if (legacyUnboundRole) localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
+    },{tripId:ID,legacyUnboundRole});
     await context.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
     const install=await context.newPage();
     install.setDefaultTimeout(16000);
-    await install.clock.setFixedTime(new Date(date+'T09:00:00Z'));
     await install.goto(base+'test-bootstrap');
     await seedIndexedDB(install,'ViaggiodiNozzeDB_'+encodeURIComponent(ID),fixtures);
     install.on('pageerror', error => console.error('app:',error.message));
@@ -143,13 +156,15 @@ async function run() {
     const before = await install.evaluate(async ()=>(await caches.keys()).length);
     assert.ok(before>0,'precache installed before going offline');
     await install.close();
-    await context.setOffline(true);
 
     const page=await context.newPage();
     page.setDefaultTimeout(16000);
-    await page.clock.setFixedTime(new Date(date+'T09:00:00Z'));
+    await context.setOffline(true);
     await page.goto(base);
     assert.equal(await page.evaluate(()=>navigator.onLine),false,'new page is offline');
+      return {context,page};
+    }
+    const {context,page}=await openFixture('local_synth-offline-ferry');
     await page.getByRole('button',{name:'Biglietto / QR',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'Codice PNR',exact:true}).count(),0,'No copy shortcut on the mobile front');
     await page.getByRole('button',{name:'Copia codice prenotazione',exact:true}).waitFor();
@@ -174,6 +189,15 @@ async function run() {
     await page.getByText('Voucher fittizio.pdf',{exact:true}).click();
     await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="1"]').waitFor();
     console.log('PASS ferry and Documents PDFs rendered after offline PWA restart; links and missing bytes clearly marked.');
+    await context.close();
+
+    const denied=await openFixture('synthetic-unverified-ferry',true);
+    await denied.page.getByText('Traghetto sintetico',{exact:true}).first().waitFor();
+    assert.equal(await denied.page.getByRole('button',{name:'Biglietto / QR',exact:true}).count(),0,'An unbound owner record must not expose ticket entry or stored PDF');
+    assert.equal(await denied.page.getByText('SYNTH-PNR',{exact:true}).count(),0);
+    assert.equal(await denied.page.getByText('Biglietto fittizio.pdf',{exact:true}).count(),0);
+    await denied.context.close();
+    console.log('PASS unverified shared trip with cached private tickets cannot expose PNR or attachments offline.');
   } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }
 }
 

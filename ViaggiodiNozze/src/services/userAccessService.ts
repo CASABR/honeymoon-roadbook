@@ -29,7 +29,6 @@ export interface UserAccessEntry {
 import { addKnownTripId, getTripConfig, saveTripConfig } from '../utils/tripConfig';
 
 const CUSTOM_NAME_KEY_PREFIX = 'hounigo_user_display_name_';
-const CUSTOM_NAME_GLOBAL_KEY = 'hounigo_user_display_name';
 
 export function getCustomUserDisplayName(uid?: string | null): string | null {
   if (typeof localStorage === 'undefined') return null;
@@ -38,8 +37,9 @@ export function getCustomUserDisplayName(uid?: string | null): string | null {
     const byUid = localStorage.getItem(`${CUSTOM_NAME_KEY_PREFIX}${targetUid}`);
     if (byUid && byUid.trim()) return byUid.trim();
   }
-  const globalName = localStorage.getItem(CUSTOM_NAME_GLOBAL_KEY);
-  return globalName && globalName.trim() ? globalName.trim() : null;
+  // A legacy browser-wide nickname has no account ownership proof.
+  // Never use it to identify another or signed-out user.
+  return null;
 }
 
 /**
@@ -73,14 +73,9 @@ export async function saveCustomUserDisplayName(customName: string, tripId?: str
   const user = auth?.currentUser;
   const uid = user?.uid;
 
-  if (typeof localStorage !== 'undefined') {
-    if (cleanName) {
-      localStorage.setItem(CUSTOM_NAME_GLOBAL_KEY, cleanName);
-      if (uid) localStorage.setItem(`${CUSTOM_NAME_KEY_PREFIX}${uid}`, cleanName);
-    } else {
-      localStorage.removeItem(CUSTOM_NAME_GLOBAL_KEY);
-      if (uid) localStorage.removeItem(`${CUSTOM_NAME_KEY_PREFIX}${uid}`);
-    }
+  if (typeof localStorage !== 'undefined' && uid) {
+    if (cleanName) localStorage.setItem(`${CUSTOM_NAME_KEY_PREFIX}${uid}`, cleanName);
+    else localStorage.removeItem(`${CUSTOM_NAME_KEY_PREFIX}${uid}`);
   }
 
   if (user && cleanName) {
