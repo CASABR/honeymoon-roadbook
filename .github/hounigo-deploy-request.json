@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "89c6ee57836e8307ddb85fc3d0f4737c3b62e5a8",
+  "ref": "b10ba6d8d0aaa5684743cfb06dc112c8c76deac5",
   "confirm": "CONFERMA",
-  "requestId": "pr192-generic-isolation-20261223",
+  "requestId": "pr194-v1759-20261223-verified-pages",
   "requestedBy": "CASABR",
-  "note": "PR192 CI 51199274978: 53 successful steps, all 20 changed file hashes match merged commit. Pages only."
+  "note": "PR194 CI 51229089228 all 58 steps passed; merged tree verified exact; Firebase rules published and SHA verified. Release 1.7.59."
 }

@@ -2,7 +2,7 @@
   "action": "deploy",
   "version_id": "",
   "confirm": "CONFERMA",
-  "requestId": "pr165-registration-alerts",
+  "requestId": "pr194-v1759-20261223-verified-worker",
   "requestedBy": "CASABR",
-  "purpose": "PR 165, CI 50244194263 passed: opt-in private Google signup alerts, no trip data or rule changes."
+  "purpose": "PR194 CI 51229089228 passed; verified owner-only Insights and existing LIVE Worker behavior. No trip data migration."
 }
