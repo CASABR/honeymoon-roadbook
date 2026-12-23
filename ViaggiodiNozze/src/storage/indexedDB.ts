@@ -41,13 +41,14 @@ export function getActiveTripId(): string {
 }
 
 export async function closeAndResetDatabases(): Promise<void> {
-  for (const [, promise] of dbPromises.entries()) {
+  const closing = [...dbPromises.values()];
+  dbPromises.clear();
+  for (const promise of closing) {
     try {
       const db = await promise;
       db.close();
     } catch {}
   }
-  dbPromises.clear();
 }
 
 function getDatabaseName(tripId: string): string {
@@ -237,8 +238,8 @@ export async function idbPutPrivateMetadataAtRevision<T extends { id: string; up
   });
 }
 
-export async function idbPut<T>(storeName: StoreName, item: T): Promise<void> {
-  const db = await openDatabase();
+export async function idbPut<T>(storeName: StoreName, item: T, tripId?: string): Promise<void> {
+  const db = await openDatabase(tripId);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);

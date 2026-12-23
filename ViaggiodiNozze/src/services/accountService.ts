@@ -424,7 +424,6 @@ export async function switchActiveTrip(trip: UserTripSummary): Promise<void> {
   if (verifiedUid && auth.currentUser?.uid !== verifiedUid) throw Error('Account cambiato. Accedi di nuovo.');
   const role = trip.isOwner ? 'guida' : trip.role === 'viewer' ? 'viewer' : 'copilota';
   persistDeviceSession(trip.id, role);
-  storageService.setDeviceRole(role);
   addKnownTripId(trip.id);
 
   const config = normalizeTripConfig({
@@ -436,6 +435,8 @@ export async function switchActiveTrip(trip: UserTripSummary): Promise<void> {
     ownerName: trip.ownerName || ''
   });
   saveTripConfig(config);
+  // setDeviceRole reads the active trip; do not write into the previous trip.
+  storageService.setDeviceRole(role);
 
   if (auth?.currentUser) {
     await recordUserAccess(auth.currentUser, trip.id).catch(() => {});

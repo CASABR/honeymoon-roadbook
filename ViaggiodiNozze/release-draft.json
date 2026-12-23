@@ -1,0 +1,7 @@
+{
+  "version": "1.7.63",
+  "preparedAt": "2026-12-23",
+  "changes": [
+    "Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline."
+  ]
+}
