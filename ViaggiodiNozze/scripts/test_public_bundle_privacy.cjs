@@ -126,6 +126,15 @@ assert.ok(secretPatterns.some(pattern => pattern.test('-----BEGIN PRIVATE KEY---
 assert.ok(secretPatterns.some(pattern => pattern.test('{"client_secret":"synthetic-sensitive-value"}')));
 assert.match("import('./seedActivities')", /(?:from\s+['"][^'"]*seed|import\s*\(\s*['"][^'"]*seed)/i);
 const privateSeedSources = walk(path.join(root, 'src')).filter(file => /(?:^|[\\/])seed(?:Activities|Alloggi|Ristoranti|Shopping|Tappe|Transports|Milano)/i.test(file));
+// Both rule files must reflect the same deployed policy. Prevent reintroducing
+// ownership alias changes or dropping the LIVE comment collection.
+const firestoreRules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
+const rootRules = fs.readFileSync(path.join(root, '../firestore.rules'), 'utf8');
+assert.equal(firestoreRules, rootRules, 'Le due copie delle regole Firestore devono coincidere');
+assert.ok(firestoreRules.includes("request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)"), 'ownerUid immutabile');
+assert.ok(firestoreRules.includes("request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null)"), 'ownerId legacy immutabile');
+assert.ok(firestoreRules.includes('match /comments/{commentId}'), 'Preservare la sottocollezione commenti LIVE');
+
 const checks = [
   ['seed privati nelle sorgenti', privateSeedSources.length],
   ['valori privati', exposedMarkers.length],
