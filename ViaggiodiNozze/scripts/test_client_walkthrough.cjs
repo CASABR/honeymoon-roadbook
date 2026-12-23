@@ -1,11 +1,14 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { chromium, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
 
 (async () => {
   const {createServer} = await import('vite');
-  const server = await createServer({root, define:{
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(),'hounigo-guide-vite-'));
+  const server = await createServer({root,cacheDir, define:{
     'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify('demo-hounigo-guide'),
     'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify('demo-key'),
   },server:{host:'127.0.0.1',port:0,hmr:false}});
@@ -69,7 +72,25 @@ const root = path.resolve(__dirname, '..');
         await guide.getByRole('button',{name:'Avanti →'}).click();
       }
       await guide.getByText('Buon viaggio!',{exact:true}).waitFor();
-      await guide.getByRole('button',{name:'Torna al viaggio'}).click();
+      if(width===320){
+        await guide.getByRole('button',{name:'Segnala un problema'}).click();
+        const feedback=page.getByRole('dialog',{name:'Qualcosa non torna?'});
+        await feedback.waitFor();
+        const bounds=await feedback.boundingBox();
+        assert.ok(bounds.x>=0&&bounds.x+bounds.width<=width+1&&bounds.y>=0&&bounds.y+bounds.height<=721);
+        const submit=feedback.getByRole('button',{name:'Invia segnalazione'});
+        assert.equal(await submit.isDisabled(),true);
+        await feedback.getByRole('textbox').fill('Problema sintetico');
+        await context.setOffline(true);await submit.click();
+        const notice=feedback.getByRole('alert');await notice.waitFor();assert.match(await notice.innerText(),/Sei offline/);
+        assert.equal(await feedback.getByRole('textbox').inputValue(),'Problema sintetico');
+        await feedback.getByRole('button',{name:'Chiudi segnalazione'}).click();
+        await context.setOffline(false);
+        // Report form stays accessible after the guide is dismissed.
+        await settings.click();await page.getByText('Aiuto e informazioni').click();
+        await page.getByRole('button',{name:'Segnala un problema'}).click();
+        await feedback.waitFor();await feedback.getByRole('button',{name:'Chiudi segnalazione'}).click();
+      }else await guide.getByRole('button',{name:'Torna al viaggio'}).click();
       await guide.waitFor({state:'hidden'});
       assert.equal(await page.evaluate(()=>localStorage.getItem('walkthrough_seen')),'true');
       await page.reload({waitUntil:'domcontentloaded'});await settings.waitFor();
@@ -82,5 +103,5 @@ const root = path.resolve(__dirname, '..');
       await context.close();
       console.log('PASS isolated client guide, settings, skip, replay, fit at',width);
     }
-  }finally{await browser.close();await server.close();}
+  }finally{await browser.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

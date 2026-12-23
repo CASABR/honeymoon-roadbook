@@ -44,24 +44,24 @@ const CATEGORY_PRESETS: CategoryPreset[] = [
     label: '🛂 Passaporti & Identità',
     icon: '🛂',
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    defaultTitle: 'Passaporto Biometrico',
-    defaultDescription: 'Passaporto elettronico con validità superiore a 6 mesi oltre la data di rientro.'
+    defaultTitle: 'Passaporto o carta d’identità',
+    defaultDescription: ''
   },
   {
     id: 'visto',
-    label: '📋 Visti Elettronici (NZeTA, eVisitor)',
+    label: '📋 Visti e autorizzazioni',
     icon: '📋',
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    defaultTitle: 'Visto Elettronico NZeTA / eVisitor AU',
-    defaultDescription: 'Autorizzazione turistica di viaggio con tassa IVL inclusa.'
+    defaultTitle: 'Visto o autorizzazione di viaggio',
+    defaultDescription: ''
   },
   {
     id: 'patente',
     label: '🚗 Patente Internazionale & Guida',
     icon: '🚗',
     badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
-    defaultTitle: 'Patente Internazionale di Guida (IDP)',
-    defaultDescription: 'Permesso internazionale di guida convenzione Ginevra 1949 / Vienna 1968 per auto & camper.'
+    defaultTitle: 'Patente di guida',
+    defaultDescription: ''
   },
   {
     id: 'assicurazione',
@@ -69,7 +69,7 @@ const CATEGORY_PRESETS: CategoryPreset[] = [
     icon: '🏥',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
     defaultTitle: 'Polizza Assicurazione Viaggio',
-    defaultDescription: 'Copertura sanitaria integrativa con assistenza h24 e spese mediche illimitate.'
+    defaultDescription: ''
   },
   {
     id: 'alloggi',
@@ -98,7 +98,7 @@ const CATEGORY_PRESETS: CategoryPreset[] = [
 ];
 
 export default function DocumentiView({ onBack, initialOpenDriveModal = false }: DocumentiViewProps) {
-  const { canEdit } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
   const { currentUid, tripId: authTripId } = useAuthIdentity();
   const tripConfig = getTripConfig();
   const activeTripId = authTripId || tripConfig?.id || '0000';
@@ -138,10 +138,14 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   // Modale Creazione Nuovo Documento con Preset
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [creatingDocument, setCreatingDocument] = useState(false);
+  const createBusy = useRef(false);
+  const createDraft = useRef<{ id: string; tripId: string } | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<CategoryPreset>(CATEGORY_PRESETS[0]);
   const [title, setTitle] = useState(CATEGORY_PRESETS[0].defaultTitle);
   const [description, setDescription] = useState(CATEGORY_PRESETS[0].defaultDescription);
-  const [status, setStatus] = useState('Valido');
+  const [status, setStatus] = useState('In attesa');
   const [validity, setValidity] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
 
@@ -161,14 +165,15 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const loadDocs = useCallback(async () => {
     try {
       setLoading(true);
-      const loaded = await storageService.ensureGenericDocumentTemplates();
-      setDocuments(loaded);
+      if (!canSeePrivateInfo || getActiveTripId() !== activeTripId) { setDocuments([]); return; }
+      const loaded = canEdit ? await storageService.ensureGenericDocumentTemplates() : await storageService.getDocuments();
+      if (getActiveTripId() === activeTripId) setDocuments(loaded);
     } catch (err) {
       console.error('Errore caricamento documenti:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canEdit, canSeePrivateInfo, activeTripId]);
 
   useEffect(() => {
     loadDocs();
@@ -186,12 +191,15 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   const handleOpenAddModal = () => {
+    if (!canEdit || getActiveTripId() !== activeTripId) return;
+    createDraft.current = { id: 'doc_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2)), tripId: activeTripId };
     setSelectedPreset(CATEGORY_PRESETS[0]);
     setTitle(CATEGORY_PRESETS[0].defaultTitle);
     setDescription(CATEGORY_PRESETS[0].defaultDescription);
-    setStatus('Valido');
+    setStatus('In attesa');
     setValidity('');
     setExpiresAt('');
+    setCreateError('');
     setIsAddModalOpen(true);
   };
 
@@ -244,40 +252,57 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   const handleCreateDocument = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createBusy.current || !canEdit) return;
+    createBusy.current = true;
+    setCreatingDocument(true);
+    setCreateError('');
     const newDoc: TravelDocument = {
-      id: 'doc_' + Date.now(),
+      id: createDraft.current?.id || '',
       category: selectedPreset.id,
       title: title.trim() || selectedPreset.defaultTitle,
       description: description.trim() || undefined,
-      status: status.trim() || 'Valido',
+      status: status.trim() || 'In attesa',
       validity: validity.trim() || undefined,
       expiresAt: expiresAt.trim() || undefined,
       attachments: [],
       updatedAt: new Date().toISOString()
     };
-    await storageService.saveDocument(newDoc);
-    setIsAddModalOpen(false);
-    await loadDocs();
+    try {
+      if (!createDraft.current || createDraft.current.tripId !== activeTripId || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
+      await storageService.saveDocument(newDoc);
+      createDraft.current = null;
+      setIsAddModalOpen(false);
+      await loadDocs();
+    } catch {
+      setCreateError('Documento non confermato. Riprova senza chiudere questa schermata.');
+    } finally {
+      createBusy.current = false;
+      setCreatingDocument(false);
+    }
   };
 
   const handleSaveDocument = async (updated: TravelDocument) => {
     try {
+      if (!canEdit || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
       await storageService.saveDocument(updated);
       setValidityModalDoc(null);
       await loadDocs();
     } catch (err) {
       console.error('Errore salvataggio documento:', err);
+      throw err;
     }
   };
 
   const handleSaveDriveDocument = async (doc: TravelDocument) => {
     try {
+      if (!canEdit || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
       await storageService.saveDocument(doc);
       setIsDriveModalOpen(false);
       setEditingDriveDoc(null);
       await loadDocs();
     } catch (err) {
       console.error('Errore salvataggio documento Google Drive:', err);
+      throw err;
     }
   };
 
@@ -303,7 +328,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   const emptyPlaceholdersCount = documents.filter(isDocEmptyPlaceholder).length;
 
-  const filteredDocs = documents.filter(d => {
+  const filteredDocs = (canSeePrivateInfo ? documents : []).filter(d => {
     // Non mostrare frammenti o chunk errati
     if (typeof d.id === 'string' && d.id.startsWith('att_chunk_')) return false;
     if (!d.title?.trim() && !d.category) return false;
@@ -319,31 +344,32 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   const getStatusBadge = (statusStr?: string) => {
-    const s = (statusStr || 'Valido').toLowerCase();
-    if (s.includes('valido') || s.includes('attiva') || s.includes('approvato') || s.includes('completato')) {
+    const statusLabel = statusStr?.trim() || 'Da verificare';
+    const s = statusLabel.toLowerCase();
+    if (['valido', 'valida', 'attiva', 'attivo', 'approvato', 'approvata', 'completato', 'completata'].includes(s)) {
       return (
         <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-          ✓ {statusStr || 'Valido'}
+          ✓ {statusLabel}
         </span>
       );
     }
     if (s.includes('attesa') || s.includes('verificare')) {
       return (
         <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-          ⏳ {statusStr}
+          ⏳ {statusLabel}
         </span>
       );
     }
     if (s.includes('richiedere')) {
       return (
         <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-          📝 {statusStr}
+          📝 {statusLabel}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-        {statusStr || 'Valido'}
+        {statusLabel}
       </span>
     );
   };
@@ -701,7 +727,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
       {isAddModalOpen && (
         <Modal
           isOpen={isAddModalOpen}
-          onClose={() => setIsAddModalOpen(false)}
+          onClose={() => { if (!creatingDocument) setIsAddModalOpen(false); }}
           title="Nuovo Documento del Viaggio"
         >
           <form onSubmit={handleCreateDocument} className="space-y-4">
@@ -734,24 +760,20 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
             {/* CAMPI FORM */}
             <div className="space-y-3 pt-1">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Titolo Documento
-                </label>
-                <input
+                <label htmlFor="new-doc-title" className="text-xs font-bold text-slate-700 block">Titolo Documento</label>
+                  <input id="new-doc-title"
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   required
-                  placeholder="es. Passaporto Elettronico, Visto NZeTA"
+                  placeholder="es. Passaporto, visto, biglietto"
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Descrizione / Note
-                </label>
-                <textarea
+                <label htmlFor="new-doc-notes" className="text-xs font-bold text-slate-700 block">Descrizione / Note</label>
+                  <textarea id="new-doc-notes"
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -762,10 +784,8 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    Stato
-                  </label>
-                  <select
+                  <label htmlFor="new-doc-status" className="text-xs font-bold text-slate-700 block">Stato</label>
+                  <select id="new-doc-status"
                     value={status}
                     onChange={(e) => setStatus(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -778,10 +798,8 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    Scadenza Esatta (Opzionale)
-                  </label>
-                  <input
+                  <label htmlFor="new-doc-expiry" className="text-xs font-bold text-slate-700 block">Scadenza Esatta (Opzionale)</label>
+                  <input id="new-doc-expiry"
                     type="date"
                     value={expiresAt}
                     onChange={(e) => setExpiresAt(e.target.value)}
@@ -791,10 +809,8 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 block">
-                  Durata / Validità
-                </label>
-                <input
+                <label htmlFor="new-doc-validity" className="text-xs font-bold text-slate-700 block">Durata / Validità</label>
+                  <input id="new-doc-validity"
                   type="text"
                   value={validity}
                   onChange={(e) => setValidity(e.target.value)}
@@ -804,20 +820,21 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
               </div>
             </div>
 
+            {createError && <p role="alert" className="text-xs text-rose-700">{createError}</p>}
             {/* PULSANTI SALVA */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => setIsAddModalOpen(false)} disabled={creatingDocument}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold transition-colors cursor-pointer"
               >
                 Annulla
               </button>
               <button
-                type="submit"
+                type="submit" disabled={creatingDocument}
                 className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm shadow-indigo-600/20 transition-all cursor-pointer active:scale-95"
               >
-                Crea Documento
+                {creatingDocument ? 'Salvataggio…' : 'Crea Documento'}
               </button>
             </div>
           </form>

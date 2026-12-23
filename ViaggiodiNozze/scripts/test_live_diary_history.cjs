@@ -67,7 +67,7 @@ export const onSnapshot=(q,options,cb,error)=>{
   emit();return ()=>{listening=false}
 };
 `;
-    server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, plugins: [{
+    server = await createServer({ root, server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{
       name:'fake-diary-history', enforce:'pre',
       resolveId(source,importer){
         if(!importer?.startsWith(root))return null;
@@ -157,6 +157,46 @@ export const onSnapshot=(q,options,cb,error)=>{
       assert.equal(await comments.getByRole('button',{name:'Carica commenti precedenti'}).count(),0);
       assert.equal(await comments.getByTestId('live-photo-comment-thread').count(),55);
       await context.close();
+    }
+    {
+      // Switching sort order while a slow archive read is in flight must not
+      // leave that order marked as "loading" after the abandoned read ends.
+      const context=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
+      const page=await context.newPage();
+      page.setDefaultTimeout(9000);
+      let releaseFirst, finishedFirst=false, oldestReads=0;
+      const gate=new Promise(resolve=>{releaseFirst=resolve;});
+      await context.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
+      await page.exposeFunction('fixtureQuery',async(q,kind)=>{
+        if(kind==='older' && q.direction==='asc'){
+          oldestReads++;
+          if(oldestReads===1){await gate;finishedFirst=true;}
+        }
+        const sign=q.direction==='asc'?1:-1;
+        const candidates=rows.filter(it=>!q.where||it[q.where[0]]===q.where[1])
+          .sort((a,b)=>sign*((a.timestamp-b.timestamp)||(a.id<b.id?-1:a.id>b.id?1:0)));
+        const offset=q.after?candidates.findIndex(it=>it.id===q.after)+1:0;
+        return {rows:candidates.slice(offset,offset+q.max)};
+      });
+      try {
+        await page.goto(origin+'/'+path.basename(fixture)+'/');
+        await page.waitForFunction(()=>!!window.observedDiaryHead);
+        await page.getByTestId('live-tab-diario').click();
+        const diary=page.getByTestId('live-section-diary');
+        const sort=diary.getByRole('button',{name:'Inverti ordine cronologico del diario'});
+        await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
+        await sort.click();
+        await page.waitForFunction(()=>document.body.textContent.includes('Caricamento'));
+        await sort.click();
+        releaseFirst();
+        await diary.getByText('Card con anteprime',{exact:true}).first().waitFor();
+        for(let i=0;i<30 && !finishedFirst;i++) await new Promise(resolve=>setTimeout(resolve,30));
+        assert.equal(finishedFirst,true);
+        await page.waitForTimeout(100); // allow the abandoned query callback to settle before re-entry
+        await sort.click();
+        await diary.getByText('Messaggio più vecchio',{exact:true}).waitFor();
+        assert.ok(oldestReads>=2,'Re-entering the oldest order triggers a fresh archive lookup');
+      } finally {releaseFirst();await context.close();}
     }
     for(const [attachmentMode,forceFallback] of [['',false],['',true],['indexed',false],['fallback',false]]){
       const attachmentRows = attachmentMode ? [

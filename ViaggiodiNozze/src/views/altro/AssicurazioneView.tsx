@@ -3,6 +3,8 @@ import type { TravelDocument } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
 import { getTripConfig } from '../../utils/tripConfig';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { useDeviceRole } from '../../utils/useDeviceRole';
 import { openAttachmentInNewTab } from '../../utils/fileAttachment';
 import { openDriveUrlSafely } from '../../services/googlePickerService';
 
@@ -13,16 +15,28 @@ interface AssicurazioneViewProps {
 export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
   const [doc, setDoc] = useState<TravelDocument | null>(null);
   const [loading, setLoading] = useState(true);
-  const [isEditing, setIsEditing] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<TravelDocument | null>(null);
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
+  const activeTripId = getTripConfig()?.id;
   const [copiedPolicy, setCopiedPolicy] = useState(false);
-  const [expandedAccordion, setExpandedAccordion] = useState<string | null>('ospedale');
-  const isLegacyTrip = getTripConfig()?.id === '0000';
-  const policyNumber = doc?.policyNumber || (doc as any)?.bookingCode || (isLegacyTrip ? 'EA-2026-NOSTOP' : '');
+  const [expandedAccordion, setExpandedAccordion] = useState<string | null>(null);
+  const isLegacyTrip = activeTripId === '0000' && canSeePrivateInfo;
+  const policyNumber = doc?.policyNumber || (doc as any)?.bookingCode || '';
+  const policyStatus = doc?.status?.trim() || 'Da verificare';
+  const policyValid = ['valido', 'valida', 'attiva', 'attivo', 'approvato', 'approvata'].includes(policyStatus.toLowerCase());
+  const assistanceText = doc?.assistancePhones?.trim() || '';
+  const assistanceTel = /^\+?[\d ()-]+$/.test(assistanceText) ? assistanceText.replace(/[^+\d]/g, '') : '';
+  const editDocument = () => {
+    if (!canEdit || !activeTripId || getActiveTripId() !== activeTripId) return;
+    setEditingDoc(doc || { id: 'doc_assicurazione', category: 'assicurazione', title: 'Assicurazione di viaggio', status: 'In attesa', attachments: [], updatedAt: new Date().toISOString() });
+  };
   
   const loadDoc = useCallback(async () => {
     try {
       setLoading(true);
+      if (!canSeePrivateInfo || !activeTripId || getActiveTripId() !== activeTripId) { setDoc(null); return; }
       const loaded = await storageService.getDocuments();
+      if (getActiveTripId() !== activeTripId) return;
       let found = loaded.find(d => 
         d.id === 'doc_assicurazione' || 
         d.category === 'assicurazione' || 
@@ -32,13 +46,18 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
       if (!found && isLegacyTrip) {
         found = (await storageService.getDocumentById('doc_assicurazione')) || null;
       }
-      setDoc(found);
+      if (getActiveTripId() === activeTripId) setDoc(found);
     } catch (err) {
       console.error('Errore caricamento assicurazione:', err);
     } finally {
       setLoading(false);
     }
-  }, [isLegacyTrip]);
+  }, [isLegacyTrip, activeTripId, canSeePrivateInfo]);
+
+  useEffect(() => {
+    setEditingDoc(null);
+    setDoc(null);
+  }, [activeTripId]);
 
   useEffect(() => {
     loadDoc();
@@ -51,11 +70,13 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
 
   const handleSaveDocument = async (updated: TravelDocument) => {
     try {
+      if (!canEdit || !activeTripId || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
       await storageService.saveDocument(updated);
-      setIsEditing(false);
+      setEditingDoc(null);
       await loadDoc();
     } catch (err) {
       console.error('Errore salvataggio assicurazione:', err);
+      throw err;
     }
   };
 
@@ -79,7 +100,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
             <span>🛡️</span> Assicurazione &amp; SOS
           </h1>
           <p className="text-[11px] text-slate-500 font-medium">
-            Polizza attiva, emergenze locali e procedure rapide
+            Polizza, contatti e procedure di emergenza
           </p>
         </div>
       </header>
@@ -88,7 +109,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
         <div className="flex-1 flex items-center justify-center min-h-[200px]">
           <div className="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin" />
         </div>
-      ) : !doc ? (
+      ) : !canSeePrivateInfo || !doc ? (
         <div className="px-1">
           <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
             <div className="text-3xl mb-3">🛡️</div>
@@ -96,10 +117,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
             <p className="mt-2 text-sm leading-relaxed text-slate-500">Aggiungi i dati della polizza, i contatti di assistenza e gli allegati che ti servono durante il viaggio.</p>
             <button
               type="button"
-              onClick={() => {
-                setDoc({ id: 'doc_assicurazione', category: 'assicurazione', title: 'Assicurazione di viaggio', attachments: [], updatedAt: new Date().toISOString() });
-                setIsEditing(true);
-              }}
+              onClick={editDocument} disabled={!canEdit || !canSeePrivateInfo}
               className="mt-5 rounded-xl bg-[#FF6B5F] px-4 py-3 text-sm font-bold text-white"
             >
               Aggiungi assicurazione
@@ -120,7 +138,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
             <div className="flex justify-between items-start gap-2 mb-3">
               <div className="min-w-0">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-100">
-                  {doc?.company || (doc as any)?.carrier || (isLegacyTrip ? 'Europ Assistance' : 'Compagnia da aggiungere')}
+                  {doc?.company || (doc as any)?.carrier || 'Compagnia da aggiungere'}
                 </span>
                 <h2 className="text-lg font-black text-slate-900 mt-1.5 leading-snug">
                   {doc?.title || 'Polizza Assicurativa Viaggio'}
@@ -150,8 +168,8 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
                       {copiedPolicy ? '✓ Copiato!' : '📋 Copia'}
                     </button>
                   </div>
-                  <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    ✓ H24 ATTIVA
+                  <span className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full border ${policyValid ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                    {policyStatus}
                   </span>
                   {doc?.attachments && doc.attachments.length > 0 && (
                     <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -162,7 +180,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
               </div>
 
               <button 
-                onClick={() => setIsEditing(true)} 
+                onClick={editDocument} disabled={!canEdit || !canSeePrivateInfo}
                 className="text-xs text-slate-600 font-bold bg-slate-100 hover:bg-slate-200 active:scale-95 px-3 py-1.5 rounded-xl border border-slate-200 transition-all cursor-pointer shrink-0"
               >
                 Modifica
@@ -173,13 +191,13 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
               <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Validità</span>
                 <span className="font-bold text-slate-800 text-[11px] block mt-0.5 truncate" title={doc?.validity}>
-                  {doc?.validity || (isLegacyTrip ? 'Intero viaggio (28 Nov 2026 – 12 Gen 2027)' : 'Da aggiungere')}
+                  {doc?.validity || 'Da aggiungere'}
                 </span>
               </div>
               <div className="bg-slate-50/80 p-3 rounded-2xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Copertura / Dettagli</span>
                 <span className="font-bold text-slate-800 text-[11px] block mt-0.5 truncate" title={doc?.description}>
-                  {doc?.coverage || doc?.description || (isLegacyTrip ? 'Nuova Zelanda, Australia, Filippine' : 'Da aggiungere')}
+                  {doc?.coverage || doc?.description || 'Da aggiungere'}
                 </span>
               </div>
             </div>
@@ -220,9 +238,14 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
 
           {/* ─── SEZIONE 2: EMERGENZE & SOS ──────────────────────────────── */}
           {!isLegacyTrip && (
-            <p className="rounded-2xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">
-              Inserisci i contatti di assistenza nella polizza e i riferimenti locali nella sezione Emergenze.
-            </p>
+            <div className="rounded-2xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-600 space-y-3">
+              <h3 className="font-bold text-slate-900">Assistenza e contatti utili</h3>
+              <p className="whitespace-pre-wrap break-words">{assistanceText || 'Nessun numero di assistenza salvato.'}</p>
+              {assistanceTel && <a className="font-bold text-indigo-700 underline" href={`tel:${assistanceTel}`}>Chiama assistenza</a>}
+              {doc.usefulContacts && <p className="whitespace-pre-wrap break-words">{doc.usefulContacts}</p>}
+              {doc.notes && <p className="whitespace-pre-wrap break-words">{doc.notes}</p>}
+              <p>In caso di pericolo, contatta i soccorsi locali. Inserisci i numeri verificati per la tua destinazione nei contatti utili.</p>
+            </div>
           )}
 
           {isLegacyTrip && <>
@@ -238,7 +261,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
               Chiamata Rapida di Emergenza (Un Tap)
             </h3>
 
-            {/* 1. Pulsantone Centrale Operativa H24 Assicurazione */}
+            {/* 1. Pulsantone Centrale Operativa Assistenza Assicurazione */}
             {doc?.assistancePhones?.trim() ? (
               <a
                 href={`tel:${doc.assistancePhones.trim().replace(/\s+/g, '')}`}
@@ -253,7 +276,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
                       ASSICURAZIONE DI VIAGGIO
                     </p>
                     <h4 className="text-sm font-extrabold text-white leading-tight truncate">
-                      Centrale Operativa H24
+                      Centrale Operativa Assistenza
                     </h4>
                     <p className="font-mono text-xs font-bold text-rose-100 mt-0.5">
                       {doc.assistancePhones.trim()}
@@ -267,7 +290,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
             ) : (
               <button
                 type="button"
-                onClick={() => setIsEditing(true)}
+                onClick={editDocument} disabled={!canEdit || !canSeePrivateInfo}
                 className="w-full flex items-center justify-between p-4 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-3xl border border-dashed border-slate-300 transition-all cursor-pointer text-left"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
@@ -276,7 +299,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
                   </span>
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                      CENTRALE OPERATIVA H24
+                      ASSISTENZA DELLA POLIZZA
                     </p>
                     <h4 className="text-xs font-extrabold text-slate-800 leading-tight">
                       Numero assistenza non ancora inserito
@@ -386,7 +409,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
               {expandedAccordion === 'ospedale' && (
                 <div className="p-3.5 bg-rose-50/50 border-t border-rose-100 text-xs text-rose-950 space-y-2 leading-relaxed">
                   <p>
-                    <strong>1. Telefona prima alla Centrale Operativa H24</strong> comunicando il numero di polizza <span className="font-mono font-bold">{policyNumber}</span>. In questo modo l'assicurazione invia subito la garanzia di pagamento.
+                    <strong>1. Telefona prima alla Centrale Operativa Assistenza</strong> comunicando il numero di polizza <span className="font-mono font-bold">{policyNumber}</span>. Chiedi se occorre un'autorizzazione e quali spese sono coperte.
                   </p>
                   <p>
                     <strong>2. In caso di pericolo di vita imminente</strong>, chiama direttamente i soccorsi locali e avvisa la centrale H24 non appena possibile.
@@ -474,11 +497,11 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
         </div>
       )}
 
-      {isEditing && doc && (
+      {editingDoc && canEdit && canSeePrivateInfo && (
         <DocumentValidityModal
           isOpen={true}
-          onClose={() => setIsEditing(false)}
-          document={doc}
+          onClose={() => setEditingDoc(null)}
+          document={editingDoc}
           onSave={handleSaveDocument}
         />
       )}

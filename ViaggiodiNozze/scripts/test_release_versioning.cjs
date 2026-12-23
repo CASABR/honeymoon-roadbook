@@ -15,6 +15,9 @@ const root = path.resolve(__dirname, '..');
 const read = (relativePath) => readFileSync(path.join(root, relativePath), 'utf8');
 const packageMetadata = JSON.parse(read('package.json'));
 const releaseHistory = JSON.parse(read('src/data/releaseHistory.json'));
+const packageLock = JSON.parse(read('package-lock.json'));
+const draft = existsSync(path.join(root, 'release-draft.json')) ? JSON.parse(read('release-draft.json')) : null;
+const appVersionSource = read('src/utils/appVersion.ts');
 const appInfoSource = read('src/components/common/AppInfo.tsx');
 const appSource = read('src/App.tsx');
 const desktopNavigationSource = read('src/components/common/DesktopNavigation.tsx');
@@ -29,6 +32,21 @@ assert.ok(
   'la versione installata deve avere una release pubblicata o preparata verificabile'
 );
 assert.ok(releaseHistory.releases.length <= 25, 'la cronologia distribuita deve restare compatta');
+assert.equal(packageLock.version, packageMetadata.version);
+assert.equal(packageLock.packages[''].version, packageMetadata.version);
+assert.equal(new Set(releaseHistory.releases.map((release) => release.version)).size, releaseHistory.releases.length);
+if (draft) {
+  assert.equal(draft.version, packageMetadata.version, 'il draft non può descrivere una versione diversa da quella compilata');
+  assert.ok(!releaseHistory.releases.some((release) => release.version === draft.version), 'il draft non è una pubblicazione verificata');
+  assert.ok(draft.changes.length >= 1 && draft.changes.length <= 3);
+}
+assert.match(appVersionSource, /INSTALLED_RELEASE_NOTES = INSTALLED_RELEASE\?\.changes \?\? installedDraft\?\.changes/);
+assert.match(appVersionSource, /__APP_RELEASE_DRAFT__\?\.version === APP_VERSION/);
+assert.doesNotMatch(appVersionSource, /\) \|\| \(releaseHistory\.releases/, 'una versione senza data non eredita la data di una release vecchia');
+assert.match(appInfoSource, /const installedRelease = INSTALLED_RELEASE;/);
+assert.match(appInfoSource, /Non registrata per questa versione/);
+assert.match(appInfoSource, /INSTALLED_RELEASE_NOTES/);
+assert.match(viteSource, /__APP_RELEASE_DRAFT__: JSON\.stringify\(releaseDraft\?\.version === packageMetadata\.version/);
 
 for (let index = 0; index < releaseHistory.releases.length; index += 1) {
   const release = releaseHistory.releases[index];
@@ -44,7 +62,7 @@ for (let index = 0; index < releaseHistory.releases.length; index += 1) {
   }
 }
 
-const publicReleaseText = releaseHistory.releases.flatMap((release) => release.changes).join('\n');
+const publicReleaseText = [...releaseHistory.releases.flatMap((release) => release.changes), ...(draft?.changes || [])].join('\n');
 const sensitivePatterns = [
   /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
   /(?:pnr|e-?ticket|booking(?:\s*code)?|password|token|secret|credential)\s*[:#-]?\s*[A-Z0-9][A-Z0-9-]{3,}/i,
@@ -133,4 +151,4 @@ try {
   rmSync(fixtureRoot, { recursive: true, force: true });
 }
 
-console.log('Versioning HOUNIGO: 24 controlli superati.');
+console.log('Versioning HOUNIGO: tutti i controlli superati.');

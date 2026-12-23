@@ -124,9 +124,36 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_startup.cjs
 
+      - name: Setup Java per test Firestore isolato
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Test - Creazione atomica e recupero primo viaggio
+        working-directory: ViaggiodiNozze
+        run: |
+          set -euo pipefail
+          cmp firestore.rules ../firestore.rules
+          curl --retry 3 --retry-all-errors -fL -o "$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.22.0.jar
+          HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_first_trip_atomic_emulator.cjs
+          HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_invite_atomic_boundary_emulator.cjs
+          node scripts/test_first_trip_creation.cjs
+          node scripts/test_generic_trip_startup_boundary.cjs
+          HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_earlybird_feedback_emulator.cjs
+          node scripts/test_earlybird_feedback_ui.cjs
+
+      - name: Test - Documenti generici e salvataggio senza doppioni
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_generic_trip_documents.cjs
+
+      - name: Test - Budget privato, offline e assenza dati nel LIVE
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_budget_private_sync.cjs
+
       - name: Test - Statistiche LIVE solo owner e isolamento dei viaggi
         working-directory: ViaggiodiNozze
-        run: node scripts/test_live_insights_worker.mjs
+        run: node scripts/test_live_insights_worker.mjs && node scripts/test_platform_insights_worker.mjs && node scripts/test_platform_insights_ui.cjs
 
       - name: Test - Percorso indicativo della Mappa al tocco
         working-directory: ViaggiodiNozze
@@ -201,7 +228,7 @@ jobs:
 
       - name: Test - Missioni private e menu impostazioni su iPhone
         working-directory: ViaggiodiNozze
-        run: node scripts/test_trip_missions.cjs && node scripts/test_pwa_update_status.cjs && node scripts/test_client_walkthrough.cjs
+        run: node scripts/test_trip_mission_dates.cjs && node scripts/test_trip_missions.cjs && node scripts/test_pwa_update_status.cjs && node scripts/test_client_walkthrough.cjs
 
       - name: Test - Synchronization replay on two offline and online clients
         working-directory: ViaggiodiNozze

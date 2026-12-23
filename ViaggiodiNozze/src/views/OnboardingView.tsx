@@ -1,10 +1,11 @@
 import { hasRecoverableCopilotAccount } from '../utils/copilotAccount';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { saveTripConfig, normalizeTripConfig, getTripConfig } from '../utils/tripConfig';
 import { storageService } from '../storage/storageService';
 import { auth, db } from '../firebase';
 import { signInAnonymously, type User } from 'firebase/auth';
-import { withTimeout } from '../utils/withTimeout';
+import { withTimeout, rejectAfter } from '../utils/withTimeout';
+import { createPrivateTrip, validateTripFields, clearPendingTripCreation } from '../services/tripCreationService';
 import { persistDeviceSession } from '../utils/deviceSession';
 import {
   fetchUserTripsReport,
@@ -15,7 +16,8 @@ import {
 } from '../services/accountService';
 import {
   validateTripInvite,
-  redeemTripInvite
+  redeemTripInvite,
+  verifyInviteMembership
 } from '../services/tripInviteService';
 import HounigoLogo from '../components/common/HounigoLogo';
 
@@ -52,6 +54,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [dateError, setDateError] = useState<string | null>(null);
+  const creatingRef = useRef(false);
+  const reopeningRef = useRef(false);
 
   // Join state & Cryptographic Invite State (P0-B)
   const [inviteCode, setInviteCode] = useState('');
@@ -128,49 +132,22 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         user = userCredential.user;
       }
 
-      // 1. Controllo immediato: Se l'utente è GIÀ membro autorizzato del viaggio, entra direttamente senza riutilizzare il token!
+      // Ordinary trips require server-confirmed Owner/Copilota membership.
+      // A stale local snapshot or the root members array alone may be a read-only Viewer.
       if (db && codeClean !== '0000') {
-        const { doc, getDoc } = await import('firebase/firestore');
-        const tripSnap = await getDoc(doc(db, 'trips', codeClean)).catch(() => null);
-        if (tripSnap && tripSnap.exists()) {
-          const directTripData = tripSnap.data();
-          const members = Array.isArray(directTripData.members) ? directTripData.members : [];
-          const isOwner = directTripData.ownerUid === user.uid || directTripData.ownerId === user.uid;
-          const isAlreadyMember = members.includes(user.uid) || isOwner;
-
-          if (isAlreadyMember) {
-            const config = normalizeTripConfig({
-              id: codeClean,
-              title: directTripData.title || 'Il nostro viaggio',
-              startDate: directTripData.startDate || '',
-              endDate: directTripData.endDate || '',
-              ownerUid: directTripData.ownerUid || directTripData.ownerId || '',
-              ownerName: directTripData.ownerName || ''
-            });
-
-            const role = isOwner ? 'guida' : 'copilota';
-            setTempConfig(config);
-            setTempRole(role);
-            handleFinishOnboarding(undefined, config, role);
-            return;
+        let membership = await verifyInviteMembership(codeClean, user);
+        if (!membership && token) {
+          if (!hasRecoverableCopilotAccount(user)) {
+            throw new Error('Accedi con un account prima di accettare l’invito.');
           }
+          const redeemRes = await redeemTripInvite(codeClean, token, user, cleanCopilotName);
+          if (!redeemRes.success) throw new Error(redeemRes.error || 'Riscatto invito non riuscito.');
+          membership = await verifyInviteMembership(codeClean, user);
         }
-      }
-
-      // Se c'è un token crittografico d'invito valido, riscatta l'invito atomico
-      if (token && codeClean !== '0000') {
-        if (!hasRecoverableCopilotAccount(user)) {
-          throw new Error('Accedi con un account prima di accettare l’invito.');
+        if (!membership || auth.currentUser?.uid !== user.uid) {
+          throw new Error('Accesso non confermato. Chiedi all’organizzatore un invito valido oppure riprova con il tuo account.');
         }
-        const redeemRes = await redeemTripInvite(codeClean, token, user, cleanCopilotName);
-        if (!redeemRes.success) {
-          throw new Error(redeemRes.error || 'Riscatto invito non riuscito.');
-        }
-
-        const { doc, getDoc } = await import('firebase/firestore');
-        const tripSnap = await getDoc(doc(db, 'trips', codeClean));
-        const directTripData = tripSnap.data() || {};
-
+        const directTripData = membership.tripData;
         const config = normalizeTripConfig({
           id: codeClean,
           title: directTripData.title || 'Il nostro viaggio',
@@ -179,10 +156,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           ownerUid: directTripData.ownerUid || directTripData.ownerId || '',
           ownerName: directTripData.ownerName || ''
         });
-
+        const role = membership.role === 'owner' ? 'guida' : 'copilota';
         setTempConfig(config);
-        setTempRole('copilota');
-        handleFinishOnboarding(undefined, config, 'copilota');
+        setTempRole(role);
+        handleFinishOnboarding(undefined, config, role);
         return;
       }
 
@@ -224,6 +201,16 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   };
 
   useEffect(() => {
+    // A clean LIVE “create your trip” link is an explicit new intent. An
+    // abandoned invite must not silently take over its welcome screen.
+    if (directTripEntry) {
+      try {
+        sessionStorage.removeItem('houni_pending_invite');
+        if (sessionStorage.getItem('houni_pending_action') === 'accept_copilot_invite') {
+          sessionStorage.removeItem('houni_pending_action');
+        }
+      } catch { /* Storage is optional for the welcome screen. */ }
+    }
     // 1. Controllo eventuale esito di redirect OAuth Google (PWA Standalone o Safari)
     checkPendingRedirectResult().then(async (redirectRes) => {
       if (redirectRes.success && redirectRes.user) {
@@ -290,7 +277,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       } catch {}
     }
 
-    if (roleParam === 'copilota' || roleParam === 'guida' || roleParam === 'viewer') {
+    // A generic invite never confers a role by URL. Verify membership/invite first.
+    if (joinCode === '0000' && (roleParam === 'copilota' || roleParam === 'guida' || roleParam === 'viewer')) {
       setTempRole(roleParam as any);
       storageService.setDeviceRole(roleParam as any);
     }
@@ -389,94 +377,32 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingRef.current) return;
     setDateError(null);
-    const cleanTitle = title.trim();
-    const cleanOwnerName = ownerName.trim();
-    if (!cleanTitle || !startDate || !endDate) return;
-    if (!cleanOwnerName) {
-      setDateError("Inserisci il nome dell'organizzatore del viaggio.");
-      return;
-    }
-    if (startDate && endDate && endDate < startDate) {
-      setDateError('La data di rientro non può precedere la partenza. Seleziona una data successiva o uguale alla partenza.');
-      return;
-    }
+    const fields = { title, ownerName, startDate, endDate };
+    const invalid = validateTripFields(fields);
+    if (invalid) { setDateError(invalid); return; }
+    creatingRef.current = true;
     setLoading(true);
-    let ownerUid = 'local_fallback';
-    let userObj: any = null;
-    if (auth) {
-      if (typeof (auth as any).authStateReady === 'function') {
-        await (auth as any).authStateReady();
+    try {
+      if (typeof auth?.authStateReady === 'function') {
+        await rejectAfter(auth.authStateReady(), 6000, 'Accesso non disponibile.');
       }
-      if (activeAuthUser && !activeAuthUser.isAnonymous) {
-        ownerUid = activeAuthUser.uid;
-        userObj = activeAuthUser;
-      } else if (auth.currentUser && !auth.currentUser.isAnonymous) {
-        ownerUid = auth.currentUser.uid;
-        userObj = auth.currentUser;
-      }
-    }
-
-    if (!userObj || ownerUid === 'local_fallback') {
-      setLoading(false);
-      setLoginError('Accedi di nuovo con Google per salvare il tuo viaggio.');
-      setMode('select');
-      return;
-    }
-
-    const id = 'trip_' + Math.random().toString(36).substring(2, 9);
-    const newConfig = { id, title: cleanTitle, startDate, endDate, ownerUid, ownerName: cleanOwnerName };
-
-    // Scrittura immediata su Firestore per rendere il viaggio e l'invito istantaneamente disponibili sul cloud
-    if (db && ownerUid && ownerUid !== 'local_fallback') {
-      try {
-        const { doc, writeBatch } = await import('firebase/firestore');
-        const batch = writeBatch(db);
-        const tripRef = doc(db, 'trips', id);
-        const memberRef = doc(db, 'trips', id, 'members', ownerUid);
-
-        batch.set(tripRef, {
-          id,
-          title: cleanTitle,
-          startDate,
-          endDate,
-          ownerUid,
-          ownerName: cleanOwnerName,
-          members: [ownerUid],
-          createdAt: Date.now(),
-          updatedAt: Date.now()
-        });
-
-        batch.set(memberRef, {
-          uid: ownerUid,
-          role: 'owner',
-          name: cleanOwnerName,
-          createdAt: Date.now(),
-          updatedAt: Date.now()
-        });
-
-        await batch.commit();
-
-        const { recordUserAccess } = await import('../services/userAccessService');
-        if (userObj) {
-          await recordUserAccess(userObj, id).catch(() => {});
-        }
-        const { addKnownTripId } = await import('../utils/tripConfig');
-        addKnownTripId(id);
-      } catch (cloudErr: any) {
-        console.error('[Onboarding] Errore salvataggio immediato viaggio su Firestore:', cloudErr);
-        setLoading(false);
-        setDateError('Non siamo riusciti a salvare il viaggio. I campi sono ancora qui: controlla la connessione e riprova.');
+      const user = auth?.currentUser;
+      if (!user || user.isAnonymous || (activeAuthUser && activeAuthUser.uid !== user.uid)) {
+        setLoginError('Accedi di nuovo con Google per salvare il tuo viaggio.');
+        setMode('select');
         return;
       }
-    } else {
+      const config = await createPrivateTrip(user.uid, fields);
+      handleFinishOnboarding(undefined, config, 'guida', true);
+    } catch (cloudErr) {
+      console.error('[Onboarding] Creazione viaggio non confermata:', cloudErr);
+      setDateError('Salvataggio non confermato. I campi sono ancora qui: controlla la connessione e riprova. Il viaggio non verrà duplicato.');
+    } finally {
+      creatingRef.current = false;
       setLoading(false);
-      setDateError('Il salvataggio non è disponibile. I campi sono ancora qui: riprova tra poco.');
-      return;
     }
-
-    setLoading(false);
-    handleFinishOnboarding(undefined, newConfig, 'guida', true);
   };
 
   const handleJoin = async (e: React.FormEvent) => {
@@ -536,6 +462,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     try {
       const report = await fetchUserTripsReport(user.uid);
       setRecoveredTrips(report.trips);
+      for (const trip of report.trips) clearPendingTripCreation(user.uid, trip.id);
       if (report.failedIndexedTripIds.length > 0 && report.trips.length === 0) {
         setLoginError('Impossibile verificare i tuoi viaggi a causa di un problema di rete. Verifica la connessione e tocca Riprova.');
         setTripLoadFailed(true);
@@ -560,6 +487,19 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     setLoading(true);
     setLoginError(null);
     try {
+      if (cleanId !== '0000') {
+        const membership = await verifyInviteMembership(cleanId, authenticatedUser);
+        if (!membership || auth.currentUser?.uid !== authenticatedUser.uid) {
+          setLoginError('Questo account non risulta tra gli organizzatori autorizzati di questo viaggio.');
+          return;
+        }
+        const data = membership.tripData;
+        await selectRecoveredTrip({ id: cleanId, title: data.title || 'Il nostro viaggio',
+          startDate: data.startDate, endDate: data.endDate,
+          ownerUid: data.ownerUid || data.ownerId, ownerName: data.ownerName,
+          isOwner: membership.role === 'owner', role: membership.role });
+        return;
+      }
       const { doc, getDoc } = await import('firebase/firestore');
       const tripSnap = await getDoc(doc(db, 'trips', cleanId));
       if (!tripSnap.exists()) {
@@ -576,7 +516,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         setLoading(false);
         return;
       }
-      selectRecoveredTrip({
+      await selectRecoveredTrip({
         id: cleanId,
         title: data?.title || 'Il nostro viaggio',
         startDate: data?.startDate,
@@ -594,18 +534,44 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
   };
 
-  const selectRecoveredTrip = (trip: UserTripSummary) => {
-    const config = normalizeTripConfig({
-      id: trip.id,
-      title: trip.title,
-      startDate: trip.startDate || '',
-      endDate: trip.endDate || '',
-      ownerUid: trip.ownerUid || '',
-      ownerName: trip.ownerName || ''
-    });
-    setTempConfig(config);
-    setTempRole(trip.isOwner ? 'guida' : 'copilota');
-    handleFinishOnboarding(undefined, config, trip.isOwner ? 'guida' : 'copilota');
+  const selectRecoveredTrip = async (trip: UserTripSummary) => {
+    if (reopeningRef.current) return;
+    reopeningRef.current = true;
+    setLoginError(null);
+    setLoading(true);
+    try {
+      if (trip.id !== '0000') {
+        const user = auth?.currentUser;
+        if (!user || (authenticatedUser && authenticatedUser.uid !== user.uid)) {
+          throw Error('Accedi di nuovo con il tuo account.');
+        }
+        // The list may be stale if the owner revoked membership while it was open.
+        const membership = await verifyInviteMembership(trip.id, user);
+        if (!membership || auth.currentUser?.uid !== user.uid) {
+          throw Error('Accesso al viaggio non confermato. Chiedi all’organizzatore un invito valido.');
+        }
+        const data = membership.tripData;
+        trip = { ...trip, title: data.title || 'Viaggio', startDate: data.startDate, endDate: data.endDate,
+          ownerUid: data.ownerUid || data.ownerId, ownerName: data.ownerName,
+          isOwner: membership.role === 'owner', role: membership.role };
+      }
+      const config = normalizeTripConfig({
+        id: trip.id,
+        title: trip.title,
+        startDate: trip.startDate || '',
+        endDate: trip.endDate || '',
+        ownerUid: trip.ownerUid || '',
+        ownerName: trip.ownerName || ''
+      });
+      setTempConfig(config);
+      setTempRole(trip.isOwner ? 'guida' : 'copilota');
+      handleFinishOnboarding(undefined, config, trip.isOwner ? 'guida' : 'copilota');
+    } catch (error: any) {
+      setLoginError(error?.message || 'Impossibile verificare il viaggio. Riprova.');
+    } finally {
+      reopeningRef.current = false;
+      setLoading(false);
+    }
   };
 
   const handleFinishOnboarding = (
@@ -639,6 +605,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         try { window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash); } catch { /* Routing succeeds even if Safari rejects a history update. */ }
       }
     }
+    if (finalConfig?.ownerUid === auth?.currentUser?.uid) clearPendingTripCreation(finalConfig.ownerUid, targetTripId);
     if (onComplete) onComplete(finalConfig, createdTrip);
 
     if (aiAction) {
@@ -835,10 +802,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           )}
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
+            <label htmlFor="create-trip-title" className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
               Nome del Viaggio *
             </label>
-            <input
+            <input id="create-trip-title"
               required
               type="text"
               value={title}
@@ -852,10 +819,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           </div>
 
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
+            <label htmlFor="create-trip-owner" className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
               Nome dell'Organizzatore *
             </label>
-            <input
+            <input id="create-trip-owner"
               required
               type="text"
               value={ownerName}
@@ -874,10 +841,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           {/* Date Picker con protezione da overflow WebKit / Safari iOS */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 w-full min-w-0">
             <div className="w-full min-w-0">
-              <label className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
+              <label htmlFor="create-trip-start" className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
                 Partenza *
               </label>
-              <input
+              <input id="create-trip-start"
                 required
                 type="date"
                 value={startDate}
@@ -890,10 +857,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
               />
             </div>
             <div className="w-full min-w-0">
-              <label className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
+              <label htmlFor="create-trip-end" className="block text-xs font-bold uppercase tracking-wider mb-2 text-slate-600">
                 Rientro *
               </label>
-              <input
+              <input id="create-trip-end"
                 required
                 type="date"
                 value={endDate}

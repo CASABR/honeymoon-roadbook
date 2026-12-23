@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { liveService, type LiveDiaryWindow, type LiveUpdate } from '../services/liveService';
 import { isDiaryUpdate, type DiaryOrder } from '../utils/liveSharedCards';
 
@@ -19,6 +19,14 @@ export function useLiveDiaryHistory({ tripId, enabled, order, head, recent, incl
   scope.current = key;
   const [stored, setStored] = useState<Archive | null>(null);
   const request = useRef<{ key: string } | null>(null);
+  // One stored archive belongs to one trip/order. Cancel an abandoned token
+  // and discard its loading state before effects in the new scope run. Without
+  // this, switching order twice while a slow read finishes can leave the old
+  // archive stuck loading permanently (and no request left to finish it).
+  useLayoutEffect(() => {
+    if (request.current?.key !== key) request.current = null;
+    setStored(previous => previous?.key === key ? previous : null);
+  }, [key]);
   const archive = stored?.key === key ? stored : null;
   const loading = Boolean(archive?.loading);
   const findingOldest = order === 'oldest' && archive?.scanOrder === 'newest' && archive.hasMore;

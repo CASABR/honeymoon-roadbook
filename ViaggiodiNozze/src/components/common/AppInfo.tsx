@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import Modal from './Modal';
 import releaseHistory from '../../data/releaseHistory.json';
-import { APP_VERSION, BUILD_TIME, COMMIT_HASH, formatReleaseTimeOnly } from '../../utils/appVersion';
+import { APP_VERSION, BUILD_TIME, COMMIT_HASH, INSTALLED_RELEASE, INSTALLED_RELEASE_NOTES, formatReleaseTimeOnly } from '../../utils/appVersion';
 import {
   APP_UPDATE_STATE_EVENT,
   isAppUpdateAvailable,
@@ -25,7 +25,7 @@ interface ReleaseEntry {
 }
 
 function formatPublishedDate(value: string): string {
-  const date = new Date(`${value}T12:00:00`);
+  const date = new Date(value.includes('T') ? value : `${value}T12:00:00`);
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat('it-IT', {
@@ -62,10 +62,10 @@ export default function AppInfoModal() {
   const [debugHint, setDebugHint] = useState<string | null>(null);
   const versionTapRef = useRef<{ count: number; lastTapAt: number }>({ count: 0, lastTapAt: 0 });
   const releases = useMemo(
-    () => (releaseHistory.releases as ReleaseEntry[]).slice(0, 10),
+    () => (releaseHistory.releases as ReleaseEntry[]).filter((release) => release.version !== APP_VERSION).slice(0, 10),
     []
   );
-  const installedRelease = releases.find((release) => release.version === APP_VERSION) || releases[0];
+  const installedRelease = INSTALLED_RELEASE;
   const releaseTimeFormatted = installedRelease?.publishedAtIso
     ? formatReleaseTimeOnly(installedRelease.publishedAtIso)
     : '';
@@ -139,7 +139,7 @@ export default function AppInfoModal() {
             <div className="mt-2 space-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <p>
                 <span className="font-semibold text-slate-700 dark:text-slate-300">Data di pubblicazione:</span>{' '}
-                {installedRelease ? formatPublishedDate(installedRelease.publishedAt) : 'in data non disponibile'}
+                {installedRelease ? formatPublishedDate(installedRelease.publishedAtIso || installedRelease.publishedAt) : 'Non registrata per questa versione'}
               </p>
               {releaseTimeFormatted ? (
                 <p>
@@ -154,7 +154,7 @@ export default function AppInfoModal() {
               ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
               : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
           }`}>
-            {updateAvailable ? 'Aggiornamento disponibile' : 'Versione aggiornata'}
+            {updateAvailable ? 'Aggiornamento disponibile' : 'Installata'}
           </span>
         </div>
         {updateAvailable && (
@@ -164,17 +164,34 @@ export default function AppInfoModal() {
         )}
       </section>
 
+      {INSTALLED_RELEASE_NOTES.length > 0 && (
+        <section aria-labelledby="current-release-title" className="rounded-2xl bg-[#172033] p-4 text-white">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="current-release-title" className="text-sm font-extrabold">Cosa c’è di nuovo</h3>
+            <span className="rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold text-amber-200">v{APP_VERSION}</span>
+          </div>
+          <ul className="mt-2 space-y-2 text-sm leading-relaxed text-slate-100">
+            {INSTALLED_RELEASE_NOTES.slice(0, 3).map((change) => (
+              <li key={change} className="flex gap-2">
+                <span aria-hidden="true" className="text-amber-300">•</span>
+                <span>{change}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section aria-labelledby="release-history-title">
         <h3 id="release-history-title" className="text-sm font-black text-[#172033] dark:text-white">
-          Ultimi aggiornamenti pubblicati
+          Aggiornamenti precedenti
         </h3>
         <div className="mt-3 space-y-3">
           {releases.map((release) => (
             <article key={release.version} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="font-extrabold text-sm text-[#172033] dark:text-white">Versione {release.version}</p>
-                <time className="text-[11px] text-slate-500 dark:text-slate-400" dateTime={release.publishedAt}>
-                  {formatPublishedDate(release.publishedAt)}
+                <time className="text-[11px] text-slate-500 dark:text-slate-400" dateTime={release.publishedAtIso || release.publishedAt}>
+                  {formatPublishedDate(release.publishedAtIso || release.publishedAt)}
                 </time>
               </div>
               <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">

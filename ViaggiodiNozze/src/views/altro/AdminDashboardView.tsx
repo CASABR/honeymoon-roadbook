@@ -37,6 +37,7 @@ import {
 } from '../../services/tripStorageService';
 import { DatabaseUsagePanel } from './DatabaseUsagePanel';
 import { AdminNotificationsPanel } from './AdminNotificationsPanel';
+import { AdminPlatformInsightsPanel } from './AdminPlatformInsightsPanel';
 
 /** Sottocollezioni note del viaggio gestite dall'app */
 export const KNOWN_ADMIN_DELETION_SUBCOLLECTIONS = [
@@ -1367,6 +1368,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
       {/* ─── TAB VIAGGI GLOBALI ─────────────────────────────────────── */}
       {activeAdminTab === 'trips' && (
         <div className="space-y-6">
+          {currentAdminUser && <AdminPlatformInsightsPanel key={currentAdminUser.uid} user={currentAdminUser} />}
           {/* 1. PANORAMICA METRICHE GLOBALI */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {/* Totale Viaggi */}

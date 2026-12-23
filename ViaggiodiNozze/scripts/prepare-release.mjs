@@ -92,7 +92,7 @@ function renderChangelog(history) {
     const notes = release.changes.map((change) => `- ${change}`).join('\n');
     return `## ${release.version} — ${release.publishedAt}\n\n${notes}`;
   });
-  return `# Cronologia aggiornamenti HOUNIGO\n\nQuesto file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le release preparate ma non ancora pubblicate restano fuori dalla cronologia visibile nell’app.\n\n${sections.join('\n\n')}\n`;
+  return `# Cronologia aggiornamenti HOUNIGO\n\nQuesto file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.\n\n${sections.join('\n\n')}\n`;
 }
 
 function updatePackageVersion(nextVersion) {

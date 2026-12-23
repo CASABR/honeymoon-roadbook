@@ -173,6 +173,32 @@ async function testBudgetSyncBoundary() {
     await page.getByText('Totali in attesa di sincronizzazione.', { exact: false }).waitFor();
     await page.evaluate(() => window.budgetMock.releaseSync());
     await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
+    // Same ID is legal in independent IndexedDB/Firestore collections.
+    // Also cover a shared ticket where the included leg is returned first.
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.dedupBefore = structuredClone(m.data);
+      m.data.attivita.push({ id: 'local', title: 'Attività ID condiviso', cost: '40 EUR', paymentStatus: 'saldato', date: '2026-12-14' });
+      m.data.shopping.push({ id: 'local', nome: 'Shopping ID condiviso', budget: '25 EUR', paymentStatus: 'saldato', date: '2026-12-14' });
+      m.data.trasporti.push(
+        { id: 'included-leg', carrier: 'Compagnia prima tratta', type: 'volo', cost: '0 EUR', packageIncluded: true, bookingCode: 'TEST-SHARED-LEG' },
+        { id: 'priced-leg', carrier: 'Biglietto pagato', type: 'volo', cost: '60 EUR', paymentStatus: 'saldato', bookingCode: 'TEST-SHARED-LEG' },
+        { id: 'duplicated-priced-leg', carrier: 'Biglietto duplicato', type: 'volo', cost: '60 EUR', paymentStatus: 'saldato', bookingCode: 'TEST-SHARED-LEG' }
+      );
+      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { entityType: 'all' } }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('295,00'));
+    assert.match(await paid.innerText(), /295,00/);
+    console.log('PASS distinct cross-store IDs and shared ticket with free leg first (125 EUR retained exactly once)');
+    if (process.argv.includes('--dedup-only')) return;
+    await page.evaluate(() => {
+      const m = window.budgetMock;
+      m.data = m.dedupBefore;
+      delete m.dedupBefore;
+      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { entityType: 'all' } }));
+    });
+    await page.waitForFunction(() => document.querySelector('[data-testid="budget-paid"]')?.textContent.includes('170,00'));
+
     assert.equal(await page.evaluate(() => window.budgetMock.fullSyncPending), true, 'Financial totals no longer wait for documents');
     const before = await summary.innerText();
     assert.match(before, /170,00/, 'Total paid equals the fixture payments');

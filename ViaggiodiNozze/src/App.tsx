@@ -32,8 +32,6 @@ import { useLiveDayPlanPublisher } from './hooks/useLiveDayPlan';
 import { auth } from './firebase';
 import UiScrollDebugOverlay, { bumpUiDebugCounter, isUiDebugEnabled, UI_DEBUG_CHANGED_EVENT } from './components/dev/UiScrollDebugOverlay';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, getDoc, setDoc, writeBatch } from 'firebase/firestore';
-import { db } from './firebase';
 import { recordUserAccess, recordUserActivity } from './services/userAccessService';
 import { blocksMainNavigationSwipe, getAdjacentMainSection } from './utils/mainNavigation';
 import { decodeRoadbookDraft, mayOpenRoadbookDraft, ROADBOOK_DRAFT_PREFIX } from './utils/roadbookDraftHandoff';
@@ -53,6 +51,7 @@ const PrenotazioniWorkspaceView = lazyWithRetry(() => import('./views/desktop/Pr
 const AltroView = lazyWithRetry(() => import('./views/AltroView'), 'AltroView');
 const OnboardingView = lazyWithRetry(() => import('./views/OnboardingView'), 'OnboardingView');
 const WalkthroughModal = lazyWithRetry(() => import('./components/modals/WalkthroughModal'), 'WalkthroughModal');
+const EarlyBirdFeedback = lazyWithRetry(() => import('./components/modals/EarlyBirdFeedback'), 'EarlyBirdFeedback');
 const SmartInsertModal = lazyWithRetry(() => import('./components/modals/SmartInsertModal'), 'SmartInsertModal');
 const GlobalSearchModal = lazyWithRetry(() => import('./components/modals/GlobalSearchModal'), 'GlobalSearchModal');
 
@@ -395,7 +394,7 @@ export default function App() {
       setAuthUser(user);
       if (user) {
         // Registrazione ultimo accesso utente compatibile Firebase Spark
-        recordUserAccess(user, tripConfig?.id);
+        recordUserAccess(user, tripConfig?.id === '0000' ? tripConfig.id : undefined);
       }
     });
     return () => {
@@ -408,11 +407,11 @@ export default function App() {
     if (!authUser) return;
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        recordUserActivity(authUser, tripConfig?.id);
+        recordUserActivity(authUser, tripConfig?.id === '0000' ? tripConfig.id : undefined);
       }
     };
     if (document.visibilityState === 'visible') {
-      recordUserActivity(authUser, tripConfig?.id);
+      recordUserActivity(authUser, tripConfig?.id === '0000' ? tripConfig.id : undefined);
     }
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
@@ -422,91 +421,57 @@ export default function App() {
     // Aspettiamo di avere sia il config del viaggio sia l'autenticazione prima di avviare il sync
     if (!tripConfig || !authUser) return;
 
-    // Aggiornamento associazione viaggio per l'ultimo accesso
-    recordUserAccess(authUser, tripConfig.id);
-    
     let isMounted = true;
     let syncService: SyncService | null = null;
+    let checking = false;
+
+    const verifyGenericTrip = async () => {
+      if (checking || !isMounted || !navigator.onLine || auth.currentUser?.uid !== authUser.uid) return;
+      checking = true;
+      try {
+        // Existing trips are read-only during initialization. Only explicit atomic
+        // onboarding creates the trip, owner membership and profile index.
+        const { verifyInviteMembership } = await import('./services/tripInviteService');
+        const verified = await verifyInviteMembership(tripConfig.id, authUser);
+        if (!verified || !isMounted || auth.currentUser?.uid !== authUser.uid) return;
+        if (verified.tripData.ownerName && !tripConfig.ownerName) {
+          saveTripConfig({ ...tripConfig, ownerName: verified.tripData.ownerName });
+        }
+        recordUserAccess(authUser, tripConfig.id);
+        const verifiedRole = verified.role === 'owner' ? 'guida' : 'copilota';
+        registerDeviceOnFirestore(tripConfig.id, verifiedRole).catch(console.error);
+        await storageService.ensureRefuels();
+      } catch (err) {
+        // Network failure is not proof of absence and must never recreate anything.
+        console.warn('[App] Viaggio non verificato, riproveremo online:', err);
+      } finally { checking = false; }
+    };
 
     const initializeTrip = async () => {
       try {
-        if (tripConfig.id !== '0000') {
-          const tripRef = doc(db, 'trips', tripConfig.id);
-          const memberRef = doc(db, 'trips', tripConfig.id, 'members', authUser.uid);
-          const snapshot = await getDoc(tripRef).catch(() => null);
-          
-          if (!snapshot || !snapshot.exists()) {
-            const batch = writeBatch(db);
-            const tripPayload: any = {
-              ownerUid: authUser.uid,
-              members: [authUser.uid],
-              title: tripConfig.title,
-              startDate: tripConfig.startDate,
-              endDate: tripConfig.endDate,
-              createdAt: Date.now()
-            };
-            if (tripConfig.ownerName) {
-              tripPayload.ownerName = tripConfig.ownerName;
-            }
-            batch.set(tripRef, tripPayload, { merge: true });
-
-            const memberPayload: any = {
-              uid: authUser.uid,
-              role: 'owner',
-              createdAt: Date.now()
-            };
-            if (tripConfig.ownerName) {
-              memberPayload.name = tripConfig.ownerName;
-            }
-            batch.set(memberRef, memberPayload, { merge: true });
-            await batch.commit().catch(err => {
-              console.warn("[Auth] Impossibile creare il viaggio / membro owner:", err);
-            });
-          } else {
-            const tripData = snapshot.data();
-            // Se il cloud ha già ownerName e il config locale no, sincronizza in locale
-            if (tripData?.ownerName && !tripConfig.ownerName) {
-              const updatedCfg = { ...tripConfig, ownerName: tripData.ownerName };
-              saveTripConfig(updatedCfg);
-            }
-            if (tripData?.ownerUid === authUser.uid) {
-              const memSnap = await getDoc(memberRef).catch(() => null);
-              if (!memSnap || !memSnap.exists()) {
-                const memData: any = {
-                  uid: authUser.uid,
-                  role: 'owner',
-                  createdAt: Date.now()
-                };
-                if (tripConfig.ownerName || tripData?.ownerName) {
-                  memData.name = tripConfig.ownerName || tripData?.ownerName;
-                }
-                await setDoc(memberRef, memData, { merge: true }).catch(err => {
-                  console.warn("[Auth] Impossibile allineare membro owner:", err);
-                });
-              }
-            }
-          }
+        if (!isMounted) return;
+        syncService = new SyncService(tripConfig.id);
+        if (tripConfig.id === '0000') {
+          // Existing master-trip lifecycle stays unchanged.
+          recordUserAccess(authUser, tripConfig.id);
+          const deviceRole = storageService.getDeviceRole();
+          registerDeviceOnFirestore(tripConfig.id, deviceRole).catch(console.error);
+          await storageService.ensureRefuels();
+        } else {
+          await verifyGenericTrip();
         }
-        
-        if (isMounted) {
-          syncService = new SyncService(tripConfig.id);
-        }
-
-        // Registrazione/aggiornamento heartbeat device su Firestore
-        const deviceRole = storageService.getDeviceRole();
-        registerDeviceOnFirestore(tripConfig.id, deviceRole).catch(console.error);
-        
-        // Esegui la migrazione automatica dei rifornimenti
-        await storageService.ensureRefuels();
       } catch (err) {
-        console.error("[App] Errore inizializzazione viaggio:", err);
+        console.error('[App] Errore inizializzazione viaggio:', err);
       }
     };
 
     initializeTrip();
+    const retryWhenOnline = () => { if (tripConfig.id !== '0000') void verifyGenericTrip(); };
+    window.addEventListener('online', retryWhenOnline);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('online', retryWhenOnline);
       if (syncService) syncService.destroy();
     };
   }, [tripConfig?.id, authUser?.uid]);
@@ -639,6 +604,13 @@ export default function App() {
   const [missionOpen, setMissionOpen] = useState(false);
   // Automatic guide is offered only after a successful new-trip creation, never on a restored session.
   const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
+  const [earlyBirdOpen, setEarlyBirdOpen] = useState(false);
+  useEffect(() => {
+    const show = () => setEarlyBirdOpen(true);
+    window.addEventListener('open_earlybird_feedback', show);
+    return () => window.removeEventListener('open_earlybird_feedback', show);
+  }, []);
+  useEffect(() => { setEarlyBirdOpen(false); }, [currentUid, tripConfig?.id]);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -699,7 +671,11 @@ export default function App() {
 
   const handleCloseWalkthrough = () => {
     setIsWalkthroughOpen(false);
-    try { localStorage.setItem('walkthrough_seen', 'true'); } catch { /* Guide dismissal still works without storage. */ }
+    try {
+      localStorage.setItem('walkthrough_seen', 'true'); // legacy compatibility
+      const uid = auth?.currentUser?.uid;
+      if (uid) localStorage.setItem(`hounigo_guide_seen_v2:${uid}`, 'true');
+    } catch { /* Guide dismissal still works without storage. */ }
   };
 
   const handleTabChange = (tab: SectionTab, categoria?: CategoriaTab, subView?: any) => {
@@ -906,8 +882,13 @@ export default function App() {
             const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
             setTripConfig(finalCfg);
             if (createdTrip) {
-              try { if (!localStorage.getItem('walkthrough_seen')) setIsWalkthroughOpen(true); }
-              catch { setIsWalkthroughOpen(true); }
+              try {
+                const uid = auth?.currentUser?.uid;
+                // A returning user on the same device has already seen the guide;
+                // a different account should not inherit another person's dismissal.
+                const key = uid ? `hounigo_guide_seen_v2:${uid}` : 'walkthrough_seen';
+                if (!localStorage.getItem(key)) setIsWalkthroughOpen(true);
+              } catch { setIsWalkthroughOpen(true); }
             }
           }}
         />
@@ -916,7 +897,8 @@ export default function App() {
   }
 
   if (isExternalLive) {
-    const activeTripId = tripConfig?.id || externalTripId || '';
+    // A public link must open its explicit trip, never an unrelated cached trip.
+    const activeTripId = externalTripId || tripConfig?.id || '';
     return (
       <Suspense fallback={<StartupStatus label="Apertura LIVE…" />}>
         <ExternalLiveEntry tripId={activeTripId} excludeFromInsights={Boolean(
@@ -1163,6 +1145,7 @@ export default function App() {
       {isWalkthroughOpen && (
         <DeferredAppSection label="guida">
           <WalkthroughModal isOpen={isWalkthroughOpen} onClose={handleCloseWalkthrough}
+            onFeedback={() => setEarlyBirdOpen(true)}
             onNavigate={destination => {
               if (!isCompactShell) {
                 handleSelectDesktopSection(destination === 'viaggio' ? 'itinerario' : destination === 'aggiungi' ? 'tappe' : destination === 'copilota' ? 'gestione' : destination);
@@ -1173,6 +1156,10 @@ export default function App() {
             }} />
         </DeferredAppSection>
       )}
+
+      {earlyBirdOpen && <DeferredAppSection label="segnalazione">
+        <EarlyBirdFeedback onClose={() => setEarlyBirdOpen(false)} />
+      </DeferredAppSection>}
 
       {/* Inserimento Smart AI */}
       {isSmartInsertOpen && (

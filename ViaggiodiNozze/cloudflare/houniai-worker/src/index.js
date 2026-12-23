@@ -15,6 +15,7 @@ import {
 import { dispatchDuePushJobs, enqueueLivePushEvent, getServiceAccountToken, handlePushRequest, queueNewRegistration } from './push.js';
 import { handleLivePhotoRequest } from './livePhotos.js';
 import { handleLiveInsights } from './liveInsights.js';
+import { platformInsightsSummary } from './platformInsights.js';
 
 function corsHeaders(origin, env) {
   return {
@@ -80,6 +81,28 @@ async function getFirestoreDocument(path, idToken, env) {
     throw createHttpError('FIRESTORE_UNAVAILABLE', 503, response.status === 429 ? 30 : undefined);
   }
   return response.json();
+}
+
+// Only used after platformInsightsSummary verifies the private owner capability.
+// Aggregation queries never return user or trip records to the Worker.
+async function getPlatformCounts(idToken, env, start) {
+  const count = async (collectionId, where) => {
+    try {
+      const response=await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents:runAggregationQuery`,{
+        method:'POST',headers:{Authorization:`Bearer ${idToken}`,'Content-Type':'application/json'},
+        body:JSON.stringify({structuredAggregationQuery:{structuredQuery:{from:[{collectionId}],...(where?{where}:{})},aggregations:[{alias:'n',count:{}}]}})
+      });
+      if(!response.ok)return null;
+      const rows=await response.json();const n=rows?.find?.(row=>row.result)?.result?.aggregateFields?.n?.integerValue;
+      const value=Number(n);return n!==undefined&&Number.isSafeInteger(value)&&value>=0?value:null;
+    }catch{return null;}
+  };
+  const [registeredProfiles,appProfilesWithAccess,tripRecords]=await Promise.all([
+    count('users',{fieldFilter:{field:{fieldPath:'isAnonymous'},op:'EQUAL',value:{booleanValue:false}}}),
+    count('users',{fieldFilter:{field:{fieldPath:'lastAccessAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:new Date(start).toISOString()}}}),
+    count('trips')
+  ]);
+  return {registeredProfiles,appProfilesWithAccess,tripRecords};
 }
 
 async function verifyFirebaseIdentity(idToken, env) {
@@ -200,6 +223,9 @@ async function runAi(requestBody, env) {
 }
 
 export async function handleRequest(request, env) {
+  if (new URL(request.url).pathname === '/v1/platform-insights/summary') {
+    return platformInsightsSummary(request, env, { lookupFirebaseAccount, getFirestoreDocument, getPlatformCounts });
+  }
   if (new URL(request.url).pathname.startsWith('/v1/live-insights/')) {
     return handleLiveInsights(request, env, { verifyFirebaseIdentity, getFirestoreDocument, getServiceAccountToken });
   }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { TravelDocument } from '../../types';
 import Modal from '../common/Modal';
 import AttachmentUploader from '../common/AttachmentUploader';
@@ -7,51 +7,8 @@ interface DocumentValidityModalProps {
   isOpen: boolean;
   onClose: () => void;
   document: TravelDocument | null;
-  onSave: (updated: TravelDocument) => void;
+  onSave: (updated: TravelDocument) => void | Promise<void>;
 }
-
-const PRESETS_BY_DOC_ID: Record<string, string[]> = {
-  doc_passaporti: [
-    'Validi (> 6 mesi oltre il rientro, fino al 2036)',
-    'Validi 10 anni (fino al 2036)',
-    'Scadenza oltre la data del rientro (Gennaio 2027)',
-    'In corso di rilascio in Questura',
-    'Da rinnovare'
-  ],
-  doc_visto_nzeta: [
-    'Valido 2 anni (ingressi multipli)',
-    'Approvato e collegato al passaporto',
-    'Richiesta inviata - In attesa approvazione',
-    'Da richiedere prima della partenza (NZD 52)',
-    'Valido fino al 2028'
-  ],
-  doc_visto_australia: [
-    'Valido 12 mesi (max 3 mesi per soggiorno)',
-    'Approvato su ImmiAccount (Subclass 651)',
-    'Richiesta inviata - In elaborazione',
-    'Da richiedere (gratuito per cittadini UE)',
-    'Valido fino a Dicembre 2027'
-  ],
-  doc_visto_filippine: [
-    'Da compilare 72 ore prima del volo (Dicembre 2026)',
-    'QR Code eTravel verde generato con successo',
-    'In attesa della finestra temporale (72h prima)',
-    'Completato per entrambi i passeggeri'
-  ],
-  doc_patente: [
-    'Valida 1 anno (Convenzione Ginevra 1949)',
-    'Valida 3 anni (Convenzione Vienna 1968)',
-    'Richiesta depositata in Motorizzazione',
-    'Pronta per il ritiro allo sportello',
-    'In corso di rinnovo'
-  ],
-  doc_assicurazione: [
-    'Valida per l\'intero viaggio (28 Nov 2026 – 12 Gen 2027)',
-    'Polizza attiva - Massimale illimitato H24',
-    'Valida 45 giorni dalla partenza',
-    'Da attivare / saldare'
-  ]
-};
 
 const DEFAULT_GENERAL_PRESETS = [
   'Valido per l\'intera durata del viaggio',
@@ -77,7 +34,10 @@ export default function DocumentValidityModal({
   document,
   onSave
 }: DocumentValidityModalProps) {
-  const [status, setStatus] = useState('Valido');
+  const [status, setStatus] = useState('In attesa');
+  const busyRef = useRef(false);
+  const [saving,setSaving] = useState(false);
+  const [saveError,setSaveError] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [validity, setValidity] = useState('');
@@ -92,7 +52,8 @@ export default function DocumentValidityModal({
 
   useEffect(() => {
     if (document) {
-      setStatus(document.status || 'Valido');
+      setStatus(document.status === 'Da verificare' ? 'In attesa' : document.status || 'In attesa');
+      setSaveError('');
       setTitle(document.title || '');
       setDescription(document.description || '');
       setValidity(document.validity || '');
@@ -109,19 +70,23 @@ export default function DocumentValidityModal({
 
   if (!document) return null;
 
-  const presets = (document.id && PRESETS_BY_DOC_ID[document.id]) || DEFAULT_GENERAL_PRESETS;
+  const presets = DEFAULT_GENERAL_PRESETS;
 
   const handleSelectPreset = (presetText: string) => {
     setValidity(presetText);
   };
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSaving(true);
+    setSaveError('');
     const updated: TravelDocument = {
       ...document,
       title: title.trim() || document.title,
       description: description.trim() || undefined,
-      status: status.trim() || 'Valido',
+      status: status.trim() || 'In attesa',
       validity: validity.trim() || undefined,
       expiresAt: expiresAt.trim() || undefined,
       company: company.trim() || undefined,
@@ -133,14 +98,21 @@ export default function DocumentValidityModal({
       attachments,
       updatedAt: new Date().toISOString()
     };
-    onSave(updated);
-    onClose();
+    try {
+      await onSave(updated);
+      onClose();
+    } catch {
+      setSaveError('Salvataggio non confermato. Riprova: le modifiche restano qui.');
+    } finally {
+      busyRef.current = false;
+      setSaving(false);
+    }
   };
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => { if (!busyRef.current) onClose(); }}
       title="Validità & Scadenza Documento"
       accentVariant="indigo"
     >
@@ -257,7 +229,7 @@ export default function DocumentValidityModal({
             rows={2}
             value={validity}
             onChange={(e) => setValidity(e.target.value)}
-            placeholder="es. Valido fino al 15/10/2034, rinnovato il mese scorso..."
+            placeholder="es. Valido fino alla data indicata sul documento…"
             className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 text-xs focus:outline-none focus:bg-white focus:border-indigo-500 transition-colors placeholder:text-slate-400 leading-relaxed"
           />
           <p className="text-[10px] text-slate-400 mt-1">
@@ -291,20 +263,21 @@ export default function DocumentValidityModal({
           />
         </div>
 
+        {saveError && <p role="alert" className="text-xs text-rose-700">{saveError}</p>}
         {/* Pulsanti Azione */}
         <div className="flex items-center gap-2 pt-2 border-t border-slate-200">
           <button
             type="button"
-            onClick={onClose}
+            onClick={onClose} disabled={saving}
             className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 text-slate-700 font-semibold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
           >
             Annulla
           </button>
           <button
-            type="submit"
+            type="submit" disabled={saving}
             className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
           >
-            Salva Validità
+            {saving ? 'Salvataggio…' : 'Salva Validità'}
           </button>
         </div>
       </form>

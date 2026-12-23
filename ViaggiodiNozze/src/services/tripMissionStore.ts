@@ -1,6 +1,7 @@
 import { collection, doc, documentId, getDocsFromServer, limit, where, endAt, onSnapshot, orderBy, query, runTransaction, startAt } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { asMissionReceipt, isMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
+import { getLocalIsoDate } from '../utils/reliableTimeZone';
+import { asMissionReceipt, isMissionDay, isCurrentMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
 
 import { emptyAutoProgress, stopProgress, transferProgress, type AutoProgress } from '../utils/tripMissionProgress';
 
@@ -90,7 +91,7 @@ export const sharedTripMissions:TripMissionStore = {
     });
   },
   async record(tripId,uid,day,status) {
-    if (!isMissionDay(day)) throw new Error('Giorno non valido');
+    if (!isCurrentMissionDay(day,getLocalIsoDate())) throw new Error('Giorno non valido');
     const firestore = requireSession(uid);
     const id = MISSION_RECORD_PREFIX + day;
     const ref = doc(firestore,'trips',tripId,'settings',id);

@@ -77,6 +77,11 @@ async function isolatedContext(browser, origin, storageState) {
       await map.waitFor({ timeout: 15000 });
       assert.equal(await entry.count(),0);
       await page.getByText('Privacy delle visite',{exact:true}).waitFor();
+      const offer=page.getByTestId('live-create-trip-offer');
+      await offer.waitFor();
+      const createLink=offer.getByRole('link',{name:'Scopri HouniGo'});
+      assert.equal(await createLink.getAttribute('href'),'/honeymoon-roadbook/?inizia=viaggio');
+      assert.equal(await createLink.getAttribute('referrerpolicy'),'no-referrer');
       assert.equal(await map.getAttribute('aria-selected'), 'true', 'Map stays the opening tab');
       assert.equal(await page.evaluate(() => window.startupSawLogo), false, 'Guest never sees an intro');
       assert.equal(requests.filter(url => deferred.test(url)).length, 0, 'No organizer entry or private tools on the guest entry path');
@@ -88,6 +93,12 @@ async function isolatedContext(browser, origin, storageState) {
       assert.equal(await page.getByText('Siamo arrivati!', { exact: false }).count(), 0);
       await map.click();
       await page.getByTestId('live-section-position').waitFor();
+      if(suffix===variants[0]) {
+        await createLink.click();
+        await page.getByTestId('onboarding-from-live').getByRole('heading',{name:'Organizza il tuo viaggio'}).waitFor();
+        assert.equal(new URL(page.url()).search,'?inizia=viaggio');
+        assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('roadbook_trip_config'),localStorage.getItem('houni_trip_id')]),[null,null]);
+      }
       await guest.close();
     }
 
@@ -367,7 +378,7 @@ async function isolatedContext(browser, origin, storageState) {
     const previousDeviceState = await normal.storageState();
     await normal.close();
 
-    // The future LIVE CTA targets the clean organizer entry without a trip ID.
+    // The LIVE CTA targets the clean organizer entry without a trip ID.
     const liveToApp = await isolatedContext(browser, origin);
     const fromLive = await liveToApp.newPage();
     await fromLive.goto(home + '?inizia=viaggio', { waitUntil: 'domcontentloaded' });
@@ -427,7 +438,12 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(await ownerPage.getByText('Messaggio privato di un altro viaggio', { exact: true }).count(), 0);
     assert.equal(await ownerPage.getByText('Siamo arrivati!', { exact: false }).count(), 0);
     await ownerPage.goto(home + '?live=1&trip=guest-startup-test',{waitUntil:'domcontentloaded'});
+    const otherEntry=ownerPage.getByTestId('live-first-entry');
+    await otherEntry.waitFor();
+    await otherEntry.getByRole('button',{name:'Entra nel LIVE'}).click();
     await ownerPage.getByTestId('live-tab-mappa').waitFor();
+    assert.equal(await ownerPage.evaluate(()=>localStorage.getItem('hounigo_live_guest_entered_v1:guest-startup-test')),'1','Use explicit public trip link, not organizer cache');
+    assert.equal(await ownerPage.evaluate(()=>localStorage.getItem('houni_trip_id')),'owner-startup-test','Guest entry does not change owner session');
     assert.equal(await ownerPage.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');
     assert.equal(await ownerPage.evaluate(() => window.startupSawLogo),false,'External link still skips the logo on an organizer device');
     await owner.close();
