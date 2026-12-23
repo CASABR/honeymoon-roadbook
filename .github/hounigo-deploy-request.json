@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "2fadede0ea1124052759bb0381bee71a5fb69974",
+  "ref": "6b464a771b2e2f5373cff0bb566263a3adb2e35e",
   "confirm": "CONFERMA",
-  "requestId": "pr196-v1761-actual-history-20261223",
+  "requestId": "pr197-v1762-live-invito-20261223",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.61, Pages confermato 07:54:46.712 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "Pubblicazione invito LIVE 1.7.62: CI 51281827354, 58/58 SUCCESS; tree verificato, nessuna modifica a dati o regole."
 }
