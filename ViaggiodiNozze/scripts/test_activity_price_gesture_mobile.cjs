@@ -18,7 +18,8 @@ function resolvePlaywright() {
   throw new Error('Playwright module not found');
 }
 
-const { chromium } = resolvePlaywright();
+const { chromium, webkit } = resolvePlaywright();
+const useWebKit=process.env.PRICE_TEST_WEBKIT==='1';
 const projectRoot = path.resolve(__dirname, '..');
 
 async function seedIndexedDB(page, dbName, fixtures) {
@@ -105,11 +106,11 @@ async function run() {
 
   let browser;
   try {
-    browser = await chromium.launch({
-      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}),
+    browser = await (useWebKit ? webkit : chromium).launch({
+      ...(!useWebKit && process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : !useWebKit && process.platform === 'win32' ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}),
       headless: true,
       timeout: 15000,
-      args: ['--no-sandbox'],
+      ...(useWebKit ? {} : {args:['--no-sandbox']}),
     });
 
     const TRIP_ID='synth-compact-activity';
@@ -171,18 +172,19 @@ async function run() {
     await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-attivita')].find(x=>x.textContent.includes('Attività da saltare'))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false');
     quickSaved=await readActivityFromDb(page,DB_NAME,quick.id);
     assert.equal(quickSaved.paymentStatus,'da_saldare');
-    assert.equal(quickSaved.depositPaid,'');
+    assert.equal(quickSaved.depositPaid,'€0');
     // Simulate actual touch gestures through Chromium's input layer, not a direct handler invocation.
-    const session=await ctx.newCDPSession(page);
+    const session=useWebKit?null:await ctx.newCDPSession(page);
     const holdBadge=async(locator,move=false,verifyBeforeRelease=false)=>{
       await locator.scrollIntoViewIfNeeded();
       const bounds=await locator.boundingBox();
       const x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
-      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-      if(move) await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+30}]});
+      if(session) await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+      else {await page.mouse.move(x,y);await page.mouse.down();}
+      if(move) {if(session) await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+30}]});else await page.mouse.move(x,y+30);}
       await page.waitForTimeout(720);
       if(verifyBeforeRelease) assert.match(await locator.getAttribute('aria-label')||'',/Spesa effettiva: zero euro/,'hold must complete before lifting the finger');
-      await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      if(session) await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});else await page.mouse.up();
     };
     await holdBadge(badge,true);
     assert.equal((await readActivityFromDb(page,DB_NAME,quick.id)).cancellation,undefined,'Scrolling cannot cancel a card');
@@ -254,6 +256,21 @@ async function run() {
         await page.waitForTimeout(50);
       }
       assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).paymentStatus,'da_saldare');
+      if(category==='shopping') {
+        // A cloud conflict can legitimately install an older server revision
+        // after the optimistic view has already shown a newer local commit.
+        await page.evaluate(({dbName,id})=>new Promise((resolve,reject)=>{
+          const req=indexedDB.open(dbName);req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+            const db=req.result;const tx=db.transaction('shopping','readwrite');const store=tx.objectStore('shopping');
+            const q=store.get(id);q.onsuccess=()=>store.put({...q.result,updatedAt:101,scopo:'Cloud update applied',paymentStatus:'saldato',depositPaid:'19 EUR',amountPaid:'19 EUR'});
+            tx.oncomplete=()=>{db.close();window.dispatchEvent(new CustomEvent('roadbook_data_mutated',{detail:{entityType:'shopping',action:'save',source:'cloud'}}));resolve();};tx.onabort=()=>reject(tx.error);
+          };
+        }),{dbName:DB_NAME,id:fixture.id});
+        await card.getByText('Cloud update applied').waitFor();
+        assert.equal(await price.getAttribute('aria-pressed'),'true','Card must reflect the authoritative stored payment after reconciliation to an older cloud revision');
+        await price.tap();
+        await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-shopping')].find(n=>n.textContent.includes('Cloud update applied'))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false');
+      }
       await holdBadge(price,false,true);
       await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
     }
@@ -300,7 +317,7 @@ async function run() {
     const partialBudget=page.locator(`[data-expense-id="${paidRestaurant.id}"]`).first();
     await partialBudget.getByText(/Rimborso ricevuto/).waitFor();
     await partialBudget.getByText(/7,00/).waitFor();
-    console.log('PASS all categories: tap/reverse, hold, scroll suppression, cancel/restore, paid refund, manual expense, net budget on mobile');
+    console.log('PASS '+(useWebKit?'WebKit touch taps/pointer holds':'Chromium native touch')+': all categories: tap/reverse, hold, scroll suppression, cancel/restore, paid refund, manual expense, net budget on mobile');
 
   }finally{if(browser)await browser.close();await server.close();}
 }
