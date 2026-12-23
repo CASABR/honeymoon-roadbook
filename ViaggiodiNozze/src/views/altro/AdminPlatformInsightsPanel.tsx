@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '../../firebase';
 import { LIVE_PHOTO_ORIGIN } from '../../services/liveStorageService';
+import AdminEarlyBirdFeedback from './AdminEarlyBirdFeedback';
 
 interface InsightDay { date: string; openings: number | null; browserTripPairs: number | null; observedRegistrations: number | null }
 interface Summary { days: InsightDay[]; live: { openings: number; browserTripPairs: number; returningPairs: number } | null; observedRegistrations: number | null; app: { registeredProfiles: number | null; appProfilesWithAccess: number | null; tripRecords: number | null } | null; geographyAvailable: false }
@@ -52,7 +53,7 @@ export function AdminPlatformInsightsPanel({ user }: { user: User }) {
   if(!authorized||auth?.currentUser?.uid!==user.uid)return null;
   const max=Math.max(1,...(data?.days.map(d=>d.openings||0)||[]));
   const cards=[['Aperture LIVE',data?.live?.openings],['Visitatori stimati',data?.live?.browserTripPairs],['Ritorni su più giorni',data?.live?.returningPairs],['Nuove registrazioni rilevate',data?.observedRegistrations]] as const;
-  return <section data-testid="platform-insights" className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+  return <><section data-testid="platform-insights" className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-700 dark:bg-slate-900">
     <button type="button" className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={open} aria-controls="platform-insights-content" onClick={()=>{if(!open){setOpen(true);void load();}else{setOpen(false);request.current?.abort();setData(null);setBusy(false);}}}>
       <span><span className="block text-sm font-bold text-slate-900 dark:text-white">HouniGo · Insights</span><span className="text-[11px] text-slate-500 dark:text-slate-400">Riservato al tuo account · ultimi 7 giorni</span></span>
       <span aria-hidden="true" className="text-lg text-slate-500">{open?'−':'+'}</span>
@@ -68,5 +69,7 @@ export function AdminPlatformInsightsPanel({ user }: { user: User }) {
       </>}
       <button type="button" disabled={busy} onClick={()=>void load()} className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-50 dark:bg-slate-800 dark:text-white">Aggiorna</button>
     </div>}
-  </section>;
+  </section>
+    <AdminEarlyBirdFeedback key={user.uid} user={user} />
+  </>;
 }

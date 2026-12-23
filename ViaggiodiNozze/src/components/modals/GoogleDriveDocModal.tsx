@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { TravelDocument } from '../../types';
 import Modal from '../common/Modal';
 import {
@@ -11,13 +11,13 @@ import {
 interface GoogleDriveDocModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (doc: TravelDocument) => void;
+  onSave: (doc: TravelDocument) => void | Promise<void>;
   documentToEdit?: TravelDocument | null;
   parentFolderId?: string;
   parentFolderName?: string;
 }
 
-type DriveCategory = 'attivita' | 'alloggi' | 'assicurazione' | 'passaporto' | 'altro';
+type DriveCategory = 'attivita' | 'alloggi' | 'assicurazione' | 'passaporto' | 'visto' | 'patente' | 'altro';
 
 interface DriveCategoryOption {
   id: DriveCategory;
@@ -57,6 +57,20 @@ const DRIVE_CATEGORIES: DriveCategoryOption[] = [
     defaultTitle: 'Documento Personale / Identità'
   },
   {
+    id: 'visto',
+    label: 'Visti e autorizzazioni',
+    icon: '📋',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    defaultTitle: 'Visto o autorizzazione di viaggio'
+  },
+  {
+    id: 'patente',
+    label: 'Patenti',
+    icon: '🚗',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+    defaultTitle: 'Patente di guida'
+  },
+  {
     id: 'altro',
     label: 'Altro & Ricevute',
     icon: '📁',
@@ -79,12 +93,16 @@ export default function GoogleDriveDocModal({
   const [category, setCategory] = useState<DriveCategory>('attivita');
   const [description, setDescription] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const saveBusy = useRef(false);
+  const draft = useRef<{id: string; createdAt: number} | null>(null);
   const [isPickerLoading, setIsPickerLoading] = useState(false);
   const [entryMode, setEntryMode] = useState<'choose' | 'manual'>('choose');
 
   const pickerStatus = getGooglePickerConfigStatus();
 
   useEffect(() => {
+    draft.current = null;
     if (documentToEdit) {
       setTitle(documentToEdit.title || '');
       setDriveUrl(documentToEdit.driveUrl || '');
@@ -138,8 +156,9 @@ export default function GoogleDriveDocModal({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveBusy.current) return;
     setErrorMessage('');
 
     const cleanTitle = title.trim();
@@ -154,8 +173,15 @@ export default function GoogleDriveDocModal({
       return;
     }
 
+    saveBusy.current = true;
+    setSaving(true);
+    draft.current ||= {
+      id: 'doc_drive_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2)),
+      createdAt: Date.now()
+    };
     const doc: TravelDocument = {
-      id: documentToEdit?.id || 'doc_drive_' + Date.now(),
+      ...documentToEdit,
+      id: documentToEdit?.id || draft.current.id,
       category,
       title: cleanTitle,
       description: description.trim() || undefined,
@@ -163,14 +189,21 @@ export default function GoogleDriveDocModal({
       driveFileId: validation.fileId,
       isFolder: validation.isFolder,
       source: 'google_drive',
-      status: 'Collegato Drive',
+      status: documentToEdit?.status || 'Da verificare',
       attachments: documentToEdit?.attachments || [],
-      createdAt: documentToEdit?.createdAt || Date.now(),
+      createdAt: documentToEdit?.createdAt || draft.current.createdAt,
       updatedAt: new Date().toISOString()
     };
 
-    onSave(doc);
-    onClose();
+    try {
+      await onSave(doc);
+      onClose();
+    } catch {
+      setErrorMessage('Salvataggio non confermato. Riprova: le modifiche restano qui.');
+    } finally {
+      saveBusy.current = false;
+      setSaving(false);
+    }
   };
 
   const isFileSelected = Boolean(driveUrl.trim());
@@ -178,7 +211,7 @@ export default function GoogleDriveDocModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => { if (!saveBusy.current) onClose(); }}
       title={documentToEdit ? 'Modifica Documento Google Drive' : 'Collega da Google Drive'}
       accentVariant="indigo"
     >
@@ -247,7 +280,7 @@ export default function GoogleDriveDocModal({
                 <div className="flex justify-end pt-1">
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={onClose} disabled={saving}
                     className="px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     Annulla
@@ -421,16 +454,16 @@ export default function GoogleDriveDocModal({
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <button
                 type="button"
-                onClick={onClose}
+                onClick={onClose} disabled={saving}
                 className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 Annulla
               </button>
               <button
-                type="submit"
+                type="submit" disabled={saving}
                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs hover:shadow-sm transition-all cursor-pointer active:scale-95"
               >
-                {documentToEdit ? 'Aggiorna collegamento' : 'Salva collegamento'}
+                {saving ? 'Salvataggio…' : (documentToEdit ? 'Aggiorna collegamento' : 'Salva collegamento')}
               </button>
             </div>
           </form>

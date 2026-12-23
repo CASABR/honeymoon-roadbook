@@ -637,18 +637,12 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         return;
       }
 
-      // Se due tratte aeree condividono lo stesso bookingCode o PNR, mostriamo la spesa una sola volta
-      if (tType === 'volo') {
-        const ticketKey = (t.bookingCode?.trim() || t.pnr?.trim() || '').toLowerCase();
-        if (ticketKey && seenFlightTickets.has(ticketKey)) {
-          return;
-        }
-        if (ticketKey) {
-          seenFlightTickets.add(ticketKey);
-        }
-      }
-
       const paymentInfo = resolvePaymentInfo(buildPaymentInput(t, t.cost));
+      // A free/included continuation can precede the priced leg in storage order.
+      // Reserve a shared ticket only for a row that actually enters the ledger.
+      const ticketKey = tType === 'volo' ? (t.bookingCode?.trim() || t.pnr?.trim() || '').toLowerCase() : '';
+      if (ticketKey && seenFlightTickets.has(ticketKey)) return;
+      const reserveTicket = () => { if (ticketKey) seenFlightTickets.add(ticketKey); };
 
       let subName = 'Voli';
       let subIcon = '✈️';
@@ -661,6 +655,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
       const cancellation = t.cancellation || undefined;
       if (cancellation && (!paymentInfo.isCurrencyUnresolved || cancellation.refundStatus === 'nessun_addebito')) {
+        reserveTicket();
         const { net, refund } = cancelledActivityNet(paymentInfo, cancellation);
         list.push({ id: t.id, category: 'trasporti', subcategory: subName, subcategoryIcon: subIcon,
           title: t.carrier || `${t.departureLocation} → ${t.arrivalLocation}`, date: t.date || t.startDate,
@@ -671,6 +666,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         return;
       }
       if (paymentInfo.isCurrencyUnresolved) {
+        reserveTicket();
         list.push({
           id: t.id,
           cancellation,
@@ -716,6 +712,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
       const costNum = paymentInfo.costNum;
       if (costNum > 0) {
+        reserveTicket();
         const acconto = paymentInfo.paidNum;
         const isPaid = paymentInfo.isPaid || acconto >= costNum;
         list.push({
@@ -755,11 +752,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       });
     }
 
-    // Deduplicazione deterministica per ID
+    // IDs are unique inside their source store, not across different expense categories.
     const uniqueMap = new Map<string, UnifiedExpense>();
     list.forEach(item => {
       if (item.id) {
-        uniqueMap.set(item.id, item);
+        uniqueMap.set(expenseRowKey(item), item);
       }
     });
     // Filter only after ID deduplication so hiding a zero-cost row cannot
@@ -905,7 +902,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   };
 
   const openItemEdit = (e: UnifiedExpense) => {
-    setEditingItemId(e.id);
+    setEditingItemId(expenseRowKey(e));
     initializeExpenseEdit(e);
     setTimeout(() => inlineInputRef.current?.focus(), 80);
   };
@@ -928,7 +925,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     if (!canEdit || !isEditableExpense(e) || (expectedTripId !== undefined && getActiveTripId() !== expectedTripId)) {
       throw new Error('Spesa non modificabile');
     }
-    setSavingItemId(e.id);
+    setSavingItemId(expenseRowKey(e));
     try {
       const raw = e.rawItem;
       const originalTitle = e.title;
@@ -1165,7 +1162,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const renderExpenseRow = (item: UnifiedExpense, keyPrefix = '') => {
     const config = CATEGORY_CONFIG[item.category];
     const allowEdit = canEdit && hasLoadedExpenses && isEditableExpense(item);
-    const isEditingThis = allowEdit && editingItemId === item.id;
+    const isEditingThis = allowEdit && editingItemId === expenseRowKey(item);
     
     const actuallyPaid = item.paidAmount || (item.paid ? item.cost : 0);
     const remaining = Math.max(0, item.cost - actuallyPaid);
@@ -1175,7 +1172,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
 
     return (
       <div 
-        key={keyPrefix ? `${keyPrefix}_${item.id}` : `${item.category}_${item.id}`}
+        key={keyPrefix ? `${keyPrefix}_${expenseRowKey(item)}` : expenseRowKey(item)}
         data-expense-id={item.id}
         data-expense-source={item.fromDepositTracker ? 'deposit-tracker' : item.source === 'standalone' ? 'manual' : expenseStorageCategory(item)}
         data-expense-category={item.category}
@@ -1298,7 +1295,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             {renderExpenseEditFields(item, true)}
             <div className="flex justify-end gap-2 mt-2">
               <button type="button" onClick={() => setEditingItemId(null)} className="px-4 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer">Annulla</button>
-              <button type="button" onClick={() => handleUpdateExpense(item, editingItemCost, editingItemPaidAmount, editingItemStatus, editingExpenseCategory)} disabled={savingItemId === item.id} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60">{savingItemId === item.id ? 'Salvo...' : 'Salva'}</button>
+              <button type="button" onClick={() => handleUpdateExpense(item, editingItemCost, editingItemPaidAmount, editingItemStatus, editingExpenseCategory)} disabled={savingItemId === expenseRowKey(item)} className="px-4 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60">{savingItemId === expenseRowKey(item) ? 'Salvo...' : 'Salva'}</button>
             </div>
           </div>
         )}
@@ -1378,7 +1375,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                     <h3 className="mb-1 text-xs font-bold text-amber-800 dark:text-amber-200">Da saldare</h3>
                     <ul className="divide-y divide-slate-100 dark:divide-slate-700">
                       {group.outstanding.map(({ item, remaining }) => (
-                        <li key={item.category + ':' + item.source + ':' + item.id} className="flex items-start justify-between gap-2 py-1.5 text-xs">
+                        <li key={expenseRowKey(item)} className="flex items-start justify-between gap-2 py-1.5 text-xs">
                           <span className="min-w-0 break-words">{item.title || CATEGORY_CONFIG[item.category].label}</span>
                           <span className="shrink-0 font-semibold tabular-nums">{formatEuro(remaining)}</span>
                         </li>
@@ -1528,7 +1525,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 const cfg = CATEGORY_CONFIG[u.category];
                 return (
                   <div
-                    key={`unres_${u.id}`}
+                    key={`unres_${expenseRowKey(u)}`}
                     className="bg-white dark:bg-slate-900 rounded-2xl px-3 py-2 border border-amber-200/70 dark:border-amber-800/40 flex items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
@@ -1637,7 +1634,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
               </div>
             ) : (
               filteredUnifiedExpenses.map(expense => hasLoadedExpenses ? renderExpenseRow(expense) : (
-                <div key={expense.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
+                <div key={expenseRowKey(expense)} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-700">
                   <span>{expense.title}</span><span className="shrink-0 tabular-nums">{formatEuro(expense.cost)}</span>
                 </div>
               ))

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Star, X, Check, ChevronDown, Flag, MapPinned, Route, Users, Clock3, ArrowRightLeft } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
-import { earnedTripMilestones, tripMissionRank, tripMissionRanks, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
+import { earnedTripMilestones, isMissionWithinTrip, tripMissionRank, tripMissionRanks, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../../utils/tripMissions';
 
 import TripPassportStamp, {type RankThreshold} from './TripPassportStamp';
 import { automaticTripMissions, type AutoProgress } from '../../utils/tripMissionProgress';
@@ -61,7 +61,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const [celebration,setCelebration] = useState<{points:number;title?:string;threshold?:RankThreshold} | null>(null);
   const saving = useRef(false);
   const [error,setError] = useState('');
-  const inTrip = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && day >= start && day <= end;
+  const inTrip = isMissionWithinTrip(day,start,end);
   const receipt = history[day];
   const current = missionFor(receipt?.kind ?? pickMission(day));
   const milestones = earnedTripMilestones(day,start,end);

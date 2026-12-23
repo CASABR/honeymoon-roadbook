@@ -4,6 +4,7 @@ import {
   setDoc,
   updateDoc,
   getDoc,
+  getDocFromServer,
   getDocs,
   collection,
   serverTimestamp,
@@ -13,7 +14,7 @@ import {
 } from 'firebase/firestore';
 import { type User, signInAnonymously } from 'firebase/auth';
 import { db, auth } from '../firebase';
-import { recordUserAccess } from './userAccessService';
+import { rejectAfter } from '../utils/withTimeout';
 
 export interface TripInvite {
   inviteToken: string;
@@ -121,6 +122,25 @@ export async function createTripInvite(tripId: string): Promise<{
   };
 }
 
+/** A used invitation or client cache is never evidence of current membership. */
+export async function verifyInviteMembership(tripId: string, user: User): Promise<{tripData: Record<string, any>; role: 'owner' | 'copilota'} | null> {
+  try {
+    const trip = await getDocFromServer(doc(db, 'trips', tripId));
+    if (!trip.exists()) return null;
+    const data = trip.data();
+    if (auth.currentUser?.uid !== user.uid) throw Error('Account cambiato. Accedi di nuovo.');
+    if (data.ownerUid === user.uid || data.ownerId === user.uid) return {tripData: data, role:'owner'};
+    const member = await getDocFromServer(doc(db, 'trips', tripId, 'members', user.uid));
+    if (auth.currentUser?.uid !== user.uid) throw Error('Account cambiato. Accedi di nuovo.');
+    const membership = member.data();
+    return member.exists() && (membership?.uid == null || membership.uid === user.uid)
+      && ['owner', 'copilota'].includes(membership?.role) ? {tripData:data,role:membership!.role} : null;
+  } catch (error: any) {
+    if (error?.code === 'permission-denied') return null;
+    throw error;
+  }
+}
+
 /**
  * Valida un token d'invito verificando esistenza, stato 'active' e scadenza.
  */
@@ -136,35 +156,16 @@ export async function validateTripInvite(tripId: string, token: string): Promise
     // 1. Assicura che l'autenticazione sia risolta PRIMA di qualsiasi operazione Firestore (elimina errori tecnici al 1° click)
     const user = await ensureSignedInUser();
 
-    // 2. Controllo membership esistente: se l'utente è già membro autorizzato, consentiamo l'ingresso diretto senza toccare il token
-    try {
-      const memberRef = doc(db, 'trips', tripId, 'members', user.uid);
-      const memberSnap = await getDoc(memberRef);
-      if (memberSnap.exists()) {
-        let tripTitle = 'Viaggio';
-        let ownerName: string | undefined;
-        try {
-          const tripSnap = await getDoc(doc(db, 'trips', tripId));
-          if (tripSnap.exists()) {
-            const td = tripSnap.data();
-            tripTitle = td?.title || 'Viaggio';
-            ownerName = td?.ownerName;
-          }
-        } catch {}
-        return {
-          valid: true,
-          isAlreadyMember: true,
-          tripId,
-          tripTitle,
-          ownerName
-        };
-      }
-    } catch {
-      // Ignora errore membership per procedere con la validazione ordinaria dell'invito
+    // Recover a genuinely existing owner/copilot without consuming another token.
+    const existing = await verifyInviteMembership(tripId, user);
+    if (existing) {
+      return { valid: true, isAlreadyMember: true, tripId,
+        tripTitle: existing.tripData.title || 'Viaggio', ownerName: existing.tripData.ownerName };
     }
 
     const inviteRef = doc(db, 'trips', tripId, 'invites', token);
-    const snap = await getDoc(inviteRef);
+    const snap = await getDocFromServer(inviteRef);
+    if (auth.currentUser?.uid !== user.uid) throw Error('Account cambiato. Accedi di nuovo.');
 
     if (!snap.exists()) {
       return { valid: false, error: 'Questo link di invito non è valido o è stato revocato.' };
@@ -182,15 +183,6 @@ export async function validateTripInvite(tripId: string, token: string): Promise
     }
 
     if (data.status === 'used') {
-      // Se è stato usato esattamente da questo stesso utente in precedenza, consentiamo l'ingresso!
-      if (data.usedBy === user.uid) {
-        return {
-          valid: true,
-          isAlreadyMember: true,
-          tripId,
-          tripTitle: data.tripTitle || 'Viaggio'
-        };
-      }
       return {
         valid: false,
         tripId,
@@ -202,7 +194,7 @@ export async function validateTripInvite(tripId: string, token: string): Promise
       return { valid: false, error: 'Invito non più attivo.' };
     }
 
-    if (expiresAt > 0 && Date.now() > expiresAt) {
+    if (!expiresAt || Date.now() > expiresAt) {
       return { valid: false, error: 'Questo link di invito è scaduto. Chiedi all’organizzatore un nuovo link.' };
     }
 
@@ -268,54 +260,46 @@ export async function redeemTripInvite(
   if (!hasRecoverableCopilotAccount(user)) return { success: false, error: 'Accedi con un account per poter ritrovare questo viaggio su un altro dispositivo.' };
 
   try {
-    const inviteRef = doc(db, 'trips', tripId, 'invites', token);
-    const snap = await getDoc(inviteRef).catch(() => null);
-    if (snap && snap.exists()) {
-      const data = snap.data();
-      if (data.status === 'used' && data.usedBy !== user.uid) {
-        return {
-          success: false,
-          error: 'Questo invito è già stato utilizzato. Chiedi all’organizzatore del viaggio di generare un nuovo invito per il tuo account.'
-        };
+    const assertAccount = () => {
+      if (auth.currentUser?.uid !== user.uid || auth.currentUser.isAnonymous) {
+        throw Error('Account cambiato. Accedi di nuovo.');
       }
-      if (data.status === 'revoked') {
-        return {
-          success: false,
-          error: 'Questo link di invito è stato revocato dall’organizzatore.'
-        };
-      }
-    }
-
-    const batch = writeBatch(db);
-
-    const copilotName = (displayName && displayName.trim()) || user.displayName || 'Copilota';
-
-    const memberRef = doc(db, 'trips', tripId, 'members', user.uid);
-    batch.set(memberRef, {
-      uid: user.uid,
-      role: 'copilota',
-      name: copilotName,
-      inviteToken: token,
-      joinedAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-
-    batch.update(inviteRef, {
-      status: 'used',
-      usedBy: user.uid,
-      usedAt: serverTimestamp()
-    });
-
+    };
+    assertAccount();
     const tripRef = doc(db, 'trips', tripId);
-    batch.update(tripRef, {
-      members: arrayUnion(user.uid),
-      updatedAt: serverTimestamp()
-    });
-
-    await batch.commit();
-
-    // Registra accesso utente su Firestore (/users/{uid})
-    await recordUserAccess(user, tripId);
+    const memberRef = doc(db, 'trips', tripId, 'members', user.uid);
+    const userRef = doc(db, 'users', user.uid);
+    const userIndex = {
+      uid: user.uid, isAnonymous: false, associatedTripIds: arrayUnion(tripId),
+      lastTripId: tripId, lastAccessAt: serverTimestamp(), lastSeenAt: serverTimestamp(),
+      updatedAt: Date.now(), ...(user.displayName ? { displayName: user.displayName } : {})
+    };
+    // If an earlier atomic batch committed but its acknowledgement went missing,
+    // membership is already confirmed: repair the user's recovery index only.
+    const existing = await verifyInviteMembership(tripId, user);
+    assertAccount();
+    if (existing) {
+      await rejectAfter(setDoc(userRef, userIndex, { merge: true }), 15000,
+        'Accesso non confermato. Riprova.');
+    } else {
+      const inviteRef = doc(db, 'trips', tripId, 'invites', token);
+      const snap = await getDocFromServer(inviteRef);
+      if (!snap.exists() || snap.data().status !== 'active') {
+        throw Error('Invito non più attivo. Chiedi un nuovo link all’organizzatore.');
+      }
+      assertAccount();
+      const batch = writeBatch(db);
+      const copilotName = (displayName && displayName.trim()) || user.displayName || 'Copilota';
+      batch.set(memberRef, { uid: user.uid, role: 'copilota', name: copilotName,
+        inviteToken: token, joinedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      batch.update(inviteRef, { status: 'used', usedBy: user.uid, usedAt: serverTimestamp() });
+      batch.update(tripRef, { members: arrayUnion(user.uid), updatedAt: serverTimestamp() });
+      // The second phone finds the trip only if the account index is committed
+      // together with membership. Never report success with a partial join.
+      batch.set(userRef, userIndex, { merge: true });
+      await rejectAfter(batch.commit(), 15000, 'Accesso non confermato. Riprova con lo stesso invito.');
+    }
+    assertAccount();
 
     // Memorizza token e aggiunge immediatamente il tripId ai viaggi noti su questo dispositivo
     if (typeof localStorage !== 'undefined') {

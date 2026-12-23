@@ -261,7 +261,8 @@ async function readIdbSnapshot(page, dbName) {
     await guestCtx.route('**/*', (r) => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
     const guestPage = await guestCtx.newPage();
     await guestPage.goto(`http://127.0.0.1:5207/honeymoon-roadbook/?view=live&tripId=${TRIP_ID}`, { waitUntil: 'domcontentloaded' });
-    await guestPage.waitForSelector('.hounigo-live-entry', { timeout: 8000 });
+    await guestPage.getByRole('button', { name: 'Entra nel LIVE', exact: true }).click({ timeout: 15000 });
+    await guestPage.waitForSelector('.hounigo-live-entry', { timeout: 15000 });
     const guestText = await guestPage.locator('body').innerText();
     assert.equal(guestText.includes('Budget Obiettivo') || guestText.includes('14.200') || guestText.includes('13.000') || guestText.includes('__hounigo_trip_budget_goal_v1'), false, 'Ospite esterno LIVE non deve vedere alcun dato budget');
     await guestCtx.close();

@@ -390,7 +390,7 @@ export default function TappaForm({ liveCardType = 'tappa', initialData, default
           </label>
           <input
             type="text"
-            placeholder="es. Bridge of Remembrance, Oxford Terrace"
+            placeholder="es. Piazza del mercato, Via Roma"
             value={indirizzo}
             onChange={(e) => {
               const extracted = extractMapsUrlFromText(e.target.value);

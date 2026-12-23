@@ -26,7 +26,24 @@ export function asMissionReceipt(value:unknown): MissionReceipt | null {
     (status === 'done' || status === 'skipped') ? {kind,status} : null;
 }
 
+// Legacy receipt IDs are only format-checked so old points/history stay intact.
 export function isMissionDay(day:string) { return dateFormat.test(day); }
+
+// A real calendar date is required for NEW mission actions and computed progress.
+// Date.parse alone may normalize an impossible date (e.g. 31 February) into March.
+export function isRealMissionDay(day:string) {
+  if (typeof day !== 'string' || !isMissionDay(day)) return false;
+  const instant = Date.parse(day + 'T00:00:00Z');
+  return Number.isFinite(instant) && new Date(instant).toISOString().slice(0,10) === day;
+}
+
+export function isMissionWithinTrip(day:string,start:string,end:string) {
+  return [day,start,end].every(isRealMissionDay) && day>=start && day<=end;
+}
+
+export function isCurrentMissionDay(day:string,today:string) {
+  return isRealMissionDay(day) && day===today;
+}
 export const missionPoints = (history: MissionHistory) =>
   Object.values(history).reduce((total, item) => total + (item.status === 'done' ? missionFor(item.kind).points : 0), 0);
 
@@ -34,7 +51,7 @@ const milestones = [
   {days:2,points:5}, {days:5,points:10}, {days:10,points:15}, {days:20,points:20},
 ] as const;
 export function earnedTripMilestones(today:string,start:string,end:string) {
-  if (![today,start,end].every(isMissionDay) || today<start || end<start) return [];
+  if (![today,start,end].every(isRealMissionDay) || today<start || end<start) return [];
   const elapsed = Math.floor((Date.parse(today < end ? today : end) - Date.parse(start))/86_400_000)+1;
   return milestones.filter(item=>item.days<=elapsed);
 }

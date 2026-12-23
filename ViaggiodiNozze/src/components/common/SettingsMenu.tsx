@@ -245,6 +245,7 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
                 </summary>
                 {onOpenGuide && <button type="button" className="block min-h-11 w-full px-8 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                   onClick={() => {setOpen(false);onOpenGuide();}}>Guida</button>}
+                <button type="button" className="block min-h-11 w-full px-8 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800" onClick={()=>{setOpen(false);window.dispatchEvent(new Event('open_earlybird_feedback'));}}>Segnala un problema</button>
                 <button type="button" className="block min-h-11 w-full px-8 text-left text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
                   onClick={() => {setOpen(false);openAppInfo();}}>Informazioni su HouniGo</button>
               </details>

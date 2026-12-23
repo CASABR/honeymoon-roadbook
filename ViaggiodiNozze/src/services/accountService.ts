@@ -9,11 +9,12 @@ import {
   getAdditionalUserInfo,
   getRedirectResult
 } from 'firebase/auth';
-import { doc, getDoc, writeBatch, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, writeBatch, arrayUnion } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { PUSH_WORKER_URL } from '../config/freeArchitecture';
 import { buildTripDiscoveryPlan, resolveVerifiedTripRole } from '../utils/tripDiscovery';
 import { getCustomUserDisplayName } from './userAccessService';
+import { verifyInviteMembership } from './tripInviteService';
 
 export interface UserTripSummary {
   id: string;
@@ -243,10 +244,18 @@ export async function verifyTripOwnership(tripId: string, currentUid: string): P
  */
 export async function fetchUserTripsReport(uid: string): Promise<UserTripsReport> {
   if (!db || !uid) throw new Error('Servizio viaggi non disponibile. Riprova quando sei online.');
+  const user = auth?.currentUser;
+  const assertAccount = () => {
+    if (!user || user.uid !== uid || auth.currentUser?.uid !== uid) throw Error('Account cambiato. Accedi di nuovo.');
+  };
+  assertAccount();
 
   let userSnap;
   try {
-    userSnap = await getDoc(doc(db, 'users', uid));
+    // Account recovery is an explicit online flow: an empty cached index
+    // is not proof that this account has no existing trips.
+    userSnap = await getDocFromServer(doc(db, 'users', uid));
+    assertAccount();
   } catch (error) {
     console.warn('[accountService] Lettura indice viaggi non riuscita:', error);
     throw new Error('Impossibile caricare l’elenco dei viaggi. Verifica la connessione e riprova.');
@@ -312,21 +321,30 @@ export async function fetchUserTripsReport(uid: string): Promise<UserTripsReport
       );
       const result = await Promise.race([
         (async () => {
-          const snap = await getDoc(doc(db, 'trips', tripId));
-          if (!snap.exists()) return null;
-          const tripData = snap.data();
+          let tripData: Record<string, any>;
           let verifiedRole: 'owner' | 'copilota' | 'viewer' | null = null;
-
-          if (tripData.ownerUid === uid || tripData.ownerId === uid) {
-            verifiedRole = 'owner';
+          if (tripId !== '0000') {
+            // No local cache or member-array fallback on ordinary trips. Only
+            // a confirmed editor can enter the private planning workspace.
+            assertAccount();
+            const membership = await verifyInviteMembership(tripId, user);
+            if (!membership) return null;
+            tripData = membership.tripData;
+            verifiedRole = membership.role;
           } else {
-            // Verifica autorevole sulla sottocollezione /members/{uid}:
-            // Un membro Viewer non deve mai essere interpretato come Copilota.
-            const memberSnap = await getDoc(doc(db, 'trips', tripId, 'members', uid)).catch(() => null);
-            if (memberSnap?.exists()) {
-              verifiedRole = resolveVerifiedTripRole(uid, tripData, true, memberSnap.data()?.role);
-            } else if (Array.isArray(tripData.members) && tripData.members.includes(uid)) {
-              verifiedRole = resolveVerifiedTripRole(uid, tripData, false);
+            // Preserve the established legacy master-trip recovery path.
+            const snap = await getDoc(doc(db, 'trips', tripId));
+            if (!snap.exists()) return null;
+            tripData = snap.data();
+            if (tripData.ownerUid === uid || tripData.ownerId === uid) {
+              verifiedRole = 'owner';
+            } else {
+              const memberSnap = await getDoc(doc(db, 'trips', tripId, 'members', uid)).catch(() => null);
+              if (memberSnap?.exists()) {
+                verifiedRole = resolveVerifiedTripRole(uid, tripData, true, memberSnap.data()?.role);
+              } else if (Array.isArray(tripData.members) && tripData.members.includes(uid)) {
+                verifiedRole = resolveVerifiedTripRole(uid, tripData, false);
+              }
             }
           }
 
@@ -364,6 +382,7 @@ export async function fetchUserTripsReport(uid: string): Promise<UserTripsReport
     if (!indexedSet.has(tripId) && !result) unverifiedLocalTripIds.push(tripId);
   });
 
+  assertAccount();
   return {
     trips: summaries,
     cloudIndexStatus: userSnap.exists() ? 'loaded' : 'missing',
@@ -384,11 +403,25 @@ export async function fetchUserTrips(uid: string): Promise<UserTripSummary[]> {
  * Mantiene invariata l'identità autenticata dell'utente.
  */
 export async function switchActiveTrip(trip: UserTripSummary): Promise<void> {
+  let verifiedUid: string | null = null;
+  if (trip.id !== '0000') {
+    const user = auth?.currentUser;
+    if (!user) throw Error('Accedi di nuovo per aprire il tuo viaggio.');
+    const membership = await verifyInviteMembership(trip.id, user);
+    if (!membership || auth.currentUser?.uid !== user.uid) throw Error('Accesso al viaggio non confermato.');
+    verifiedUid = user.uid;
+    const data = membership.tripData;
+    trip = { ...trip, title: data.title || 'Viaggio', startDate: data.startDate, endDate: data.endDate,
+      ownerUid: data.ownerUid || data.ownerId, ownerName: data.ownerName,
+      isOwner: membership.role === 'owner', role: membership.role };
+  }
+
   const { saveTripConfig, normalizeTripConfig, addKnownTripId } = await import('../utils/tripConfig');
   const { storageService } = await import('../storage/storageService');
   const { persistDeviceSession } = await import('../utils/deviceSession');
   const { recordUserAccess } = await import('./userAccessService');
 
+  if (verifiedUid && auth.currentUser?.uid !== verifiedUid) throw Error('Account cambiato. Accedi di nuovo.');
   const role = trip.isOwner ? 'guida' : trip.role === 'viewer' ? 'viewer' : 'copilota';
   persistDeviceSession(trip.id, role);
   storageService.setDeviceRole(role);

@@ -2550,8 +2550,9 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             ))}
 
             {/* Lista messaggi ospiti */}
-            {messageThreads.length > 0 ? (
+            {messageThreads.length > 0 || showMessageMore ? (
               <div className="space-y-2">
+                {!messageThreads.length && <p className="text-xs text-slate-500">Ci sono ancora messaggi da cercare nello storico.</p>}
                 {messageThreads.slice(0, messageThreadLimit).map(thread => {
                   const rootId = thread[0].item.id;
                   const expanded = expandedMessageReplies.has(rootId) || thread.some(row => row.item.id === replyingToGuestMsg?.id);

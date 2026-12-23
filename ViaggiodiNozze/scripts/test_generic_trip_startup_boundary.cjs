@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const app=fs.readFileSync(path.resolve(__dirname,'../src/App.tsx'),'utf8');
+const onboarding=fs.readFileSync(path.resolve(__dirname,'../src/views/OnboardingView.tsx'),'utf8');
+const start=app.slice(app.indexOf('const verifyGenericTrip = async'),app.indexOf('// Quando il cloud porta nuovi dati'));
+assert.ok(start.length>0);
+assert.doesNotMatch(start,/\b(?:writeBatch|setDoc|addDoc)\s*\(/,'Cached startup must never recreate a missing trip or member');
+assert.match(start,/await verifyInviteMembership\(tripConfig.id, authUser\)/);
+assert.match(start,/if \(!verified \|\| !isMounted \|\| auth.currentUser\?\.uid !== authUser.uid\) return;/);
+assert.match(start,/verified.role === 'owner' \? 'guida' : 'copilota'/);
+assert.match(start,/window.addEventListener\('online', retryWhenOnline\)/);
+assert.match(start,/if \(tripConfig.id === '0000'\)/,'Preserve legacy startup branch');
+assert.match(onboarding,/if \(joinCode === '0000' && \(roleParam === 'copilota'/);
+console.log('PASS generic cached startup has no root/member recreation, verified-role heartbeat, retry online, and legacy 0000 guard');

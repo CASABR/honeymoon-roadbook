@@ -14,16 +14,22 @@ const stubs = {
     export const register = () => {auth.currentUser=member;return member;};`,
   'firebase/firestore': `export const doc=()=>({});
     export async function getDoc(){return {
-      exists:()=>window.fixtureQuery.includes('existing') || !!window.redeems,
+      exists:()=>window.fixtureQuery.includes('existing') || window.fixtureQuery.includes('viewer') || !!window.redeems,
       data:()=>({title:'Viaggio di prova',ownerUid:'owner-test',members:['anon-test','registered-test']})
     }}`,
+  '../services/tripCreationService': 'export async function createPrivateTrip(){throw Error("No trip creation expected")} export function validateTripFields(){return null} export function clearPendingTripCreation(){}',
   '../storage/storageService': 'export const storageService={setDeviceRole(){},async ensureRefuels(){}};',
   '../utils/tripConfig': 'export const getTripConfig=()=>null;export const saveTripConfig=()=>{};export const normalizeTripConfig=x=>x;export const addKnownTripId=()=>{};',
   '../utils/deviceSession': 'export function persistDeviceSession(){}',
   '../services/tripInviteService': `export async function validateTripInvite(){
     return {valid:true,tripTitle:'Viaggio di prova',isAlreadyMember:window.fixtureQuery.includes('existing')};}
+    export async function verifyInviteMembership(){
+      return (window.fixtureQuery.includes('existing') || !!window.redeems) && !window.fixtureQuery.includes('viewer')
+        ? {tripData:{title:'Viaggio di prova',ownerUid:'owner-test'},role:'copilota'} : null;
+    }
     export async function redeemTripInvite(id,token,user){
       if(user.isAnonymous) throw Error('Anonymous redemption');
+      if(window.fixtureQuery.includes('viewer')) return {success:false,error:'Non autorizzato'};
       window.redeems=(window.redeems||0)+1;return {success:true};}`,
   '../services/accountService': `import {register} from '../firebase';
     export async function fetchUserTripsReport(){throw Error('Invite must not open account recovery');}
@@ -43,12 +49,12 @@ const stubs = {
       name:'copilot-invite-fixture',enforce:'pre',
       resolveId(source,from){if((from?.endsWith('/OnboardingView.tsx')||from?.startsWith('\0copilot-stub-'))&&Object.hasOwn(stubs,source))return '\0copilot-stub-'+Object.keys(stubs).indexOf(source)},
       load(id){if(id.startsWith('\0copilot-stub-'))return Object.values(stubs)[Number(id.slice(14))];},
-    }],server:{host:'127.0.0.1',port:0}});
+    }],server:{host:'127.0.0.1',port:Number(process.env.HOUNIGO_TEST_VITE_PORT)||0}});
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     const url=origin+'/'+path.basename(fixture)+'/?join=trip_fixture&token=fixture-token';
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
-    for (const scenario of ['google','email','existing','redirect','signed']) {
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
+    for (const scenario of ['google','email','existing','redirect','signed','viewer']) {
       const context=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
       await context.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
       const page=await context.newPage();
@@ -60,6 +66,11 @@ const stubs = {
       if(scenario==='existing') {
         await page.waitForFunction(()=>window.completed==='trip_fixture');
         assert.equal(await page.evaluate(()=>window.redeems||0),0);
+      } else if(scenario==='viewer') {
+        await page.getByRole('button',{name:'Continua con Google'}).click();
+        await page.getByRole('button',{name:'Accetta invito',exact:true}).click();
+        await page.getByText('Non autorizzato').waitFor();
+        assert.equal(await page.evaluate(()=>window.completed),undefined,'Viewer in the root array must not enter as a copilot');
       } else {
         const accept=page.getByRole('button',{name:'Accetta invito',exact:true});
         await page.getByRole('heading',{name:'Viaggio di prova'}).waitFor();
@@ -81,6 +92,6 @@ const stubs = {
       }
       await context.close();
     }
-    console.log('PASS mobile Copilota: anonymous preview, Google popup and redirect, existing email account, returning member.');
+    console.log('PASS mobile Copilota: anonymous preview, Google popup and redirect, existing email account, returning member, read-only viewer denial.');
   }finally{await browser?.close();await server?.close();fs.rmSync(fixture,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

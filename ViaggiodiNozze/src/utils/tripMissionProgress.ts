@@ -1,3 +1,5 @@
+import { isRealMissionDay, isMissionWithinTrip } from './tripMissions';
+
 export const automaticTripMissions = [
   { id: 'planner', title: 'Il piano batte la chat', text: 'Salva almeno una tappa in due giorni diversi del viaggio.', target: 2, points: 15 },
   { id: 'pins', title: 'Dove hai detto che andiamo?', text: 'Salva tre tappe con tre punti diversi sulla mappa. Vale anche prima di partire.', target: 3, points: 20 },
@@ -11,18 +13,17 @@ export type AutoProgress = Record<AutoId, number | null>;
 export const emptyAutoProgress: AutoProgress = {planner:null,pins:null,copilot:null,timedDay:null,transfer:null};
 const isActive = (row:Record<string,unknown>)=>!row.deleted && !row.deletedAt && !['annullato','annullata','cancelled','canceled'].includes(String(row.status));
 const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-const isoDay = /^\d{4}-\d{2}-\d{2}$/;
 
 export function stopProgress(rows: readonly Record<string,unknown>[], start:string, end:string) {
   const dates = new Set<string>();
   const places = new Set<string>();
   const timesByDay = new Map<string,Set<string>>();
-  if (!isoDay.test(start) || !isoDay.test(end) || start>end) return {planner:0,pins:0,timedDay:0};
+  if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return {planner:0,pins:0,timedDay:0};
   for (const row of rows) {
     if (!isActive(row)) continue;
     if (![row.titolo,row.title,row.nome].some(value=>typeof value==='string' && value.trim())) continue;
-    const date = typeof row.data==='string' && isoDay.test(row.data) ? row.data : row.date;
-    if (typeof date !== 'string' || !isoDay.test(date) || date<start || date>end) continue;
+    const date = typeof row.data==='string' && isRealMissionDay(row.data) ? row.data : row.date;
+    if (typeof date !== 'string' || !isMissionWithinTrip(date,start,end)) continue;
     dates.add(date);
     const time = row.orario || row.time;
     if (typeof time==='string' && timeFormat.test(time)) {
@@ -41,12 +42,12 @@ export function stopProgress(rows: readonly Record<string,unknown>[], start:stri
 
 
 export function transferProgress(rows:readonly Record<string,unknown>[],start:string,end:string) {
-  if (!isoDay.test(start) || !isoDay.test(end) || start>end) return 0;
+  if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return 0;
   return rows.some(row=>{
     if (!isActive(row)) return false;
     const date=row.date || row.data;
     const from=row.departureLocation || row.departureIata, to=row.arrivalLocation || row.arrivalIata;
-    return typeof date==='string' && isoDay.test(date) && date>=start && date<=end &&
+    return typeof date==='string' && isMissionWithinTrip(date,start,end) &&
       typeof from==='string' && Boolean(from.trim()) && typeof to==='string' && Boolean(to.trim()) &&
       typeof row.departureTime==='string' && timeFormat.test(row.departureTime) &&
       typeof row.arrivalTime==='string' && timeFormat.test(row.arrivalTime);
