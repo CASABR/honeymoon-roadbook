@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f8879be6b7515d0e46204a215e7213ee261bfd07",
+  "ref": "6bb2297d819c33ce613db775ba85e2e16c335714",
   "confirm": "CONFERMA",
-  "requestId": "pr195-v1760-actual-release-history-20261223",
+  "requestId": "pr196-v1761-price-sync-20261223",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia effettiva 1.7.60 dopo Pages success; pubblicazione 04:57:00.444 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "Pubblicazione prezzi 1.7.61: CI 51274676013, 58/58 SUCCESS; tree verificato. Nessuna modifica diretta a dati, Firebase o Worker."
 }
