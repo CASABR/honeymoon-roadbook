@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.59 — 2026-12-23
+
+- Nuovo viaggio, meno pensieri: se la rete fa i capricci puoi riprovare senza duplicare il viaggio. Documenti e assicurazione partono dalle tue informazioni.
+- Il budget tiene le spese al loro posto e conta i biglietti condivisi una volta sola. Nel LIVE ritrovi anche messaggi e ricordi meno recenti.
+- Dal LIVE al tuo prossimo viaggio: prova HouniGo, segui la guida e segnala eventuali intoppi in privato. Trovi le novità e la versione anche offline.
+
 ## 1.7.58 — 2026-12-22
 
 - Primo viaggio? La guida iniziale ti aiuta a partire, senza un manuale da leggere.

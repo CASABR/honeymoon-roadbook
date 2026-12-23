@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.59",
+      "publishedAt": "2026-12-23",
+      "sourceCommit": "b10ba6d8d0aaa5684743cfb06dc112c8c76deac5",
+      "changes": [
+        "Nuovo viaggio, meno pensieri: se la rete fa i capricci puoi riprovare senza duplicare il viaggio. Documenti e assicurazione partono dalle tue informazioni.",
+        "Il budget tiene le spese al loro posto e conta i biglietti condivisi una volta sola. Nel LIVE ritrovi anche messaggi e ricordi meno recenti.",
+        "Dal LIVE al tuo prossimo viaggio: prova HouniGo, segui la guida e segnala eventuali intoppi in privato. Trovi le novità e la versione anche offline."
+      ],
+      "publishedAtIso": "2026-12-23T03:37:11.556Z"
+    },
+    {
       "version": "1.7.58",
       "publishedAt": "2026-12-22",
       "sourceCommit": "89c6ee57836e8307ddb85fc3d0f4737c3b62e5a8",

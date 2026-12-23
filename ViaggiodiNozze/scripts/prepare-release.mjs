@@ -152,8 +152,8 @@ if (command === 'prepare') {
     newReleaseEntry.publishedAtIso = publishedAtIso;
   }
   history.releases.unshift(newReleaseEntry);
-  if (history.releases.length > 10) {
-    history.releases = history.releases.slice(0, 10);
+  if (history.releases.length > 25) {
+    history.releases = history.releases.slice(0, 25);
   }
   writeJson(historyPath, history);
   writeAtomic(changelogPath, renderChangelog(history));
