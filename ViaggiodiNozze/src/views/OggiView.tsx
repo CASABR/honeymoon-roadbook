@@ -1611,11 +1611,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/55 to-black/35" />
           )}
 
-          <div className="relative z-10 px-3 py-1.5 sm:px-4 sm:py-2">
+          <div className="relative z-10 px-3 py-1 sm:px-4 sm:py-2">
             {/* Date, status and reminders share one row. */}
-            <div className="flex min-h-6 items-center gap-1.5 flex-wrap">
+            <div className="flex min-h-6 items-center gap-1.5">
               <div className="flex flex-1 items-center gap-1 min-w-0">
-                <span className={`text-[11px] font-bold tracking-tight sm:tracking-wide ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
+                <span className={`min-w-0 truncate text-[11px] font-bold tracking-tight sm:tracking-wide ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
                   {currentDayMeta && currentDayMeta.dayNum > 0
                     ? `Giorno ${currentDayMeta.dayNum}/${tripDays.length} · ${formatDateHuman(selectedDate)}`
                     : `PRE-VIAGGIO • ${formatDateHuman(selectedDate).toUpperCase()}`}
@@ -1657,39 +1657,23 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   return null;
                 })()}
               </div>
-              {deadlineSummary.active > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer sm:px-2.5 ${
-                    deadlineSummary.reminders > 0
-                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse shadow-xs'
-                      : heroBgImage
-                      ? 'bg-amber-400/25 text-amber-200 border border-amber-400/40'
-                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30'
-                  }`}
-                  title="Visualizza scadenze e promemoria"
-                >
-                  <span>🔔</span>
-                  <span>{deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}</span>
-                </button>
-              )}
+
             </div>
 
             <div className="flex min-h-10 items-center justify-between gap-1.5 sm:gap-2">
               <div className="min-w-0 flex-1">
-                <h1 className={`text-xl sm:text-2xl font-black font-brand-title tracking-tight leading-tight break-words ${
+                <h1 title={currentDayData?.title || dynamicCountries || 'Diario di Bordo'} className={`truncate text-xl sm:text-2xl font-black font-brand-title tracking-tight leading-[1.1] ${
                   heroBgImage ? 'text-white' : 'text-[#172033] dark:text-white'
                 }`}>
                   {currentDayData?.title || dynamicCountries || 'Diario di Bordo'}
                 </h1>
                 
                 {currentDayData?.location && (
-                  <p className={`text-[13px] font-semibold flex items-start gap-1 mt-0.5 ${
+                  <p title={currentDayData.location} className={`text-[13px] font-semibold flex items-center gap-1 mt-0.5 leading-tight ${
                     heroBgImage ? 'text-rose-200' : 'text-slate-600 dark:text-slate-300'
                   }`}>
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#FF6B5F]" aria-hidden="true" />
-                    <span className="min-w-0 break-words">{currentDayData.location}</span>
+                    <MapPin className="h-4 w-4 shrink-0 text-[#FF6B5F]" aria-hidden="true" />
+                    <span className="min-w-0 truncate">{currentDayData.location}</span>
                   </p>
                 )}
               </div>
@@ -1730,7 +1714,17 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
               Giorni del viaggio
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
+              {/* Reminders share the existing calendar-tool row, not another cover line. */}
+              {deadlineSummary.active > 0 && (
+                <button type="button" onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
+                  className={`relative h-11 w-11 shrink-0 grid place-items-center rounded-full border transition-colors cursor-pointer ${deadlineSummary.reminders > 0 ? 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800' : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800'}`}
+                  aria-label={`Visualizza scadenze e promemoria: ${deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}`}
+                  title="Visualizza scadenze e promemoria">
+                  <span aria-hidden="true">🔔</span>
+                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[#172033] px-1 text-[10px] font-bold leading-4 text-white dark:bg-white dark:text-[#172033]">{Math.min(deadlineSummary.reminders || deadlineSummary.active, 99)}{(deadlineSummary.reminders || deadlineSummary.active) > 99 ? '+' : ''}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsDailyCopilotOpen(true)}
