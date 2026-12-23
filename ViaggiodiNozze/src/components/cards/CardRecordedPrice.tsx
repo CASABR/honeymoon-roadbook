@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type MouseEventHandler } from 'react';
 import { formatRecordedCardPrice, resolveCardPaymentBadge, type PricePaymentInfo } from '../../utils/priceHelper';
-import { getActiveTripId } from '../../storage/indexedDB';
-import { auth } from '../../firebase';
 
 interface Props {
   raw: string | number | null | undefined;
@@ -18,6 +16,7 @@ interface Props {
   toggleTitle?: string;
   togglePressed?: boolean;
   displayPrice?: string;
+  isCurrentScope?: () => boolean;
 }
 
 /** A completed hold may change layout before the finger releases. The browser
@@ -56,17 +55,15 @@ function protectHoldRelease(pointerId: number) {
   timeout = setTimeout(cleanup, 15000);
 }
 
-export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false, cancelledNoCharge = false, onOpenCancellation, quickRestore = false, toggleLabel, toggleTitle, togglePressed, displayPrice }: Props) {
+export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, onLongPress, label, showFree = true, cancelled = false, cancelledNoCharge = false, onOpenCancellation, quickRestore = false, toggleLabel, toggleTitle, togglePressed, displayPrice, isCurrentScope }: Props) {
   const hold = useRef<{ pointer: number; x: number; y: number; start: number } | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipClick = useRef(false);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const renderedTripId = getActiveTripId();
-  const renderedUid = auth?.currentUser?.uid;
   const run = async (action: () => void | Promise<void>) => {
-    if (pending.current || getActiveTripId() !== renderedTripId || auth?.currentUser?.uid !== renderedUid) return;
+    if (pending.current || (isCurrentScope && !isCurrentScope())) return;
     pending.current = true;
     setBusy(true);
     setError('');

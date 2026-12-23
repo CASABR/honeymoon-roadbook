@@ -14,7 +14,7 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
   toggleLabel?: string; toggleTitle?: string; togglePressed?: boolean; displayPrice?: string;
 }) {
   const [opened, setOpened] = useState<T | null>(null);
-  const [current,commitLocal] = useConfirmedPriceEntity(entity);
+  const [current,commitLocal,isCurrentScope] = useConfirmedPriceEntity(entity);
   const publish = (updated:T) => { commitLocal(updated); onUpdate?.(updated); };
   const adapted = priceEntityAsActivity(category, current);
   const payment = current === entity && paymentInfo ? paymentInfo : cancellationPayment(adapted);
@@ -43,7 +43,7 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
     publish(updated);
   };
   return <>
-    <CardRecordedPrice raw={raw} paymentInfo={payment} cancelled={Boolean(current.cancellation)}
+    <CardRecordedPrice raw={raw} paymentInfo={payment} isCurrentScope={isCurrentScope} cancelled={Boolean(current.cancellation)}
       cancelledNoCharge={current.cancellation?.refundStatus === 'nessun_addebito'}
       quickRestore={quickRestore}
       onOpenCancellation={canEdit && current.cancellation ? restore : undefined}

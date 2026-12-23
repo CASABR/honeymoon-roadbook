@@ -141,7 +141,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
 
   const hasCopilotNotes = Boolean(copilotNotes.trim());
 
-  const [priceActivity,commitPriceActivity] = useConfirmedPriceEntity(activity);
+  const [priceActivity,commitPriceActivity,isCurrentPriceScope] = useConfirmedPriceEntity(activity);
   const paymentInfo = cancellationPayment(priceActivity);
   const [cancellationOpen, setCancellationOpen] = useState(false);
   const publishActivityUpdate = (updated: Attivita) => {
@@ -535,7 +535,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
             {priceActivity.cancellation && <span className="text-xs font-bold text-rose-700 dark:text-rose-300">Annullata{canSeePrivateInfo && priceActivity.cancellation.refundStatus !== 'non_previsto' ? ' · ' + refundStatusLabel(priceActivity.cancellation) : ''}</span>}
-            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo}
+            {canSeePrivateInfo && <CardRecordedPrice raw={activity.cost} paymentInfo={paymentInfo} isCurrentScope={isCurrentPriceScope}
               displayPrice={priceActivity.cancellation?.refundStatus === 'nessun_addebito' ? formatRecordedCardPrice(activity.cost, paymentInfo) || '€0' : undefined}
               onTogglePayment={canEdit && !isPhotoSpot && !priceActivity.cancellation ? handleTogglePayment : undefined}
               onLongPress={canEdit && !isPhotoSpot && !priceActivity.cancellation && !paymentInfo.isFree && !paymentInfo.isPackageIncluded ? handleHoldPrice : undefined}
