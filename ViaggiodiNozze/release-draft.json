@@ -1,0 +1,7 @@
+{
+  "version": "1.7.64",
+  "preparedAt": "2026-12-23",
+  "changes": [
+    "I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete."
+  ]
+}

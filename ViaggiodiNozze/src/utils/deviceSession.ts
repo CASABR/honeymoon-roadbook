@@ -180,6 +180,13 @@ export async function restorePersistedSessionFromIndexedDB(canRestore = () => tr
       return { isAuthenticated: false, tripId: null, role: null };
     }
 
+    // A prior server-confirmed denial is scoped to the actual account and
+    // trip; neither a backup nor a different user's grant may clear it.
+    if (candidateTripId !== '0000' && typeof localStorage !== 'undefined' &&
+        localStorage.getItem(`houni_revoked_trip_v2:${encodeURIComponent(candidateTripId)}:${encodeURIComponent(auth.currentUser.uid)}`) === 'true') {
+      return { isAuthenticated: false, tripId: null, role: null };
+    }
+
     // Se durante il caricamento è intervenuta una mutazione locale più recente di logout
     if (!canRestore() || (typeof localStorage !== 'undefined' && localStorage.getItem('houni_explicit_logout') === 'true')
       || (backup.value.updatedAt && backup.value.updatedAt < lastSessionMutationTime)) {
