@@ -1998,6 +1998,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       )}
 
       <div ref={tabPanel} data-testid="live-tab-panel" data-live-swipe-tab={activeTab} className="live-tab-panel">
+        {props.isExternal && props.guestTripOffer && <div className="mx-auto mt-2 w-full max-w-3xl" data-live-tab-swipe="ignore">{props.guestTripOffer}</div>}
         {activeTab === 'foto' && renderLinkStatus('photo')}
         {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
@@ -2893,7 +2894,6 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </section>
       )}
 
-      {props.isExternal && activeTab === 'mappa' && props.guestTripOffer && <div className="mx-auto mt-3 w-full max-w-4xl">{props.guestTripOffer}</div>}
       {props.isExternal && props.guestFooter && <footer data-testid="live-guest-footer" className="mt-2 border-t border-slate-200 dark:border-slate-800">{props.guestFooter}</footer>}
       </div>
 

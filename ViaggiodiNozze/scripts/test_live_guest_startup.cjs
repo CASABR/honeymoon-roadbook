@@ -79,7 +79,8 @@ async function isolatedContext(browser, origin, storageState) {
       await page.getByText('Privacy delle visite',{exact:true}).waitFor();
       const offer=page.getByTestId('live-create-trip-offer');
       await offer.waitFor();
-      const createLink=offer.getByRole('link',{name:'Scopri HouniGo'});
+      const createLink=offer.getByRole('link',{name:'Crea il tuo viaggio con HouniGo'});
+      assert.equal(await offer.getAttribute('data-mode'),'banner');
       assert.equal(await createLink.getAttribute('href'),'/honeymoon-roadbook/?inizia=viaggio');
       assert.equal(await createLink.getAttribute('referrerpolicy'),'no-referrer');
       assert.equal(await page.getByRole('button',{name:'Programma',exact:true}).isDisabled(),true,'Absent planned coordinates cannot hide a valid GPS marker');
@@ -88,9 +89,55 @@ async function isolatedContext(browser, origin, storageState) {
       assert.equal(await page.evaluate(() => window.startupSawLogo), false, 'Guest never sees an intro');
       assert.equal(requests.filter(url => deferred.test(url)).length, 0, 'No organizer entry or private tools on the guest entry path');
       assert.ok(requests.some(url => /\/ExternalLiveEntry-/.test(url)), 'The lightweight entry actually loaded');
+      for(const [tab,section] of [['foto','photos'],['diario','diary'],['messaggi','messages'],['mappa','position']]) {
+        await page.getByTestId('live-tab-'+tab).click();
+        await page.getByTestId('live-section-'+section).waitFor();
+        assert.equal(await offer.count(),1,'One invitation across LIVE tabs: '+tab);
+        assert.equal(await createLink.count(),1,'One create-trip link: '+tab);
+        assert.equal(await page.getByTestId('live-guest-footer').count(),1,'Single privacy footer: '+tab);
+        assert.equal(await offer.getAttribute('data-mode'),'banner');
+      }
+      if(suffix===variants[0]) {
+        const original=page.viewportSize();
+        const close=offer.getByRole('button',{name:'Nascondi l’invito per quattro giorni'});
+        for (const viewport of [{width:320,height:568},{width:375,height:667},{width:768,height:1024},{width:1440,height:900}]) {
+          await page.setViewportSize(viewport);
+          const box=await offer.boundingBox();
+          const action=await createLink.boundingBox();
+          const closeBox=await close.boundingBox();
+          const tabs=await page.getByRole('tablist').boundingBox();
+          const mapSection=await page.getByTestId('live-section-position').boundingBox();
+          assert.ok(box.x>=0 && box.x+box.width<=viewport.width+1,'Invitation fits '+viewport.width);
+          assert.ok(box.y>=tabs.y+tabs.height-1 && box.y+box.height<=mapSection.y+1,'Invitation sits between tabs and content in flow');
+          assert.ok(action.height>=44 && closeBox.width>=44 && closeBox.height>=44,'Touch targets');
+          assert.ok(box.height<=100,'Invitation stays compact');
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth)<=viewport.width,'No horizontal overflow');
+          assert.notEqual(await offer.evaluate(el=>getComputedStyle(el).position),'fixed','No overlay');
+        }
+        await page.setViewportSize(original);
+        await close.click();
+        await page.waitForFunction(()=>document.querySelector('[data-testid="live-create-trip-offer"]')?.dataset.mode==='compact');
+        assert.equal(await close.count(),0);
+        assert.ok((await offer.boundingBox()).height<=45,'Collapsed link remains compact');
+        const dismissal=await page.evaluate(()=>Number(localStorage.getItem('hounigo_live_invitation_dismissed_until_v1'))-Date.now());
+        assert.ok(dismissal>3*86400000 && dismissal<=4*86400000,'A four-day preference only');
+        for (const tab of ['foto','diario','messaggi','mappa']) {
+          await page.getByTestId('live-tab-'+tab).click();
+          assert.equal(await offer.getAttribute('data-mode'),'compact');
+          assert.equal(await createLink.count(),1,'Collapsed link reachable in '+tab);
+          assert.equal(await page.getByTestId('live-guest-footer').count(),1,'Single privacy footer after dismissal: '+tab);
+        }
+        await page.reload({waitUntil:'domcontentloaded'});
+        await offer.waitFor();
+        assert.equal(await offer.getAttribute('data-mode'),'compact','Dismissal survives reload');
+        assert.equal(await page.getByTestId('live-first-entry').count(),0,'Banner is independent of entry gate');
+        await page.evaluate(()=>localStorage.setItem('hounigo_live_invitation_dismissed_until_v1',String(Date.now()-1000)));
+        await page.reload({waitUntil:'domcontentloaded'});
+        await offer.waitFor();
+        assert.equal(await offer.getAttribute('data-mode'),'banner','Reappears after preference expires');
+      }
       await page.getByTestId('live-tab-diario').click();
       await page.getByTestId('live-section-diary').waitFor();
-      assert.equal(await offer.count(),0,'Trip invitation is not repeated on every LIVE tab');
       await page.getByTestId('live-diary-status').getByText('Nessun aggiornamento dal viaggio.', { exact: true }).waitFor();
       assert.equal(await page.getByText('Messaggio privato di un altro viaggio', { exact: true }).count(), 0);
       assert.equal(await page.getByText('Siamo arrivati!', { exact: false }).count(), 0);
@@ -231,6 +278,7 @@ async function isolatedContext(browser, origin, storageState) {
       await teamPage.goto(publicLink,{waitUntil:'domcontentloaded'});
       await teamPage.getByTestId('live-tab-mappa').waitFor();
       assert.equal(await teamPage.getByTestId('live-first-entry').count(),0,'Known organizers see no guest entry panel');
+      assert.equal(await teamPage.getByTestId('live-create-trip-offer').count(),0,'Known organizers do not see a signup invitation');
       await teamPage.waitForTimeout(900);
       assert.equal(teamCalls,0,`The ${role} does not increment visits when opening the public link from a known browser`);
       await team.close();

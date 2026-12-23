@@ -4,6 +4,7 @@ import LiveView from './LiveView';
 import LiveVisitPrivacy from '../../components/common/LiveVisitPrivacy';
 import HounigoLogo from '../../components/common/HounigoLogo';
 import StartupReady from '../../components/common/StartupReady';
+import LiveTripInvitation from '../../components/common/LiveTripInvitation';
 
 export default function ExternalLiveEntry({ tripId, excludeFromInsights = false }: { tripId: string; excludeFromInsights?: boolean }) {
   return <GuestLive key={tripId} tripId={tripId} excludeFromInsights={excludeFromInsights} />;
@@ -59,13 +60,7 @@ function GuestLive({ tripId, excludeFromInsights }: { tripId: string; excludeFro
       <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-4" style={entered ? undefined : { paddingTop: "max(var(--app-safe-top, 0px), 1.25rem)", paddingBottom: "max(var(--app-safe-bottom, 0px), 1.25rem)" }}>
         {entered ? (
           <LiveView isStandaloneExternal tripId={tripId}
-            guestTripOffer={!excludeFromInsights && !isKnownLiveTeamBrowser(tripId) && <aside aria-label="Scopri HouniGo" className="flex flex-col gap-1 rounded-2xl border border-[#e7dcd1] bg-[#fffaf4] px-3 py-2 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700 dark:bg-slate-800" data-testid="live-create-trip-offer">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#172033] dark:text-slate-100">Il prossimo viaggio potrebbe essere il tuo.</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Organizzalo come noi, senza impazzire tra mille app.</p>
-              </div>
-              <a href={import.meta.env.BASE_URL + '?inizia=viaggio'} referrerPolicy="no-referrer" className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-bold text-[#98372f] underline underline-offset-4 dark:text-[#FF9F95]">Scopri HouniGo <span aria-hidden="true">→</span></a>
-            </aside>}
+            guestTripOffer={!excludeFromInsights && !isKnownLiveTeamBrowser(tripId) && <LiveTripInvitation />}
             guestFooter={<LiveVisitPrivacy tripId={tripId} excluded={excludeFromInsights} />} />
         ) : (
           <section data-testid="live-first-entry" aria-labelledby="live-entry-title"
