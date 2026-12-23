@@ -91,15 +91,31 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [copilotDisplayName, setCopilotDisplayName] = useState(() => auth?.currentUser?.displayName || '');
   const [activeAuthUser, setActiveAuthUser] = useState<User | null>(() => auth?.currentUser || null);
 
+  const accountEpoch=useRef(0);
+  const observedAccount=useRef(auth?.currentUser?.uid || null);
+  const lookupEpoch=useRef(0);
+  const accountIsCurrent=(uid:string,epoch:number)=>auth?.currentUser?.uid===uid&&accountEpoch.current===epoch;
   useEffect(() => {
     if (!auth) return;
     const unsub = auth.onAuthStateChanged((u: any) => {
-      setActiveAuthUser(u);
-      if (u?.displayName && !ownerName) {
-        setOwnerName(u.displayName);
+      const nextUid=u?.uid||null;
+      if(observedAccount.current!==nextUid){
+        const hadAccount=Boolean(observedAccount.current);
+        observedAccount.current=nextUid;
+        accountEpoch.current++;
+        lookupEpoch.current++;
+        setAuthenticatedUser(null);setRecoveredTrips([]);setIsSearchingTrips(false);setTripLoadFailed(false);
+        setManualTripId('');setLoginError(null);
+        if(hadAccount){
+          setTitle('');setStartDate('');setEndDate('');setDateError(null);
+          setOwnerName(u?.displayName||u?.email?.split('@')[0]||'');
+          setMode(previous=>previous==='create'?'account_login':previous);
+        }
       }
+      setActiveAuthUser(u);
+      if(u?.displayName)setOwnerName(previous=>previous||u.displayName);
     });
-    return () => unsub();
+    return () => {unsub();accountEpoch.current++;lookupEpoch.current++;};
   }, []);
 
   const [inviteEmailOpen, setInviteEmailOpen] = useState(false);
@@ -216,7 +232,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     }
     // 1. Controllo eventuale esito di redirect OAuth Google (PWA Standalone o Safari)
     checkPendingRedirectResult().then(async (redirectRes) => {
-      if (redirectRes.success && redirectRes.user) {
+      if (redirectRes.success && redirectRes.user && auth?.currentUser?.uid===redirectRes.user.uid) {
         let isCreateFlow = false;
         try {
           if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('houni_pending_action') === 'create_trip') {
@@ -338,6 +354,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           setLoginProgressMsg('Reindirizzamento verso Google…');
           return;
         }
+        try{if(sessionStorage.getItem('houni_pending_action')==='create_trip')sessionStorage.removeItem('houni_pending_action');}catch{}
         setLoading(false);
         setLoginProgressMsg(null);
         setLoginError(res.error || 'Accesso Google non completato.');
@@ -348,6 +365,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           sessionStorage.removeItem('houni_pending_action');
         } catch {}
       }
+      if(auth?.currentUser?.uid!==res.user.uid)throw Error('L’account è cambiato. Accedi di nuovo.');
       setActiveAuthUser(res.user);
       setAuthenticatedUser(res.user);
       if (res.user.displayName) {
@@ -361,6 +379,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       setMode('account_login');
       await inspectUserTrips(res.user, true);
     } catch (err: any) {
+      try{if(sessionStorage.getItem('houni_pending_action')==='create_trip')sessionStorage.removeItem('houni_pending_action');}catch{}
       setLoading(false);
       setLoginProgressMsg(null);
       setLoginError(err?.message || 'Accesso con Google non riuscito. Riprova.');
@@ -382,6 +401,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     e.preventDefault();
     if (creatingRef.current) return;
     setDateError(null);
+    const intendedUid=authenticatedUser?.uid||activeAuthUser?.uid;
+    const epoch=accountEpoch.current;
     const fields = { title, ownerName, startDate, endDate };
     const invalid = validateTripFields(fields);
     if (invalid) { setDateError(invalid); return; }
@@ -392,16 +413,17 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         await rejectAfter(auth.authStateReady(), 6000, 'Accesso non disponibile.');
       }
       const user = auth?.currentUser;
-      if (!user || user.isAnonymous || (activeAuthUser && activeAuthUser.uid !== user.uid)) {
+      if (!user || user.isAnonymous || !intendedUid || !accountIsCurrent(intendedUid,epoch) || user.uid!==intendedUid) {
         setLoginError('Accedi di nuovo con Google per salvare il tuo viaggio.');
         setMode('select');
         return;
       }
       const config = await createPrivateTrip(user.uid, fields);
+      if(!accountIsCurrent(user.uid,epoch))throw Error('Account cambiato. Accedi di nuovo.');
       handleFinishOnboarding(undefined, config, 'guida', true);
     } catch (cloudErr) {
       console.error('[Onboarding] Creazione viaggio non confermata:', cloudErr);
-      setDateError('Salvataggio non confermato. I campi sono ancora qui: controlla la connessione e riprova. Il viaggio non verrà duplicato.');
+      if(intendedUid&&accountIsCurrent(intendedUid,epoch))setDateError('Salvataggio non confermato. I campi sono ancora qui: controlla la connessione e riprova. Il viaggio non verrà duplicato.');
     } finally {
       creatingRef.current = false;
       setLoading(false);
@@ -457,29 +479,40 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   };
 
   const inspectUserTrips = async (user: User, createIfEmpty = false) => {
+    if(auth?.currentUser?.uid!==user.uid||user.isAnonymous)return;
+    // Popup completion may arrive before the first auth observer callback.
+    // Bind this lookup to the returned live account before waiting for Firestore.
+    if(observedAccount.current!==user.uid){observedAccount.current=user.uid;accountEpoch.current++;setTitle('');setStartDate('');setEndDate('');setOwnerName(user.displayName||user.email?.split('@')[0]||'');}
+    const epoch=accountEpoch.current, request=++lookupEpoch.current;
+    const current=()=>accountIsCurrent(user.uid,epoch)&&lookupEpoch.current===request;
+    setActiveAuthUser(user);
     setAuthenticatedUser(user);
+    setRecoveredTrips([]);
     setCreateAfterLookup(createIfEmpty);
     setLoginError(null);
     setIsSearchingTrips(true);
     setTripLoadFailed(false);
     try {
-      const report = await fetchUserTripsReport(user.uid);
-      setRecoveredTrips(report.trips);
-      for (const trip of report.trips) clearPendingTripCreation(user.uid, trip.id);
-      if (report.failedIndexedTripIds.length > 0 && report.trips.length === 0) {
-        setLoginError('Impossibile verificare i tuoi viaggi a causa di un problema di rete. Verifica la connessione e tocca Riprova.');
+      const report = await rejectAfter(fetchUserTripsReport(user.uid), 16000, 'Tempo di attesa esaurito.');
+      if(!current())return;
+      const editableTrips=report.trips.filter(trip=>trip.role==='owner'||trip.role==='copilota');
+      setRecoveredTrips(editableTrips);
+      for (const trip of editableTrips) clearPendingTripCreation(user.uid, trip.id);
+      if (report.failedIndexedTripIds.length > 0) {
+        setLoginError('Non è stato possibile verificare tutti i tuoi viaggi. Controlla la connessione e tocca Riprova.');
         setTripLoadFailed(true);
-      } else if (createIfEmpty && report.trips.length === 0) {
+      } else if (createIfEmpty && editableTrips.length === 0) {
         // Only a completed lookup may conclude that this is a first trip.
         setMode('create');
       }
     } catch (err) {
+      if(!current())return;
       console.warn('[Onboarding] Errore recupero viaggi utente:', err);
       setRecoveredTrips([]);
       setTripLoadFailed(true);
       setLoginError('Impossibile caricare l’elenco dei viaggi. Controlla la connessione e tocca Riprova.');
     } finally {
-      setIsSearchingTrips(false);
+      if(current())setIsSearchingTrips(false);
     }
   };
 
@@ -487,12 +520,14 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
     e.preventDefault();
     const cleanId = manualTripId.trim();
     if (!cleanId || !authenticatedUser) return;
+    const uid=authenticatedUser.uid, epoch=accountEpoch.current;
+    if(!accountIsCurrent(uid,epoch))return;
     setLoading(true);
     setLoginError(null);
     try {
       if (cleanId !== '0000') {
         const membership = await verifyInviteMembership(cleanId, authenticatedUser);
-        if (!membership || auth.currentUser?.uid !== authenticatedUser.uid) {
+        if (!membership || !accountIsCurrent(uid,epoch)) {
           setLoginError('Questo account non risulta tra gli organizzatori autorizzati di questo viaggio.');
           return;
         }
@@ -505,6 +540,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       }
       const { doc, getDoc } = await import('firebase/firestore');
       const tripSnap = await getDoc(doc(db, 'trips', cleanId));
+      if(!accountIsCurrent(uid,epoch))return;
       if (!tripSnap.exists()) {
         setLoginError(`Nessun viaggio trovato con ID "${cleanId}".`);
         setLoading(false);
@@ -540,9 +576,12 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const selectRecoveredTrip = async (trip: UserTripSummary) => {
     if (reopeningRef.current) return;
     reopeningRef.current = true;
+    const uid=authenticatedUser?.uid||activeAuthUser?.uid;
+    const epoch=accountEpoch.current;
     setLoginError(null);
     setLoading(true);
     try {
+      if(!uid||!accountIsCurrent(uid,epoch)||trip.role==='viewer')throw Error('Accesso al viaggio non confermato.');
       if (trip.id !== '0000') {
         const user = auth?.currentUser;
         if (!user || (authenticatedUser && authenticatedUser.uid !== user.uid)) {
@@ -550,7 +589,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         }
         // The list may be stale if the owner revoked membership while it was open.
         const membership = await verifyInviteMembership(trip.id, user);
-        if (!membership || auth.currentUser?.uid !== user.uid) {
+        if (!membership || !accountIsCurrent(uid,epoch)) {
           throw Error('Accesso al viaggio non confermato. Chiedi all’organizzatore un invito valido.');
         }
         const data = membership.tripData;
@@ -590,9 +629,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       addKnownTripId(targetTripId);
     });
 
-    const finishingUid = auth.currentUser?.uid || null;
+    const finishingUid = auth?.currentUser?.uid || null;
     import('../storage/storageService').then(({ storageService }) => {
-      if ((auth.currentUser?.uid || null) !== finishingUid || getTripConfig()?.id !== targetTripId) return;
+      if ((auth?.currentUser?.uid || null) !== finishingUid || getTripConfig()?.id !== targetTripId) return;
       storageService.setDeviceRole(finalRole);
       storageService.ensureRefuels().catch(console.error);
     });
@@ -766,7 +805,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
         {loginError && <p role="alert" className="text-sm text-rose-700">{loginError}</p>}
         <div className="flex flex-wrap gap-x-3 border-t border-slate-200 pt-1">
-          <button type="button" onClick={() => setMode('account_login')} disabled={loading} className="min-h-11 px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Ho già un viaggio</button>
+          <button type="button" onClick={() => {setMode('account_login');if(activeAuthUser&&!activeAuthUser.isAnonymous)void inspectUserTrips(activeAuthUser);}} disabled={loading} className="min-h-11 px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Ho già un viaggio</button>
           <button type="button" onClick={() => setMode('join')} disabled={loading} className="min-h-11 px-1 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Ho un invito</button>
         </div>
       </div>
@@ -781,7 +820,8 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           <h1 className="text-2xl font-black leading-tight tracking-tight">Il biglietto era nella mail. O nella chat di famiglia?</h1>
           <p className="text-base leading-snug text-slate-700">Tappe, orari e biglietti nello stesso posto.</p>
         </div>
-        {savedLocalTrip ? <button type="button" onClick={() => handleFinishOnboarding(undefined, savedLocalTrip, tempRole)}
+        {savedLocalTrip && (savedLocalTrip.id === '0000' || (!savedLocalTrip.ownerUid &&
+          (savedLocalTrip.id?.startsWith('local_') || savedLocalTrip.id?.startsWith('demo_') || savedLocalTrip.isLocalDemo || savedLocalTrip.isLocalOnly))) ? <button type="button" onClick={() => handleFinishOnboarding(undefined, savedLocalTrip, tempRole)}
           className="min-h-12 w-full rounded-xl bg-[#172033] px-4 text-base font-bold text-white">
           Continua il viaggio
         </button> : <button type="button" onClick={openSample}
@@ -789,7 +829,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           Guarda un viaggio di esempio
         </button>}
         <div className="flex flex-wrap gap-x-3 border-t border-slate-200 pt-1.5">
-          <button type="button" onClick={() => setMode('account_login')}
+          <button type="button" onClick={() => {setMode('account_login');if(activeAuthUser&&!activeAuthUser.isAnonymous)void inspectUserTrips(activeAuthUser);}}
             className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Ho già un viaggio</button>
           <button type="button" onClick={() => setMode('join')}
             className="min-h-11 rounded-lg px-1 text-sm font-bold underline underline-offset-4">Ho un invito</button>
@@ -936,8 +976,10 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setMode('select')}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#172033] hover:bg-slate-100 transition-colors cursor-pointer"
+            onClick={() => {lookupEpoch.current++;setIsSearchingTrips(false);setMode('select');}}
+            disabled={loading}
+            aria-label="Torna alla schermata iniziale"
+            className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-500 hover:text-[#172033] hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
           >
             ←
           </button>
@@ -1075,14 +1117,14 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
               </button>
             </div>
 
-            <button
+            {tripLoadFailed ? <div role="status" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">Alcuni viaggi non sono stati verificati. <button type="button" onClick={()=>authenticatedUser&&inspectUserTrips(authenticatedUser,createAfterLookup)} className="min-h-11 font-bold underline">Riprova</button></div> : <button
               type="button"
               onClick={() => setMode('create')}
               className="w-full py-3.5 px-4 rounded-2xl font-bold text-sm bg-[#FF6B5F] text-white hover:bg-[#ed5d52] transition-all active:scale-[0.98] cursor-pointer shadow-md shadow-[#FF6B5F]/20 flex items-center justify-center gap-2"
             >
               <span>+</span>
               <span>Crea un altro viaggio</span>
-            </button>
+            </button>}
           </div>
         ) : authenticatedUser && tripLoadFailed ? (
           <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left text-xs dark:border-amber-900/60 dark:bg-amber-950/30">

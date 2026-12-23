@@ -505,35 +505,25 @@ export async function deleteBookingItem(booking: UnifiedBookingItem): Promise<vo
   switch (booking.rawType) {
     case 'trasporto':
       await storageService.deleteTransport(booking.id);
-      notifyDataChanged('trasporti', 'delete', { id: booking.id });
       break;
     case 'alloggio':
       await storageService.deleteAccommodation(booking.id);
-      notifyDataChanged('alloggi', 'delete', { id: booking.id });
       break;
     case 'attivita':
       await storageService.deleteActivity(booking.id);
-      notifyDataChanged('attivita', 'delete', { id: booking.id });
       break;
     case 'ristorante':
       await storageService.deleteRistorante(booking.id);
-      notifyDataChanged('ristoranti', 'delete', { id: booking.id });
       break;
     case 'shopping':
       await storageService.deleteShopping(booking.id);
-      notifyDataChanged('shopping', 'delete', { id: booking.id });
       break;
     case 'documento':
       await storageService.deleteDocument(booking.id);
-      notifyDataChanged('documenti', 'delete', { id: booking.id });
       break;
     case 'tappa':
       await storageService.deleteTappa(booking.id);
-      notifyDataChanged('tappe', 'delete', { id: booking.id });
       break;
   }
 
-  window.dispatchEvent(new CustomEvent('roadbook_data_mutated', {
-    detail: { entityType: booking.rawType, action: 'delete', data: { id: booking.id } }
-  }));
 }

@@ -72,6 +72,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_offline_queue.cjs && node scripts/test_live_draft_reconnect.cjs
 
+      - name: Test - Push, isolamento account e promemoria
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_push_scope_privacy.cjs && node scripts/test_p1_push_reminders_60m.cjs && node scripts/test_cloudflare_push.cjs && node scripts/test_admin_push_security.cjs
+
       - name: Test - Guestbook D1 pubblico (nessun account)
         working-directory: ViaggiodiNozze
         run: node scripts/test_live_guest_d1.cjs
@@ -120,6 +124,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_trip_session_isolation.cjs && node scripts/test_trip_session_isolation_browser.cjs && node scripts/test_uid_nickname_isolation.cjs && node scripts/test_verified_trip_cache_scope.cjs
 
+      - name: Test - Letture isolate, uscita protetta e galleria senza perdita
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_storage_read_scope.cjs && node scripts/test_trip_date_range_scope.cjs && node scripts/test_trip_logout_safety.cjs && node scripts/test_photo_gallery_no_loss.cjs && node scripts/test_storage_read_scope_browser.cjs && node scripts/test_tombstone_scope_browser.cjs && node scripts/test_sync_trip_pinning.cjs && node scripts/test_remote_tombstone_safety.cjs && node scripts/test_storage_mutation_scope.cjs && node scripts/test_storage_mutation_scope_browser.cjs && node scripts/test_private_workspace_public_route.cjs && node scripts/test_live_gps_scope_browser.cjs && node scripts/test_backup_recovery_browser.cjs && node scripts/test_queued_delete_revision.cjs && node scripts/test_local_delete_atomic_browser.cjs
+
       - name: Test - Ripristino offline della configurazione del viaggio
         working-directory: ViaggiodiNozze
         run: node scripts/test_offline_trip_config_recovery.cjs
@@ -141,6 +149,7 @@ jobs:
           cmp firestore.rules ../firestore.rules
           curl --retry 3 --retry-all-errors -fL -o "$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.22.0.jar
           HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_first_trip_atomic_emulator.cjs
+          HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_delete_revision_emulator.cjs
           HOUNIGO_FIRESTORE_EMULATOR_JAR="$RUNNER_TEMP/cloud-firestore-emulator-v1.22.0.jar" node scripts/test_invite_atomic_boundary_emulator.cjs
           node scripts/test_first_trip_creation.cjs
           node scripts/test_generic_trip_startup_boundary.cjs
@@ -228,11 +237,11 @@ jobs:
 
       - name: Test - Foto LIVE con interruzione e ripresa della rete
         working-directory: ViaggiodiNozze
-        run: node scripts/test_live_weak_network_photos.cjs && node scripts/test_live_photo_upload_size.cjs && node scripts/test_live_photo_preview_worker.mjs
+        run: node scripts/test_live_weak_network_photos.cjs && node scripts/test_live_photo_upload_size.cjs && node scripts/test_live_photo_preview_worker.mjs && node scripts/test_live_photo_owner_guest_repro.cjs && node scripts/test_live_story_postcard.cjs && node scripts/test_live_replies_and_push.cjs
 
       - name: Test - Missioni private e menu impostazioni su iPhone
         working-directory: ViaggiodiNozze
-        run: node scripts/test_trip_mission_dates.cjs && node scripts/test_trip_missions.cjs && node scripts/test_pwa_update_status.cjs && node scripts/test_client_walkthrough.cjs
+        run: node scripts/test_trip_mission_dates.cjs && node scripts/test_trip_mission_store_scope.cjs && node scripts/test_trip_missions.cjs && node scripts/test_pwa_update_status.cjs && node scripts/test_client_walkthrough.cjs
 
       - name: Test - Synchronization replay on two offline and online clients
         working-directory: ViaggiodiNozze

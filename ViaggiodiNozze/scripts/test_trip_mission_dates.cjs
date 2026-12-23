@@ -6,6 +6,7 @@ const ts = require('typescript');
 // Pure, local date-validation and receipt tests. No browser, Firebase or live writes.
 const project = path.resolve(__dirname, '..');
 const loaded = new Map();
+const window=new EventTarget();
 let transactionCount = 0;
 const writes = new Map();
 const reads = [];
@@ -18,7 +19,7 @@ const firestore = {
   query: (path,...clauses) => ({path,clauses}),
   where: (...args) => ['where',...args],
   limit: n => ['limit',n],
-  getDocsFromServer: async req => { reads.push(req); const docs=req.path.endsWith('/note')?noteDocuments:[]; return {docs,size:docs.length}; },
+  getDocsFromServer: async req => { reads.push(req); const docs=req.path.endsWith('/note')?noteDocuments:[]; return {docs,size:docs.length,metadata:{fromCache:false}}; },
   runTransaction: async (_, action) => {
     transactionCount++;
     return action({
@@ -34,12 +35,14 @@ function load(file) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  new Function('require', 'module', 'exports', code)(id => {
+  new Function('require', 'module', 'exports', 'window', code)(id => {
     if (id === 'firebase/firestore') return firestore;
-    if (id === '../firebase') return { auth: { currentUser: { uid: 'synthetic-user' } }, db: {} };
+    if (id === '../firebase') return { auth: { currentUser: { uid: 'synthetic-user',isAnonymous:false },onAuthStateChanged:()=>()=>{} }, db: {} };
+    if(id==='../utils/tripConfig')return {getTripConfig:()=>({id:'synthetic-trip'})};
+    if(id==='../utils/useAuthIdentity')return {getAuthoritativeCloudRole:()=> 'owner',isTripAuthRevoked:()=>false};
     if (id === '../utils/reliableTimeZone') return { getLocalIsoDate: () => '2026-02-28' };
     return load(path.resolve(path.dirname(file), id + '.ts'));
-  }, unit, unit.exports);
+  }, unit, unit.exports, window);
   return unit.exports;
 }
 const mission = load(path.join(project, 'src/utils/tripMissions.ts'));
@@ -68,6 +71,14 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   assert.equal(mission.isMissionWithinTrip('2026-02-28', '2026-02-28', '2026-02-28'), true);
   assert.deepEqual(mission.earnedTripMilestones('2026-03-10', '2026-02-31', '2026-03-12'), []);
   assert.deepEqual(mission.earnedTripMilestones('2026-03-10', '2026-02-25', '2026-03-01'), [{ days: 2, points: 5 }, { days: 5, points: 10 }]);
+  assert.equal(mission.contextualMissionPrompt('2026-02-25','2026-02-25','2026-03-01').title,'Il primo fotogramma');
+  assert.equal(mission.contextualMissionPrompt('2026-03-01','2026-02-25','2026-03-01').title,'Titoli di coda');
+  assert.equal(mission.contextualMissionPrompt('2026-02-25','2026-02-25','2026-02-25').title,'Un giorno, un ricordo');
+  assert.ok(!progress.applicableTripMissions('2026-02-25','2026-02-25').some(x=>['planner','chronicle'].includes(x.id)));
+  assert.ok(progress.applicableTripMissions('2026-02-25','2026-02-26').some(x=>x.id==='planner'));
+  assert.ok(!progress.applicableTripMissions('2026-02-25','2026-02-26').some(x=>x.id==='chronicle'));
+  assert.ok(progress.applicableTripMissions('2026-02-25','2026-02-27').some(x=>x.id==='chronicle'));
+
 
   const validStops = [{ title: 'Uno', data: '2026-02-28', coordinate: {lat: 45, lng: 9}, orario: '09:00' }];
   const invalidStops = [{ title: 'Falso giorno', data: '2026-02-31', coordinate: {lat: 46, lng: 10}, orario: '12:00' }];
@@ -84,14 +95,27 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   assert.deepEqual(progress.noteProgress(excluded),{note:0,journal:0});
   assert.deepEqual(progress.noteProgress([ ...excluded,{id:'a',...realNote},{id:'a',recordKind:'nota',content:'Altro'},
     {id:'b',recordKind:'nota',content:'  UNA   FRASE dal viaggio '},{id:'c',recordKind:'nota',content:'Una scoperta'}]),{note:1,journal:2});
+  const dayNote=(id,date,content,extra={})=>({id,recordKind:'nota',createdAt:Date.parse(date+'T12:00:00Z'),content,...extra});
+  const validDayNotes=[dayNote('n1','2026-02-25','Paesaggio'),dayNote('n2','2026-02-26','Incontro'),dayNote('n3','2026-02-27','Una sorpresa')];
+  assert.equal(progress.travelNoteDayProgress([...validDayNotes,dayNote('before','2026-02-24','Pianificazione')],'2026-02-25','2026-02-27'),3);
+  assert.equal(progress.travelNoteDayProgress([validDayNotes[0],dayNote('dup','2026-02-26',' PAESAGGIO '),
+    dayNote('same','2026-02-25','Altro'),dayNote('pending','2026-02-28','Fuori viaggio'),{id:'unknown',...realNote},...excluded],
+    '2026-02-25','2026-02-27'),1);
   noteDocuments=[row('pending',realNote,true),row('misc',{recordKind:'scadenza',content:'Non conta'}),row('a',realNote)];
   let actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-01','2026-03-01');
-  assert.equal(actual.note,1); assert.equal(actual.journal,null,'Incomplete server read cannot assert negative or partial progress');
+  assert.equal(actual.note,1); assert.equal(actual.chronicle,null); assert.equal(actual.journal,null,'Incomplete server read cannot assert negative or partial progress');
   assert.ok(reads.some(req=>req.path==='trips/synthetic-trip/note'&&JSON.stringify(req.clauses)==='[["where","recordKind","==","nota"],["limit",40]]'));
   assert.ok(reads.every(req=>req.path.startsWith('trips/synthetic-trip/')));
   noteDocuments=[row('a',realNote),row('b',{recordKind:'nota',content:'Una scoperta'}),row('c',{recordKind:'nota',content:'Un dettaglio'})];
   actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-01','2026-03-01');
   assert.equal(actual.note,1);assert.equal(actual.journal,3);
+  noteDocuments=validDayNotes.map(({id,...fields})=>row(id,fields));
+  actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-25','2026-02-27');
+  assert.equal(actual.chronicle,3);
+  noteDocuments=[...noteDocuments.slice(0,2),row('pending',validDayNotes[2],true)];
+  actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-25','2026-02-27');
+  assert.equal(actual.chronicle,null,'A pending local note cannot establish a confirmed incomplete or complete travel stamp');
+
   assert.equal(transactionCount,0,'Automatic data checks must not write or award points');
 
   // The actual store refuses an impossible, past, or future NEW action, not merely the UI.

@@ -105,8 +105,8 @@ class InMemoryD1 {
         if (norm.startsWith('SELECT * FROM push_subscriptions WHERE trip_id = ?1 AND enabled = 1')) {
           return { results: db.subscriptions.filter(s => s.trip_id === params[0] && s.enabled === 1) };
         }
-        if (norm.startsWith("SELECT job_id, entity_key, kind, event_at, lead_minutes, due_at, attempts, meta_json FROM push_jobs WHERE trip_id = ?1 AND kind <> 'collaboration'")) {
-          return { results: db.jobs.filter(j => j.trip_id === params[0] && j.kind !== 'collaboration') };
+        if (norm.startsWith("SELECT job_id, entity_key, kind, event_at, lead_minutes, due_at, attempts, meta_json FROM push_jobs WHERE trip_id = ?1 AND kind NOT IN ('collaboration', 'new_registration')")) {
+          return { results: db.jobs.filter(j => j.trip_id === params[0] && !['collaboration','new_registration'].includes(j.kind)) };
         }
         if (norm.startsWith('SELECT dispatch_key FROM push_dispatches WHERE trip_id = ?1')) {
           const results = [];

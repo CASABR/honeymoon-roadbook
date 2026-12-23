@@ -633,7 +633,9 @@ export default function PreActivationDiagnosticModal({ isOpen, onClose }: PreAct
                     <div key={type} className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
                       <span className="text-slate-600 dark:text-slate-400 font-medium">
                         {type === 'remote_tombstone_vs_local_edit'
-                          ? 'Tombstone vs Modifica locale'
+                          ? 'Eliminazione remota vs modifica locale'
+                          : type === 'local_delete_vs_remote_edit'
+                          ? 'Eliminazione locale da verificare'
                           : type === 'unreliable_timestamp_conflict'
                           ? 'Timestamp incerto / documento remoto presente'
                           : type === 'local_only_record'
@@ -670,7 +672,16 @@ export default function PreActivationDiagnosticModal({ isOpen, onClose }: PreAct
                         </span>
                       </div>
 
-                      {c.isEquivalent ? (
+                      {c.conflictType === 'local_delete_vs_remote_edit' ? (
+                        <div className="space-y-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          <p>La card è cambiata nel Cloud o non è possibile verificare la versione eliminata. Per sicurezza non è stata cancellata dal Cloud.</p>
+                          {isOwner && <button type="button" disabled={reconciling}
+                            onClick={() => handleResolveConflict(c.id,'keep_remote')}
+                            className="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">
+                            Annulla eliminazione e recupera dal Cloud
+                          </button>}
+                        </div>
+                      ) : c.isEquivalent ? (
                         <div className="space-y-2 pt-0.5">
                           <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-[11px] text-emerald-800 dark:text-emerald-200 leading-relaxed">
                             ✓ <strong>Contenuto già identico su Firestore:</strong> I campi pubblici dell'attività coincidono esattamente con la versione presente nel Cloud. Non occorre alcuna riscrittura né cancellazione di credenziali private.

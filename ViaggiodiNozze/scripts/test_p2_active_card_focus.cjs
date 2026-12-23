@@ -264,12 +264,12 @@ async function runBrowserTests() {
       ...(!useWebKit ? {
         executablePath: process.env.CHROME_PATH || undefined,
         args: ['--no-sandbox'],
-      } : {}),
+      } : process.env.HOUNIGO_TEST_WEBKIT_PATH ? {executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH} : {}),
       headless: true,
       timeout: 15000,
     });
 
-    const TRIP_ID = 'synth-p2-active-trip';
+    const TRIP_ID = 'local_synth-p2-active-trip';
     const DB_NAME = `ViaggiodiNozzeDB_${encodeURIComponent(TRIP_ID)}`;
     const FIXTURES = {
       giorni: [
@@ -302,7 +302,8 @@ async function runBrowserTests() {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
       localStorage.setItem('houni_authenticated', 'true');
       localStorage.setItem('houni_trip_id', tripId);
-      localStorage.setItem('houni_device_role', 'guida');
+      // Read-only timing fixture: no Firebase identity or edit permission.
+      localStorage.setItem('houni_device_role', 'viewer');
       localStorage.setItem('houni_onboarding_completed_v1', 'true');
       localStorage.setItem('walkthrough_seen', 'true');
       localStorage.setItem('ios_install_prompt_dismissed', 'true');

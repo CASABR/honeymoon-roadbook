@@ -1,6 +1,7 @@
-import { collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch, query, where, getDocFromServer, runTransaction, snapshotEqual, type DocumentSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot, setDoc, writeBatch, query, where, getDocFromServer, runTransaction, snapshotEqual, type DocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from '../firebase';
-import { STORES, idbPut, idbPutExistingAtRevision, idbDelete, idbGetAll, idbGet, type StoreName } from './indexedDB';
+import type { PrivateCredentials } from '../types';
+import { STORES, idbPut, idbPutExistingAtRevision, idbCommitRemoteTombstone, idbRestoreAfterDeleteConflict, idbClearTombstoneAtRevision, idbDelete, idbGetAll, idbGet, type StoreName } from './indexedDB';
 import { notifyDataChanged } from './storageService';
 import { normalizeTimestamp } from '../utils/tripDates';
 import { isCloudAuthorized, isTripAuthRevoked, getAuthoritativeCloudRole } from '../utils/useAuthIdentity';
@@ -399,6 +400,13 @@ export async function getPreActivationSyncReport(
     const processedConflicts = await Promise.all(
       pendingConflicts.map(async (c) => {
         const cNormType = normalizeQueueEntityType(c.entityType);
+        if(c.conflictType==='local_delete_vs_remote_edit'){
+          const remote=c.serverData?.record;
+          return {conflictType:c.conflictType,item:{id:c.id,tripId:c.tripId,entityType:cNormType,dataId:c.dataId,
+            previewTitle:String(remote?.title||remote?.titolo||remote?.name||remote?.nome||c.dataId).slice(0,45),
+            conflictType:c.conflictType,status:c.status,savedAt:c.savedAt,localUpdated:c.localUpdated,serverUpdated:c.serverUpdated,
+            isEquivalent:false,differences:[]}};
+        }
         let isEquivalent = false;
         let differences: Array<{ field: string; localVal: any; remoteVal: any }> = [];
         let checkedRemote = false;
@@ -470,7 +478,7 @@ export async function getPreActivationSyncReport(
         const dataId = q.data?.id;
         if (dataId) {
           const tombstoneKey = `tombstone_${normType}_${dataId}`;
-          const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, tombstoneKey).catch(() => null);
+          const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, tombstoneKey, tripId).catch(() => null);
           if (tombstoneSetting && tombstoneSetting.value) {
             hasPotentialConflict = true;
             conflictReason = 'remote_tombstone_present';
@@ -670,6 +678,7 @@ export async function executeControlledReconciliation(tripId: string): Promise<{
   // 2. Controllo identità Owner verificata (nessun bypass o elevazione)
   const user = auth?.currentUser;
   const config = getTripConfig();
+  if (config?.id && config.id !== tripId) throw new Error('Viaggio non attivo.');
   const authRole = getAuthoritativeCloudRole();
   const isOwnerUid = Boolean(user && !user.isAnonymous && config?.ownerUid && user.uid === config.ownerUid);
   const isOwnerRole = authRole === 'owner';
@@ -722,7 +731,7 @@ export async function executeControlledReconciliation(tripId: string): Promise<{
     if (!dataId) continue;
 
     // Controllo tombstone locale/remoto
-    const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${normType}_${dataId}`).catch(() => null);
+    const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${normType}_${dataId}`, tripId).catch(() => null);
     if (tombstoneSetting && tombstoneSetting.value) {
       throw new Error(`Conflitto bloccante: rilevato tombstone per ${normType}/${dataId}. Scritture non abilitate.`);
     }
@@ -867,6 +876,7 @@ export async function resolveControlledConflict(
   }
   const user = auth?.currentUser;
   const config = getTripConfig();
+  if (config?.id && config.id !== tripId) throw new Error('Viaggio non attivo.');
   const authRole = getAuthoritativeCloudRole();
   const isOwnerUid = Boolean(user && !user.isAnonymous && config?.ownerUid && user.uid === config.ownerUid);
   const isOwnerRole = authRole === 'owner';
@@ -882,6 +892,40 @@ export async function resolveControlledConflict(
 
   const normType = normalizeQueueEntityType(conflict.entityType);
   const dataId = conflict.dataId;
+
+  if (conflict.conflictType === 'local_delete_vs_remote_edit') {
+    // A deletion intent is not a card. Never use the generic "apply iPhone"
+    // path, which would upload that marker as if it were the original record.
+    if (resolution !== 'keep_remote') throw new Error('Recupera prima la versione Cloud; potrai poi eliminare la card aggiornata.');
+    const mayContinue = () => auth?.currentUser?.uid === user.uid && getTripConfig()?.id === tripId &&
+      isCloudAuthorized(tripId) && getAuthoritativeCloudRole()==='owner' && !isTripAuthRevoked(tripId);
+    if (!mayContinue() || !Object.values(STORES).includes(normType as StoreName) || ['settings','routes'].includes(normType)) throw new Error('Viaggio o autorizzazione cambiati.');
+    const markerId = `tombstone_${normType}_${dataId}`;
+    const marker = await idbGet<any>(STORES.SETTINGS,markerId,tripId);
+    if (!marker?.value?.pendingReview || normalizeTimestamp(marker.value.deletedAt)!==normalizeTimestamp(conflict.tombstoneDeletedAt)) {
+      throw new Error('Eliminazione cambiata. Riapri la verifica.');
+    }
+    const queue = await getPendingMutations(tripId);
+    const related = queue.filter(row => (row.entityType===normType&&row.data?.id===dataId) || (row.entityType==='settings'&&row.data?.id===markerId));
+    if (related.some(row => row.ownerUid && row.ownerUid!==user.uid || row.entityType===normType&&row.action!=='delete')) {
+      throw new Error('Esiste una modifica più recente o appartenente a un altro account.');
+    }
+    const target = await getDocFromServer(doc(db,'trips',tripId,normType,dataId));
+    const normEntity=normalizeEntityType(normType);
+    const vault=OPERATIONAL_ENTITIES_WITH_VAULT.has(normEntity)?await getDocFromServer(doc(db,'trips',tripId,'private_credentials',getVaultDocId(normEntity,dataId))):null;
+    const privateData=vault?.exists()?vault.data():null;
+    if ([target,vault].some(snapshot=>snapshot?.metadata.fromCache||snapshot?.metadata.hasPendingWrites) ||
+      (privateData && (!target.exists() || privateData.tripId!==tripId || privateData.entityId!==dataId || normalizeEntityType(privateData.entityType)!==normEntity)) ||
+      (target.exists()&&target.data()?.hasPrivateCredentials&&!privateData)) throw new Error('Versione Cloud non completa. Nessun dato modificato.');
+    const restored=target.exists()?mergeEntitySecurityData({...target.data(),id:dataId},privateData as PrivateCredentials | null):null;
+    if (!await idbRestoreAfterDeleteConflict(tripId,normType as StoreName,dataId,marker,restored,mayContinue)) throw new Error('Card o sessione cambiata. Nessun dato recuperato.');
+    if (!mayContinue()) throw new Error('Sessione cambiata.');
+    if (tripId==='0000'||tripId==='default') { try { localStorage.removeItem(markerId); } catch {} }
+    for (const row of related) await removePendingMutation(tripId,row.entityType,row.data.id,{action:row.action,data:row.data,mutationId:row.mutationId});
+    await updateConflictStatus(conflictId,'resolved_keep_remote','Eliminazione annullata; versione Cloud riletta in modo esplicito.');
+    notifyDataChanged(normType,'save',restored||{id:dataId},'cloud');
+    return {success:true,message:'Eliminazione annullata. Versione Cloud mantenuta; puoi ora verificare la card.'};
+  }
 
   if (resolution === 'mark_synced') {
     if (!db) throw new Error('Database Firestore non inizializzato.');
@@ -923,7 +967,7 @@ export async function resolveControlledConflict(
       const storeName = (STORES as any)[normType.toUpperCase()] || normType;
       try {
         const merged = mergeEntitySecurityData({ ...conflict.serverData, id: dataId }, conflict.localData);
-        await idbPut(storeName, merged);
+        await idbPut(storeName, merged, tripId);
       } catch (idbErr) {
         console.warn(`[SyncService] Impossibile aggiornare store locale per ${normType}/${dataId}:`, idbErr);
       }
@@ -1142,7 +1186,7 @@ export class SyncService {
   }
 
   public canWriteToCloud(): boolean {
-    if (this.isDestroyed) return false;
+    if (this.isDestroyed || (getTripConfig?.()?.id ?? this.tripId) !== this.tripId) return false;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
     if (!isCloudAuthorized(this.tripId)) return false;
     if (this.tripId === '0000' && !isTrip0000CloudWriteAllowed()) {
@@ -1321,131 +1365,194 @@ export class SyncService {
     console.log(`[SyncService] Sync bidirezionale completato (pull: ${pulledCount}, push: ${pushedCount}, del: ${deletedCount}, err: ${failedCount})`);
   }
 
+  /** Tombstones were historically written flat, nested, and occasionally
+   * wrapped twice by a pull. The document key is the only target authority. */
+  private parseTombstone(docId: string, raw: any): { entityType: string; deletedId: string; deletedAt: number; explicitDeleteBy?: string } | null {
+    const match = /^tombstone_([^_]+)_(.+)$/.exec(docId);
+    if (!match) return null;
+    const [, entityType, deletedId] = match;
+    if (!this.getStoreForEntity(entityType)) return null;
+    let value = raw, chosen: any = null, newest = 0;
+    for (let depth=0; depth<4 && value && typeof value === 'object'; depth++, value=value.value) {
+      if ((value.id && value.id !== docId) || (value.deletedId && value.deletedId !== deletedId) ||
+          (value.dataId && value.dataId !== deletedId) ||
+          (value.entityType && this.mapEntityToCollection(value.entityType) !== this.mapEntityToCollection(entityType))) return null;
+      const timestamp = normalizeTimestamp(value.deletedAt || value.timestamp);
+      if (Number.isFinite(timestamp) && timestamp > 0 && timestamp <= Date.now()+5*60_000 && timestamp >= newest) {
+        chosen = value; newest = timestamp;
+      }
+    }
+    if (!chosen) return null;
+    const actor = chosen.explicitDeleteBy;
+    return { entityType, deletedId, deletedAt: newest,
+      ...(typeof actor === 'string' && actor.trim() && !['authorized_user','anonymous'].includes(actor) ? {explicitDeleteBy:actor} : {}) };
+  }
+
+  private isOlderThanTombstone(record:any, deletedAt:number): boolean {
+    const created = normalizeTimestamp(record?.createdAt), updated = normalizeTimestamp(record?.updatedAt);
+    const latest = Math.max(created, updated);
+    return Number.isFinite(latest) && updated > 0 && deletedAt > latest;
+  }
+
+  /** Shared path for full pulls and realtime settings updates. Conflicts remain
+   * visible locally; the durable review marker prevents accidental uploads. */
+  private async reconcileRemoteTombstone(docId:string, raw:any, canApply:()=>boolean, attempt=0): Promise<{saved:boolean;deleted:boolean}> {
+    const ignored = {saved:false,deleted:false};
+    const parsed = this.parseTombstone(docId,raw);
+    if (!parsed || !canApply()) return ignored;
+    const {entityType,deletedId,deletedAt,explicitDeleteBy} = parsed;
+    const store = this.getStoreForEntity(entityType)!;
+    const previous = await idbGet<any>(STORES.SETTINGS,docId,this.tripId);
+    const old = this.parseTombstone(docId,previous);
+    // Never overwrite a newer local tombstone or a local deletion still queued.
+    if (previous?.value?.pending === true || (old && old.deletedAt > deletedAt) ||
+      (this.tripId==='0000' && old?.explicitDeleteBy && !explicitDeleteBy)) return ignored;
+    const local = await idbGet<any>(store,deletedId,this.tripId);
+    const pending = await hasPendingMutation(this.tripId,entityType,deletedId) ||
+      await hasPendingMutation(this.tripId,this.mapEntityToCollection(entityType)||entityType,deletedId);
+    if (!canApply()) return ignored;
+    const authorized = Boolean(explicitDeleteBy);
+    const remove = Boolean(local && !pending && authorized && this.isOlderThanTombstone(local,deletedAt));
+    const pendingReview = !authorized || pending || Boolean(local && !remove);
+    const marker = {id:docId,value:{...parsed,timestamp:deletedAt,pending:false,...(pendingReview?{pendingReview:true}:{})}};
+    if (local && (pendingReview || remove)) {
+      // Archive even the generic travel record before an automatic local removal.
+      // Keep retries idempotent for a fixed pair of revisions.
+      await saveConflictBackup({
+        id: JSON.stringify([this.tripId,entityType,deletedId,deletedAt,normalizeTimestamp(local.createdAt),normalizeTimestamp(local.updatedAt)]),
+        tripId:this.tripId,entityType,dataId:deletedId,localData:local,serverData:raw,
+        conflictType:'remote_tombstone_vs_local_edit',localUpdated:normalizeTimestamp(local.updatedAt),
+        tombstoneDeletedAt:deletedAt,status:pendingReview?'pending_review':'archived_remote_delete'
+      });
+    }
+    if (!canApply()) return ignored;
+    if (!remove && JSON.stringify(previous)===JSON.stringify(marker)) return ignored;
+    if(remove && (await hasPendingMutation(this.tripId,entityType,deletedId) ||
+      await hasPendingMutation(this.tripId,this.mapEntityToCollection(entityType)||entityType,deletedId))) return ignored;
+    // A concurrent edit (or a new local tombstone) invalidates the whole atomic commit.
+    if (!await idbCommitRemoteTombstone(this.tripId,store,deletedId,local,previous,marker,remove,canApply)) {
+      return attempt===0&&canApply()?this.reconcileRemoteTombstone(docId,raw,canApply,attempt+1):ignored;
+    }
+    if ((this.tripId === '0000' || this.tripId === 'default') && typeof localStorage !== 'undefined') {
+      try { if(pendingReview) localStorage.removeItem(docId); else localStorage.setItem(docId,'true'); } catch {}
+    }
+    if (pendingReview && local && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('roadbook_conflict_detected', {
+      detail:{entityType,id:deletedId,conflictType:'remote_tombstone_vs_local_edit'}
+    }));
+    return {saved:true,deleted:remove};
+  }
+
+  /** Send a deletion only for the exact revision the traveller removed.
+   * The original marker, target and typed vault are committed together.
+   * Legacy untyped vaults/chunks are not deleted without proven ownership. */
+  private async commitExplicitDeletion(collectionName: string, id: string, canApply: () => boolean): Promise<boolean> {
+    const store = this.getStoreForEntity(collectionName);
+    const markerId = `tombstone_${collectionName}_${id}`;
+    const localMarker = await idbGet<any>(STORES.SETTINGS, markerId, this.tripId);
+    const parsed = this.parseTombstone(markerId, localMarker);
+    const uid = auth?.currentUser?.uid;
+    const guard = () => Boolean(uid && auth?.currentUser?.uid === uid && canApply() && this.canWriteToCloud());
+    if (!store || !guard()) throw new Error('Deletion authorization changed.');
+    if (localMarker?.value?.pendingReview) return false;
+    const before = await idbGet<any>(store,id,this.tripId);
+    if (before) throw new Error('Local card exists again; deletion retained for review.');
+    const targetRef = doc(db,'trips',this.tripId,collectionName,id);
+    const markerRef = doc(db,'trips',this.tripId,'settings',markerId);
+    const normType = normalizeEntityType(collectionName);
+    const typedVault = OPERATIONAL_ENTITIES_WITH_VAULT.has(normType)
+      ? doc(db,'trips',this.tripId,'private_credentials',getVaultDocId(normType,id)) : null;
+    const baseUpdated = normalizeTimestamp(localMarker?.value?.baseUpdatedAt);
+    const baseCreated = normalizeTimestamp(localMarker?.value?.baseCreatedAt);
+    const outcome = await runTransaction(db,async tx => {
+      if (!guard()) throw new Error('Deletion authorization changed.');
+      const [target,marker,vault] = await Promise.all([tx.get(targetRef),tx.get(markerRef),typedVault ? tx.get(typedVault) : Promise.resolve(null)]);
+      if (!guard()) throw new Error('Deletion authorization changed.');
+      if ([target,marker,vault].some(snapshot=>snapshot?.metadata?.fromCache || snapshot?.metadata?.hasPendingWrites)) throw new Error('Deletion snapshot not confirmed.');
+      const remoteMarker = marker.exists() ? this.parseTombstone(markerId,marker.data()) : null;
+      const remote = target.exists() ? target.data() : null;
+      const privateData = vault?.exists() ? vault.data() : null;
+      const conflict = (message:string) => ({ kind:'conflict' as const, message, remote, privateData, remoteMarker });
+      if (marker.exists() && !remoteMarker?.explicitDeleteBy) return conflict('Remote deletion marker uncertain.');
+      // Retry after a committed transaction, or a concurrent deletion already
+      // confirmed on the server: no further deletion is necessary.
+      if (!remote && !privateData && remoteMarker?.explicitDeleteBy &&
+        (!parsed || remoteMarker.deletedAt >= parsed.deletedAt)) return {kind:'ack' as const, marker:remoteMarker};
+      if (!parsed || parsed.explicitDeleteBy !== uid || localMarker.value.pending !== true ||
+        !(baseUpdated>0) || parsed.deletedAt<=baseUpdated || (baseCreated>0 && baseCreated>baseUpdated)) {
+        return conflict('Original deletion revision not verified.');
+      }
+      if (remoteMarker && remoteMarker.deletedAt>parsed.deletedAt) return conflict('A more recent deletion exists.');
+      if (remote && (normalizeTimestamp(remote.updatedAt)!==baseUpdated ||
+        (baseCreated>0 && normalizeTimestamp(remote.createdAt)!==baseCreated))) return conflict('Remote card changed after local deletion.');
+      if (privateData && (!remote || privateData.tripId!==this.tripId || privateData.entityId!==id ||
+        normalizeEntityType(privateData.entityType)!==normType ||
+        !(normalizeTimestamp(privateData.updatedAt)>0) || normalizeTimestamp(privateData.updatedAt)>baseUpdated)) {
+        return conflict('Private record changed or identity uncertain.');
+      }
+      if (!guard()) throw new Error('Deletion authorization changed.');
+      tx.set(markerRef,this.cleanUndefinedValues({id:markerId,value:{...parsed,timestamp:parsed.deletedAt,pending:false}}),{merge:true});
+      if (target.exists()) tx.delete(targetRef);
+      if (typedVault && vault?.exists()) tx.delete(typedVault);
+      return {kind:'ack' as const, marker:parsed};
+    });
+    if (!guard()) throw new Error('Deletion authorization changed.');
+    if (outcome.kind==='conflict') {
+      await saveConflictBackup({id:JSON.stringify([this.tripId,collectionName,id,parsed?.deletedAt||0,baseUpdated,'delete']),
+        tripId:this.tripId,entityType:collectionName,dataId:id,localData:localMarker||{id,action:'delete'},
+        serverData:{record:outcome.remote,privateRecord:outcome.privateData,marker:outcome.remoteMarker},
+        conflictType:'local_delete_vs_remote_edit',localUpdated:baseUpdated,
+        serverUpdated:normalizeTimestamp(outcome.remote?.updatedAt),tombstoneDeletedAt:parsed?.deletedAt,status:'pending_review'});
+      await idbCommitRemoteTombstone(this.tripId,store,id,before,localMarker,
+        {id:markerId,value:{entityType:collectionName,deletedId:id,...(localMarker?.value||{}),pendingReview:true}},false,guard);
+      if (typeof window!=='undefined') window.dispatchEvent(new CustomEvent('roadbook_conflict_detected',{detail:{entityType:collectionName,id,conflictType:'local_delete_vs_remote_edit'}}));
+      throw new Error(outcome.message+' Deletion retained for review.');
+    }
+    if (localMarker && !await idbCommitRemoteTombstone(this.tripId,store,id,before,localMarker,
+      {id:markerId,value:{...outcome.marker,timestamp:outcome.marker.deletedAt,pending:false}},false,guard)) {
+      throw new Error('Local deletion changed during acknowledgment.');
+    }
+    return true;
+  }
+
   /**
    * FASE 1: Sincronizzazione atomica preliminare di Settings e Tombstone.
    * Se fallisce, solleva eccezione per impedire l'esecuzione della Fase 2.
    */
   private async syncSettingsAndTombstones(): Promise<{ pulledCount: number; pushedCount: number; deletedCount: number }> {
     const { getDocs } = await import('firebase/firestore');
+    const canApply = this.captureCloudReadFence(isCloudAuthorized(this.tripId));
+    const requireScope = () => { if (!canApply()) throw new Error('Trip authorization changed during settings sync'); };
+    requireScope();
     const colRef = collection(db, 'trips', this.tripId, 'settings');
     const snap = await getDocs(colRef);
+    requireScope();
+    if (snap.metadata?.fromCache) throw new Error('Settings snapshot not confirmed by server');
 
     let pulledCount = 0;
     let pushedCount = 0;
     let deletedCount = 0;
-    const serverDocIds = new Set<string>();
-    const localSettings = await idbGetAll<any>(STORES.SETTINGS);
+    const localSettings = await idbGetAll<any>(STORES.SETTINGS, this.tripId);
     const localSettingsMap = new Map<string, any>(
       localSettings.filter(s => s && s.id).map(s => [s.id, s])
     );
 
     for (const docSnap of snap.docs) {
+      requireScope();
       const serverData = docSnap.data();
       const docId = docSnap.id;
-      serverDocIds.add(docId);
+      // getDocs can include an optimistic local mutation even when online.
+      if (docSnap.metadata?.hasPendingWrites || docSnap.metadata?.fromCache) continue;
 
       if (docId.startsWith('tombstone_')) {
-        const parts = docId.split('_');
-        const entityType = parts[1] || '';
-        const deletedId = serverData?.deletedId || parts.slice(2).join('_');
-        const store = this.getStoreForEntity(entityType);
-
-        if (store && deletedId) {
-          const localItem = await idbGet<any>(store, deletedId);
-          if (localItem) {
-            // CRITICITÀ 2 RISOLTA: Non cancellare se esiste una mutazione locale pendente in coda
-            const hasPending = await hasPendingMutation(this.tripId, entityType, deletedId) ||
-                               await hasPendingMutation(this.tripId, this.mapEntityToCollection(entityType) || entityType, deletedId);
-            if (hasPending) {
-              console.log(`[SyncService] Preservato record locale per ${entityType}/${deletedId} a fronte di tombstone remoto: mutazione locale pendente presente.`);
-              continue;
-            }
-
-            const localCreated = normalizeTimestamp(localItem.createdAt);
-            const localUpdated = normalizeTimestamp(localItem.updatedAt);
-            const tombstoneDeleted = normalizeTimestamp(serverData.deletedAt || serverData.timestamp);
-
-            const isLocallyModifiedOrNewer = hasPending ||
-              (localCreated > 0 && tombstoneDeleted > 0 && localCreated > tombstoneDeleted) ||
-              (localUpdated > 0 && tombstoneDeleted > 0 && localUpdated > tombstoneDeleted);
-
-            if (isLocallyModifiedOrNewer) {
-              // CONFLITTO P0: Il server ha un tombstone (cancellato), ma il client ha una modifica locale successiva o pendente.
-              // REGOLA FERREA: NON cancellare automaticamente il tombstone remoto (non resuscitare ciecamente),
-              // e NON cancellare il dato locale. Conserva entrambe le versioni e archivia il conflitto per riconciliazione esplicita!
-              console.warn(`[SyncService] Conflitto tombstone remoto vs modifica locale per ${entityType}/${deletedId}. Conservo entrambe le versioni.`);
-              
-              await saveConflictBackup({
-                tripId: this.tripId,
-                entityType,
-                dataId: deletedId,
-                localData: localItem,
-                serverData,
-                conflictType: 'remote_tombstone_vs_local_edit',
-                localUpdated,
-                tombstoneDeletedAt: tombstoneDeleted,
-                status: 'pending_review'
-              });
-
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('roadbook_conflict_detected', {
-                  detail: { entityType, id: deletedId, conflictType: 'remote_tombstone_vs_local_edit' }
-                }));
-              }
-              // NON cancellare localmente e NON eliminare il tombstone remoto
-              continue;
-            } else {
-              // Cancellazione remota
-              const rawDeleteBy = serverData?.explicitDeleteBy || serverData?.value?.explicitDeleteBy;
-              const isExplicitAuthorizedDelete = Boolean(
-                rawDeleteBy && typeof rawDeleteBy === 'string' && rawDeleteBy.trim().length > 0 &&
-                rawDeleteBy !== 'authorized_user' && rawDeleteBy !== 'anonymous'
-              );
-              if (this.tripId === '0000') {
-                // SICUREZZA 0000: Archivia SEMPRE una copia di sicurezza prima di qualsiasi operazione
-                await saveConflictBackup({
-                  tripId: this.tripId,
-                  entityType,
-                  dataId: deletedId,
-                  localData: localItem,
-                  serverData,
-                  conflictType: 'remote_tombstone_vs_local_edit',
-                  localUpdated,
-                  tombstoneDeletedAt: tombstoneDeleted,
-                  status: 'archived_remote_delete'
-                });
-                if (!isExplicitAuthorizedDelete) {
-                  // SICUREZZA 0000: I tombstone remoti non verificati non cancellano automaticamente dati locali!
-                  console.warn(`[SyncService] Tombstone remoto per ${entityType}/${deletedId} su 0000: copia archiviata, dato locale preservato senza cancellazione automatica.`);
-                  continue;
-                }
-              }
-              // Applicazione cancellazione remota esplicita e verificata (o standard per altri viaggi)
-              console.log(`[SyncService] Applicazione cancellazione remota: eliminato locale ${entityType}/${deletedId}`);
-              await idbDelete(store, deletedId);
-              deletedCount++;
-            }
-          }
-        }
-
-        // Salva il tombstone in STORES.SETTINGS locale solo se cambiato rispetto alla copia locale
-        const nextTombstoneValue = { ...serverData, pending: false };
-        const prevTombstone = localSettingsMap.get(docId);
-        if (!prevTombstone || JSON.stringify(prevTombstone.value) !== JSON.stringify(nextTombstoneValue)) {
-          await idbPut(STORES.SETTINGS, { id: docId, value: nextTombstoneValue });
-          pulledCount++;
-        }
-        if (typeof localStorage !== 'undefined') {
-          try {
-            if (localStorage.getItem(docId) !== 'true') localStorage.setItem(docId, 'true');
-          } catch (e) {}
-        }
+        const outcome = await this.reconcileRemoteTombstone(docId,serverData,canApply);
+        if(outcome.saved) pulledCount++;
+        if(outcome.deleted) deletedCount++;
       } else if (!docId.startsWith('device_role_backup') && !docId.startsWith('device_session_backup') && !docId.startsWith('trip_config_backup')) {
         // Setting ordinario (escludendo sempre chiavi strettamente per-dispositivo)
-        const nextSetting = { id: docId, ...serverData };
+        const nextSetting = { ...serverData, id: docId };
         const prevSetting = localSettingsMap.get(docId);
         if (!prevSetting || JSON.stringify(prevSetting) !== JSON.stringify(nextSetting)) {
-          await idbPut(STORES.SETTINGS, nextSetting);
+          await idbPut(STORES.SETTINGS, nextSetting, this.tripId);
           pulledCount++;
         }
         if (docId.startsWith('collision_decision_')) {
@@ -1461,29 +1568,15 @@ export class SyncService {
     let pendingTombstonePushFailure: Error | null = null;
 
     for (const s of localSettings) {
-      if (s && s.id && s.id.startsWith('tombstone_')) {
-        const isExplicitPending = s.value?.pending === true;
-        if (this.tripId === '0000' && !isExplicitPending) {
-          // SICUREZZA 0000: I tombstone storici non pendenti rimangono isolati in IndexedDB locale.
-          continue;
-        }
-        const isPending = !serverDocIds.has(s.id) || isExplicitPending;
-        if (isPending) {
-          if (!this.canWriteToCloud()) {
-            // In modalità pre-attivazione (o offline) i tombstone locali restano memorizzati senza causare errore bloccante
-            continue;
-          }
-          try {
-            await setDoc(doc(db, 'trips', this.tripId, 'settings', s.id), this.cleanUndefinedValues(s.value || s), { merge: true });
-            await idbPut(STORES.SETTINGS, { ...s, value: { ...(s.value || {}), pending: false } });
-            pushedCount++;
-            console.log(`[SyncService] Sincronizzato tombstone locale verso Cloud: settings/${s.id}`);
-          } catch (err: any) {
-            console.warn(`[SyncService] Impossibile inviare tombstone locale ${s.id}:`, err);
-            if (!pendingTombstonePushFailure) {
-              pendingTombstonePushFailure = err instanceof Error ? err : new Error(String(err));
-            }
-          }
+      requireScope();
+      if (s?.id?.startsWith('tombstone_') && s.value?.pending === true && !s.value?.pendingReview) {
+        const parsed=this.parseTombstone(s.id,s);
+        if (!parsed || !this.canWriteToCloud()) continue;
+        try {
+          if (await this.commitExplicitDeletion(parsed.entityType,parsed.deletedId,canApply)) pushedCount++;
+        } catch(err:any) {
+          console.warn(`[SyncService] Impossibile inviare tombstone locale ${s.id}:`,err);
+          if(!pendingTombstonePushFailure) pendingTombstonePushFailure=err instanceof Error?err:new Error(String(err));
         }
       }
     }
@@ -1561,6 +1654,7 @@ export class SyncService {
             }
           }
         }
+        if(snap.metadata?.fromCache){ failedCount++; continue; }
         const serverDocIds = new Set<string>();
 
         for (const docSnap of snap.docs) {
@@ -1573,44 +1667,27 @@ export class SyncService {
             continue;
           }
           if (!privilegedSync && classifyLegacyRecord(fb, serverData) === 'requires_classification') {
-            await idbDelete(store, docId).catch(() => {});
+            await idbDelete(store, docId, this.tripId).catch(() => {});
             continue;
           }
 
-          // Controllo tombstone locale
-          const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${fb}_${docId}`);
-          if (tombstoneSetting && tombstoneSetting.value) {
-            const serverCreated = normalizeTimestamp(serverData.createdAt);
-            const tombstoneDeleted = normalizeTimestamp(tombstoneSetting.value.deletedAt || tombstoneSetting.value.timestamp);
-
-            if (serverCreated > 0 && tombstoneDeleted > 0 && serverCreated > tombstoneDeleted) {
-              // Ricreazione valida sul cloud: rimuovo tombstone locale e consento pull
-              console.log(`[SyncService] Rilevata ricreazione valida su Cloud per ${fb}/${docId} - rimuovo tombstone locale.`);
-              await idbDelete(STORES.SETTINGS, `tombstone_${fb}_${docId}`);
-              if (typeof localStorage !== 'undefined') {
-                try { localStorage.removeItem(`tombstone_${fb}_${docId}`); } catch (e) {}
-              }
-            } else {
-              // Elemento cancellato localmente
-              if (this.tripId === '0000') {
-                // SICUREZZA 0000: VIETATO cancellare automaticamente documenti su Firestore da tombstone locali!
-                // Le cancellazioni su 0000 possono avvenire SOLO da azioni utente esplicite in coda.
-                // Manteniamo comunque pulita la copia locale per non resuscitare il dato eliminato.
-                await idbDelete(store, docId).catch(() => {});
-                console.warn(`[SyncService] Sospesa cancellazione cloud per ${fb}/${docId} sul viaggio 0000: cancellazioni automatiche disabilitate.`);
-                continue;
-              }
-              if (this.canWriteToCloud()) {
-                await deleteDoc(doc(db, 'trips', this.tripId, fb, docId)).catch(() => {});
-                deletedCount++;
-              } else {
-                console.warn(`[SyncService] Sospesa eliminazione cloud per tombstone ${fb}/${docId}: in attesa di autorizzazione o sblocco pre-attivazione.`);
-              }
-              continue;
+          // Only a positively dated recreation can supersede an active marker.
+          // Reconciliation is never an implicit cloud deletion command.
+          const markerId = `tombstone_${fb}_${docId}`;
+          const tombstoneSetting = await idbGet<any>(STORES.SETTINGS,markerId,this.tripId);
+          if (tombstoneSetting?.value) {
+            const parsed=this.parseTombstone(markerId,tombstoneSetting);
+            const serverCreated=normalizeTimestamp(serverData.createdAt);
+            if (!parsed || tombstoneSetting.value.pendingReview || docSnap.metadata?.hasPendingWrites || docSnap.metadata?.fromCache || !(serverCreated > parsed.deletedAt)
+              || await hasPendingMutation(this.tripId,fb,docId)) continue;
+            if(!canApply()) return {pulledCount,pushedCount,deletedCount,failedCount:failedCount+1};
+            if(!await idbClearTombstoneAtRevision(this.tripId,tombstoneSetting,canApply)) continue;
+            if ((this.tripId==='0000'||this.tripId==='default') && typeof localStorage!=='undefined') {
+              try {localStorage.removeItem(markerId);} catch {}
             }
           }
 
-          const localData = await idbGet<any>(store, docId);
+          const localData = await idbGet<any>(store, docId, this.tripId);
           const localUpdated = normalizeTimestamp(localData?.updatedAt);
           const serverUpdated = normalizeTimestamp(serverData?.updatedAt);
 
@@ -1809,41 +1886,19 @@ export class SyncService {
             }
 
             if (!canApply()) return { pulledCount, pushedCount, deletedCount, failedCount: failedCount + 1 };
-            await idbPut(store, itemToStore);
+            await idbPut(store, itemToStore, this.tripId);
             pulledCount++;
           }
         }
 
         // Secondo loop: elementi locali non presenti su Firestore
-        const localItems = await idbGetAll<any>(store);
+        const localItems = await idbGetAll<any>(store, this.tripId);
         for (const localItem of localItems) {
           if (localItem && localItem.id && !serverDocIds.has(localItem.id)) {
-            // Non sincronizzare se eliminato intenzionalmente da tombstone
-            const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${fb}_${localItem.id}`);
-            if (tombstoneSetting && tombstoneSetting.value) {
-              const localCreated = normalizeTimestamp(localItem.createdAt);
-              const tombstoneDeleted = normalizeTimestamp(tombstoneSetting.value.deletedAt || tombstoneSetting.value.timestamp);
-              if (!(localCreated > 0 && tombstoneDeleted > 0 && localCreated > tombstoneDeleted)) {
-                // Elemento eliminato
-                if (this.tripId === '0000') {
-                  // SICUREZZA 0000: Nessuna cancellazione automatica di dati locali non verificati
-                  await saveConflictBackup({
-                    tripId: this.tripId,
-                    entityType: normalizeEntityType(fb),
-                    dataId: localItem.id,
-                    localData: localItem,
-                    serverData: tombstoneSetting.value,
-                    conflictType: 'remote_tombstone_vs_local_edit',
-                    localUpdated: localCreated,
-                    tombstoneDeletedAt: tombstoneDeleted,
-                    status: 'archived_remote_delete'
-                  });
-                  continue;
-                }
-                await idbDelete(store, localItem.id);
-                continue;
-              }
-            }
+            // The marker is evidence for reconciliation, not permission to
+            // erase or re-upload a local row that was absent from a snapshot.
+            const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${fb}_${localItem.id}`, this.tripId);
+            if (tombstoneSetting?.value) continue;
             if (!this.canWriteToCloud()) {
               continue;
             }
@@ -1910,7 +1965,7 @@ export class SyncService {
     const pushedCounts: Record<string, number> = {};
 
     for (const { fb, store } of collectionsToSync) {
-      const items = await idbGetAll<any>(store);
+      const items = await idbGetAll<any>(store, this.tripId);
       pushedCounts[fb] = items.length;
       const entityType = this.mapCollectionToEntity(fb);
       if (!entityType) continue;
@@ -2000,7 +2055,7 @@ export class SyncService {
       const { source } = detail;
       
       // Ignoriamo le mutazioni che arrivano gia dal cloud per evitare loop infiniti
-      if (source === 'cloud') return;
+      if (source === 'cloud' || this.isDestroyed || (getTripConfig?.()?.id ?? this.tripId) !== this.tripId) return;
 
       const rawEntity = detail.entityType || (typeof detail.action === 'string' && detail.action.includes('_') ? detail.action.split('_')[1] : '');
       const entityType = normalizeQueueEntityType(rawEntity) || rawEntity;
@@ -2146,7 +2201,7 @@ export class SyncService {
 
   private async cleanupLegacySettingsQueue(): Promise<void> {
     try {
-      const allSettings = await idbGetAll<any>(STORES.SETTINGS);
+      const allSettings = await idbGetAll<any>(STORES.SETTINGS, this.tripId);
       for (const s of allSettings) {
         if (s && typeof s.id === 'string' && s.id.startsWith('pending_push_')) {
           if ((s.tripId && s.tripId !== this.tripId) || !s.data?.id || !['save', 'delete'].includes(s.action)) continue;
@@ -2177,7 +2232,7 @@ export class SyncService {
               }
             }
           }
-          await idbDelete(STORES.SETTINGS, s.id);
+          await idbDelete(STORES.SETTINGS, s.id, this.tripId);
         }
       }
     } catch {}
@@ -2185,7 +2240,7 @@ export class SyncService {
 
   private async cleanupLegacyConflictBackupsFromSettings(): Promise<void> {
     try {
-      const allSettings = await idbGetAll<any>(STORES.SETTINGS);
+      const allSettings = await idbGetAll<any>(STORES.SETTINGS, this.tripId);
       for (const s of allSettings) {
         if (s && typeof s.id === 'string' && s.id.startsWith('_conflict_backup_')) {
           try {
@@ -2205,7 +2260,7 @@ export class SyncService {
               console.warn(`[SyncService] Fallita verifica migrazione conflict backup ${s.id}: conservo in settings.`);
               continue;
             }
-            await idbDelete(STORES.SETTINGS, s.id);
+            await idbDelete(STORES.SETTINGS, s.id, this.tripId);
             console.log(`[SyncService] Migrato e verificato con successo conflict backup da settings: ${s.id}`);
           } catch (migrateErr) {
             console.error(`[SyncService] Errore migrazione conflict backup ${s.id}, conservo in settings:`, migrateErr);
@@ -2351,7 +2406,7 @@ export class SyncService {
     const alignLocalRevision = async (replacement: any) => {
       const store = this.getStoreForEntity(collectionName);
       if (!store) return false;
-      const previous = await idbGet<any>(store, data.id);
+      const previous = await idbGet<any>(store, data.id, this.tripId);
       if (previous?.updatedAt !== originalLocalRevision || previous?.createdAt !== data.createdAt) return false;
       await idbPutExistingAtRevision(this.tripId, store, previous, replacement, () => {
         assertAuthorized();
@@ -2364,47 +2419,31 @@ export class SyncService {
       if (guardedReplay && args[0] === docRef) return commitVerifiedReplay([{ ref: docRef, value: args[1] }]);
       return setDoc(...args);
     }) as typeof setDoc;
-    const safeDelete = (ref: Parameters<typeof deleteDoc>[0]) => { assertAuthorized(); return deleteDoc(ref); };
     try {
 
-    if (action === 'delete') {
-      // Se l'elemento eliminato conteneva allegati chunked, ripuliamo i chunk da Firestore
-      if (Array.isArray(data?.attachments)) {
-        for (const att of data.attachments) {
-          if (att.isChunked && att.totalChunks > 0) {
-            import('./attachmentChunkService').then(({ deleteAttachmentChunks }) => {
-              deleteAttachmentChunks(this.tripId, att.id, att.totalChunks);
-            }).catch(() => {});
-          }
-        }
-      }
-      if (collectionName !== 'settings') {
-        const tombstoneId = `tombstone_${collectionName}_${data.id}`;
-        const nowTs = Date.now();
-        const tombstonePayload = {
-          id: tombstoneId,
-          value: {
-            deletedAt: nowTs,
-            timestamp: nowTs,
-            pending: false,
-            explicitDeleteBy: initiatingUid
-          }
-        };
-        await safeSet(doc(db, 'trips', this.tripId, 'settings', tombstoneId), tombstonePayload, { merge: true });
-        await idbPut(STORES.SETTINGS, tombstonePayload).catch(() => {});
-      }
-      await safeDelete(docRef);
-      const normType = normalizeEntityType(collectionName);
-      const vaultId = getVaultDocId(normType, data.id);
-      await safeDelete(doc(db, 'trips', this.tripId, 'private_credentials', vaultId));
-      if (vaultId !== data.id) {
-        await safeDelete(doc(db, 'trips', this.tripId, 'private_credentials', data.id));
-      }
-      console.log(`[Cloud Sync] Eliminato ${entityType} ${data.id}`);
+    if (collectionName === 'settings' && data.id.startsWith('tombstone_')) {
+      const parsed = this.parseTombstone(data.id,data);
+      if (action !== 'save' || !parsed) throw new Error('Protected deletion marker.');
+      if (!await this.commitExplicitDeletion(parsed.entityType,parsed.deletedId,() => { assertAuthorized(); return true; })) return;
+    } else if (action === 'delete') {
+      if (collectionName === 'settings') {
+        // Ordinary settings are independent of card/vault identifiers.
+        await runTransaction(db,async tx => {
+          assertAuthorized();
+          const previous = await tx.get(docRef);
+          assertAuthorized();
+          if (!previous.exists()) return;
+          if (!Object.prototype.hasOwnProperty.call(data,'previousValue') ||
+            JSON.stringify(previous.data()?.value)!==JSON.stringify(data.previousValue)) throw new Error('Setting changed; deletion retained.');
+          tx.delete(docRef);
+        });
+      } else if (!await this.commitExplicitDeletion(collectionName,data.id,() => { assertAuthorized(); return true; })) return;
+
     } else {
       // Protezione tombstone e gestione conflitti (P0): se l'elemento ha un tombstone attivo
-      const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${collectionName}_${data.id}`);
+      const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${collectionName}_${data.id}`, this.tripId);
       if (tombstoneSetting && tombstoneSetting.value) {
+        if(tombstoneSetting.value.pendingReview) return;
         const itemCreated = normalizeTimestamp(data?.createdAt);
         const itemUpdated = normalizeTimestamp(data?.updatedAt);
         const tombstoneDeleted = normalizeTimestamp(tombstoneSetting.value.deletedAt || tombstoneSetting.value.timestamp);
@@ -2584,7 +2623,7 @@ export class SyncService {
                   const merged = mergeEntitySecurityData({ ...serverData, id: data.id }, data);
                   const aligned = guardedReplay
                     ? await alignLocalRevision(merged).catch(() => false)
-                    : await idbPut(store, merged).then(() => true);
+                    : await idbPut(store, merged, this.tripId).then(() => true);
                   if (aligned) notifyDataChanged(collectionName, 'save', merged, 'cloud');
                 }
                 // Rimuovi la mutazione pendente dalla coda poiché il dato locale è archiviato in sicurezza
@@ -2615,7 +2654,7 @@ export class SyncService {
             }
             const localStore = this.getStoreForEntity(collectionName);
             if (localStore && !guardedReplay) {
-              await idbPut(localStore, data).catch(() => {});
+              await idbPut(localStore, data, this.tripId).catch(() => {});
             }
           }
         } catch (conflictCheckErr: any) {
@@ -2652,7 +2691,7 @@ export class SyncService {
               if (!effectiveDataUrl && att.isChunked) {
                 const store = this.getCollectionsToSync().find(c => c.fb === collectionName)?.store;
                 if (store) {
-                  const localRecord = await idbGet<any>(store, data.id);
+                  const localRecord = await idbGet<any>(store, data.id, this.tripId);
                   const foundAtt = localRecord?.attachments?.find((a: any) => a.id === att.id);
                   if (foundAtt?.dataUrl) effectiveDataUrl = foundAtt.dataUrl;
                 }
@@ -2780,15 +2819,6 @@ export class SyncService {
           }
         }
       } else {
-        if (collectionName === 'settings' && typeof payloadToSync?.id === 'string' && payloadToSync.id.startsWith('tombstone_') && initiatingUid && !auth?.currentUser?.isAnonymous) {
-          payloadToSync.value = {
-            ...(payloadToSync.value || {}),
-            pending: false,
-            explicitDeleteBy: (payloadToSync.value?.explicitDeleteBy && payloadToSync.value.explicitDeleteBy !== 'authorized_user' && payloadToSync.value.explicitDeleteBy !== 'anonymous')
-              ? payloadToSync.value.explicitDeleteBy
-              : initiatingUid
-          };
-        }
         const cleanPayload = this.cleanUndefinedValues(stampPublicDocument(collectionName, payloadToSync));
         try {
           await safeSet(docRef, cleanPayload, { merge: true });
@@ -2804,9 +2834,6 @@ export class SyncService {
           });
           throw settingsErr;
         }
-      }
-      if (entityType === 'settings' && typeof data?.id === 'string' && data.id.startsWith('tombstone_')) {
-        await idbPut(STORES.SETTINGS, { ...data, value: { ...(payloadToSync.value || data.value || {}), pending: false } }).catch(() => {});
       }
       console.log(`[Cloud Sync] Salvato ${entityType} ${data.id}`);
     }
@@ -2926,36 +2953,30 @@ export class SyncService {
             promises.push(
               (async () => {
                 if (!canApply()) return;
-                if (!privileged && classifyLegacyRecord(fb, data) === 'requires_classification') {
-                  await idbDelete(store, docId).catch(() => {});
+                if (fb === 'settings' && docId.startsWith('tombstone_')) {
+                  if (!privileged || snapshot.metadata?.fromCache || change.doc.metadata.fromCache) return;
+                  const outcome=await this.reconcileRemoteTombstone(docId,data,canApply);
+                  if (outcome.deleted && canApply()) {
+                    const parsed=this.parseTombstone(docId,data)!;
+                    scheduleRefresh(this.mapCollectionToEntity(parsed.entityType)||parsed.entityType,'delete',{id:parsed.deletedId});
+                  }
+                  if(outcome.saved && canApply()) scheduleRefresh('settings','save',{id:docId});
                   return;
                 }
-                // Se l'elemento è stato eliminato intenzionalmente (tombstone), verifica se è una ricreazione valida
-                const tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${fb}_${docId}`);
-                if (tombstoneSetting && tombstoneSetting.value) {
-                  const serverCreated = normalizeTimestamp(data?.createdAt);
-                  const tombstoneDeleted = normalizeTimestamp(tombstoneSetting.value.deletedAt || tombstoneSetting.value.timestamp);
-                  if (serverCreated > 0 && tombstoneDeleted > 0 && serverCreated > tombstoneDeleted) {
-                    console.log(`[Cloud Sync] Rilevata ricreazione valida su Cloud per ${fb}/${docId} - rimuovo tombstone locale.`);
-                    await idbDelete(STORES.SETTINGS, `tombstone_${fb}_${docId}`);
-                    if (typeof localStorage !== 'undefined') {
-                      try { localStorage.removeItem(`tombstone_${fb}_${docId}`); } catch (e) {}
-                    }
-                  } else {
-                    console.log(`[Cloud Sync] Ignorato Pull per ${fb}/${docId} - Elemento contrassegnato da tombstone (eliminato)`);
-                    if (this.tripId === '0000') {
-                      // SICUREZZA 0000: VIETATO cancellare automaticamente documenti su Firestore!
-                      // Puliamo la copia locale per non resuscitare il dato rimosso dall'utente.
-                      await idbDelete(store, docId).catch(() => {});
-                      console.warn(`[Cloud Sync] Sospesa cancellazione remota per ${fb}/${docId} sul viaggio 0000: cancellazioni automatiche disabilitate.`);
-                      return;
-                    }
-                    if (this.canWriteToCloud()) {
-                      await deleteDoc(doc(db, 'trips', this.tripId, fb, docId)).catch(() => {});
-                    } else {
-                      console.warn(`[Cloud Sync] Sospesa cancellazione remota per ${fb}/${docId}: in attesa di autorizzazione o sblocco pre-attivazione.`);
-                    }
-                    return;
+                if (!privileged && classifyLegacyRecord(fb, data) === 'requires_classification') {
+                  await idbDelete(store, docId, this.tripId).catch(() => {});
+                  return;
+                }
+                const markerId=`tombstone_${fb}_${docId}`;
+                const tombstoneSetting=await idbGet<any>(STORES.SETTINGS,markerId,this.tripId);
+                if (tombstoneSetting?.value) {
+                  const parsed=this.parseTombstone(markerId,tombstoneSetting);
+                  if (!parsed || tombstoneSetting.value.pendingReview || snapshot.metadata?.fromCache || change.doc.metadata.fromCache
+                    || !(normalizeTimestamp(data?.createdAt)>parsed.deletedAt) || await hasPendingMutation(this.tripId,fb,docId)) return;
+                  if(!canApply()) return;
+                  if(!await idbClearTombstoneAtRevision(this.tripId,tombstoneSetting,canApply)) return;
+                  if ((this.tripId==='0000'||this.tripId==='default') && typeof localStorage!=='undefined') {
+                    try { localStorage.removeItem(markerId); } catch {}
                   }
                 }
 
@@ -2967,7 +2988,7 @@ export class SyncService {
                     return;
                   }
 
-                  localData = await idbGet<any>(store, docId);
+                  localData = await idbGet<any>(store, docId, this.tripId);
                   const normType = normalizeEntityType(fb);
 
                   // 1. Se il dato locale esiste, controlla l'equivalenza strutturale:
@@ -3062,50 +3083,12 @@ export class SyncService {
                 }
                 
                 if (!canApply()) return;
-                await idbPut(store, itemToStore);
+                await idbPut(store, itemToStore, this.tripId);
                 if (fb === 'settings' && docId.startsWith('collision_decision_')) {
                   try {
                     const { syncIncomingCollisionDecision } = await import('../utils/overlapDetection');
                     syncIncomingCollisionDecision(itemToStore);
                   } catch {}
-                }
-                if (fb === 'settings' && docId.startsWith('tombstone_')) {
-                  const rawTsUid = itemToStore?.value?.explicitDeleteBy || itemToStore?.explicitDeleteBy;
-                  const isAuthorizedTsUid = Boolean(
-                    rawTsUid && typeof rawTsUid === 'string' && rawTsUid.trim().length > 0 &&
-                    rawTsUid !== 'authorized_user' && rawTsUid !== 'anonymous'
-                  );
-                  const isAuthorizedTombstone = Boolean(isAuthorizedTsUid || this.tripId !== '0000');
-                  if (isAuthorizedTombstone) {
-                    const parts = docId.split('_');
-                    if (parts.length >= 3) {
-                      const targetCol = parts[1];
-                      const targetId = parts.slice(2).join('_');
-                      const targetStore = this.getStoreForEntity(targetCol);
-                      if (targetStore) {
-                        const hasPending = await hasPendingMutation(this.tripId, targetCol, targetId);
-                        const existingTarget = await idbGet<any>(targetStore, targetId);
-                        if (existingTarget && !hasPending) {
-                          if (this.tripId === '0000') {
-                            await saveConflictBackup({
-                              tripId: this.tripId,
-                              entityType: targetCol,
-                              dataId: targetId,
-                              localData: existingTarget,
-                              serverData: itemToStore?.value || itemToStore,
-                              conflictType: 'remote_tombstone_vs_local_edit',
-                              localUpdated: normalizeTimestamp(existingTarget?.updatedAt),
-                              tombstoneDeletedAt: normalizeTimestamp(itemToStore?.value?.deletedAt || itemToStore?.value?.timestamp),
-                              status: 'archived_remote_delete'
-                            });
-                          }
-                          await idbDelete(targetStore, targetId);
-                          const targetEntity = this.mapCollectionToEntity(targetCol) || targetCol;
-                          scheduleRefresh(targetEntity, 'delete', { id: targetId });
-                        }
-                      }
-                    }
-                  }
                 }
                 setLastSyncTimestamp(this.tripId, Date.now());
                 this.emitSyncStatus();
@@ -3117,62 +3100,17 @@ export class SyncService {
           } else if (change.type === 'removed') {
             promises.push(
               (async () => {
-                const localItem = await idbGet<any>(store, docId);
-                if (!localItem) return;
-
-                // Controlla se c'è una mutazione pendente in coda per questo item
-                const pendingPush = await hasPendingMutation(this.tripId, fb, docId);
-                if (pendingPush) {
-                  console.log(`[Cloud Sync] Preservato record locale per ${fb}/${docId}: mutazione pendente presente.`);
-                  return;
-                }
-
-                // Controlla se è un tombstone esplicito intenzionale (locale o remoto)
-                let tombstoneSetting = await idbGet<any>(STORES.SETTINGS, `tombstone_${fb}_${docId}`);
-                if (!tombstoneSetting?.value && db) {
-                  try {
-                    const { getDoc } = await import('firebase/firestore');
-                    const tsSnap = await getDoc(doc(db, 'trips', this.tripId, 'settings', `tombstone_${fb}_${docId}`)).catch(() => null);
-                    if (tsSnap && tsSnap.exists()) {
-                      tombstoneSetting = tsSnap.data();
-                      await idbPut(STORES.SETTINGS, { ...tombstoneSetting, id: `tombstone_${fb}_${docId}` }).catch(() => {});
-                    }
-                  } catch {}
-                }
-                const rawTombstoneUid = tombstoneSetting?.value?.explicitDeleteBy || tombstoneSetting?.explicitDeleteBy;
-                const isExplicitTombstone = this.tripId === '0000'
-                  ? Boolean(rawTombstoneUid && typeof rawTombstoneUid === 'string' && rawTombstoneUid.trim().length > 0 && rawTombstoneUid !== 'authorized_user' && rawTombstoneUid !== 'anonymous')
-                  : Boolean(tombstoneSetting?.value);
-
-                // Se l'elemento esiste localmente e non ha tombstone esplicito, la rimozione remota
-                // è solo un rollback dell'ottimistic write di Firestore (es. 403 durante lockdown).
-                // NON eliminare la scadenza o la card creata localmente!
-                if (!isExplicitTombstone) {
-                  console.log(`[Cloud Sync] Preservato record locale ${fb}/${docId}: respinta cancellazione remota priva di tombstone autorizzato.`);
-                  return;
-                }
-
-                if (this.tripId === '0000') {
-                  await saveConflictBackup({
-                    tripId: this.tripId,
-                    entityType: fb,
-                    dataId: docId,
-                    localData: localItem,
-                    serverData: tombstoneSetting?.value || tombstoneSetting,
-                    conflictType: 'remote_tombstone_vs_local_edit',
-                    localUpdated: normalizeTimestamp(localItem?.updatedAt),
-                    tombstoneDeletedAt: normalizeTimestamp(tombstoneSetting?.value?.deletedAt || tombstoneSetting?.value?.timestamp),
-                    status: 'archived_remote_delete'
-                  });
-                }
-
-                if (!canApply()) return;
-                await idbDelete(store, docId);
-                setLastSyncTimestamp(this.tripId, Date.now());
+                if (!canApply() || !privileged || fb==='settings' || snapshot.metadata?.fromCache || change.doc.metadata.fromCache) return;
+                // A query removal may simply be a rollback or changed visibility.
+                // Require a fresh, server-confirmed tombstone, not cached flags.
+                const markerId=`tombstone_${fb}_${docId}`;
+                const tsSnap=await getDocFromServer(doc(db,'trips',this.tripId,'settings',markerId)).catch(()=>null);
+                if (!canApply() || !tsSnap?.exists() || tsSnap.metadata?.fromCache || tsSnap.metadata?.hasPendingWrites) return;
+                const outcome=await this.reconcileRemoteTombstone(markerId,tsSnap.data(),canApply);
+                if (!outcome.deleted || !canApply()) return;
+                setLastSyncTimestamp(this.tripId,Date.now());
                 this.emitSyncStatus();
-                const entityType = this.mapCollectionToEntity(fb) || fb;
-                scheduleRefresh(entityType, 'delete', { id: docId });
-                console.log(`[Cloud Sync] Rimosso confermato ${fb}/${docId}`);
+                scheduleRefresh(this.mapCollectionToEntity(fb)||fb,'delete',{id:docId});
               })().catch(err => console.error(`[Cloud Sync] Errore idbDelete ${fb}:`, err))
             );
           }
@@ -3242,7 +3180,7 @@ export class SyncService {
 
     for (const store of storesToPurge) {
       try {
-        const records = await idbGetAll<any>(store);
+        const records = await idbGetAll<any>(store, this.tripId);
         for (const rec of records) {
           if (!rec || !rec.id) continue;
           if (store === STORES.SETTINGS) {
@@ -3252,8 +3190,8 @@ export class SyncService {
               const value = rec.value || {};
               await idbPut(store, { id: rec.id, value: {
                 deletedAt: value.deletedAt, timestamp: value.timestamp,
-                entityType: value.entityType, dataId: value.dataId,
-              } });
+                entityType: value.entityType, dataId: value.dataId, pendingReview: value.pendingReview,
+              } }, this.tripId);
               continue;
             }
             if (rec.id === 'device_session_backup') {
@@ -3263,9 +3201,9 @@ export class SyncService {
                   tripId: this.tripId, uid: currentUid || rec.value.uid || null,
                   role: 'viewer', authenticated: rec.value.authenticated === true,
                   updatedAt: Date.now(),
-                } });
+                } }, this.tripId);
               } else {
-                await idbDelete(store, rec.id);
+                await idbDelete(store, rec.id, this.tripId);
               }
               continue;
             }
@@ -3282,14 +3220,14 @@ export class SyncService {
                     ownerName: rec.value.ownerName,
                     headerImageUrl: rec.value.headerImageUrl,
                   }
-                });
+                }, this.tripId);
               } else {
-                await idbDelete(store, rec.id);
+                await idbDelete(store, rec.id, this.tripId);
               }
               continue;
             }
             if (rec.id === 'device_role_backup') {
-              await idbDelete(store, rec.id);
+              await idbDelete(store, rec.id, this.tripId);
               continue;
             }
             if (rec.id === 'theme' && typeof rec.value === 'string') continue;
@@ -3307,9 +3245,9 @@ export class SyncService {
             });
           }
           if (fullyPrivate) {
-            await idbDelete(store, rec.id);
+            await idbDelete(store, rec.id, this.tripId);
           } else {
-            await idbPut(store, sanitized);
+            await idbPut(store, sanitized, this.tripId);
           }
         }
       } catch (err) {

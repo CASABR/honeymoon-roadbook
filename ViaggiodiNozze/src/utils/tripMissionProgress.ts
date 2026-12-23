@@ -5,6 +5,7 @@ import { isRealMissionDay, isMissionWithinTrip } from './tripMissions';
 export const automaticTripMissions = [
   { id: 'note', title: 'Souvenir da zero euro', text: 'Salva un tuo appunto nelle Note del viaggio. Un dettaglio, una frase, una scoperta: non occupa spazio in valigia.', evidence: 'Appunto privato sincronizzato', group:'travel', target: 1, points: 0 },
   { id: 'journal', title: 'Taccuino di bordo', text: 'Raccogli tre appunti diversi: le cose migliori del viaggio spesso non erano nel programma.', evidence: 'Tre appunti privati distinti', group:'travel', target: 3, points: 0 },
+  { id: 'chronicle', title: 'Cronista a puntate', text: 'Tre giorni, tre ricordi diversi nelle Note: una scena, un incontro o una cosa imprevista. Niente post obbligatori.', evidence:'Appunti sincronizzati in tre giorni UTC del viaggio', group:'travel', target: 3, points: 0 },
   { id: 'planner', title: 'Il piano batte la chat', text: 'Salva almeno una tappa in due giorni diversi del viaggio.', evidence:'Tappe pianificate salvate', group:'planning', target: 2, points: 15 },
   { id: 'pins', title: 'Dove hai detto che andiamo?', text: 'Salva tre tappe con tre punti diversi sulla mappa. Vale anche prima di partire.', evidence:'Punti sulla mappa salvati', group:'planning', target: 3, points: 20 },
   { id: 'copilot', title: 'Due teste, una valigia', text: 'Aggiungi un copilota al viaggio. Conta quando risulta tra i membri.', evidence:'Copilota registrato nel viaggio', group:'planning', target: 1, points: 10 },
@@ -14,7 +15,7 @@ export const automaticTripMissions = [
 
 export type AutoId = typeof automaticTripMissions[number]['id'];
 export type AutoProgress = Record<AutoId, number | null>;
-export const emptyAutoProgress: AutoProgress = {note:null,journal:null,planner:null,pins:null,copilot:null,timedDay:null,transfer:null};
+export const emptyAutoProgress: AutoProgress = {note:null,journal:null,chronicle:null,planner:null,pins:null,copilot:null,timedDay:null,transfer:null};
 const isActive = (row:Record<string,unknown>)=>!row.deleted && !row.deletedAt && !['annullato','annullata','cancelled','canceled'].includes(String(row.status));
 const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -73,4 +74,35 @@ export function noteProgress(rows: readonly Record<string,unknown>[]) {
     if (ids.size===3) break;
   }
   return {note:Math.min(1,ids.size),journal:Math.min(3,ids.size)};
+}
+
+
+/** Existing positive note evidence, separated by recorded UTC calendar day.
+ * A synchronised saved note is not GPS/photo proof or a permanent reward.
+ * Duplicates, planning outside the dates and unknown timestamps never count. */
+export function travelNoteDayProgress(rows: readonly Record<string,unknown>[],start:string,end:string): number {
+  if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return 0;
+  const ids=new Set<string>(), texts=new Set<string>(), days=new Set<string>();
+  const ordered=[...rows].sort((a,b)=>(Number(a.createdAt)||0)-(Number(b.createdAt)||0));
+  for (const row of ordered) {
+    if (!isActive(row) || row.recordKind!=='nota' || typeof row.id!=='string' || !row.id ||
+      row.id.startsWith('copilota_') || row.title==='Note Copilota di Giornata' || typeof row.content!=='string' ||
+      typeof row.createdAt!=='number' || !Number.isSafeInteger(row.createdAt) || row.createdAt<=0) continue;
+    const instant=new Date(row.createdAt);
+    if (!Number.isFinite(instant.getTime())) continue;
+    const day=instant.toISOString().slice(0,10);
+    if (!isMissionWithinTrip(day,start,end)) continue;
+    const text=row.content.trim().replace(/\s+/g,' ').toLowerCase();
+    if (!text || ids.has(row.id) || texts.has(text)) continue;
+    ids.add(row.id); texts.add(text); days.add(day);
+    if (days.size===3) return 3;
+  }
+  return days.size;
+}
+
+/** Never present a multiple-day stamp as required on a short trip. */
+export function applicableTripMissions(start:string,end:string) {
+  const days=isRealMissionDay(start)&&isRealMissionDay(end)&&start<=end
+    ? Math.round((Date.parse(end)-Date.parse(start))/86_400_000)+1 : 0;
+  return automaticTripMissions.filter(item=>item.id==='planner'?days>=2:item.id==='chronicle'?days>=3:true);
 }

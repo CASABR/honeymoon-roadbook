@@ -711,7 +711,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       setGuestMsgSuccess(
         !isOnline && props.canWriteOffline
           ? '🕒 In attesa di invio: verrà inviato al ritorno online.'
-          : organizerName ? 'Messaggio pubblicato nel LIVE.' : 'Messaggio inviato agli sposi! ❤️'
+          : organizerName ? 'Messaggio pubblicato nel LIVE.' : 'Messaggio inviato! ❤️'
       );
     } catch (err: any) {
       setGuestMsgError(err?.message || 'Impossibile inviare il messaggio. Riprova.');

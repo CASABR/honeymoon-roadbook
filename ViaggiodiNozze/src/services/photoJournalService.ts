@@ -23,21 +23,30 @@ export interface JournalPhotoRecord {
   pendingSync?: boolean;
 }
 
-function readGallery(): JournalPhotoRecord[] {
-  if (typeof localStorage === 'undefined') return [];
+function readGallery(strict = false): JournalPhotoRecord[] {
+  if (typeof localStorage === 'undefined') {
+    if (strict) throw new Error('Galleria locale non disponibile.');
+    return [];
+  }
   try {
     const parsed = JSON.parse(localStorage.getItem(GALLERY_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
+    if (!Array.isArray(parsed) || parsed.some(item=>!item || typeof item.id !== 'string')) {
+      throw new Error('Galleria locale non leggibile.');
+    }
+    return parsed;
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }
 
 function writeGallery(photos: JournalPhotoRecord[]): void {
-  const sliced = photos.filter((photo, index) => index < 30 || photo.pendingSync === true);
-  if (typeof localStorage !== 'undefined') {
-    localStorage.setItem(GALLERY_KEY, JSON.stringify(sliced));
-  }
+  // A local, unpublished journal photo might be the only copy. Never evict
+  // photos merely because a newer memory was added; a quota error leaves
+  // the existing gallery unchanged and the independent archive can recover
+  // a predeparture photo without replacing other records.
+  if (typeof localStorage === 'undefined') throw new Error('Galleria locale non disponibile.');
+  localStorage.setItem(GALLERY_KEY, JSON.stringify(photos));
   // Unshared photographs stay on this device. Only explicit LIVE publication
   // may upload an image; never mirror the private gallery into shared settings.
   if (typeof window !== 'undefined') {
@@ -83,7 +92,7 @@ async function persistPredepartureRecord(photo: JournalPhotoRecord): Promise<voi
   let archived = false;
   try { await writeArchivedPredeparturePhoto(photo); archived = true; } catch {}
   try {
-    writeGallery([photo, ...readGallery().filter(item => !(item.kind === 'predeparture' && item.tripId === photo.tripId && item.userId === photo.userId))]);
+    writeGallery([photo, ...readGallery(true).filter(item => !(item.kind === 'predeparture' && item.tripId === photo.tripId && item.userId === photo.userId))]);
   } catch (error) {
     if (!archived) throw error;
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('hounigo_journal_photos_changed'));
@@ -138,7 +147,7 @@ export function savePredeparturePhoto(tripId: string, dataUrl: string, userId = 
     liveUpdateId: existing?.liveUpdateId,
     exifStripped: true
   };
-  const updated = [photo, ...readGallery().filter((item) => item.id !== photo.id)];
+  const updated = [photo, ...readGallery(true).filter((item) => !(item.id === photo.id && item.tripId === tripId && item.userId === userId))];
   writeGallery(updated);
   if (typeof localStorage !== 'undefined') {
     localStorage.setItem(LAST_PHOTO_KEY, JSON.stringify({
@@ -153,7 +162,7 @@ export function savePredeparturePhoto(tripId: string, dataUrl: string, userId = 
 }
 
 export function setPredepartureLiveUpdate(tripId: string, liveUpdateId?: string, userId = getJournalUserId()): JournalPhotoRecord | null {
-  const photos = readGallery();
+  const photos = readGallery(true);
   const index = photos.findIndex((photo) => photo.tripId === tripId && photo.userId === userId && photo.kind === 'predeparture');
   if (index < 0) return null;
   const updatedPhoto = { ...photos[index], liveUpdateId };

@@ -30,13 +30,14 @@ function evaluateExpression(node, context){
   return new Function(...Object.keys(context),js+'\nreturn fixtureValue;')(...Object.values(context));
 }
 const allow=findNode(n=>ts.isVariableDeclaration(n)&&n.name.getText(parsed)==='genericStartupAllowed');
-const canInitialize=(tripId,authenticated,external,admin)=>evaluateExpression(allow.initializer,{
-  tripConfig:{id:tripId},isAuthenticated:authenticated,isExternalLive:external,isAdminRoute:admin
+const canInitialize=(tripId,authenticated,external,admin,workspaceAllowed=true)=>evaluateExpression(allow.initializer,{
+  tripConfig:{id:tripId},isAuthenticated:authenticated,isExternalLive:external,isAdminRoute:admin,workspaceAllowed
 });
 assert.equal(canInitialize('fixture',true,true,false),false,'Public guest route must not initialize a private generic trip');
 assert.equal(canInitialize('fixture',true,false,true),false,'Admin route must not initialize a private generic trip');
 assert.equal(canInitialize('fixture',false,false,false),false,'Recovery/onboarding must not initialize a stale generic trip');
 assert.equal(canInitialize('fixture',true,false,false),true);
+assert.equal(canInitialize('fixture',true,false,false,false),false,'Cached navigation state must not start sync before private workspace authorization');
 assert.equal(canInitialize('0000',true,true,false),true,'Do not change legacy master startup condition');
 
 const completion=findNode(n=>ts.isJsxAttribute(n)&&n.name.getText(parsed)==='onComplete');

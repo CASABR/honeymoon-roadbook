@@ -57,6 +57,44 @@ function getDatabaseName(tripId: string): string {
   return `${DB_NAME}_${encodeURIComponent(tripId)}`;
 }
 
+// Generic trips must never inherit an old global tombstone belonging to another
+// workspace. IndexedDB settings are the durable evidence; the browser flag is
+// only a fast projection. Keep the historical 0000 database format unchanged.
+function genericTombstoneMarker(tripId: string, id: unknown): string | null {
+  if (tripId === MASTER_TRIP_ID || tripId === 'default' || typeof id !== 'string' || !id.startsWith('tombstone_')) return null;
+  return `hounigo_tombstone_v2:${encodeURIComponent(tripId)}:${id}`;
+}
+
+function updateGenericTombstoneMarker(tripId: string, id: unknown, active: boolean): void {
+  const marker = genericTombstoneMarker(tripId, id);
+  if (!marker) return;
+  try { if (active) localStorage.setItem(marker, 'true'); else localStorage.removeItem(marker); } catch {}
+}
+
+function clearGenericTombstoneMarkers(tripId: string): void {
+  if (tripId === MASTER_TRIP_ID || tripId === 'default') return;
+  const prefix = `hounigo_tombstone_v2:${encodeURIComponent(tripId)}:`;
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+function hydrateGenericTombstones(db: IDBDatabase, tripId: string): Promise<void> {
+  if (tripId === MASTER_TRIP_ID || tripId === 'default') return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORES.SETTINGS, 'readonly');
+    const req = tx.objectStore(STORES.SETTINGS).getAll();
+    tx.oncomplete = () => {
+      for (const row of req.result) if (row?.value) updateGenericTombstoneMarker(tripId, row.id, row.value.pendingReview !== true);
+      resolve();
+    };
+    tx.onabort = tx.onerror = () => reject(tx.error || new Error('Impossibile leggere i tombstone del viaggio'));
+  });
+}
+
 function openDatabase(tripIdOverride?: string): Promise<IDBDatabase> {
   const tripId = tripIdOverride || getActiveTripId();
   const dbName = getDatabaseName(tripId);
@@ -151,7 +189,10 @@ function openDatabase(tripIdOverride?: string): Promise<IDBDatabase> {
 
     request.onsuccess = () => {
       clearTimeout(timeoutId);
-      resolve(request.result);
+      const db = request.result;
+      hydrateGenericTombstones(db, tripId).then(() => resolve(db), error => {
+        db.close(); reject(error);
+      });
     };
 
     request.onerror = () => {
@@ -168,8 +209,8 @@ function openDatabase(tripIdOverride?: string): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-export async function idbGetAll<T>(storeName: StoreName): Promise<T[]> {
-  const db = await openDatabase();
+export async function idbGetAll<T>(storeName: StoreName, tripId?: string): Promise<T[]> {
+  const db = await openDatabase(tripId);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
     const store = tx.objectStore(storeName);
@@ -191,8 +232,62 @@ export async function idbReadCollectionsForTrip(tripId: string, names: readonly 
   });
 }
 
-export async function idbGet<T>(storeName: StoreName, id: string): Promise<T | undefined> {
-  const db = await openDatabase();
+export type BackupRecoveryResult = { recovered: number; alreadyPresent: number; excluded: number };
+export type BackupRecoveryRow = { id: string; [key: string]: unknown };
+
+/** Recover only missing records. The transaction never clears stores, replaces
+ * a current record or resurrects a locally known deletion. Settings are read
+ * in the same transaction, never restored from an arbitrary backup file. */
+export async function idbRecoverBackupRecords(tripId: string,
+  staged: ReadonlyMap<StoreName, readonly BackupRecoveryRow[]>,
+  mayContinue: () => boolean): Promise<BackupRecoveryResult> {
+  const names = [...staged.keys()];
+  if (!names.length || names.includes(STORES.SETTINGS) || !mayContinue() || getActiveTripId() !== tripId) {
+    throw new Error('Ripristino non autorizzato o nessun dato recuperabile.');
+  }
+  const db = await openDatabase(tripId);
+  if (!mayContinue() || getActiveTripId() !== tripId) throw new Error('Viaggio o sessione cambiati.');
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([...names, STORES.SETTINGS], 'readwrite');
+    const result: BackupRecoveryResult = { recovered: 0, alreadyPresent: 0, excluded: 0 };
+    const settings = tx.objectStore(STORES.SETTINGS).getAll();
+    const keys = names.map(name => tx.objectStore(name).getAllKeys());
+    let remaining = keys.length + 1;
+    let reason = 'Recupero non completato: nessun dato modificato.';
+    const current = () => mayContinue() && getActiveTripId() === tripId;
+    tx.onabort = () => reject(new Error(reason));
+    tx.oncomplete = () => resolve(result);
+    const stage = () => {
+      if (--remaining !== 0) return;
+      try {
+        if (!current()) throw new Error('Viaggio o sessione cambiati. Nessun dato recuperato.');
+        const tombstones = new Set(settings.result.filter(row => typeof row?.id === 'string' && row.id.startsWith('tombstone_')).map(row => row.id));
+        for (const [i, name] of names.entries()) {
+          const existing = new Set(keys[i].result);
+          for (const row of staged.get(name) || []) {
+            const marker = `tombstone_${name}_${row.id}`;
+            const legacyMarker = (tripId === MASTER_TRIP_ID || tripId === 'default') && localStorage.getItem(marker) === 'true';
+            if (tombstones.has(marker) || legacyMarker) { result.excluded++; continue; }
+            if (existing.has(row.id)) { result.alreadyPresent++; continue; }
+            const request = tx.objectStore(name).add(row);
+            request.onsuccess = () => {
+              if (!current()) { reason = 'Viaggio o sessione cambiati. Nessun dato recuperato.'; tx.abort(); }
+            };
+            result.recovered++;
+          }
+        }
+      } catch (error) {
+        reason = error instanceof Error ? error.message : reason;
+        tx.abort();
+      }
+    };
+    settings.onsuccess = stage;
+    for (const request of keys) request.onsuccess = stage;
+  });
+}
+
+export async function idbGet<T>(storeName: StoreName, id: string, tripId?: string): Promise<T | undefined> {
+  const db = await openDatabase(tripId);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly');
     const store = tx.objectStore(storeName);
@@ -238,15 +333,21 @@ export async function idbPutPrivateMetadataAtRevision<T extends { id: string; up
   });
 }
 
-export async function idbPut<T>(storeName: StoreName, item: T, tripId?: string): Promise<void> {
-  const db = await openDatabase(tripId);
+export async function idbPut<T>(storeName: StoreName, item: T, tripId?: string, mayContinue?: () => boolean): Promise<void> {
+  const scope = tripId || getActiveTripId();
+  if (mayContinue && !mayContinue()) throw new Error("Sessione cambiata. Nessun dato modificato.");
+  const db = await openDatabase(scope);
+  if (mayContinue && !mayContinue()) throw new Error("Sessione cambiata. Nessun dato modificato.");
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
     const request = store.put(item);
 
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => {
+      if (storeName === STORES.SETTINGS) updateGenericTombstoneMarker(scope, (item as any)?.id, Boolean((item as any)?.value && (item as any).value.pendingReview !== true));
+      resolve();
+    };
+    tx.onabort = tx.onerror = () => reject(tx.error || request.error);
   });
 }
 
@@ -276,6 +377,82 @@ export async function idbPutExistingAtRevision<T extends {id:string;createdAt:nu
       }
       store.put(after);
     };
+  });
+}
+
+/** Commit a remote deletion and its marker together, only if both records
+ * still match the revisions read by the reconciler. Never erase a new edit. */
+export async function idbCommitRemoteTombstone(
+  tripId: string, storeName: StoreName, id: string, before: any, previousMarker: any,
+  marker: {id:string;value:any}, remove: boolean, mayContinue: () => boolean
+): Promise<boolean> {
+  const valid = () => mayContinue() && getActiveTripId() === tripId;
+  if (!valid()) return false;
+  const db = await openDatabase(tripId);
+  if (!valid()) return false;
+  return new Promise((resolve,reject) => {
+    const tx = db.transaction([storeName, STORES.SETTINGS], 'readwrite');
+    const target = tx.objectStore(storeName), settings = tx.objectStore(STORES.SETTINGS);
+    const record = target.get(id), existingMarker = settings.get(marker.id);
+    let remaining = 2, applied = false;
+    const commit = () => {
+      if (--remaining !== 0) return;
+      if (!valid() || JSON.stringify(record.result) !== JSON.stringify(before)
+          || JSON.stringify(existingMarker.result) !== JSON.stringify(previousMarker)) return;
+      if (remove) target.delete(id);
+      settings.put(marker);
+      applied = true;
+    };
+    record.onsuccess = commit; existingMarker.onsuccess = commit;
+    tx.oncomplete = () => {
+      if (applied) updateGenericTombstoneMarker(tripId, marker.id, marker.value.pendingReview !== true);
+      resolve(applied);
+    };
+    tx.onabort = tx.onerror = () => reject(tx.error || new Error('Tombstone non sincronizzato.'));
+  });
+}
+
+/** Restore the current server copy after explicitly cancelling a conflicting
+ * deletion. Do not overwrite any new local card, and remove only its own marker. */
+export async function idbRestoreAfterDeleteConflict(tripId:string,storeName:StoreName,id:string,
+  marker:any,restored:any,mayContinue:()=>boolean):Promise<boolean>{
+  const valid=()=>mayContinue()&&getActiveTripId()===tripId;
+  if(!valid()||(restored&&restored.id!==id))return false;
+  const db=await openDatabase(tripId);
+  if(!valid())return false;
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction([storeName,STORES.SETTINGS],'readwrite');
+    const target=tx.objectStore(storeName),settings=tx.objectStore(STORES.SETTINGS);
+    const current=target.get(id), existingMarker=settings.get(marker.id);
+    let remaining=2,applied=false;
+    const commit=()=>{
+      if(--remaining!==0)return;
+      if(!valid()||current.result||JSON.stringify(existingMarker.result)!==JSON.stringify(marker))return;
+      if(restored)target.add(restored);
+      settings.delete(marker.id);applied=true;
+    };
+    current.onsuccess=commit;existingMarker.onsuccess=commit;
+    tx.oncomplete=()=>{if(applied)updateGenericTombstoneMarker(tripId,marker.id,false);resolve(applied);};
+    tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Recupero non completato.'));
+  });
+}
+
+/** Remove an obsolete local marker only if the exact snapshot is still present. */
+export async function idbClearTombstoneAtRevision(tripId:string, before:{id:string;value:any}, mayContinue:()=>boolean):Promise<boolean>{
+  const valid=()=>mayContinue()&&getActiveTripId()===tripId;
+  if(!valid()) return false;
+  const db=await openDatabase(tripId);
+  if(!valid()) return false;
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORES.SETTINGS,'readwrite'), store=tx.objectStore(STORES.SETTINGS);
+    const req=store.get(before.id);
+    let applied=false;
+    req.onsuccess=()=>{
+      if(!valid()||JSON.stringify(req.result)!==JSON.stringify(before))return;
+      store.delete(before.id);applied=true;
+    };
+    tx.oncomplete=()=>{if(applied)updateGenericTombstoneMarker(tripId,before.id,false);resolve(applied);};
+    tx.onabort=tx.onerror=()=>reject(tx.error||new Error('Tombstone non aggiornato.'));
   });
 }
 
@@ -375,7 +552,10 @@ export async function idbApplyTypedDayPlan(tripId: string, mayContinue: () => bo
     let operations: DayImportOperation[] = [];
     let reason = 'Nessuna modifica applicata.';
     tx.onabort = () => reject(new Error(reason));
-    tx.oncomplete = () => resolve(operations);
+    tx.oncomplete = () => {
+      for (const operation of operations) if (operation.store === STORES.SETTINGS) updateGenericTombstoneMarker(tripId, operation.record.id, operation.action !== 'delete');
+      resolve(operations);
+    };
     for (const name of DAY_IMPORT_STORES) {
       const request = tx.objectStore(name).getAll();
       request.onsuccess = () => {
@@ -401,38 +581,47 @@ export async function idbApplyTypedDayPlan(tripId: string, mayContinue: () => bo
   });
 }
 
-export async function idbDelete(storeName: StoreName, id: string): Promise<void> {
-  const db = await openDatabase();
+export async function idbDelete(storeName: StoreName, id: string, tripId?: string, mayContinue?: () => boolean): Promise<void> {
+  const scope = tripId || getActiveTripId();
+  if (mayContinue && !mayContinue()) throw new Error("Sessione cambiata. Nessun dato modificato.");
+  const db = await openDatabase(scope);
+  if (mayContinue && !mayContinue()) throw new Error("Sessione cambiata. Nessun dato modificato.");
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
     const request = store.delete(id);
 
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => {
+      if (storeName === STORES.SETTINGS) updateGenericTombstoneMarker(scope, id, false);
+      resolve();
+    };
+    tx.onabort = tx.onerror = () => reject(tx.error || request.error);
   });
 }
 
 export async function idbClear(storeName: StoreName): Promise<void> {
-  const db = await openDatabase();
+  const scope = getActiveTripId();
+  const db = await openDatabase(scope);
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
     const request = store.clear();
 
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => { if (storeName === STORES.SETTINGS) clearGenericTombstoneMarkers(scope); resolve(); };
+    tx.onabort = tx.onerror = () => reject(tx.error || request.error);
   });
 }
 
-export async function idbClearAll(): Promise<void> {
-  const db = await openDatabase();
+export async function idbClearAll(tripId?: string, mayContinue?: () => boolean): Promise<void> {
+  const scope = tripId || getActiveTripId();
+  const db = await openDatabase(scope);
+  if (mayContinue && !mayContinue()) throw new Error('Trip changed before clearing local data');
   const allStores = Object.values(STORES);
   
   return new Promise((resolve, reject) => {
     const tx = db.transaction(allStores, 'readwrite');
     
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => { clearGenericTombstoneMarkers(scope); resolve(); };
     tx.onerror = () => reject(tx.error);
     
     allStores.forEach(storeName => {

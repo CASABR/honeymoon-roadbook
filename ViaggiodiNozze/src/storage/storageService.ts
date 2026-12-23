@@ -5,8 +5,13 @@ import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
 import {
   STORES,
+  type StoreName,
   idbGetAll,
   idbReadCollectionsForTrip,
+  idbRecoverBackupRecords,
+  idbCommitRemoteTombstone,
+  type BackupRecoveryResult,
+  type BackupRecoveryRow,
   idbGet,
   idbGetForTrip,
   idbPut,
@@ -26,6 +31,7 @@ import { assertCanMutate, getAuthorizedLocalEditorRole } from '../utils/useAuthI
 import { isProtectedStop, matchingStops, type DayPlanRow, type DayPlan } from '../utils/dayPlanImport';
 import { previewTypedDay, buildTypedDayOperations, type TypedDayPreview } from '../utils/typedDayPlan';
 import { auth } from '../firebase';
+import { getPendingMutations, getPendingConflictBackups } from './localMutationQueue';
 import { compareTimelineItems } from '../utils/timelineOrdering';
 import { sortDeadlines } from '../utils/deadlines';
 import { lookupKnownCoordinate } from '../utils/geoCoordinatesHelper';
@@ -101,6 +107,62 @@ export function unifyCopilotNotes(...candidates: (string | undefined | null)[]):
  */
 class StorageService {
   private memoryCache: Map<string, any[]> = new Map();
+  private memoryScopeKey = '';
+  private memoryScopeEpoch = 0;
+  private memoryRevision = 0;
+  private storeRevisions = new Map<string, number>();
+
+  /** Even a delayed read from a previous account or a round-trip A→B→A
+   * must not refill the latest cache or return another workspace's data. */
+  private getMemoryScope() {
+    const tripId = getActiveTripId();
+    const key = JSON.stringify([tripId, auth?.currentUser?.uid || '']);
+    if (key !== this.memoryScopeKey) {
+      this.memoryScopeKey = key;
+      this.memoryScopeEpoch++;
+      this.memoryCache.clear();
+      this.memoryRevision++;
+      this.storeRevisions.clear();
+    }
+    return { tripId, epoch: this.memoryScopeEpoch };
+  }
+
+  private isMemoryScopeCurrent(scope: { tripId: string; epoch: number }): boolean {
+    const now = this.getMemoryScope();
+    return now.tripId === scope.tripId && now.epoch === scope.epoch;
+  }
+
+  private canContinueWrite(scope: { tripId: string; epoch: number }, entity?: string): boolean {
+    if (!this.isMemoryScopeCurrent(scope)) return false;
+    if (!entity) return true;
+    try { assertCanMutate(entity); return true; } catch { return false; }
+  }
+
+  private assertWriteScope(scope: { tripId: string; epoch: number }, entity?: string): void {
+    if (!this.canContinueWrite(scope, entity)) throw new Error('Sessione o autorizzazione cambiata. Riapri la schermata.');
+  }
+
+  private async readCachedCollection<T>(store: StoreName, normalize: (items: T[]) => T[] = items => items): Promise<T[]> {
+    const scope = this.getMemoryScope();
+    // A data mutation during the IDB read invalidates that read. Retry once;
+    // never install stale results into the cache (including an apparent zero).
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      const existing = this.memoryCache.get(store);
+      if (existing) return [...existing];
+      const revision = this.memoryRevision;
+      const storeRevision = this.storeRevisions.get(store) || 0;
+      const items = await idbGetAll<T>(store, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      if (revision !== this.memoryRevision || storeRevision !== (this.storeRevisions.get(store) || 0)) continue;
+      const next = normalize(items);
+      this.memoryCache.set(store, next);
+      return [...next];
+    }
+    // A busy sync can invalidate both attempts. Do not poison the cache.
+    return [];
+  }
+
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -147,19 +209,21 @@ class StorageService {
             settings: STORES.SETTINGS
           };
           const targetStore = storeMap[String(entityType).toLowerCase()] || entityType;
-          this.memoryCache.delete(targetStore);
+          this.clearMemoryCache(targetStore);
         } else {
-          this.memoryCache.clear();
+          this.clearMemoryCache();
         }
       });
 
       window.addEventListener('roadbook_cloud_synced', () => {
-        this.memoryCache.clear();
+        this.clearMemoryCache();
       });
 
       window.addEventListener('trip_config_changed', () => {
-        this.memoryCache.clear();
+        this.getMemoryScope();
+        this.clearMemoryCache();
       });
+      window.addEventListener('houni_cloud_role_changed', () => { this.getMemoryScope(); });
     }
   }
 
@@ -168,20 +232,22 @@ class StorageService {
   }
 
   clearMemoryCache(store?: string): void {
-    if (store) this.memoryCache.delete(store);
-    else this.memoryCache.clear();
+    if (store) {
+      this.storeRevisions.set(store, (this.storeRevisions.get(store) || 0) + 1);
+      this.memoryCache.delete(store);
+    } else {
+      this.memoryRevision++;
+      this.storeRevisions.clear();
+      this.memoryCache.clear();
+    }
   }
 
   // --- GIORNI ---
   async getDays(): Promise<Giorno[]> {
     try {
-      if (this.memoryCache.has(STORES.GIORNI)) {
-        return [...this.memoryCache.get(STORES.GIORNI)!];
-      }
-      const items = await idbGetAll<Giorno>(STORES.GIORNI);
-      const sorted = items.sort((a, b) => ((a.date || '').split('-').length === 3 && (a.date || '').split('-')[0].length === 2 ? (a.date || '').split('-').reverse().join('-') : (a.date || '')).localeCompare(((b.date || '').split('-').length === 3 && (b.date || '').split('-')[0].length === 2 ? (b.date || '').split('-').reverse().join('-') : (b.date || ''))));
-      this.memoryCache.set(STORES.GIORNI, sorted);
-      return [...sorted];
+      const scope = this.getMemoryScope();
+      const days = await this.readCachedCollection<Giorno>(STORES.GIORNI, items => items.sort((a, b) => ((a.date || '').split('-').length === 3 && (a.date || '').split('-')[0].length === 2 ? (a.date || '').split('-').reverse().join('-') : (a.date || '')).localeCompare(((b.date || '').split('-').length === 3 && (b.date || '').split('-')[0].length === 2 ? (b.date || '').split('-').reverse().join('-') : (b.date || '')))));
+      return this.isMemoryScopeCurrent(scope) ? (scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default' ? days : days.filter(day => !this.isTombstoneActiveSync('giorni', day.id))) : [];
     } catch (err) {
       console.error('[StorageService] Errore lettura giorni:', err);
       return [];
@@ -189,6 +255,7 @@ class StorageService {
   }
 
   async saveDay(day: Giorno): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('giorni');
     const now = Date.now();
     const item: Giorno = {
@@ -196,13 +263,16 @@ class StorageService {
       createdAt: day.createdAt || now,
       updatedAt: now
     };
+    this.assertWriteScope(scope, 'giorni');
     if (!await this.validateSaveAgainstTombstone('giorni', item.id, item.createdAt)) {
       return;
     }
-    this.memoryCache.delete(STORES.GIORNI);
-    await idbPut(STORES.GIORNI, item);
+    this.clearMemoryCache(STORES.GIORNI);
+    await idbPut(STORES.GIORNI, item, scope.tripId, () => this.canContinueWrite(scope, 'giorni'));
+    this.assertWriteScope(scope, 'giorni');
     notifyDataChanged('giorni', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'giorni')) return;
       await this.removeTombstoneIfRecreated('giorni', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione giorni:', err);
@@ -210,14 +280,17 @@ class StorageService {
   }
 
   async deleteDay(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('giorni');
-    this.memoryCache.delete(STORES.GIORNI);
+    this.clearMemoryCache(STORES.GIORNI);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('giorni', id);
-    await idbDelete(STORES.GIORNI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('giorni', 'delete', { id });
     try {
       const activities = await this.getActivities(id);
       for (const act of activities) {
+        if (!this.isMemoryScopeCurrent(scope)) return;
         await this.deleteActivity(act.id);
       }
     } catch (err) {
@@ -227,13 +300,16 @@ class StorageService {
 
   // --- DAY MAPS ROUTES (Auto & Piedi con retrocompatibilità assoluta) ---
   async getDayMapsRoutes(date: string): Promise<DayMapsRoutes> {
-    const routesSetting = await idbGet<any>(STORES.SETTINGS, `day_maps_routes_${date}`);
+    const scope = this.getMemoryScope();
+    const routesSetting = await idbGet<any>(STORES.SETTINGS, `day_maps_routes_${date}`, scope.tripId);
+    if (!this.isMemoryScopeCurrent(scope)) return {};
     let routes: DayMapsRoutes = routesSetting?.value || {};
 
     // Migrazione / Fallback retrocompatibile trasparente:
     // Se non c'è una configurazione nuova per questa data, controlla se esiste il vecchio link legacy
     if (!routes.driving && !routes.walking) {
-      const legacySetting = await idbGet<any>(STORES.SETTINGS, `day_maps_link_${date}`);
+      const legacySetting = await idbGet<any>(STORES.SETTINGS, `day_maps_link_${date}`, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return {};
       if (legacySetting?.value && typeof legacySetting.value === 'string' && legacySetting.value.trim()) {
         const legacyUrl = legacySetting.value.trim();
         const isWalking = legacyUrl.toLowerCase().includes('travelmode=walking') || legacyUrl.toLowerCase().includes('dirflg=w');
@@ -255,10 +331,12 @@ class StorageService {
   }
 
   async saveDayMapsRoutes(date: string, routes: DayMapsRoutes): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('settings');
     const id = `day_maps_routes_${date}`;
     const data = { id, value: routes };
-    await idbPut(STORES.SETTINGS, data);
+    await idbPut(STORES.SETTINGS, data, scope.tripId, () => this.canContinueWrite(scope, 'settings'));
+    this.assertWriteScope(scope, 'settings');
     notifyDataChanged('settings', 'save', data);
 
     // Manteniamo sincronizzato anche il link legacy 'day_maps_link_${date}'
@@ -267,46 +345,59 @@ class StorageService {
     const legacyId = `day_maps_link_${date}`;
     if (primaryUrl) {
       const legacyData = { id: legacyId, value: primaryUrl };
-      await idbPut(STORES.SETTINGS, legacyData);
+      await idbPut(STORES.SETTINGS, legacyData, scope.tripId, () => this.canContinueWrite(scope, 'settings'));
+      this.assertWriteScope(scope, 'settings');
       notifyDataChanged('settings', 'save', legacyData);
     } else {
-      await idbDelete(STORES.SETTINGS, legacyId);
-      notifyDataChanged('settings', 'delete', { id: legacyId });
+      const before = await idbGet<any>(STORES.SETTINGS, legacyId, scope.tripId);
+      await idbDelete(STORES.SETTINGS, legacyId, scope.tripId, () => this.canContinueWrite(scope, 'settings'));
+      this.assertWriteScope(scope, 'settings');
+      if (before) notifyDataChanged('settings', 'delete', { id: legacyId, previousValue: before.value });
     }
   }
 
   async getDayMapLink(date: string): Promise<string | null> {
+    const scope = this.getMemoryScope();
     const routes = await this.getDayMapsRoutes(date);
+    if (!this.isMemoryScopeCurrent(scope)) return null;
     if (routes.driving?.url) return routes.driving.url;
     if (routes.walking?.url) return routes.walking.url;
-    const setting = await idbGet<any>(STORES.SETTINGS, `day_maps_link_${date}`);
-    return setting ? setting.value : null;
+    const setting = await idbGet<any>(STORES.SETTINGS, `day_maps_link_${date}`, scope.tripId);
+    return this.isMemoryScopeCurrent(scope) && setting ? setting.value : null;
   }
 
   async saveDayMapLink(date: string, link: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('settings');
     const currentRoutes = await this.getDayMapsRoutes(date);
     const updatedRoutes: DayMapsRoutes = {
       ...currentRoutes,
       driving: link ? { url: link, mode: 'driving', updatedAt: Date.now() } : null
     };
+    this.assertWriteScope(scope, 'settings');
     await this.saveDayMapsRoutes(date, updatedRoutes);
   }
 
   // --- GENERIC SETTINGS & TOMBSTONES ---
   async getSetting<T = any>(key: string): Promise<T | null> {
-    const setting = await idbGet<any>(STORES.SETTINGS, key);
-    return setting ? setting.value : null;
+    const scope = this.getMemoryScope();
+    const setting = await idbGet<any>(STORES.SETTINGS, key, scope.tripId);
+    return this.isMemoryScopeCurrent(scope) && setting ? setting.value : null;
   }
 
   async saveSetting(key: string, value: any): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('settings');
     if (value === null || value === undefined) {
-      await idbDelete(STORES.SETTINGS, key);
-      notifyDataChanged('settings', 'delete', { id: key });
+      if (key.startsWith('tombstone_')) throw new Error('Marker di eliminazione protetto.');
+      const before = await idbGet<any>(STORES.SETTINGS, key, scope.tripId);
+      await idbDelete(STORES.SETTINGS, key, scope.tripId, () => this.canContinueWrite(scope, 'settings'));
+      this.assertWriteScope(scope, 'settings');
+      if (before) notifyDataChanged('settings', 'delete', { id: key, previousValue: before.value });
     } else {
       const data = { id: key, value };
-      await idbPut(STORES.SETTINGS, data);
+      await idbPut(STORES.SETTINGS, data, scope.tripId, () => this.canContinueWrite(scope, 'settings'));
+      this.assertWriteScope(scope, 'settings');
       notifyDataChanged('settings', 'save', data);
     }
   }
@@ -315,11 +406,15 @@ class StorageService {
    * Verifica sincrona ultrarapida dello stato tombstone per impedire che
    * record eliminati riaffiorino durante i cicli di rendering o prima del completamento del pull cloud.
    */
+  private localTombstoneMarker(tripId: string, key: string): string {
+    return tripId === MASTER_TRIP_ID || tripId === 'default' ? key : `hounigo_tombstone_v2:${encodeURIComponent(tripId)}:${key}`;
+  }
+
   isTombstoneActiveSync(entityType: string, id: string): boolean {
     if (!id) return false;
     if (typeof localStorage !== 'undefined') {
       try {
-        if (localStorage.getItem(`tombstone_${entityType}_${id}`) === 'true') {
+        if (localStorage.getItem(this.localTombstoneMarker(getActiveTripId(), `tombstone_${entityType}_${id}`)) === 'true') {
           return true;
         }
       } catch {}
@@ -332,29 +427,38 @@ class StorageService {
    * Evita che seed o sinc reintroducano l'elemento cancellato.
    */
   async recordTombstone(entityType: string, id: string): Promise<void> {
-    if (!id) return;
+    if (!id) throw new Error('Elemento mancante.');
+    const scope = this.getMemoryScope();
+    this.assertWriteScope(scope, entityType);
+    const store = Object.values(STORES).find(name => name === entityType && name !== STORES.SETTINGS && name !== STORES.ROUTES);
+    if (!store) throw new Error('Categoria non eliminabile.');
+    const tombstoneKey = `tombstone_${entityType}_${id}`;
+    const [before, previous] = await Promise.all([
+      idbGet<any>(store, id, scope.tripId),
+      idbGet<any>(STORES.SETTINGS, tombstoneKey, scope.tripId),
+    ]);
+    this.assertWriteScope(scope, entityType);
+    if (!before) throw new Error('La card non è più presente. Aggiorna la schermata.');
     const now = Date.now();
     const user = auth?.currentUser;
     const verifiedUid = (user && !user.isAnonymous && user.uid) ? user.uid : undefined;
-
-    const tombstoneKey = `tombstone_${entityType}_${id}`;
-    const tombstoneData: any = {
+    const tombstoneData = {
       id: tombstoneKey,
       value: {
-        entityType,
-        deletedId: id,
-        timestamp: now,
-        deletedAt: now,
-        pending: true,
-        ...(verifiedUid ? { explicitDeleteBy: verifiedUid } : {})
-      }
+        entityType, deletedId: id, timestamp: now, deletedAt: now, pending: true,
+        baseUpdatedAt: normalizeTimestamp(before.updatedAt),
+        baseCreatedAt: normalizeTimestamp(before.createdAt),
+        ...(verifiedUid ? { explicitDeleteBy: verifiedUid } : {}),
+      },
     };
-    await idbPut(STORES.SETTINGS, tombstoneData);
-    notifyDataChanged('settings', 'save', tombstoneData);
-    if (typeof localStorage !== 'undefined') {
-      try {
-        localStorage.setItem(tombstoneKey, 'true');
-      } catch (e) {}
+    // Persist the exact deletion intent and remove the previous local row
+    // together. A marker must never be published independently of its target.
+    if (!await idbCommitRemoteTombstone(scope.tripId, store, id, before, previous, tombstoneData, true,
+      () => this.canContinueWrite(scope, entityType))) {
+      throw new Error('La card è cambiata. Riaprila prima di eliminarla.');
+    }
+    if ((scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default') && typeof localStorage !== 'undefined') {
+      try { localStorage.setItem(tombstoneKey, 'true'); } catch {}
     }
   }
 
@@ -367,8 +471,10 @@ class StorageService {
    */
   async validateSaveAgainstTombstone(entityType: string, id: string, createdAt?: number): Promise<boolean> {
     if (!id) return true;
+    const scope = this.getMemoryScope();
     const tombstoneKey = `tombstone_${entityType}_${id}`;
-    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey);
+    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey, scope.tripId);
+    this.assertWriteScope(scope);
     if (!setting || !setting.value) return true;
 
     const deletedAt = normalizeTimestamp(setting.value.deletedAt || setting.value.timestamp);
@@ -388,17 +494,18 @@ class StorageService {
    */
   async removeTombstoneIfRecreated(entityType: string, id: string, createdAt?: number): Promise<boolean> {
     if (!id) return false;
+    const scope = this.getMemoryScope();
     const tombstoneKey = `tombstone_${entityType}_${id}`;
-    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey);
-    if (!setting || !setting.value) return false;
+    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey, scope.tripId);
+    if (!this.isMemoryScopeCurrent(scope) || !setting || !setting.value) return false;
 
     const deletedAt = normalizeTimestamp(setting.value.deletedAt || setting.value.timestamp);
     const itemCreatedAt = normalizeTimestamp(createdAt);
 
     // Se l'elemento ha una data di creazione valida e successiva alla cancellazione, è una ricreazione valida
     if (itemCreatedAt > 0 && deletedAt > 0 && itemCreatedAt > deletedAt) {
-      await idbDelete(STORES.SETTINGS, tombstoneKey);
-      if (typeof localStorage !== 'undefined') {
+      await idbDelete(STORES.SETTINGS, tombstoneKey, scope.tripId);
+      if ((scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default') && typeof localStorage !== 'undefined') {
         try { localStorage.removeItem(tombstoneKey); } catch (e) {}
       }
       // Non inviamo notifyDataChanged('settings', 'delete') sul Cloud qui:
@@ -415,12 +522,13 @@ class StorageService {
    */
   async isItemDeleted(entityType: string, id: string): Promise<boolean> {
     if (!id) return false;
+    const scope = this.getMemoryScope();
     const tombstoneKey = `tombstone_${entityType}_${id}`;
-    if (typeof localStorage !== 'undefined' && localStorage.getItem(tombstoneKey) === 'true') {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(this.localTombstoneMarker(scope.tripId, tombstoneKey)) === 'true') {
       return true;
     }
-    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey);
-    return Boolean(setting && setting.value);
+    const setting = await idbGet<any>(STORES.SETTINGS, tombstoneKey, scope.tripId);
+    return this.isMemoryScopeCurrent(scope) && Boolean(setting && setting.value && setting.value.pendingReview !== true);
   }
 
   /**
@@ -446,6 +554,7 @@ class StorageService {
    * per tutte le categorie in IndexedDB, garantendo l'assoluta preservazione di ogni dato.
    */
   async migrateNotesToCopilotNotes(): Promise<void> {
+    const scope = this.getMemoryScope();
     try {
       const stores = [
         STORES.ATTIVITA,
@@ -456,7 +565,8 @@ class StorageService {
         STORES.SHOPPING
       ];
       for (const store of stores) {
-        const items = await idbGetAll<any>(store);
+        const items = await idbGetAll<any>(store, scope.tripId);
+        if (!this.isMemoryScopeCurrent(scope)) return;
         let hasChanges = false;
         for (const item of items) {
           let itemChanged = false;
@@ -470,12 +580,12 @@ class StorageService {
             }
           }
           if (itemChanged) {
-            await idbPut(store, item);
+            await idbPut(store, item, scope.tripId, () => this.isMemoryScopeCurrent(scope));
             hasChanges = true;
           }
         }
         if (hasChanges) {
-          this.memoryCache.delete(store);
+          this.clearMemoryCache(store);
         }
       }
     } catch (err) {
@@ -523,11 +633,9 @@ class StorageService {
   // --- ATTIVITA ---
   async getActivities(dayId?: string): Promise<Attivita[]> {
     try {
-      let items = this.memoryCache.get(STORES.ATTIVITA);
-      if (!items) {
-        items = await idbGetAll<Attivita>(STORES.ATTIVITA);
-        this.memoryCache.set(STORES.ATTIVITA, items);
-      }
+      const scope = this.getMemoryScope();
+      const items = await this.readCachedCollection<Attivita>(STORES.ATTIVITA);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
       const activeItems = items.filter(a => !this.isTombstoneActiveSync('attivita', a.id));
       const filtered = dayId ? activeItems.filter(a => a.dayId === dayId) : activeItems;
       return [...filtered].map(a => {
@@ -553,11 +661,12 @@ class StorageService {
   }
 
   async saveActivity(activity: Attivita, editExisting = false): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('attivita');
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
-      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
       try { assertCanMutate('attivita'); return true; } catch { return false; }
     };
     const previous = editExisting ? await idbGetForTrip<Attivita>(tripId, STORES.ATTIVITA, activity.id) : undefined;
@@ -602,6 +711,7 @@ class StorageService {
       createdAt: activity.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    this.assertWriteScope(scope, 'attivita');
     if (!await this.validateSaveAgainstTombstone('attivita', item.id, item.createdAt)) {
       if (editExisting) throw new Error('Attività rimossa. Nessun dato modificato.');
       return;
@@ -610,12 +720,14 @@ class StorageService {
       await idbPutExistingAtRevision(tripId, STORES.ATTIVITA, previous, item, mayContinue);
       if (!mayContinue()) throw new Error('Attività salvata nel viaggio originale; sessione cambiata. Riapri la card.');
     } else {
-      await idbPut(STORES.ATTIVITA, item);
+      await idbPut(STORES.ATTIVITA, item, scope.tripId, () => this.canContinueWrite(scope, 'attivita'));
     }
-    this.memoryCache.delete(STORES.ATTIVITA);
+    this.clearMemoryCache(STORES.ATTIVITA);
+    this.assertWriteScope(scope, 'attivita');
     notifyDataChanged('attivita', 'save', item);
     if (editExisting) return;
     try {
+      if (!this.canContinueWrite(scope, 'attivita')) return;
       await this.removeTombstoneIfRecreated('attivita', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione attivita:', err);
@@ -681,14 +793,14 @@ class StorageService {
       return { ...current, cancellation, ...computeMonotonicUpdatedAt(current) };
     }, mayContinue).catch(error => {
       if (mayContinue()) {
-        this.memoryCache.delete(store);
+        this.clearMemoryCache(store);
         // Read-only notification: refresh stale UI, never enqueue a failed gesture.
         notifyDataChanged(category, 'save', undefined, 'cloud');
       }
       throw error;
     });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(store);
+    this.clearMemoryCache(store);
     notifyDataChanged(category, 'save', item);
     return item;
   }
@@ -722,14 +834,14 @@ class StorageService {
         ...computeMonotonicUpdatedAt(current) };
     }, mayContinue).catch(error => {
       if (mayContinue()) {
-        this.memoryCache.delete(store);
+        this.clearMemoryCache(store);
         // Read-only notification: refresh stale UI, never enqueue a failed gesture.
         notifyDataChanged(category, 'save', undefined, 'cloud');
       }
       throw error;
     });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(store);
+    this.clearMemoryCache(store);
     notifyDataChanged(category, 'save', item);
     return item;
   }
@@ -751,56 +863,59 @@ class StorageService {
       return { ...current, ...activityPaymentTogglePatch(current), ...computeMonotonicUpdatedAt(current) };
     }, mayContinue).catch(error => {
       if (mayContinue()) {
-        this.memoryCache.delete(STORES.ATTIVITA);
+        this.clearMemoryCache(STORES.ATTIVITA);
         notifyDataChanged('attivita', 'save', undefined, 'cloud');
       }
       throw error;
     });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(STORES.ATTIVITA);
+    this.clearMemoryCache(STORES.ATTIVITA);
     notifyDataChanged('attivita', 'save', item);
     return item;
   }
 
   async deleteActivity(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('attivita');
     try {
       const tappe = await this.getTappe();
       const linked = tappe.filter(t => t.passeggiataId === id);
       for (const t of linked) {
+        if (!this.isMemoryScopeCurrent(scope)) return;
         await this.updateTappa(t.id, { passeggiataId: undefined });
       }
     } catch (err) {
       console.warn('[StorageService] Errore scollegamento tappe figlie da passeggiata rimossa:', err);
     }
-    this.memoryCache.delete(STORES.ATTIVITA);
+    this.clearMemoryCache(STORES.ATTIVITA);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('attivita', id);
-    await idbDelete(STORES.ATTIVITA, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('attivita', 'delete', { id });
   }
 
   // --- ALLOGGI ---
   async getAccommodations(): Promise<Alloggio[]> {
     try {
-      if (this.memoryCache.has(STORES.ALLOGGI)) {
-        return this.memoryCache.get(STORES.ALLOGGI)!.filter(acc => !this.isTombstoneActiveSync('alloggi', acc.id));
-      }
-      const items = await idbGetAll<Alloggio>(STORES.ALLOGGI);
-      const activeItems = items.filter(acc => !this.isTombstoneActiveSync('alloggi', acc.id));
-      const normalized = activeItems.map(acc => {
-        const cleanCopilot = (acc.noteCopilota || '').trim() || undefined;
-      const cleanNotes = (acc.notes || (acc as any).nota || '').trim() || undefined;
-      return {
-        ...acc,
-        noteCopilota: cleanCopilot,
-        notes: cleanNotes,
-        nota: cleanNotes,
-        copilota: Boolean(cleanCopilot) || acc.copilota || undefined
-      };
+      const scope = this.getMemoryScope();
+      const records = await this.readCachedCollection<Alloggio>(STORES.ALLOGGI, items => {
+        const activeItems = items.filter(acc => !this.isTombstoneActiveSync('alloggi', acc.id));
+        const normalized = activeItems.map(acc => {
+          const cleanCopilot = (acc.noteCopilota || '').trim() || undefined;
+        const cleanNotes = (acc.notes || (acc as any).nota || '').trim() || undefined;
+        return {
+          ...acc,
+          noteCopilota: cleanCopilot,
+          notes: cleanNotes,
+          nota: cleanNotes,
+          copilota: Boolean(cleanCopilot) || acc.copilota || undefined
+        };
+        });
+        const sorted = normalized.sort((a, b) => ((a.checkIn || '').split('-').length === 3 && (a.checkIn || '').split('-')[0].length === 2 ? (a.checkIn || '').split('-').reverse().join('-') : (a.checkIn || '')).localeCompare(((b.checkIn || '').split('-').length === 3 && (b.checkIn || '').split('-')[0].length === 2 ? (b.checkIn || '').split('-').reverse().join('-') : (b.checkIn || ''))));
+        return sorted;
       });
-      const sorted = normalized.sort((a, b) => ((a.checkIn || '').split('-').length === 3 && (a.checkIn || '').split('-')[0].length === 2 ? (a.checkIn || '').split('-').reverse().join('-') : (a.checkIn || '')).localeCompare(((b.checkIn || '').split('-').length === 3 && (b.checkIn || '').split('-')[0].length === 2 ? (b.checkIn || '').split('-').reverse().join('-') : (b.checkIn || ''))));
-      this.memoryCache.set(STORES.ALLOGGI, sorted);
-      return [...sorted];
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return records.filter(acc => !this.isTombstoneActiveSync('alloggi', acc.id));
     } catch (err) {
       console.error('[StorageService] Errore lettura alloggi:', err);
       return [];
@@ -812,16 +927,17 @@ class StorageService {
   }
 
   async saveAccommodation(acc: Alloggio, editExisting = false): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('alloggi');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Alloggio>(priceTripId, STORES.ALLOGGI, acc.id);
-    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) acc = { ...acc, cancellation: pricePrevious.cancellation };
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
-      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
+      if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return false;
       try { assertCanMutate('alloggi'); return true; } catch { return false; }
     };
     const previous = editExisting ? await idbGetForTrip<Alloggio>(tripId, STORES.ALLOGGI, acc.id) : undefined;
@@ -850,6 +966,7 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     item = preserveCancelledPrice('alloggi', pricePrevious, item);
+    this.assertWriteScope(scope, 'alloggi');
     if (!await this.validateSaveAgainstTombstone('alloggi', item.id, item.createdAt)) {
       if (editExisting) throw new Error('Alloggio rimosso. Nessun dato modificato.');
       return;
@@ -863,15 +980,17 @@ class StorageService {
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('alloggi', current, item);
       }, () => {
-        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('alloggi', item.id)) return false;
+        if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('alloggi', item.id)) return false;
         try { assertCanMutate('alloggi'); return true; } catch { return false; }
       });
-    } else await idbPut(STORES.ALLOGGI, item);
+    } else await idbPut(STORES.ALLOGGI, item, scope.tripId, () => this.canContinueWrite(scope, 'alloggi'));
     }
-    this.memoryCache.delete(STORES.ALLOGGI);
+    this.clearMemoryCache(STORES.ALLOGGI);
+    this.assertWriteScope(scope, 'alloggi');
     notifyDataChanged('alloggi', 'save', item);
     if (editExisting) return; // An edit is never an explicit recreation.
     try {
+      if (!this.canContinueWrite(scope, 'alloggi')) return;
       await this.removeTombstoneIfRecreated('alloggi', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione alloggi:', err);
@@ -883,10 +1002,12 @@ class StorageService {
   }
 
   async deleteAccommodation(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('alloggi');
-    this.memoryCache.delete(STORES.ALLOGGI);
+    this.clearMemoryCache(STORES.ALLOGGI);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('alloggi', id);
-    await idbDelete(STORES.ALLOGGI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('alloggi', 'delete', { id });
   }
 
@@ -901,31 +1022,31 @@ class StorageService {
   }
   async getTransports(): Promise<Trasporto[]> {
     try {
-      if (this.memoryCache.has(STORES.TRASPORTI)) {
-        return this.memoryCache.get(STORES.TRASPORTI)!.filter(tr => !this.isTombstoneActiveSync('trasporti', tr.id));
-      }
-      const items = await idbGetAll<Trasporto>(STORES.TRASPORTI);
-      const activeItems = items.filter(tr => !this.isTombstoneActiveSync('trasporti', tr.id));
-      const normalized = activeItems.map(tr => {
-        const cleanCopilot = (tr.noteCopilota || '').trim() || undefined;
-      const cleanNotes = ((tr as any).notes || (tr as any).nota || '').trim() || undefined;
-      return {
-        ...tr,
-        noteCopilota: cleanCopilot,
-        notes: cleanNotes,
-        nota: cleanNotes,
-        copilota: Boolean(cleanCopilot) || tr.copilota || undefined
-      };
+      const scope = this.getMemoryScope();
+      const records = await this.readCachedCollection<Trasporto>(STORES.TRASPORTI, items => {
+        const activeItems = items.filter(tr => !this.isTombstoneActiveSync('trasporti', tr.id));
+        const normalized = activeItems.map(tr => {
+          const cleanCopilot = (tr.noteCopilota || '').trim() || undefined;
+        const cleanNotes = ((tr as any).notes || (tr as any).nota || '').trim() || undefined;
+        return {
+          ...tr,
+          noteCopilota: cleanCopilot,
+          notes: cleanNotes,
+          nota: cleanNotes,
+          copilota: Boolean(cleanCopilot) || tr.copilota || undefined
+        };
+        });
+
+        const sorted = normalized.sort((a, b) => {
+          const dateCompare = ((a.date || '').split('-').length === 3 && (a.date || '').split('-')[0].length === 2 ? (a.date || '').split('-').reverse().join('-') : (a.date || '')).localeCompare(((b.date || '').split('-').length === 3 && (b.date || '').split('-')[0].length === 2 ? (b.date || '').split('-').reverse().join('-') : (b.date || '')));
+          if (dateCompare !== 0) return dateCompare;
+          if (a.departureTime && b.departureTime) return a.departureTime.localeCompare(b.departureTime);
+          return 0;
+        });
+        return sorted;
       });
-      
-      const sorted = normalized.sort((a, b) => {
-        const dateCompare = ((a.date || '').split('-').length === 3 && (a.date || '').split('-')[0].length === 2 ? (a.date || '').split('-').reverse().join('-') : (a.date || '')).localeCompare(((b.date || '').split('-').length === 3 && (b.date || '').split('-')[0].length === 2 ? (b.date || '').split('-').reverse().join('-') : (b.date || '')));
-        if (dateCompare !== 0) return dateCompare;
-        if (a.departureTime && b.departureTime) return a.departureTime.localeCompare(b.departureTime);
-        return 0;
-      });
-      this.memoryCache.set(STORES.TRASPORTI, sorted);
-      return [...sorted];
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return records.filter(tr => !this.isTombstoneActiveSync('trasporti', tr.id));
     } catch (err) {
       console.error('[StorageService] Errore lettura trasporti:', err);
       return [];
@@ -933,11 +1054,12 @@ class StorageService {
   }
 
   async saveTransport(transport: Trasporto): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('trasporti');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Trasporto>(priceTripId, STORES.TRASPORTI, transport.id);
-    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) transport = { ...transport, cancellation: pricePrevious.cancellation };
     const now = Date.now();
     const cleanCopilot = (transport.noteCopilota || '').trim() || undefined;
@@ -958,21 +1080,24 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     item = preserveCancelledPrice('trasporti', pricePrevious, item);
+    this.assertWriteScope(scope, 'trasporti');
     if (!await this.validateSaveAgainstTombstone('trasporti', item.id, item.createdAt)) {
       return;
     }
-    this.memoryCache.delete(STORES.TRASPORTI);
+    this.clearMemoryCache(STORES.TRASPORTI);
     if (pricePrevious) {
       item = await idbPatchExisting<Trasporto>(priceTripId, STORES.TRASPORTI, item.id, current => {
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('trasporti', current, item);
       }, () => {
-        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('trasporti', item.id)) return false;
+        if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('trasporti', item.id)) return false;
         try { assertCanMutate('trasporti'); return true; } catch { return false; }
       });
-    } else await idbPut(STORES.TRASPORTI, item);
+    } else await idbPut(STORES.TRASPORTI, item, scope.tripId, () => this.canContinueWrite(scope, 'trasporti'));
+    this.assertWriteScope(scope, 'trasporti');
     notifyDataChanged('trasporti', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'trasporti')) return;
       await this.removeTombstoneIfRecreated('trasporti', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione trasporti:', err);
@@ -980,26 +1105,28 @@ class StorageService {
   }
 
   async deleteTransport(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('trasporti');
-    this.memoryCache.delete(STORES.TRASPORTI);
+    this.clearMemoryCache(STORES.TRASPORTI);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('trasporti', id);
-    await idbDelete(STORES.TRASPORTI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('trasporti', 'delete', { id });
   }
 
   // --- DOCUMENTI ---
   async getDocuments(): Promise<TravelDocument[]> {
     try {
-      const rawItems = await idbGetAll<any>(STORES.DOCUMENTI);
+      const scope = this.getMemoryScope();
+      const rawItems = await idbGetAll<any>(STORES.DOCUMENTI, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
       const validItems: TravelDocument[] = [];
 
       for (const doc of rawItems) {
         if (!doc || !doc.id) continue;
-        // Purge proattivo di vecchi chunk scaricati erroneamente nello store documenti
-        if (typeof doc.id === 'string' && doc.id.startsWith('att_chunk_')) {
-          await idbDelete(STORES.DOCUMENTI, doc.id).catch(() => {});
-          continue;
-        }
+        // Legacy attachment chunks are not document cards. A list read must
+        // never delete cached file bytes, especially during a trip switch.
+        if (typeof doc.id === 'string' && doc.id.startsWith('att_chunk_')) continue;
         if (this.isTombstoneActiveSync('documenti', doc.id)) {
           continue;
         }
@@ -1021,7 +1148,9 @@ class StorageService {
 
   async getDocumentById(id: string): Promise<TravelDocument | undefined> {
     try {
-      return await idbGet<TravelDocument>(STORES.DOCUMENTI, id);
+      const scope = this.getMemoryScope();
+      const result = await idbGetForTrip<TravelDocument>(scope.tripId, STORES.DOCUMENTI, id);
+      return this.isMemoryScopeCurrent(scope) && (scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default' || !this.isTombstoneActiveSync('documenti', id)) ? result : undefined;
     } catch (err) {
       console.error('[StorageService] Errore lettura documento:', err);
       return undefined;
@@ -1029,6 +1158,7 @@ class StorageService {
   }
 
   async saveDocument(doc: TravelDocument): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('documenti');
     const now = Date.now();
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(doc);
@@ -1038,12 +1168,15 @@ class StorageService {
       createdAt: (doc as any).createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    this.assertWriteScope(scope, 'documenti');
     if (!await this.validateSaveAgainstTombstone('documenti', item.id, (item as any).createdAt)) {
       return;
     }
-    await idbPut(STORES.DOCUMENTI, item);
+    await idbPut(STORES.DOCUMENTI, item, scope.tripId, () => this.canContinueWrite(scope, 'documenti'));
+    this.assertWriteScope(scope, 'documenti');
     notifyDataChanged('documenti', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'documenti')) return;
       await this.removeTombstoneIfRecreated('documenti', item.id, (item as any).createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione documenti:', err);
@@ -1051,16 +1184,20 @@ class StorageService {
   }
 
   async deleteDocument(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('documenti');
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('documenti', id);
-    await idbDelete(STORES.DOCUMENTI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('documenti', 'delete', { id });
   }
 
   // --- ROUTING CACHE ---
   async getRouteCache(id: string): Promise<RoutingCacheItem | undefined> {
     try {
-      return await idbGet<RoutingCacheItem>(STORES.ROUTES, id);
+      const scope = this.getMemoryScope();
+      const route = await idbGet<RoutingCacheItem>(STORES.ROUTES, id, scope.tripId);
+      return this.isMemoryScopeCurrent(scope) ? route : undefined;
     } catch (err) {
       console.error('[StorageService] Errore lettura cache percorso:', err);
       return undefined;
@@ -1069,7 +1206,9 @@ class StorageService {
 
   async getAllRouteCaches(): Promise<RoutingCacheItem[]> {
     try {
-      return await idbGetAll<RoutingCacheItem>(STORES.ROUTES);
+      const scope = this.getMemoryScope();
+      const routes = await idbGetAll<RoutingCacheItem>(STORES.ROUTES, scope.tripId);
+      return this.isMemoryScopeCurrent(scope) ? routes : [];
     } catch (err) {
       console.error('[StorageService] Errore lettura percorsi:', err);
       return [];
@@ -1077,11 +1216,12 @@ class StorageService {
   }
 
   async saveRouteCache(item: RoutingCacheItem): Promise<void> {
+    const scope = this.getMemoryScope();
     try {
       await idbPut(STORES.ROUTES, {
         ...item,
         updatedAt: Date.now()
-      });
+      }, scope.tripId, () => this.isMemoryScopeCurrent(scope));
     } catch (err) {
       console.error('[StorageService] Errore salvataggio cache percorso:', err);
     }
@@ -1090,36 +1230,36 @@ class StorageService {
   // --- TAPPE ---
   async getTappe(): Promise<Tappa[]> {
     try {
-      if (this.memoryCache.has(STORES.TAPPE)) {
-        return this.memoryCache.get(STORES.TAPPE)!.filter(t => !this.isTombstoneActiveSync('tappe', t.id));
-      }
-      const items = await idbGetAll<Tappa>(STORES.TAPPE);
-      const activeItems = items.filter(t => !this.isTombstoneActiveSync('tappe', t.id));
-      const normalized = activeItems.map(t => {
-        const cleanCopilot = (t.noteCopilota || '').trim() || undefined;
-      const cleanNotes = ((t as any).notes || t.nota || '').trim() || undefined;
-      return {
-        ...t,
-        noteCopilota: cleanCopilot,
-        notes: cleanNotes,
-        nota: cleanNotes,
-        copilota: Boolean(cleanCopilot) || t.copilota || undefined
-      };
+      const scope = this.getMemoryScope();
+      const records = await this.readCachedCollection<Tappa>(STORES.TAPPE, items => {
+        const activeItems = items.filter(t => !this.isTombstoneActiveSync('tappe', t.id));
+        const normalized = activeItems.map(t => {
+          const cleanCopilot = (t.noteCopilota || '').trim() || undefined;
+        const cleanNotes = ((t as any).notes || t.nota || '').trim() || undefined;
+        return {
+          ...t,
+          noteCopilota: cleanCopilot,
+          notes: cleanNotes,
+          nota: cleanNotes,
+          copilota: Boolean(cleanCopilot) || t.copilota || undefined
+        };
+        });
+        const sorted = normalized.sort((a, b) => {
+          const dateA = a.data || a.date || '';
+          const dateB = b.data || b.date || '';
+          if (dateA !== dateB) return dateA.localeCompare(dateB);
+          const timeA = a.orario || (a as any).time || '';
+          const timeB = b.orario || (b as any).time || '';
+          if (timeA && timeB && timeA !== timeB) return timeA.localeCompare(timeB);
+          if (a.order !== undefined && b.order !== undefined && a.order !== b.order) {
+            return a.order - b.order;
+          }
+          return a.titolo.localeCompare(b.titolo);
+        });
+        return sorted;
       });
-      const sorted = normalized.sort((a, b) => {
-        const dateA = a.data || a.date || '';
-        const dateB = b.data || b.date || '';
-        if (dateA !== dateB) return dateA.localeCompare(dateB);
-        const timeA = a.orario || (a as any).time || '';
-        const timeB = b.orario || (b as any).time || '';
-        if (timeA && timeB && timeA !== timeB) return timeA.localeCompare(timeB);
-        if (a.order !== undefined && b.order !== undefined && a.order !== b.order) {
-          return a.order - b.order;
-        }
-        return a.titolo.localeCompare(b.titolo);
-      });
-      this.memoryCache.set(STORES.TAPPE, sorted);
-      return [...sorted];
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return records.filter(t => !this.isTombstoneActiveSync('tappe', t.id));
     } catch (err) {
       console.error('[StorageService] Errore lettura tappe:', err);
       return [];
@@ -1152,11 +1292,12 @@ class StorageService {
     ));
     if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return selected.length;
     for (const operation of operations) {
-      this.memoryCache.delete(operation.store);
-      if (operation.store === 'settings' && operation.record.id.startsWith('tombstone_')) {
+      this.clearMemoryCache(operation.store);
+      if ((tripId === MASTER_TRIP_ID || tripId === 'default') && operation.store === 'settings' && operation.record.id.startsWith('tombstone_')) {
         try { localStorage.setItem(operation.record.id,'true'); } catch {}
       }
-      notifyDataChanged(operation.store,operation.action,operation.action==='delete'?{id:operation.record.id}:operation.record);
+      if (operation.store !== 'settings' || !operation.record.id.startsWith('tombstone_'))
+        notifyDataChanged(operation.store,operation.action,operation.action==='delete'?{id:operation.record.id}:operation.record);
     }
     return selected.length;
   }
@@ -1185,12 +1326,13 @@ class StorageService {
         return before ? matches.length === 1 && matches[0].id === before.id && !isProtectedStop(matches[0]) : matches.length === 0;
       });
     });
-    this.memoryCache.delete(STORES.TAPPE);
+    this.clearMemoryCache(STORES.TAPPE);
     for (const item of changes) notifyDataChanged('tappe','save',item.after);
     return changes.length;
   }
 
   async addTappa(tappa: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<Tappa> {
+    const scope = this.getMemoryScope();
     assertCanMutate('tappe');
     const now = Date.now();
     const cleanDate = tappa.data || tappa.date || '';
@@ -1221,16 +1363,18 @@ class StorageService {
       createdAt: now,
       updatedAt: now
     };
-    this.memoryCache.delete(STORES.TAPPE);
-    await idbPut(STORES.TAPPE, newTappa);
+    this.clearMemoryCache(STORES.TAPPE);
+    await idbPut(STORES.TAPPE, newTappa, scope.tripId, () => this.canContinueWrite(scope, 'tappe'));
+    this.assertWriteScope(scope, 'tappe');
     notifyDataChanged('tappe', 'save', newTappa);
     return newTappa;
   }
 
   async updateTappa(id: string, partial: Partial<Tappa>): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('tappe');
     try {
-      const existing = await idbGet<Tappa>(STORES.TAPPE, id);
+      const existing = await idbGet<Tappa>(STORES.TAPPE, id, scope.tripId);
       if (!existing) throw new Error(`Tappa con id ${id} non trovata`);
       const cleanDate = partial.data !== undefined ? partial.data : (partial.date !== undefined ? partial.date : existing.data);
       const dayId = partial.dayId || (cleanDate ? `day_${cleanDate}` : existing.dayId);
@@ -1258,8 +1402,9 @@ class StorageService {
         copilota: Boolean(cleanCopilot) || partial.copilota || existing.copilota || undefined,
         updatedAt: Date.now()
       };
-      this.memoryCache.delete(STORES.TAPPE);
-      await idbPut(STORES.TAPPE, updated);
+      this.clearMemoryCache(STORES.TAPPE);
+      await idbPut(STORES.TAPPE, updated, scope.tripId, () => this.canContinueWrite(scope, 'tappe'));
+      this.assertWriteScope(scope, 'tappe');
       notifyDataChanged('tappe', 'save', updated);
     } catch (err) {
       console.error('[StorageService] Errore aggiornamento tappa:', err);
@@ -1268,6 +1413,7 @@ class StorageService {
   }
 
   async saveTappa(tappa: Tappa): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('tappe');
     const now = Date.now();
     const cleanDate = tappa.data || tappa.date || '';
@@ -1295,13 +1441,16 @@ class StorageService {
       createdAt: tappa.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    this.assertWriteScope(scope, 'tappe');
     if (!await this.validateSaveAgainstTombstone('tappe', item.id, item.createdAt)) {
       return;
     }
-    this.memoryCache.delete(STORES.TAPPE);
-    await idbPut(STORES.TAPPE, item);
+    this.clearMemoryCache(STORES.TAPPE);
+    await idbPut(STORES.TAPPE, item, scope.tripId, () => this.canContinueWrite(scope, 'tappe'));
+    this.assertWriteScope(scope, 'tappe');
     notifyDataChanged('tappe', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'tappe')) return;
       await this.removeTombstoneIfRecreated('tappe', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione tappe:', err);
@@ -1335,46 +1484,48 @@ class StorageService {
     }
     await idbPutExistingAtRevision(tripId, STORES.TAPPE, previous, updated, mayContinue);
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(STORES.TAPPE);
+    this.clearMemoryCache(STORES.TAPPE);
     notifyDataChanged('tappe', 'save', updated);
     return updated;
   }
 
   async deleteTappa(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('tappe');
-    this.memoryCache.delete(STORES.TAPPE);
+    this.clearMemoryCache(STORES.TAPPE);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('tappe', id);
-    await idbDelete(STORES.TAPPE, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('tappe', 'delete', { id });
   }
 
   // --- RISTORANTI ---
   async getRistoranti(): Promise<Ristorante[]> {
     try {
-      if (this.memoryCache.has(STORES.RISTORANTI)) {
-        return this.memoryCache.get(STORES.RISTORANTI)!.filter(r => !this.isTombstoneActiveSync('ristoranti', r.id));
-      }
-      const items = await idbGetAll<Ristorante>(STORES.RISTORANTI);
-      const activeItems = items.filter(r => !this.isTombstoneActiveSync('ristoranti', r.id));
-      const normalized = activeItems.map(r => {
-        const cleanCopilot = (r.noteCopilota || '').trim() || undefined;
-      const cleanNotes = ((r as any).notes || r.nota || '').trim() || undefined;
-      return {
-        ...r,
-        noteCopilota: cleanCopilot,
-        notes: cleanNotes,
-        nota: cleanNotes,
-        copilota: Boolean(cleanCopilot) || r.copilota || undefined
-      };
+      const scope = this.getMemoryScope();
+      const records = await this.readCachedCollection<Ristorante>(STORES.RISTORANTI, items => {
+        const activeItems = items.filter(r => !this.isTombstoneActiveSync('ristoranti', r.id));
+        const normalized = activeItems.map(r => {
+          const cleanCopilot = (r.noteCopilota || '').trim() || undefined;
+        const cleanNotes = ((r as any).notes || r.nota || '').trim() || undefined;
+        return {
+          ...r,
+          noteCopilota: cleanCopilot,
+          notes: cleanNotes,
+          nota: cleanNotes,
+          copilota: Boolean(cleanCopilot) || r.copilota || undefined
+        };
+        });
+        const sorted = normalized.sort((a, b) => {
+          if (a.data && b.data) return ((a.data || '').split('-').length === 3 && (a.data || '').split('-')[0].length === 2 ? (a.data || '').split('-').reverse().join('-') : (a.data || '')).localeCompare(((b.data || '').split('-').length === 3 && (b.data || '').split('-')[0].length === 2 ? (b.data || '').split('-').reverse().join('-') : (b.data || '')));
+          if (a.data) return -1;
+          if (b.data) return 1;
+          return a.nome.localeCompare(b.nome);
+        });
+        return sorted;
       });
-      const sorted = normalized.sort((a, b) => {
-        if (a.data && b.data) return ((a.data || '').split('-').length === 3 && (a.data || '').split('-')[0].length === 2 ? (a.data || '').split('-').reverse().join('-') : (a.data || '')).localeCompare(((b.data || '').split('-').length === 3 && (b.data || '').split('-')[0].length === 2 ? (b.data || '').split('-').reverse().join('-') : (b.data || '')));
-        if (a.data) return -1;
-        if (b.data) return 1;
-        return a.nome.localeCompare(b.nome);
-      });
-      this.memoryCache.set(STORES.RISTORANTI, sorted);
-      return [...sorted];
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return records.filter(r => !this.isTombstoneActiveSync('ristoranti', r.id));
     } catch (err) {
       console.error('[StorageService] Errore lettura ristoranti:', err);
       return [];
@@ -1392,6 +1543,7 @@ class StorageService {
   }
 
   async addRistorante(ristorante: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<Ristorante> {
+    const scope = this.getMemoryScope();
     assertCanMutate('ristoranti');
     const now = Date.now();
     const cleanDate = ristorante.data || ristorante.date || '';
@@ -1419,16 +1571,18 @@ class StorageService {
       createdAt: now,
       updatedAt: now
     } as any;
-    this.memoryCache.delete(STORES.RISTORANTI);
-    await idbPut(STORES.RISTORANTI, newRistorante);
+    this.clearMemoryCache(STORES.RISTORANTI);
+    await idbPut(STORES.RISTORANTI, newRistorante, scope.tripId, () => this.canContinueWrite(scope, 'ristoranti'));
+    this.assertWriteScope(scope, 'ristoranti');
     notifyDataChanged('ristoranti', 'save', newRistorante);
     return newRistorante;
   }
 
   async updateRistorante(id: string, partial: Partial<Ristorante>): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('ristoranti');
     try {
-      const existing = await idbGet<Ristorante>(STORES.RISTORANTI, id);
+      const existing = await idbGet<Ristorante>(STORES.RISTORANTI, id, scope.tripId);
       if (!existing) throw new Error(`Ristorante con id ${id} non trovato`);
       const cleanDate = partial.data !== undefined ? partial.data : (partial.date !== undefined ? partial.date : existing.data);
       const dayId = partial.dayId || (cleanDate ? `day_${cleanDate}` : existing.dayId);
@@ -1453,9 +1607,10 @@ class StorageService {
         copilota: Boolean(cleanCopilot) || partial.copilota || existing.copilota || undefined,
         updatedAt: Date.now()
       } as any;
-      this.memoryCache.delete(STORES.RISTORANTI);
+      this.clearMemoryCache(STORES.RISTORANTI);
       updated = preserveCancelledPrice('ristoranti', existing, updated);
-      await idbPut(STORES.RISTORANTI, updated);
+      await idbPut(STORES.RISTORANTI, updated, scope.tripId, () => this.canContinueWrite(scope, 'ristoranti'));
+      this.assertWriteScope(scope, 'ristoranti');
       notifyDataChanged('ristoranti', 'save', updated);
     } catch (err) {
       console.error('[StorageService] Errore aggiornamento ristorante:', err);
@@ -1464,11 +1619,12 @@ class StorageService {
   }
 
   async saveRistorante(r: Ristorante): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('ristoranti');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Ristorante>(priceTripId, STORES.RISTORANTI, r.id);
-    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) r = { ...r, cancellation: pricePrevious.cancellation };
     const now = Date.now();
     const cleanDate = r.data || r.date || '';
@@ -1494,21 +1650,24 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     item = preserveCancelledPrice('ristoranti', pricePrevious, item);
+    this.assertWriteScope(scope, 'ristoranti');
     if (!await this.validateSaveAgainstTombstone('ristoranti', item.id, item.createdAt)) {
       return;
     }
-    this.memoryCache.delete(STORES.RISTORANTI);
+    this.clearMemoryCache(STORES.RISTORANTI);
     if (pricePrevious) {
       item = await idbPatchExisting<Ristorante>(priceTripId, STORES.RISTORANTI, item.id, current => {
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('ristoranti', current, item);
       }, () => {
-        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('ristoranti', item.id)) return false;
+        if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('ristoranti', item.id)) return false;
         try { assertCanMutate('ristoranti'); return true; } catch { return false; }
       });
-    } else await idbPut(STORES.RISTORANTI, item);
+    } else await idbPut(STORES.RISTORANTI, item, scope.tripId, () => this.canContinueWrite(scope, 'ristoranti'));
+    this.assertWriteScope(scope, 'ristoranti');
     notifyDataChanged('ristoranti', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'ristoranti')) return;
       await this.removeTombstoneIfRecreated('ristoranti', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione ristoranti:', err);
@@ -1531,50 +1690,52 @@ class StorageService {
       }
       return { ...current, ...restaurantPriceConfirmationPatch(current), ...computeMonotonicUpdatedAt(current) };
     }, mayContinue).catch(error => {
-      if (mayContinue()) { this.memoryCache.delete(STORES.RISTORANTI); notifyDataChanged('ristoranti', 'save', undefined, 'cloud'); }
+      if (mayContinue()) { this.clearMemoryCache(STORES.RISTORANTI); notifyDataChanged('ristoranti', 'save', undefined, 'cloud'); }
       throw error;
     });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
-    this.memoryCache.delete(STORES.RISTORANTI);
+    this.clearMemoryCache(STORES.RISTORANTI);
     notifyDataChanged('ristoranti', 'save', item);
     return item;
   }
 
   async deleteRistorante(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('ristoranti');
-    this.memoryCache.delete(STORES.RISTORANTI);
+    this.clearMemoryCache(STORES.RISTORANTI);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('ristoranti', id);
-    await idbDelete(STORES.RISTORANTI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('ristoranti', 'delete', { id });
   }
 
   // --- SHOPPING ---
   async getShopping(): Promise<Shopping[]> {
     try {
-      if (this.memoryCache.has(STORES.SHOPPING)) {
-        return this.memoryCache.get(STORES.SHOPPING)!.filter(s => !this.isTombstoneActiveSync('shopping', s.id));
-      }
-      const items = await idbGetAll<Shopping>(STORES.SHOPPING);
-      const activeItems = items.filter(s => !this.isTombstoneActiveSync('shopping', s.id));
-      const normalized = activeItems.map(s => {
-        const cleanCopilot = (s.noteCopilota || '').trim() || undefined;
-      const cleanNotes = ((s as any).notes || s.nota || '').trim() || undefined;
-      return {
-        ...s,
-        noteCopilota: cleanCopilot,
-        notes: cleanNotes,
-        nota: cleanNotes,
-        copilota: Boolean(cleanCopilot) || s.copilota || undefined
-      };
+      const scope = this.getMemoryScope();
+      const records = await this.readCachedCollection<Shopping>(STORES.SHOPPING, items => {
+        const activeItems = items.filter(s => !this.isTombstoneActiveSync('shopping', s.id));
+        const normalized = activeItems.map(s => {
+          const cleanCopilot = (s.noteCopilota || '').trim() || undefined;
+        const cleanNotes = ((s as any).notes || s.nota || '').trim() || undefined;
+        return {
+          ...s,
+          noteCopilota: cleanCopilot,
+          notes: cleanNotes,
+          nota: cleanNotes,
+          copilota: Boolean(cleanCopilot) || s.copilota || undefined
+        };
+        });
+        const sorted = normalized.sort((a, b) => {
+          if (a.data && b.data) return ((a.data || '').split('-').length === 3 && (a.data || '').split('-')[0].length === 2 ? (a.data || '').split('-').reverse().join('-') : (a.data || '')).localeCompare(((b.data || '').split('-').length === 3 && (b.data || '').split('-')[0].length === 2 ? (b.data || '').split('-').reverse().join('-') : (b.data || '')));
+          if (a.data) return -1;
+          if (b.data) return 1;
+          return a.nome.localeCompare(b.nome);
+        });
+        return sorted;
       });
-      const sorted = normalized.sort((a, b) => {
-        if (a.data && b.data) return ((a.data || '').split('-').length === 3 && (a.data || '').split('-')[0].length === 2 ? (a.data || '').split('-').reverse().join('-') : (a.data || '')).localeCompare(((b.data || '').split('-').length === 3 && (b.data || '').split('-')[0].length === 2 ? (b.data || '').split('-').reverse().join('-') : (b.data || '')));
-        if (a.data) return -1;
-        if (b.data) return 1;
-        return a.nome.localeCompare(b.nome);
-      });
-      this.memoryCache.set(STORES.SHOPPING, sorted);
-      return [...sorted];
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return records.filter(s => !this.isTombstoneActiveSync('shopping', s.id));
     } catch (err) {
       console.error('[StorageService] Errore lettura shopping:', err);
       return [];
@@ -1592,6 +1753,7 @@ class StorageService {
   }
 
   async addShopping(shopping: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<Shopping> {
+    const scope = this.getMemoryScope();
     assertCanMutate('shopping');
     const now = Date.now();
     const cleanDate = shopping.data || shopping.date || '';
@@ -1619,16 +1781,18 @@ class StorageService {
       createdAt: now,
       updatedAt: now
     } as any;
-    this.memoryCache.delete(STORES.SHOPPING);
-    await idbPut(STORES.SHOPPING, newShopping);
+    this.clearMemoryCache(STORES.SHOPPING);
+    await idbPut(STORES.SHOPPING, newShopping, scope.tripId, () => this.canContinueWrite(scope, 'shopping'));
+    this.assertWriteScope(scope, 'shopping');
     notifyDataChanged('shopping', 'save', newShopping);
     return newShopping;
   }
 
   async updateShopping(id: string, partial: Partial<Shopping>): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('shopping');
     try {
-      const existing = await idbGet<Shopping>(STORES.SHOPPING, id);
+      const existing = await idbGet<Shopping>(STORES.SHOPPING, id, scope.tripId);
       if (!existing) throw new Error(`Shopping con id ${id} non trovato`);
       const cleanDate = partial.data !== undefined ? partial.data : (partial.date !== undefined ? partial.date : existing.data);
       const dayId = partial.dayId || (cleanDate ? `day_${cleanDate}` : existing.dayId);
@@ -1653,9 +1817,10 @@ class StorageService {
         copilota: Boolean(cleanCopilot) || partial.copilota || existing.copilota || undefined,
         updatedAt: Date.now()
       } as any;
-      this.memoryCache.delete(STORES.SHOPPING);
+      this.clearMemoryCache(STORES.SHOPPING);
       updated = preserveCancelledPrice('shopping', existing, updated);
-      await idbPut(STORES.SHOPPING, updated);
+      await idbPut(STORES.SHOPPING, updated, scope.tripId, () => this.canContinueWrite(scope, 'shopping'));
+      this.assertWriteScope(scope, 'shopping');
       notifyDataChanged('shopping', 'save', updated);
     } catch (err) {
       console.error('[StorageService] Errore aggiornamento shopping:', err);
@@ -1664,16 +1829,17 @@ class StorageService {
   }
 
   async saveShopping(s: Shopping, editExisting = false): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('shopping');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Shopping>(priceTripId, STORES.SHOPPING, s.id);
-    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) s = { ...s, cancellation: pricePrevious.cancellation };
     const tripId = getActiveTripId();
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
-      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+      if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
           this.isTombstoneActiveSync('shopping', s.id)) return false;
       try { assertCanMutate('shopping'); return true; } catch { return false; }
     };
@@ -1716,6 +1882,7 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     item = preserveCancelledPrice('shopping', pricePrevious, item);
+    this.assertWriteScope(scope, 'shopping');
     if (!await this.validateSaveAgainstTombstone('shopping', item.id, item.createdAt)) {
       if (editExisting) throw new Error('Card rimossa. Nessun dato modificato.');
       return;
@@ -1729,14 +1896,16 @@ class StorageService {
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('shopping', current, item);
       }, () => {
-        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('shopping', item.id)) return false;
+        if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('shopping', item.id)) return false;
         try { assertCanMutate('shopping'); return true; } catch { return false; }
       });
-    } else await idbPut(STORES.SHOPPING, item);
+    } else await idbPut(STORES.SHOPPING, item, scope.tripId, () => this.canContinueWrite(scope, 'shopping'));
     }
-    this.memoryCache.delete(STORES.SHOPPING);
+    this.clearMemoryCache(STORES.SHOPPING);
+    this.assertWriteScope(scope, 'shopping');
     notifyDataChanged('shopping', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'shopping')) return;
       await this.removeTombstoneIfRecreated('shopping', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione shopping:', err);
@@ -1744,10 +1913,12 @@ class StorageService {
   }
 
   async deleteShopping(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('shopping');
-    this.memoryCache.delete(STORES.SHOPPING);
+    this.clearMemoryCache(STORES.SHOPPING);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('shopping', id);
-    await idbDelete(STORES.SHOPPING, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('shopping', 'delete', { id });
   }
 
@@ -1756,11 +1927,12 @@ class StorageService {
     spese: Spesa[]; trasporti: Trasporto[]; alloggi: Alloggio[];
     attivita: Attivita[]; ristoranti: Ristorante[]; shopping: Shopping[];
   }> {
-    if (!tripId || tripId !== getActiveTripId()) throw new Error('Viaggio non attivo.');
+    const scope = this.getMemoryScope();
+    if (!tripId || tripId !== scope.tripId) throw new Error('Viaggio non attivo.');
     const [spese, trasporti, alloggi, attivita, ristoranti, shopping] = await idbReadCollectionsForTrip(tripId, [
       STORES.SPESE, STORES.TRASPORTI, STORES.ALLOGGI, STORES.ATTIVITA, STORES.RISTORANTI, STORES.SHOPPING,
     ]) as [Spesa[], Trasporto[], Alloggio[], Attivita[], Ristorante[], Shopping[]];
-    if (tripId !== getActiveTripId()) throw new Error('Viaggio cambiato durante la lettura.');
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata durante la lettura.');
     const active = <T extends { id: string }>(store: string, items: T[]) => items.filter(item => !this.isTombstoneActiveSync(store, item.id));
     const isoDay = (raw?: string) => {
       const value = typeof raw === 'string' ? raw : '';
@@ -1782,7 +1954,9 @@ class StorageService {
 
   async getSpese(): Promise<Spesa[]> {
     try {
-      const items = await idbGetAll<Spesa>(STORES.SPESE);
+      const scope = this.getMemoryScope();
+      const items = await idbGetAll<Spesa>(STORES.SPESE, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
       const activeItems = items.filter(s => !this.isTombstoneActiveSync('spese', s.id));
       return activeItems.sort((a, b) => ((b.date || '').split('-').length === 3 && (b.date || '').split('-')[0].length === 2 ? (b.date || '').split('-').reverse().join('-') : (b.date || '')).localeCompare(((a.date || '').split('-').length === 3 && (a.date || '').split('-')[0].length === 2 ? (a.date || '').split('-').reverse().join('-') : (a.date || ''))));
     } catch (err) {
@@ -1792,15 +1966,16 @@ class StorageService {
   }
 
   async saveSpesa(spesa: Spesa, existing?: { tripId: string; revision?: number }): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('spese');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Spesa>(priceTripId, STORES.SPESE, spesa.id);
-    if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) spesa = { ...spesa, cancellation: pricePrevious.cancellation };
     const uid = auth.currentUser?.uid;
     const mayContinue = () => {
-      if (existing?.tripId !== getActiveTripId() || auth.currentUser?.uid !== uid) return false;
+      if (!this.isMemoryScopeCurrent(scope) || existing?.tripId !== getActiveTripId() || auth.currentUser?.uid !== uid) return false;
       try { assertCanMutate('spese'); return true; } catch { return false; }
     };
     const previous = existing && mayContinue() ? await idbGetForTrip<Spesa>(existing.tripId, STORES.SPESE, spesa.id) : undefined;
@@ -1817,6 +1992,7 @@ class StorageService {
       updatedAt: effectiveUpdated
     } as any;
     item = preserveCancelledPrice('spese', pricePrevious, item);
+    this.assertWriteScope(scope, 'spese');
     if (!await this.validateSaveAgainstTombstone('spese', item.id, item.createdAt)) {
       if (existing) throw new Error('La spesa non è più disponibile.');
       return;
@@ -1832,12 +2008,14 @@ class StorageService {
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('spese', current, item);
       }, () => {
-        if (getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('spese', item.id)) return false;
+        if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid || this.isTombstoneActiveSync('spese', item.id)) return false;
         try { assertCanMutate('spese'); return true; } catch { return false; }
       });
-    } else await idbPut(STORES.SPESE, item);
+    } else await idbPut(STORES.SPESE, item, scope.tripId, () => this.canContinueWrite(scope, 'spese'));
+    this.assertWriteScope(scope, 'spese');
     notifyDataChanged('spese', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'spese')) return;
       await this.removeTombstoneIfRecreated('spese', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione spese:', err);
@@ -1845,9 +2023,11 @@ class StorageService {
   }
 
   async deleteSpesa(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('spese');
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('spese', id);
-    await idbDelete(STORES.SPESE, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('spese', 'delete', { id });
   }
 
@@ -1862,8 +2042,9 @@ class StorageService {
   async getDepositTracker(tripId: string): Promise<DepositRecord[]> {
     if (!this.canAccessDepositTracker(tripId)) return [];
     // Same private collection and authorization as the trip budget. Never exposed to LIVE.
+    const scope = this.getMemoryScope();
     const [notes] = await idbReadCollectionsForTrip(tripId, [STORES.NOTE]);
-    return this.canAccessDepositTracker(tripId) ? notes.filter(isDepositRecord) : [];
+    return this.isMemoryScopeCurrent(scope) && this.canAccessDepositTracker(tripId) ? notes.filter(isDepositRecord) : [];
   }
 
   async saveDepositTracker(tripId: string, deposit: DepositTerms, update: DepositUpdate, revision: number | null): Promise<DepositRecord> {
@@ -1888,13 +2069,16 @@ class StorageService {
   async getTripBudget(): Promise<TripBudgetGoal | null> {
     try {
       // Notes already use a privileged, trip-scoped collection and the persistent Sync queue.
-      const shared = await idbGet<PrivateTripBudgetRecord>(STORES.NOTE, PRIVATE_TRIP_BUDGET_ID);
+      const scope = this.getMemoryScope();
+      const shared = await idbGet<PrivateTripBudgetRecord>(STORES.NOTE, PRIVATE_TRIP_BUDGET_ID, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return null;
       if (shared?.recordKind === 'budget_goal') {
         if (shared.amount === null) return null; // Explicit clear must override legacy device caches.
         if (!Number.isFinite(shared.amount) || shared.amount < 0) throw new Error('Invalid private budget');
         return { ...shared, amount: shared.amount, syncScope: 'private' };
       }
-      const setting = await idbGet<TripBudgetGoal & { id: string }>(STORES.SETTINGS, 'trip_budget_goal');
+      const setting = await idbGet<TripBudgetGoal & { id: string }>(STORES.SETTINGS, 'trip_budget_goal', scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return null;
       if (!setting || typeof setting.amount !== 'number') return null;
       // Reading a legacy budget never migrates it or writes to the cloud.
       return { ...setting, amount: setting.amount, updatedAt: setting.updatedAt || Date.now(), syncScope: 'device' };
@@ -1904,9 +2088,10 @@ class StorageService {
   }
 
   async saveTripBudget(amount: number | null, originalMoney: Partial<TripBudgetGoal> = {}): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('note');
     if (amount !== null && (!Number.isFinite(amount) || amount < 0)) throw new Error('Budget non valido');
-    const existing = await idbGet<PrivateTripBudgetRecord>(STORES.NOTE, PRIVATE_TRIP_BUDGET_ID);
+    const existing = await idbGet<PrivateTripBudgetRecord>(STORES.NOTE, PRIVATE_TRIP_BUDGET_ID, scope.tripId);
     const { updatedAt, baseUpdatedAt } = computeMonotonicUpdatedAt(existing);
     const { originalCurrency, originalCost, exchangeRate, exchangeRateDate, exchangeRateSource, conversionType } = originalMoney;
     const record: PrivateTripBudgetRecord = {
@@ -1914,17 +2099,20 @@ class StorageService {
       originalCurrency, originalCost, exchangeRate, exchangeRateDate, exchangeRateSource, conversionType,
       createdAt: existing?.createdAt || Date.now(), updatedAt, baseUpdatedAt,
     };
-    await idbPut(STORES.NOTE, record);
+    await idbPut(STORES.NOTE, record, scope.tripId, () => this.canContinueWrite(scope, 'note'));
+    this.assertWriteScope(scope, 'note');
     notifyDataChanged('note', 'save', record);
     // Do not silently republish the legacy cache after an explicit clear or privilege change.
-    await idbDelete(STORES.SETTINGS, 'trip_budget_goal');
+    await idbDelete(STORES.SETTINGS, 'trip_budget_goal', scope.tripId, () => this.canContinueWrite(scope, 'note'));
   }
 
   // --- NOTE DI VIAGGIO (Post-it) ---
   async getNote(): Promise<NotaViaggio[]> {
     try {
-      const records = await idbGetAll<NotaViaggio | Scadenza | PrivateTripBudgetRecord | DepositRecord>(STORES.NOTE);
-      const items = records.filter((item): item is NotaViaggio => item.id !== PRIVATE_TRIP_BUDGET_ID && !String(item.id ?? '').startsWith(DEPOSIT_RECORD_PREFIX) && item.recordKind !== 'scadenza' && item.recordKind !== 'budget_goal' && item.recordKind !== 'deposit_tracker');
+      const scope = this.getMemoryScope();
+      const records = await idbGetAll<NotaViaggio | Scadenza | PrivateTripBudgetRecord | DepositRecord>(STORES.NOTE, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      const items = records.filter((item): item is NotaViaggio => (scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default' || !this.isTombstoneActiveSync('note', item.id)) && item.id !== PRIVATE_TRIP_BUDGET_ID && !String(item.id ?? '').startsWith(DEPOSIT_RECORD_PREFIX) && item.recordKind !== 'scadenza' && item.recordKind !== 'budget_goal' && item.recordKind !== 'deposit_tracker');
       return items.sort((a, b) => {
         const orderA = Number.isFinite(a.order) ? Number(a.order) : null;
         const orderB = Number.isFinite(b.order) ? Number(b.order) : null;
@@ -1940,6 +2128,7 @@ class StorageService {
   }
 
   async saveNota(nota: NotaViaggio): Promise<void> {
+    const scope = this.getMemoryScope();
     const now = Date.now();
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(nota);
     const item: NotaViaggio = {
@@ -1949,12 +2138,15 @@ class StorageService {
       createdAt: nota.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    this.assertWriteScope(scope);
     if (!await this.validateSaveAgainstTombstone('note', item.id, item.createdAt)) {
       return;
     }
-    await idbPut(STORES.NOTE, item);
+    await idbPut(STORES.NOTE, item, scope.tripId, () => this.canContinueWrite(scope));
+    this.assertWriteScope(scope);
     notifyDataChanged('note', 'save', item);
     try {
+      if (!this.canContinueWrite(scope)) return;
       await this.removeTombstoneIfRecreated('note', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione note:', err);
@@ -1962,28 +2154,35 @@ class StorageService {
   }
 
   async reorderNote(noteIds: string[]): Promise<void> {
+    const scope = this.getMemoryScope();
     const uniqueIds = Array.from(new Set(noteIds.filter(Boolean)));
     const now = Date.now();
     for (let index = 0; index < uniqueIds.length; index++) {
-      const existing = await idbGet<NotaViaggio>(STORES.NOTE, uniqueIds[index]);
-      if (!existing) continue;
+      const existing = await idbGet<NotaViaggio | Scadenza | PrivateTripBudgetRecord | DepositRecord>(STORES.NOTE, uniqueIds[index], scope.tripId);
+      this.assertWriteScope(scope);
+      if (!existing || (existing.recordKind && existing.recordKind !== 'nota') || existing.id === PRIVATE_TRIP_BUDGET_ID || existing.id.startsWith(DEPOSIT_RECORD_PREFIX)) continue;
       const updated: NotaViaggio = { ...existing, order: index, updatedAt: now + index };
-      await idbPut(STORES.NOTE, updated);
+      await idbPut(STORES.NOTE, updated, scope.tripId, () => this.canContinueWrite(scope));
+      this.assertWriteScope(scope);
       notifyDataChanged('note', 'save', updated);
     }
   }
 
   async deleteNota(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('note', id);
-    await idbDelete(STORES.NOTE, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('note', 'delete', { id });
   }
 
   // --- SCADENZE (record tipizzati nella raccolta note, già autorizzata e sincronizzata) ---
   async getScadenze(): Promise<Scadenza[]> {
     try {
-      const records = await idbGetAll<NotaViaggio | Scadenza>(STORES.NOTE);
-      return sortDeadlines(records.filter((item): item is Scadenza => item.recordKind === 'scadenza'));
+      const scope = this.getMemoryScope();
+      const records = await idbGetAll<NotaViaggio | Scadenza>(STORES.NOTE, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
+      return sortDeadlines(records.filter((item): item is Scadenza => item.recordKind === 'scadenza' && (scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default' || !this.isTombstoneActiveSync('note', item.id))));
     } catch (err) {
       console.error('[StorageService] Errore lettura scadenze:', err);
       return [];
@@ -1991,6 +2190,7 @@ class StorageService {
   }
 
   async saveScadenza(scadenza: Scadenza): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('note');
     const now = Date.now();
     const item: Scadenza = {
@@ -2000,10 +2200,13 @@ class StorageService {
       createdAt: scadenza.createdAt || now,
       updatedAt: now
     };
+    this.assertWriteScope(scope, 'note');
     if (!await this.validateSaveAgainstTombstone('note', item.id, item.createdAt)) return;
-    await idbPut(STORES.NOTE, item);
+    await idbPut(STORES.NOTE, item, scope.tripId, () => this.canContinueWrite(scope, 'note'));
+    this.assertWriteScope(scope, 'note');
     notifyDataChanged('note', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'note')) return;
       await this.removeTombstoneIfRecreated('note', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone scadenza:', err);
@@ -2011,9 +2214,11 @@ class StorageService {
   }
 
   async deleteScadenza(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('note');
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('note', id);
-    await idbDelete(STORES.NOTE, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('note', 'delete', { id });
   }
 
@@ -2021,24 +2226,21 @@ class StorageService {
 
   /** Esporta tutti i dati in una stringa JSON con metadati. */
   async exportAllData(): Promise<string> {
-    const [giorni, attivita, alloggi, trasporti, documenti, tappe, ristoranti, shopping, spese, routes, bagagli, note] = await Promise.all([
-      idbGetAll<Giorno>(STORES.GIORNI),
-      idbGetAll<Attivita>(STORES.ATTIVITA),
-      idbGetAll<Alloggio>(STORES.ALLOGGI),
-      idbGetAll<Trasporto>(STORES.TRASPORTI),
-      idbGetAll<TravelDocument>(STORES.DOCUMENTI),
-      idbGetAll<Tappa>(STORES.TAPPE),
-      idbGetAll<Ristorante>(STORES.RISTORANTI),
-      idbGetAll<Shopping>(STORES.SHOPPING),
-      idbGetAll<Spesa>(STORES.SPESE),
-      idbGetAll<RoutingCacheItem>(STORES.ROUTES),
-      idbGetAll<Bagaglio>(STORES.BAGAGLI),
-      idbGetAll<NotaViaggio>(STORES.NOTE),
-    ]);
+    const scope = this.getMemoryScope();
+    const legacy = scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default';
+    // Generic workspaces must be authorized before reading private data.
+    if (!legacy) this.assertWriteScope(scope, 'settings');
+    const [giorni, attivita, alloggi, trasporti, documenti, tappe, ristoranti, shopping, spese, routes, bagagli, note] =
+      await idbReadCollectionsForTrip(scope.tripId, [
+        STORES.GIORNI, STORES.ATTIVITA, STORES.ALLOGGI, STORES.TRASPORTI,
+        STORES.DOCUMENTI, STORES.TAPPE, STORES.RISTORANTI, STORES.SHOPPING,
+        STORES.SPESE, STORES.ROUTES, STORES.BAGAGLI, STORES.NOTE,
+      ]);
 
+    this.assertWriteScope(scope, legacy ? undefined : 'settings');
     // Include live_status e preferenze da localStorage per un backup a 360 gradi
     let liveStatus: Record<string, any> = {};
-    if (typeof localStorage !== 'undefined') {
+    if (legacy && typeof localStorage !== 'undefined') {
       try {
         liveStatus = {
           live_travel_status_message: localStorage.getItem('live_travel_status_message'),
@@ -2052,9 +2254,21 @@ class StorageService {
       }
     }
 
+    // The device-wide LIVE status and GPS keys have no proven generic-trip
+    // ownership. Never transplant them into another trip's backup.
+    if (!legacy && typeof localStorage !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('live_last_photo');
+        const photo = JSON.parse(raw || 'null');
+        if (raw && photo?.tripId === scope.tripId && photo.userId === auth?.currentUser?.uid && photo.userId) {
+          liveStatus.live_last_photo = raw;
+        }
+      } catch {}
+    }
+    this.assertWriteScope(scope, legacy ? undefined : 'settings');
     const backup = {
       version: 1,
-      tripId: this.getCurrentTripId(),
+      tripId: scope.tripId,
       exportedAt: new Date().toISOString(),
       data: { giorni, attivita, alloggi, trasporti, documenti, tappe, ristoranti, shopping, spese, routes, bagagli, note },
       live_status: liveStatus
@@ -2062,150 +2276,101 @@ class StorageService {
     return JSON.stringify(backup, null, 2);
   }
 
-  /**
-   * Importa dati da una stringa JSON.
-   * Valida la struttura, svuota gli store e reinserisce i dati.
-   * Restituisce true se l'importazione ha avuto successo.
-   */
-  async importAllData(jsonString: string): Promise<boolean> {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonString);
-    } catch {
-      throw new Error('File JSON non valido o corrotto.');
+  /** Capture the exact authorized context before opening the file picker. */
+  captureBackupImportScope(): { tripId: string; epoch: number } {
+    const scope = this.getMemoryScope();
+    this.assertWriteScope(scope, 'settings');
+    return scope;
+  }
+
+  private stageBackupRecovery(jsonString: string, scope: { tripId: string; epoch: number }): Map<StoreName, BackupRecoveryRow[]> {
+    this.assertWriteScope(scope, 'settings');
+    let parsed: any;
+    try { parsed = JSON.parse(jsonString); } catch { throw new Error('File JSON non valido o corrotto.'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== 1) {
+      throw new Error('Formato o versione del backup non supportati.');
     }
-
-    // Validazione struttura minima
-    if (
-      typeof parsed !== 'object' || parsed === null ||
-      !('version' in parsed) || !('data' in parsed)
-    ) {
-      throw new Error('Formato backup non riconosciuto (campi version/data mancanti).');
+    // A legacy backup without trip metadata can only belong to the historical
+    // workspace. A backup from any other trip must never be imported here.
+    const expectedTrip = scope.tripId === 'default' ? MASTER_TRIP_ID : scope.tripId;
+    const sourceTrip = parsed.tripId === 'default' ? MASTER_TRIP_ID : parsed.tripId;
+    if (sourceTrip !== expectedTrip && !(sourceTrip == null && expectedTrip === MASTER_TRIP_ID)) {
+      throw new Error('Questo backup appartiene a un altro viaggio o non indica quale viaggio contiene.');
     }
-
-    const backup = parsed as { version: number; tripId?: string; data: Record<string, unknown[]>; live_status?: Record<string, any> };
-    if (backup.version !== 1) {
-      throw new Error(`Versione backup non supportata (trovata: ${backup.version}, attesa: 1).`);
-    }
-
-    if (this.getCurrentTripId() === MASTER_TRIP_ID && backup.tripId && backup.tripId !== MASTER_TRIP_ID) {
-      throw new Error(`Operazione bloccata: impossibile importare un backup del viaggio "${backup.tripId}" all'interno del viaggio protetto 0000.`);
-    }
-
-    const { data, live_status } = backup;
-    if (!data || typeof data !== 'object') {
-      throw new Error('Struttura dati del backup non valida.');
-    }
-
-    // Svuota e reinserisci per ogni store dopo pre-validazione
-    const stores = [
-      { key: 'giorni', store: STORES.GIORNI },
-      { key: 'attivita', store: STORES.ATTIVITA },
-      { key: 'alloggi', store: STORES.ALLOGGI },
-      { key: 'trasporti', store: STORES.TRASPORTI },
-      { key: 'documenti', store: STORES.DOCUMENTI },
-      { key: 'tappe', store: STORES.TAPPE },
-      { key: 'ristoranti', store: STORES.RISTORANTI },
-      { key: 'shopping', store: STORES.SHOPPING },
-      { key: 'spese', store: STORES.SPESE },
-      { key: 'routes', store: STORES.ROUTES },
-      { key: 'bagagli', store: STORES.BAGAGLI },
-      { key: 'note', store: STORES.NOTE },
-    ] as const;
-
-    // FASE 1: Pre-validazione, sanificazione e filtraggio tombstone in memoria (staging)
-    // Se la struttura generale è corrotta o contiene elementi non validi, non tocchiamo né svuotiamo alcuno store IndexedDB!
-    const stagedData = new Map<string, any[]>();
-
-    for (const { key } of stores) {
-      const rawList = (data as Record<string, unknown>)[key];
-      if (rawList === undefined || rawList === null) {
-        continue;
-      }
-      if (!Array.isArray(rawList)) {
-        console.warn(`[StorageService] importAllData: Valore non array per store "${key}", saltato.`);
-        continue;
-      }
-
-      const validItems: any[] = [];
-      for (const item of rawList) {
-        // 1. Validazione tipo: deve essere un oggetto valido (non null, non primitivo, non array)
-        if (!item || typeof item !== 'object' || Array.isArray(item)) {
-          console.warn(`[StorageService] importAllData: Scartato elemento non valido in "${key}" (non è un oggetto):`, item);
-          continue;
+    if (!parsed.data || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) throw new Error('Struttura dati del backup non valida.');
+    const allowed = new Set<StoreName>(Object.values(STORES).filter(name => name !== STORES.SETTINGS));
+    const staged = new Map<StoreName, BackupRecoveryRow[]>();
+    for (const [key, list] of Object.entries(parsed.data)) {
+      if (!allowed.has(key as StoreName) || !Array.isArray(list)) throw new Error('Backup non valido: categoria non riconosciuta o danneggiata.');
+      const ids = new Set<string>();
+      const rows: BackupRecoveryRow[] = [];
+      for (const row of list) {
+        if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id)) {
+          throw new Error('Backup non valido: elemento senza identificativo o duplicato.');
         }
-
-        // 2. Validazione chiave primaria obbligatoria (keyPath 'id' deve essere una stringa non vuota)
-        const itemObj = item as Record<string, any>;
-        if (!itemObj.id || typeof itemObj.id !== 'string' || itemObj.id.trim() === '') {
-          console.warn(`[StorageService] importAllData: Scartato elemento in "${key}" senza ID valido:`, itemObj);
-          continue;
+        if (row.tripId != null && row.tripId !== scope.tripId && row.tripId !== expectedTrip) {
+          throw new Error('Il backup contiene dati appartenenti a un altro viaggio.');
         }
-
-        // 3. Controllo tombstone attivo
-        const isAllowed = await this.validateSaveAgainstTombstone(key, itemObj.id, itemObj.createdAt);
-        if (!isAllowed) {
-          console.warn(`[StorageService] importAllData: Scartato elemento ${key}/${itemObj.id} da backup perché contrassegnato da tombstone.`);
-          continue;
+        // Legacy aliases are accepted, but malformed values must not break
+        // sorting, card rendering or price totals after a successful recovery.
+        const textFields = ['title', 'titolo', 'nome', 'name', 'date', 'data', 'dayId',
+          'location', 'checkIn', 'checkOut', 'content', 'departureLocation', 'arrivalLocation'];
+        if (textFields.some(field => row[field] != null && typeof row[field] !== 'string')
+          || (row.attachments != null && (!Array.isArray(row.attachments) || row.attachments.some((attachment: unknown) => !attachment || typeof attachment !== 'object' || Array.isArray(attachment))))) {
+          throw new Error('Il backup contiene un elemento con campi non validi.');
         }
-
-        validItems.push(itemObj);
+        // Reject malformed financial records instead of converting or guessing.
+        if (key === STORES.SPESE && (typeof row.amount !== 'number' || !Number.isFinite(row.amount))) {
+          throw new Error('Il backup contiene un importo non valido.');
+        }
+        ids.add(row.id);
+        rows.push(row);
       }
-
-      stagedData.set(key, validItems);
+      staged.set(key as StoreName, rows);
     }
+    if (![...staged.values()].some(rows => rows.length)) throw new Error('Il backup non contiene dati da recuperare.');
+    return staged;
+  }
 
-    // FASE 2: Applicazione sequenziale agli store IndexedDB
-    // Nota architetturale: il ripristino è sequenziale per singolo store e non costituisce una singola transazione atomica multi-store.
-    for (const { key, store } of stores) {
-      if (!stagedData.has(key)) {
-        continue; // Se lo store non era presente o valido nel backup, preserva i dati locali esistenti
-      }
-      const validItems = stagedData.get(key) || [];
+  previewBackupRecovery(jsonString: string, scope: { tripId: string; epoch: number }): number {
+    return [...this.stageBackupRecovery(jsonString, scope).values()].reduce((sum, rows) => sum + rows.length, 0);
+  }
 
-      // Svuota i record correnti dello store
-      const existing = await idbGetAll<{ id: string }>(store);
-      for (const item of existing) {
-        await idbDelete(store, item.id);
-      }
-
-      // Inserisci gli elementi pre-validati
-      for (const item of validItems) {
-        await idbPut(store, item);
-      }
+  /** Local, additive recovery; never overwrite newer edits, existing private
+   * data, membership, GPS consent, device identity or LIVE preferences. */
+  async importAllData(jsonString: string, scope = this.captureBackupImportScope()): Promise<BackupRecoveryResult> {
+    const staged = this.stageBackupRecovery(jsonString, scope);
+    const [mutations, conflicts] = await Promise.all([getPendingMutations(), getPendingConflictBackups(scope.tripId)]);
+    this.assertWriteScope(scope, 'settings');
+    if (mutations.some(row => !row.tripId || row.tripId === scope.tripId) || conflicts.length) {
+      throw new Error('Prima sincronizza le modifiche in attesa o risolvi i conflitti. Nessun dato è stato modificato.');
     }
-
-    // Ripristina live status se presente
-    if (live_status && typeof localStorage !== 'undefined') {
-      try {
-        if (live_status.live_travel_status_message) localStorage.setItem('live_travel_status_message', live_status.live_travel_status_message);
-        if (live_status.live_travel_status_updated_at) localStorage.setItem('live_travel_status_updated_at', live_status.live_travel_status_updated_at);
-        if (live_status.live_last_photo) localStorage.setItem('live_last_photo', live_status.live_last_photo);
-        if (live_status.live_current_location) localStorage.setItem('live_current_location', live_status.live_current_location);
-        if (live_status.app_device_role) localStorage.setItem('app_device_role', live_status.app_device_role);
-      } catch (e) {
-        console.warn('[StorageService] Errore ripristino live_status in local storage:', e);
-      }
-    }
-
+    const result = await idbRecoverBackupRecords(scope.tripId, staged, () => this.canContinueWrite(scope, 'settings'));
+    this.assertWriteScope(scope, 'settings');
+    // Refresh local views only. Do not claim cloud recovery or generate
+    // synthetic per-record edits/deletes for archived data.
     notifyDataChanged('all', 'save');
-    return true;
+    return result;
   }
 
   // --- TIMELINE OGGI ---
   async readTripScheduleSource(): Promise<TripScheduleSource> {
+    const scope = this.getMemoryScope();
     const [days, activities, transports, tappe, ristoranti, shopping, accommodations] = await Promise.all([
       this.getDays(), this.getActivities(), this.getTransports(), this.getTappe(),
       this.getRistoranti(), this.getShopping(), this.getAccommodations(),
     ]);
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata durante la lettura del programma.');
     return { days, activities, transports, tappe, ristoranti, shopping, accommodations };
   }
 
   async getTimelineForDate(dateStr: string, source?: Promise<TripScheduleSource>): Promise<import('../types').TimelineItem[]> {
     try {
+      const scope = this.getMemoryScope();
       const {
         days, activities: allActivities, transports, tappe, ristoranti, shopping: shoppingList, accommodations,
       } = await (source ?? this.readTripScheduleSource());
+      if (!this.isMemoryScopeCurrent(scope)) return [];
       const day = days.find(d => d.date === dateStr);
       
       // 1. Filtra le attività includendo tutti gli elementi che soddisfano:
@@ -2603,7 +2768,9 @@ class StorageService {
   // --- BAGAGLI ---
   async getBagagli(): Promise<Bagaglio[]> {
     try {
-      const items = await idbGetAll<Bagaglio>(STORES.BAGAGLI);
+      const scope = this.getMemoryScope();
+      const items = await idbGetAll<Bagaglio>(STORES.BAGAGLI, scope.tripId);
+      if (!this.isMemoryScopeCurrent(scope)) return [];
       const activeItems = items.filter(b => !this.isTombstoneActiveSync('bagagli', b.id));
       return activeItems.sort((a, b) => normalizeTimestamp(b.createdAt) - normalizeTimestamp(a.createdAt));
     } catch (err) {
@@ -2613,6 +2780,7 @@ class StorageService {
   }
 
   async saveBagaglio(bagaglio: Bagaglio): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('bagagli');
     const now = Date.now();
     const { updatedAt: effectiveUpdated, baseUpdatedAt } = computeMonotonicUpdatedAt(bagaglio);
@@ -2622,12 +2790,15 @@ class StorageService {
       createdAt: bagaglio.createdAt || now,
       updatedAt: effectiveUpdated
     } as any;
+    this.assertWriteScope(scope, 'bagagli');
     if (!await this.validateSaveAgainstTombstone('bagagli', item.id, item.createdAt)) {
       return;
     }
-    await idbPut(STORES.BAGAGLI, item);
+    await idbPut(STORES.BAGAGLI, item, scope.tripId, () => this.canContinueWrite(scope, 'bagagli'));
+    this.assertWriteScope(scope, 'bagagli');
     notifyDataChanged('bagagli', 'save', item);
     try {
+      if (!this.canContinueWrite(scope, 'bagagli')) return;
       await this.removeTombstoneIfRecreated('bagagli', item.id, item.createdAt);
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione bagagli:', err);
@@ -2635,23 +2806,27 @@ class StorageService {
   }
 
   async deleteBagaglio(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('bagagli');
+    if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
     await this.recordTombstone('bagagli', id);
-    await idbDelete(STORES.BAGAGLI, id);
+    if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('bagagli', 'delete', { id });
   }
 
   async toggleBagaglioVerificato(id: string): Promise<void> {
+    const scope = this.getMemoryScope();
     assertCanMutate('bagagli');
     try {
-      const item = await idbGet<Bagaglio>(STORES.BAGAGLI, id);
+      const item = await idbGet<Bagaglio>(STORES.BAGAGLI, id, scope.tripId);
       if (item) {
         const updated: Bagaglio = {
           ...item,
           verificato: !item.verificato,
           updatedAt: Date.now()
         };
-        await idbPut(STORES.BAGAGLI, updated);
+        await idbPut(STORES.BAGAGLI, updated, scope.tripId, () => this.canContinueWrite(scope, 'bagagli'));
+        this.assertWriteScope(scope, 'bagagli');
         notifyDataChanged('bagagli', 'save', updated);
       }
     } catch (err) {
@@ -2708,7 +2883,7 @@ class StorageService {
         explicit,
         tripId,
         updatedAt: Date.now()
-      }).catch(() => {});
+      }, tripId).catch(() => {});
       // Dispatch custom event to notify listeners across the app
       window.dispatchEvent(new CustomEvent('device_role_changed', { detail: { role, explicit } }));
     } catch (e) {
@@ -2724,7 +2899,9 @@ class StorageService {
       if (current === 'guida' || current === 'copilota' || current === 'viewer') {
         return current;
       }
-      const backup = await idbGet<any>(STORES.SETTINGS, 'device_role_backup');
+      const scope = this.getMemoryScope();
+      const backup = await idbGet<any>(STORES.SETTINGS, 'device_role_backup', tripId);
+      if (!this.isMemoryScopeCurrent(scope) || (backup?.tripId && backup.tripId !== tripId)) return null;
       const role = backup?.value as DeviceRole | undefined;
       if (role === 'guida' || role === 'copilota' || role === 'viewer') {
         localStorage.setItem('houni_device_role', role);

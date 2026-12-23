@@ -21,7 +21,7 @@ async function run() {
     static now() { return now; }
   }
   const stored = new Map();
-  const localStorage = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value) };
+  const localStorage = { getItem: key => stored.get(key), setItem: (key, value) => stored.set(key, value), removeItem: key => stored.delete(key) };
   const exports = {};
   vm.runInNewContext(compiled, {
     exports, Date: Clock, Intl, setTimeout, clearTimeout, AbortController, console, window: {},
@@ -62,7 +62,26 @@ async function run() {
   stored.set('live_current_location', JSON.stringify(legacy));
   assert.equal(exports.getSavedLiveLocation().updatedAt, legacy.updatedAt);
   assert.equal(Object.hasOwn(exports.getSavedLiveLocation(), 'capturedAt'), false);
-  console.log('PASS browser capture time, cached reading, invalid metadata, and legacy storage compatibility');
+
+  const a = { tripId: 'trip-a', uid: 'uid-a' };
+  const b = { tripId: 'trip-b', uid: 'uid-b' };
+  const startA = exports.updateRealLocation(a);
+  const startB = exports.updateRealLocation(b);
+  assert.notEqual(startA, startB, 'Different trip/account must never share acquisition');
+  await Promise.all([startA, startB]);
+  assert.ok(exports.getSavedLiveLocation(a));
+  assert.ok(exports.getSavedLiveLocation(b));
+  assert.equal(exports.getSavedLiveLocation({ tripId: 'trip-a', uid: 'uid-b' }), null);
+  assert.equal(exports.getSavedLiveLocation({ tripId: 'trip-c', uid: 'uid-a' }), null);
+  const pendingStop = exports.updateRealLocation(a);
+  exports.clearSavedLiveLocation(a);
+  await assert.rejects(pendingStop, /interrotta/, 'Stop during lookup cannot restore old coordinates');
+  assert.equal(exports.getSavedLiveLocation(a), null);
+  await exports.updateRealLocation(a);
+  exports.clearSavedLiveLocation(a);
+  assert.equal(exports.getSavedLiveLocation(a), null);
+  assert.ok(exports.getSavedLiveLocation(b));
+  console.log('PASS scoped cache isolation and browser capture time, cached reading, invalid metadata, and legacy storage compatibility');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,5 +1,5 @@
 import type { DeviceRole } from '../types';
-import { idbGet, idbPut, idbDelete } from '../storage/indexedDB';
+import { getActiveTripId, idbGet, idbPut, idbDelete } from '../storage/indexedDB';
 import { auth } from '../firebase';
 
 const DEVICE_ID_KEY = 'houni_device_id';
@@ -226,7 +226,9 @@ export async function restorePersistedSessionFromIndexedDB(canRestore = () => tr
  * Rimuove le credenziali della sessione del dispositivo e cancella lo stato autenticato (anche dal backup IndexedDB).
  * Previene race conditions aggiornando il timestamp di mutazione e salvando l'annullamento atomico in IndexedDB.
  */
-export async function clearDeviceSession(): Promise<void> {
+export async function clearDeviceSession(expectedTripId?: string): Promise<void> {
+  const tripId = expectedTripId || getActiveTripId();
+  if (getActiveTripId() !== tripId) throw new Error('Trip changed before logout');
   const mutationTime = Date.now();
   lastSessionMutationTime = mutationTime;
 
@@ -253,15 +255,18 @@ export async function clearDeviceSession(): Promise<void> {
         tripId: null,
         updatedAt: mutationTime
       }
-    });
+    }, tripId);
   } catch {}
 
-  // Rimuove definitivamente i backup da IndexedDB
+  // If a new session started during the async write, don't remove its backup.
+  if (getActiveTripId() !== tripId || (typeof localStorage !== 'undefined' &&
+      localStorage.getItem('houni_explicit_logout') !== 'true')) return;
+  // Rimuove definitivamente solo i backup del viaggio da cui si esce.
   try {
     await Promise.all([
-      idbDelete('settings', 'device_session_backup'),
-      idbDelete('settings', 'trip_config_backup'),
-      idbDelete('settings', 'device_role_backup')
+      idbDelete('settings', 'device_session_backup', tripId),
+      idbDelete('settings', 'trip_config_backup', tripId),
+      idbDelete('settings', 'device_role_backup', tripId)
     ]);
   } catch (err) {
     console.warn('[DeviceSession] Pulizia backup IndexedDB durante logout fallita o parziale:', err);

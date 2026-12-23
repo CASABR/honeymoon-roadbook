@@ -152,7 +152,11 @@ console.log('✓ 4. Metadati di versionamento coerenti anche dopo la release 1.6
 // 5. ANTI-REGRESSION
 const liveViewSrc = read('src/views/altro/LiveView.tsx');
 assert.ok(liveViewSrc.includes('autoResumeGpsIfEligible'), 'autoResumeGpsIfEligible deve essere preservato in LiveView');
-assert.ok(liveViewSrc.includes('hounigo_live_last_known_loc_'), 'Ultima posizione conosciuta deve essere preservata in LiveView');
+const gpsContinuitySrc = read('src/services/liveGpsContinuity.ts');
+assert.ok(liveViewSrc.includes('lastKnownGpsStorageKey(activeTripId, currentUid!)') &&
+  gpsContinuitySrc.includes('JSON.stringify([tripId, uid])') &&
+  gpsContinuitySrc.includes('hounigo_live_last_known_loc_'),
+  'Ultima posizione conosciuta deve essere preservata in LiveView solo per il viaggio e UID verificati');
 
 const indexHtmlSrc = read('index.html');
 assert.ok(indexHtmlSrc.includes('viewport-fit=cover'), 'Dynamic Island safe area cover deve essere preservato in index.html');

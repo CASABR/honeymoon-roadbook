@@ -7,6 +7,7 @@ import {
 } from './liveGpsService';
 import {
   getSavedLiveLocation,
+  clearSavedLiveLocation,
   readBrowserGpsCapturedAt,
   updateRealLocation,
   type GeolocationState,
@@ -25,7 +26,14 @@ const SHARING_ENABLED_PREFIX = 'hounigo_live_sharing_enabled_';
 const SHARING_PAUSED_PREFIX = 'hounigo_live_sharing_paused_';
 const SHARING_STOPPED_PREFIX = 'hounigo_live_sharing_stopped_';
 const BROWSER_GEO_GRANTED_PREFIX = 'hounigo_live_browser_geo_granted_';
-const LAST_KNOWN_LOC_PREFIX = 'hounigo_live_last_known_loc_';
+export function lastKnownGpsStorageKey(tripId: string, uid: string): string {
+  return `hounigo_live_last_known_loc_:${JSON.stringify([tripId, uid])}`;
+}
+function sharingKey(prefix: string, tripId: string): string {
+  const uid = auth.currentUser?.uid;
+  // The original trip keeps its installed-device consent while the honeymoon is underway.
+  return tripId === '0000' ? prefix + tripId : prefix + JSON.stringify([tripId, uid || 'signed-out']);
+}
 
 const MIN_WATCH_PUBLISH_INTERVAL_MS = 16_000;
 const FOREGROUND_RECOVERY_INTERVAL_MS = 45_000;
@@ -95,13 +103,17 @@ export interface UseLiveGpsContinuityOptions {
 
 let activeWatchId: number | null = null;
 let activeWatchTripId: string | null = null;
+let watchGeneration = 0;
+let coordinatorGeneration = 0;
 let lastPublishAt = 0;
 let lastWatchAttemptAt = 0;
-let watchPublishInFlight = false;
+let watchPublishInFlight: number | null = null;
 let lastResumeAttemptAt = 0;
 let inFlightResumePromise: Promise<boolean> | null = null;
+let inFlightResumeGeneration = -1;
 const locationContextByTrip = new Map<string, { city?: string; country?: string }>();
 const sessionPromptAttemptedTrips = new Set<string>();
+const sessionPromptKey = (tripId: string) => JSON.stringify([tripId, auth.currentUser?.uid || '']);
 
 let continuityState: LiveGpsContinuityState = {
   tripId: null,
@@ -112,7 +124,7 @@ let continuityState: LiveGpsContinuityState = {
   activeWatchId: null,
   gpsError: null,
   gpsFeedback: null,
-  liveGpsState: typeof window !== 'undefined' ? getSavedLiveLocation() : null,
+  liveGpsState: null,
   lastPublishedAt: 0,
 };
 
@@ -182,42 +194,44 @@ export function readSharingFlags(tripId: string): {
   browserGeoGranted: boolean;
   browserGeoDeniedExplicitly: boolean;
 } {
-  const geoRaw = safeGetStorage(`${BROWSER_GEO_GRANTED_PREFIX}${tripId}`);
+  const geoRaw = safeGetStorage(sharingKey(BROWSER_GEO_GRANTED_PREFIX, tripId));
   return {
-    sharingEnabled: safeGetStorage(`${SHARING_ENABLED_PREFIX}${tripId}`) === 'true',
-    sharingPaused: safeGetStorage(`${SHARING_PAUSED_PREFIX}${tripId}`) === 'true',
-    sharingStopped: safeGetStorage(`${SHARING_STOPPED_PREFIX}${tripId}`) === 'true',
+    sharingEnabled: safeGetStorage(sharingKey(SHARING_ENABLED_PREFIX, tripId)) === 'true',
+    sharingPaused: safeGetStorage(sharingKey(SHARING_PAUSED_PREFIX, tripId)) === 'true',
+    sharingStopped: safeGetStorage(sharingKey(SHARING_STOPPED_PREFIX, tripId)) === 'true',
     browserGeoGranted: geoRaw === 'true',
     browserGeoDeniedExplicitly: geoRaw === 'false',
   };
 }
 
 export function markSharingOptedIn(tripId: string): void {
-  sessionPromptAttemptedTrips.delete(tripId);
-  safeSetStorage(`${SHARING_ENABLED_PREFIX}${tripId}`, 'true');
-  safeRemoveStorage(`${SHARING_PAUSED_PREFIX}${tripId}`);
-  safeRemoveStorage(`${SHARING_STOPPED_PREFIX}${tripId}`);
-  safeSetStorage(`${BROWSER_GEO_GRANTED_PREFIX}${tripId}`, 'true');
+  sessionPromptAttemptedTrips.delete(sessionPromptKey(tripId));
+  safeSetStorage(sharingKey(SHARING_ENABLED_PREFIX, tripId), 'true');
+  safeRemoveStorage(sharingKey(SHARING_PAUSED_PREFIX, tripId));
+  safeRemoveStorage(sharingKey(SHARING_STOPPED_PREFIX, tripId));
+  safeSetStorage(sharingKey(BROWSER_GEO_GRANTED_PREFIX, tripId), 'true');
 }
 
 export function markSharingPaused(tripId: string): void {
-  safeSetStorage(`${SHARING_PAUSED_PREFIX}${tripId}`, 'true');
+  safeSetStorage(sharingKey(SHARING_PAUSED_PREFIX, tripId), 'true');
 }
 
 export function markSharingStopped(tripId: string): void {
-  sessionPromptAttemptedTrips.delete(tripId);
-  safeRemoveStorage(`${SHARING_ENABLED_PREFIX}${tripId}`);
-  safeRemoveStorage(`${SHARING_PAUSED_PREFIX}${tripId}`);
-  safeSetStorage(`${SHARING_STOPPED_PREFIX}${tripId}`, 'true');
-  safeRemoveStorage(`${LAST_KNOWN_LOC_PREFIX}${tripId}`);
+  if (auth.currentUser?.uid) clearSavedLiveLocation({ tripId, uid: auth.currentUser.uid });
+  sessionPromptAttemptedTrips.delete(sessionPromptKey(tripId));
+  safeRemoveStorage(sharingKey(SHARING_ENABLED_PREFIX, tripId));
+  safeRemoveStorage(sharingKey(SHARING_PAUSED_PREFIX, tripId));
+  safeSetStorage(sharingKey(SHARING_STOPPED_PREFIX, tripId), 'true');
+  if (auth.currentUser?.uid) safeRemoveStorage(lastKnownGpsStorageKey(tripId, auth.currentUser.uid));
+  if (tripId === '0000') safeRemoveStorage('hounigo_live_last_known_loc_0000');
 }
 
 export function setBrowserGeoPermissionCache(tripId: string, granted: boolean): void {
   if (granted) {
-    sessionPromptAttemptedTrips.delete(tripId);
-    safeSetStorage(`${BROWSER_GEO_GRANTED_PREFIX}${tripId}`, 'true');
+    sessionPromptAttemptedTrips.delete(sessionPromptKey(tripId));
+    safeSetStorage(sharingKey(BROWSER_GEO_GRANTED_PREFIX, tripId), 'true');
   } else {
-    safeSetStorage(`${BROWSER_GEO_GRANTED_PREFIX}${tripId}`, 'false');
+    safeSetStorage(sharingKey(BROWSER_GEO_GRANTED_PREFIX, tripId), 'false');
   }
 }
 
@@ -249,7 +263,7 @@ export function syncOptimisticActiveLease(
 
 export function clearSessionGeoPromptAttempt(tripId?: string): void {
   if (tripId) {
-    sessionPromptAttemptedTrips.delete(tripId);
+    sessionPromptAttemptedTrips.delete(sessionPromptKey(tripId));
   } else {
     sessionPromptAttemptedTrips.clear();
   }
@@ -500,7 +514,10 @@ export async function inspectBrowserGeolocationPermission(
     return { state: 'denied', canResume: false };
   }
 
+  const uid = auth.currentUser?.uid;
+  const generation = coordinatorGeneration;
   const rawState = await queryRawBrowserGeolocationPermission();
+  if (auth.currentUser?.uid !== uid || generation !== coordinatorGeneration) return { state: rawState, canResume: false };
   const flags = readSharingFlags(tripId);
 
   if (rawState === 'denied') {
@@ -528,7 +545,7 @@ export async function inspectBrowserGeolocationPermission(
     return { state: rawState, canResume: false };
   }
 
-  if (rawState === 'prompt' && sessionPromptAttemptedTrips.has(tripId)) {
+  if (rawState === 'prompt' && sessionPromptAttemptedTrips.has(sessionPromptKey(tripId))) {
     return { state: 'prompt', canResume: false };
   }
 
@@ -560,6 +577,7 @@ export function clearSingleGpsWatcher(tripId?: string): void {
       // Ignora eventuali errori di cleanup del browser
     }
   }
+  watchGeneration++;
   activeWatchId = null;
   activeWatchTripId = null;
   emitStateUpdate({ activeWatchId: null });
@@ -571,12 +589,15 @@ async function publishBrowserPosition(
 ): Promise<void> {
   if (!tripId) return;
   const now = Date.now();
-  if (watchPublishInFlight || now - Math.max(lastPublishAt, lastWatchAttemptAt) < MIN_WATCH_PUBLISH_INTERVAL_MS) return;
+  if (watchPublishInFlight === watchGeneration || now - Math.max(lastPublishAt, lastWatchAttemptAt) < MIN_WATCH_PUBLISH_INTERVAL_MS) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   const flags = readSharingFlags(tripId);
   if (!flags.sharingEnabled || flags.sharingPaused || flags.sharingStopped || flags.browserGeoDeniedExplicitly) { clearSingleGpsWatcher(tripId); return; }
 
   const snap = continuityState;
+  const generation = watchGeneration;
+  const stillWatching = () => generation === watchGeneration && activeWatchTripId === tripId && auth.currentUser?.uid === snap.currentUid && Boolean(snap.currentUid) && !hasLiveGpsStopBarrier(tripId, snap.currentUid!);
+  if (!stillWatching()) return;
   const deviceId = liveGpsService.getDeviceId();
   const ownsActiveLease =
     snap.tripId === tripId &&
@@ -593,7 +614,7 @@ async function publishBrowserPosition(
   }
 
   lastWatchAttemptAt = now;
-  watchPublishInFlight = true;
+  watchPublishInFlight = generation;
   markBrowserGeoPermissionCache(tripId, true);
   const ctx = locationContextByTrip.get(tripId);
 
@@ -605,15 +626,15 @@ async function publishBrowserPosition(
       city: ctx?.city || '',
       country: ctx?.country || '',
       capturedAt: readBrowserGpsCapturedAt(position.timestamp),
-    });
-    if (published && continuityState.tripId === tripId) {
+    }, { mayPublish: stillWatching });
+    if (published && stillWatching()) {
       lastPublishAt = now;
       emitStateUpdate({ gpsError: null, lastPublishedAt: now });
     }
   } catch (err) {
     console.warn('[LiveGpsContinuity] Errore pubblicazione periodica GPS:', err);
   } finally {
-    watchPublishInFlight = false;
+    if (watchPublishInFlight === generation) watchPublishInFlight = null;
   }
 }
 
@@ -638,11 +659,15 @@ export function startSingleGpsWatcher(tripId: string): number | null {
     clearSingleGpsWatcher();
   }
 
+  const generation = ++watchGeneration;
+  const uid = continuityState.currentUid;
+  const isCurrent = () => generation === watchGeneration && auth.currentUser?.uid === uid && continuityState.tripId === tripId;
   const id = navigator.geolocation.watchPosition(
     (position) => {
-      void publishBrowserPosition(tripId, position);
+      if (isCurrent()) void publishBrowserPosition(tripId, position);
     },
     (error) => {
+      if (!isCurrent()) return;
       if (error.code === 1) {
         setBrowserGeoPermissionCache(tripId, false);
         clearSingleGpsWatcher(tripId);
@@ -700,10 +725,6 @@ export async function resumeLiveGpsIfEligible(params?: {
   remoteGpsLease?: LiveGpsLease | null;
   leaseLoaded?: boolean;
 }): Promise<boolean> {
-  if (inFlightResumePromise) {
-    return inFlightResumePromise;
-  }
-
   const tripId = params?.tripId !== undefined ? params.tripId : continuityState.tripId;
   const currentUid =
     params?.currentUid !== undefined ? params.currentUid : continuityState.currentUid;
@@ -740,6 +761,11 @@ export async function resumeLiveGpsIfEligible(params?: {
     return false;
   }
 
+  const generation = coordinatorGeneration;
+  const stillCurrent = () => generation === coordinatorGeneration && continuityState.tripId === tripId
+    && continuityState.currentUid === currentUid && auth.currentUser?.uid === currentUid;
+  if (!stillCurrent()) return false;
+  if (inFlightResumePromise && inFlightResumeGeneration === generation) return inFlightResumePromise;
   const nowTs = Date.now();
   const hasWatcher = activeWatchId !== null && activeWatchTripId === tripId;
   if (
@@ -762,6 +788,7 @@ export async function resumeLiveGpsIfEligible(params?: {
       permReport = await inspectBrowserGeolocationPermission(tripId, {
         hasActiveSameDeviceLease,
       });
+      if (!stillCurrent()) return false;
       if (permReport.state === 'denied') {
         clearSingleGpsWatcher(tripId);
         emitStateUpdate({
@@ -789,8 +816,9 @@ export async function resumeLiveGpsIfEligible(params?: {
       }
 
       const ensureOwnerLeaseActive = async (needsRenewal: boolean) => {
-        if (needsRenewal && cloudRole === 'owner') {
-          await liveGpsService.assignGuide(tripId, currentUid, deviceId);
+        if (needsRenewal && cloudRole === 'owner' && stillCurrent()) {
+          await liveGpsService.assignGuide(tripId, currentUid, deviceId, () => stillCurrent() && !hasLiveGpsStopBarrier(tripId, currentUid));
+          if (!stillCurrent()) return;
           syncOptimisticActiveLease(tripId, currentUid, deviceId);
           persistDeviceSession(tripId, 'guida').catch(() => {});
         }
@@ -801,10 +829,11 @@ export async function resumeLiveGpsIfEligible(params?: {
       // così un eventuale rifiuto del dialog OS blocca subito senza aggiramenti né loop di popup.
       if (permReport.state !== 'granted') {
         if (permReport.state === 'prompt') {
-          sessionPromptAttemptedTrips.add(tripId);
+          sessionPromptAttemptedTrips.add(sessionPromptKey(tripId));
         }
         lastResumeAttemptAt = Date.now();
-        const detected = await updateRealLocation();
+        const detected = await updateRealLocation({ tripId, uid: currentUid });
+        if (!stillCurrent()) return false;
         const postGeoSnap = continuityState;
         const postDecision = evaluateCurrentRuntimeDecision({
           tripId,
@@ -820,6 +849,7 @@ export async function resumeLiveGpsIfEligible(params?: {
         }
         setBrowserGeoPermissionCache(tripId, true);
         await ensureOwnerLeaseActive(postDecision.needsLeaseRenewal);
+        if (!stillCurrent()) return false;
         setTripLocationContext(tripId, {
           city: detected.city,
           country: detected.country,
@@ -833,12 +863,13 @@ export async function resumeLiveGpsIfEligible(params?: {
           city: detected.city,
           country: detected.country,
           capturedAt: detected.capturedAt,
-        });
-        if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
+        }, { mayPublish: () => stillCurrent() && !hasLiveGpsStopBarrier(tripId, currentUid) });
+        if (published && stillCurrent()) syncPublishedGpsTimestamp(Date.now());
         return true;
       }
 
       await ensureOwnerLeaseActive(preStartDecision.needsLeaseRenewal);
+      if (!stillCurrent()) return false;
       // A suspended WebKit watcher may retain its ID without delivering fixes.
       if (hasWatcher && Date.now() - lastPublishAt >= FOREGROUND_RECOVERY_INTERVAL_MS) clearSingleGpsWatcher(tripId);
       startSingleGpsWatcher(tripId);
@@ -846,7 +877,8 @@ export async function resumeLiveGpsIfEligible(params?: {
       const elapsedSincePublish = Date.now() - lastPublishAt;
       if (elapsedSincePublish >= MIN_RESUME_LOCATION_INTERVAL_MS) {
         lastResumeAttemptAt = Date.now();
-        const detected = await updateRealLocation();
+        const detected = await updateRealLocation({ tripId, uid: currentUid });
+        if (!stillCurrent()) return false;
         const postGeoSnap = continuityState;
         const postDecision = evaluateCurrentRuntimeDecision({
           tripId,
@@ -872,12 +904,13 @@ export async function resumeLiveGpsIfEligible(params?: {
           city: detected.city,
           country: detected.country,
           capturedAt: detected.capturedAt,
-        });
-        if (published && continuityState.tripId === tripId) syncPublishedGpsTimestamp(Date.now());
+        }, { mayPublish: () => stillCurrent() && !hasLiveGpsStopBarrier(tripId, currentUid) });
+        if (published && stillCurrent()) syncPublishedGpsTimestamp(Date.now());
       }
 
       return true;
     } catch (err) {
+      if (!stillCurrent()) return false;
       const code = (err as { code?: number })?.code;
       if (code === 1) {
         setBrowserGeoPermissionCache(tripId, false);
@@ -885,6 +918,7 @@ export async function resumeLiveGpsIfEligible(params?: {
         emitStateUpdate({ gpsError: describeLiveGpsStartError(err) });
       } else if (permReport && permReport.state !== 'granted') {
         const postErrState = await queryRawBrowserGeolocationPermission();
+        if (!stillCurrent()) return false;
         if (postErrState === 'denied') {
           setBrowserGeoPermissionCache(tripId, false);
           clearSingleGpsWatcher(tripId);
@@ -904,7 +938,8 @@ export async function resumeLiveGpsIfEligible(params?: {
           });
           if (postErrDecision.shouldRun) {
             if (postErrDecision.needsLeaseRenewal && cloudRole === 'owner') {
-              await liveGpsService.assignGuide(tripId, currentUid, deviceId).catch(() => {});
+              await liveGpsService.assignGuide(tripId, currentUid, deviceId, () => stillCurrent() && !hasLiveGpsStopBarrier(tripId, currentUid)).catch(() => {});
+              if (!stillCurrent()) return false;
               syncOptimisticActiveLease(tripId, currentUid, deviceId);
             }
             startSingleGpsWatcher(tripId);
@@ -915,10 +950,11 @@ export async function resumeLiveGpsIfEligible(params?: {
       console.warn('[LiveGpsContinuity] Auto-resume GPS non riuscito (silenzioso):', err);
       return false;
     } finally {
-      inFlightResumePromise = null;
+      if (inFlightResumeGeneration === generation) inFlightResumePromise = null;
     }
   };
 
+  inFlightResumeGeneration = generation;
   inFlightResumePromise = run();
   return inFlightResumePromise;
 }
@@ -927,11 +963,13 @@ function teardownActiveCoordinator(): void {
   if (!activeCoordinator) return;
   const { cleanup, tripId } = activeCoordinator;
   activeCoordinator = null;
+  coordinatorGeneration++;
   cleanup();
   clearSingleGpsWatcher(tripId);
   emitStateUpdate({
+    tripId: null, currentUid: null, cloudRole: 'checking', liveGpsState: null,
     remoteGpsLease: null,
-    leaseLoaded: false,
+    leaseLoaded: false, gpsError: null, gpsFeedback: null, lastPublishedAt: 0,
   });
 }
 
@@ -959,10 +997,17 @@ function acquireCoordinator(
     teardownActiveCoordinator();
   }
 
+  coordinatorGeneration++;
+  locationContextByTrip.delete(tripId);
+  lastPublishAt = 0;
+  lastWatchAttemptAt = 0;
+  lastResumeAttemptAt = 0;
   emitStateUpdate({
     tripId,
     currentUid,
     cloudRole,
+    liveGpsState: getSavedLiveLocation({ tripId, uid: currentUid }),
+    gpsError: null, gpsFeedback: null, lastPublishedAt: 0,
     remoteGpsLease: null,
     leaseLoaded: false,
   });
@@ -993,6 +1038,7 @@ function acquireCoordinator(
   const unsubscribeLease = liveGpsService.subscribeLease(
     tripId,
     (lease) => {
+      if (coordinatorDisposed || auth.currentUser?.uid !== currentUid) return;
       emitStateUpdate({
         tripId,
         currentUid,
@@ -1014,6 +1060,7 @@ function acquireCoordinator(
       });
     },
     (err) => {
+      if (coordinatorDisposed || auth.currentUser?.uid !== currentUid) return;
       emitStateUpdate({ gpsError: err.message });
     }
   );
@@ -1140,5 +1187,7 @@ export function useLiveGpsContinuity(
     };
   }, [enabled, isExternalLive, tripId, currentUid, cloudRole]);
 
-  return snapshot;
+  return enabled && !isExternalLive && snapshot.tripId === tripId && snapshot.currentUid === currentUid && snapshot.cloudRole === cloudRole
+    ? snapshot : { tripId, currentUid, cloudRole, remoteGpsLease: null, leaseLoaded: false, activeWatchId: null,
+      gpsError: null, gpsFeedback: null, liveGpsState: null, lastPublishedAt: 0 };
 }
