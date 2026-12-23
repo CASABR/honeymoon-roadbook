@@ -737,7 +737,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
           </div>}
         </section>
         <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-[#F8F7F3] p-3 text-xs">
-          <span>Budget dimostrativo · <strong>{euro(stops.reduce((sum,item)=>sum+item.price,0))}</strong></span>
+          <span>Budget dell’esempio · <strong>{euro(stops.reduce((sum,item)=>sum+item.price,0))}</strong></span>
           <span role="status" className="font-bold text-emerald-700">Pagato {euro(paidTotal)}</span>
         </div>
         <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
