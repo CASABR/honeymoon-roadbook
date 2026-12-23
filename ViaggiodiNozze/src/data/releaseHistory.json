@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.64",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "13733e96de981420c095e98f498661bad8e027c1",
+      "changes": [
+        "I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete."
+      ],
+      "publishedAtIso": "2026-12-23T21:03:42.845Z"
+    },
+    {
       "version": "1.7.63",
       "publishedAt": "2026-12-23",
       "sourceCommit": "5c6145159519f10aac12d158fdd35cf61b76dc66",
