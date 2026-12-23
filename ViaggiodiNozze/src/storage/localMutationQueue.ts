@@ -175,7 +175,7 @@ export interface ConflictBackupRecord {
   dataId: string;
   localData: any;
   serverData?: any;
-  conflictType: 'server_newer' | 'remote_tombstone_vs_local_edit' | 'manual' | 'unreliable_timestamp_conflict' | 'local_only_record' | 'private_cache_copy';
+  conflictType: 'server_newer' | 'remote_tombstone_vs_local_edit' | 'local_delete_vs_remote_edit' | 'manual' | 'unreliable_timestamp_conflict' | 'local_only_record' | 'private_cache_copy';
   serverUpdated?: number;
   localUpdated?: number;
   tombstoneDeletedAt?: number;

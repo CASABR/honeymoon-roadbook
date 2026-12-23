@@ -130,16 +130,41 @@ export interface TripDateRange {
 }
 
 let cachedTripDateRange: { key: string; range: TripDateRange } | null = null;
+let rangeRevision = 0;
+let rangeScopeEpoch = 0;
+
+function dateRangeScope() {
+  const config = getTripConfig();
+  const sessionId = config?.id || (typeof localStorage !== 'undefined' ? localStorage.getItem('houni_trip_id') : null) || '';
+  const today = new Date().toISOString().split('T')[0];
+  const start = config?.startDate || (sessionId === '0000' ? DEFAULT_TRIP_START_DATE : today);
+  const end = config?.endDate || (sessionId === '0000' ? DEFAULT_TRIP_END_DATE : start);
+  return { key: JSON.stringify([sessionId, start, end]), start, end };
+}
+
+function officialRange(scope = dateRangeScope()): TripDateRange {
+  const tripDays = generateTripDays(scope.start, scope.end);
+  return { minTripDate: tripDays[0]?.dateStr || scope.start, maxTripDate: tripDays.at(-1)?.dateStr || scope.end, tripDays };
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('roadbook_data_mutated', () => {
     cachedTripDateRange = null;
+    rangeRevision++;
   });
   window.addEventListener('roadbook_cloud_synced', () => {
     cachedTripDateRange = null;
+    rangeRevision++;
   });
   window.addEventListener('trip_config_changed', () => {
     cachedTripDateRange = null;
+    rangeRevision++;
+    rangeScopeEpoch++;
+  });
+  window.addEventListener('houni_cloud_role_changed', () => {
+    cachedTripDateRange = null;
+    rangeRevision++;
+    rangeScopeEpoch++;
   });
 }
 
@@ -152,7 +177,10 @@ if (typeof window !== 'undefined') {
  * - Per l'intervallo ufficiale di viaggio [startDate, endDate], genera tutti i giorni consecutivi.
  */
 export async function getTripDateRange(extraDates: (string | undefined | null)[] = [], source?: Promise<TripScheduleSource>): Promise<TripDateRange> {
-  const cacheKey = Array.isArray(extraDates) ? extraDates.filter(Boolean).sort().join(',') : '';
+  const scope = dateRangeScope();
+  const revision = rangeRevision;
+  const epoch = rangeScopeEpoch;
+  const cacheKey = JSON.stringify([scope.key, Array.isArray(extraDates) ? extraDates.filter(Boolean).sort() : []]);
   if (!source && cachedTripDateRange && cachedTripDateRange.key === cacheKey) {
     return cachedTripDateRange.range;
   }
@@ -161,6 +189,8 @@ export async function getTripDateRange(extraDates: (string | undefined | null)[]
     const { days, activities, transports, tappe, ristoranti, shopping, accommodations: accs } = await (
       source ?? import('../storage/storageService').then(({ storageService }) => storageService.readTripScheduleSource())
     );
+    // Never combine a slow response from another trip/account with current metadata.
+    if (epoch !== rangeScopeEpoch || scope.key !== dateRangeScope().key) return officialRange();
 
     const populatedDatesSet = new Set<string>();
     const addDate = (d?: string | null) => {
@@ -188,11 +218,8 @@ export async function getTripDateRange(extraDates: (string | undefined | null)[]
       addDate(a.checkOut);
     });
 
-    const config = getTripConfig();
-    const isMasterTrip = !config || config.id === '0000';
-    const todayIso = new Date().toISOString().split('T')[0];
-    const officialStart = config?.startDate || (isMasterTrip ? DEFAULT_TRIP_START_DATE : todayIso);
-    const officialEnd = config?.endDate || (isMasterTrip ? DEFAULT_TRIP_END_DATE : officialStart);
+    const officialStart = scope.start;
+    const officialEnd = scope.end;
 
     // 1. Date antecedenti a officialStart: SOLO se effettivamente presenti tra i dati salvati
     const antecedentDates = Array.from(populatedDatesSet)
@@ -240,11 +267,11 @@ export async function getTripDateRange(extraDates: (string | undefined | null)[]
     const maxTripDate = tripDays.length > 0 ? tripDays[tripDays.length - 1].dateStr : officialEnd;
 
     const result = { minTripDate, maxTripDate, tripDays };
-    if (!source) cachedTripDateRange = { key: cacheKey, range: result };
+    if (!source && revision === rangeRevision) cachedTripDateRange = { key: cacheKey, range: result };
     return result;
   } catch (err) {
     console.error('[getTripDateRange] Errore calcolo range viaggio:', err);
-    return { minTripDate: DEFAULT_TRIP_START_DATE, maxTripDate: DEFAULT_TRIP_END_DATE, tripDays: generateTripDays() };
+    return officialRange();
   }
 }
 

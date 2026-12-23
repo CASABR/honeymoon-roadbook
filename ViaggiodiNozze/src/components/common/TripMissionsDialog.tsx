@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { Star, X, Check, ChevronDown, ChevronRight, Flag, MapPinned, Route, Users, Clock3, ArrowRightLeft, BookOpen, NotebookPen, Compass, Stamp } from 'lucide-react';
 import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { sharedTripMissions, type TripMissionStore } from '../../services/tripMissionStore';
-import { earnedTripMilestones, isMissionWithinTrip, isRealMissionDay, tripMissionRank, tripMissionRanks, missionFor, missionPoints, pickMission, tripChallenges, challengePoints, type MissionHistory, type TripChallengeHistory } from '../../utils/tripMissions';
+import { earnedTripMilestones, isMissionWithinTrip, isRealMissionDay, tripMissionRank, tripMissionRanks, missionFor, missionPoints, contextualMissionPrompt, tripChallenges, challengePoints, type MissionHistory, type TripChallengeHistory } from '../../utils/tripMissions';
 import TripPassportStamp from './TripPassportStamp';
-import { automaticTripMissions, emptyAutoProgress, type AutoId, type AutoProgress } from '../../utils/tripMissionProgress';
+import { automaticTripMissions, applicableTripMissions, emptyAutoProgress, type AutoId, type AutoProgress } from '../../utils/tripMissionProgress';
 
 type Props = {tripId: string; uid: string; start: string; end: string; onClose: () => void; store?: TripMissionStore};
 type BoardProps = Omit<Props,'onClose'>;
@@ -13,7 +13,7 @@ type AutoMission = (typeof automaticTripMissions)[number];
 const lastBoard = new WeakMap<TripMissionStore,{key:string;history:MissionHistory;challenges:TripChallengeHistory}>();
 const lastAutomatic = new WeakMap<TripMissionStore,{key:string;progress:AutoProgress}>();
 const boardKey = (tripId:string,uid:string,start:string,end:string) => JSON.stringify([tripId,uid,start,end]);
-const taskIcons = {note:NotebookPen,journal:BookOpen,planner:Route,pins:MapPinned,copilot:Users,timedDay:Clock3,transfer:ArrowRightLeft};
+const taskIcons = {note:NotebookPen,journal:BookOpen,chronicle:NotebookPen,planner:Route,pins:MapPinned,copilot:Users,timedDay:Clock3,transfer:ArrowRightLeft};
 
 export function TripMissionsButton({ onClick }: {onClick:()=>void}) {
   return <button type="button" onClick={onClick} aria-label="Missioni del viaggio" title="Missioni" aria-haspopup="dialog"
@@ -46,7 +46,7 @@ function useTripMissionBoard({tripId,uid,start,end,store=sharedTripMissions}:Boa
   const [retry,setRetry] = useState(0);
   const [error,setError] = useState('');
   const inTrip = isMissionWithinTrip(day,start,end);
-  const current = missionFor(pickMission(day));
+  const current = contextualMissionPrompt(day,start,end);
   const milestones = earnedTripMilestones(day,start,end);
   // Retain every existing legacy receipt and the existing rank calculation. No
   // historical score is converted into verified XP, including malformed dates.
@@ -78,7 +78,7 @@ export function TripMissionQuick({onOpen,start,end}:BoardProps & {onOpen:()=>voi
   const inTrip=isMissionWithinTrip(day,start,end);
   const before=isRealMissionDay(start)&&isRealMissionDay(end)&&start<=end&&day<start;
   if (!inTrip&&!before) return null;
-  const title=inTrip?missionFor(pickMission(day)).quick:'Prepara il vostro prossimo ricordo';
+  const title=inTrip?contextualMissionPrompt(day,start,end).quick:'Prepara il vostro prossimo ricordo';
   return <button type="button" onClick={onOpen} aria-label={`Apri Missioni: ${title}`}
     className="mb-2 flex min-h-11 w-full items-center gap-2 rounded-xl border border-amber-200 bg-[#fff4dd] px-2.5 py-1.5 text-left text-[#513516] dark:border-slate-700 dark:bg-slate-800 dark:text-amber-100">
     <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-amber-600/30 bg-white/70 dark:bg-slate-900"><Compass size={18} aria-hidden="true"/></span>
@@ -138,7 +138,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
   const [automatic,setAutomatic] = useState<AutoProgress | null>(()=>{const known=lastAutomatic.get(store);return known?.key===key?known.progress:null;});
   const previousAuto=useRef<AutoProgress|null>(automatic);
   const [view,setView] = useState<'challenges'|'history'|'levels'>('challenges');
-  const [autoLoading,setAutoLoading] = useState(false);
+  const [autoLoading,setAutoLoading] = useState(()=>navigator.onLine);
   const [autoStale,setAutoStale]=useState(true);
   const [noticed,setNoticed]=useState<string[]>([]);
   const notified=useRef(new Set<AutoId>());
@@ -149,19 +149,24 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
     const update=async ()=>{
       if (!active||!store.loadAutomatic||!navigator.onLine) {if(active)setAutoStale(true);return;}
       if(inFlight){queued=true;return;}
-      inFlight=true;setAutoLoading(true);
+      inFlight=true;setAutoLoading(true);setAutoStale(true);
       try {
-        const received=await store.loadAutomatic(tripId,uid,start,end);
-        if (!active) return;
-        const prior=previousAuto.current;
-        const next={...emptyAutoProgress};
-        for (const item of automaticTripMissions) next[item.id]=received[item.id]??prior?.[item.id]??null;
-        const transitions=automaticTripMissions.filter(item=>{const before=prior?.[item.id],after=received[item.id];return !notified.current.has(item.id)&&typeof before==='number'&&before<item.target&&typeof after==='number'&&after>=item.target;});
-        if(transitions.length){for(const item of transitions)notified.current.add(item.id);setNoticed(old=>[...new Set([...old,...transitions.map(item=>item.title)])]);}
-        previousAuto.current=next;
-        setAutomatic(next);
-        lastAutomatic.set(store,{key,progress:next});
-        setAutoStale(automaticTripMissions.some(item=>received[item.id]==null));
+        const accept=(received:Partial<AutoProgress>)=>{
+          if (!active||!navigator.onLine||!Object.values(received).some(value=>typeof value==='number')) return;
+          const prior=previousAuto.current;
+          const next={...emptyAutoProgress};
+          for (const item of automaticTripMissions) next[item.id]=received[item.id]??prior?.[item.id]??null;
+          if(prior&&automaticTripMissions.every(item=>prior[item.id]===next[item.id]))return;
+          const transitions=applicableTripMissions(start,end).filter(item=>{const before=prior?.[item.id],after=received[item.id];return !notified.current.has(item.id)&&typeof before==='number'&&before<item.target&&typeof after==='number'&&after>=item.target;});
+          if(transitions.length){for(const item of transitions)notified.current.add(item.id);setNoticed(old=>[...new Set([...old,...transitions.map(item=>item.title)])]);}
+          previousAuto.current=next;
+          setAutomatic(next);
+          lastAutomatic.set(store,{key,progress:next});
+        };
+        const received=await store.loadAutomatic(tripId,uid,start,end,accept);
+        if(!active)return;
+        accept(received);
+        setAutoStale(!navigator.onLine||applicableTripMissions(start,end).some(item=>received[item.id]==null));
       } catch {if(active)setAutoStale(true);}
       finally {if (active) setAutoLoading(false);inFlight=false;if(active&&queued){queued=false;timer=window.setTimeout(update,800);}}
     };
@@ -173,7 +178,8 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
   },[tripId,uid,start,end,store,key,autoRetry]);
   const dialog = useRef<HTMLDialogElement>(null);
   const {day,inTrip,current,pastDays,milestones,total,manualPoints,calendarPoints,error,online,ready,hasConfirmed,retry,challenges}=useTripMissionBoard({start,...props});
-  const autoDone = automaticTripMissions.filter(item=>(automatic?.[item.id]??-1)>=item.target);
+  const availableMissions=applicableTripMissions(start,end);
+  const autoDone = availableMissions.filter(item=>(automatic?.[item.id]??-1)>=item.target);
   const oldPreparationPoints=autoDone.reduce((points,item)=>points+item.points,0);
   const rank=tripMissionRank(total);
   const progress=rank.next?Math.min(100,Math.max(0,Math.round(100*(total-rank.current.points)/(rank.next.points-rank.current.points)))):100;
@@ -207,12 +213,12 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
         <p className="text-[10px] font-bold uppercase tracking-widest">Oggi · {current.mode} · facoltativo</p><h3 className="mt-0.5 text-sm font-black">{current.title}</h3><p className="mt-1 text-xs leading-relaxed">{current.text}</p><p className="mt-1 text-[11px] font-semibold">Solo un'idea per vivere il viaggio. Non dà punti.</p>
       </section>}
       <section aria-label="Timbri rilevati dai dati" className="mt-3">
-        <div className="mb-2 flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-base font-black"><Stamp size={16} aria-hidden="true"/> Timbri del viaggio</h3><span className="rounded-full bg-teal-100 px-2 py-1 text-[11px] font-bold text-teal-950 dark:bg-teal-900 dark:text-teal-100">{automatic?`${autoDone.length}/${automaticTripMissions.length} rilevati`:'Da aggiornare'}</span></div>
+        <div className="mb-2 flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-base font-black"><Stamp size={16} aria-hidden="true"/> Timbri del viaggio</h3><span className="rounded-full bg-teal-100 px-2 py-1 text-[11px] font-bold text-teal-950 dark:bg-teal-900 dark:text-teal-100">{automatic?`${autoDone.length}/${availableMissions.length} rilevati`:'Da aggiornare'}</span></div>
         {noticed.length>0&&<div role="status" className="mb-2 flex items-start gap-2 rounded-xl border border-teal-300 bg-teal-100 px-2.5 py-2 text-xs text-teal-950 dark:bg-teal-950 dark:text-teal-100"><Stamp size={20} className="shrink-0" aria-hidden="true"/><span className="flex-1"><strong>Nuovo timbro rilevato!</strong><br/>{noticed.join(' · ')}</span><button type="button" className="min-h-11 min-w-11 rounded-lg" onClick={()=>setNoticed([])} aria-label="Chiudi avviso timbro"><X size={16}/></button></div>}
-        <div className="space-y-2">{automaticTripMissions.filter(item=>item.group==='travel').map(item=><EvidenceCard key={item.id} item={item} count={evidenceCount(automatic,item.id)} loading={autoLoading}/>)}</div>
+        <div className="space-y-2">{availableMissions.filter(item=>item.group==='travel').map(item=><EvidenceCard key={item.id} item={item} count={evidenceCount(automatic,item.id)} loading={autoLoading}/>)}</div>
         <details className="mt-2 rounded-xl border border-[#e5d7c0] bg-[#fffdf8] px-2.5 dark:border-slate-700 dark:bg-slate-800" open={day<start||undefined}>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold [&::-webkit-details-marker]:hidden"><span>Il viaggio prende forma <span className="text-xs font-medium text-slate-500 dark:text-slate-300">· {autoDone.filter(item=>item.group==='planning').length}/5</span></span><ChevronDown size={16}/></summary>
-          <div className="space-y-2 pb-2.5">{automaticTripMissions.filter(item=>item.group==='planning').map(item=><EvidenceCard key={item.id} item={item} count={evidenceCount(automatic,item.id)} loading={autoLoading}/>)}<p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300">Valore storico sfide preparazione: {oldPreparationPoints} pt indicativi, non sommati al livello.</p></div>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold [&::-webkit-details-marker]:hidden"><span>Il viaggio prende forma <span className="text-xs font-medium text-slate-500 dark:text-slate-300">· {autoDone.filter(item=>item.group==='planning').length}/{availableMissions.filter(item=>item.group==='planning').length}</span></span><ChevronDown size={16}/></summary>
+          <div className="space-y-2 pb-2.5">{availableMissions.filter(item=>item.group==='planning').map(item=><EvidenceCard key={item.id} item={item} count={evidenceCount(automatic,item.id)} loading={autoLoading}/>)}<p className="text-[11px] leading-snug text-slate-600 dark:text-slate-300">Valore storico sfide preparazione: {oldPreparationPoints} pt indicativi, non sommati al livello.</p></div>
         </details>
         <p className="mt-2 text-[11px] leading-snug text-slate-600 dark:text-slate-300">Si rilevano dai dati sincronizzati. Confermano appunti e organizzazione, non una visita GPS o punti permanenti; possono cambiare se togli una voce.</p>
         {(autoStale||!online)&&<div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300"><p role="status">{!online?'Offline: ultimi riscontri disponibili, se presenti.':autoLoading?'Aggiornamento in corso…':'Alcuni riscontri da aggiornare.'}</p>{online&&!autoLoading&&<button type="button" className="min-h-11 shrink-0 font-bold underline" onClick={()=>setAutoRetry(n=>n+1)}>Riprova</button>}</div>}

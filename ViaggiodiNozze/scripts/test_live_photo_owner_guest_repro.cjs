@@ -142,7 +142,7 @@ function loadTs(source, deps = {}, globals = {}) {
     await browser.close();
   }
 
-  // Case 1: Repro current production state (LIVE_PHOTOS_ENABLED='false')
+  // Case 1: Synthetic disabled-Worker fallback (LIVE_PHOTOS_ENABLED='false')
   {
     const f = createWorkerFixture(false);
     const auth = { currentUser: { uid: 'owner-synth', isAnonymous: false, getIdToken: async () => ownerToken } };
@@ -211,7 +211,14 @@ function loadTs(source, deps = {}, globals = {}) {
         '../firebase': { auth, db },
         '../config/featureFlags': { FEATURE_FLAGS: {} },
         './liveStorageService': storageSvc,
-        '../utils/liveNextTransport': { deriveNextPublicTransport: () => null }
+        '../utils/liveNextTransport': loadTs(fs.readFileSync(path.join(root,'src/utils/liveNextTransport.ts'),'utf8'), {
+          '../services/geolocationService': {getTimezoneFromCoordinates:()=>null},
+          './geoCoordinatesHelper': {lookupKnownCoordinate:()=>null}
+        }),
+        '../utils/liveReactionDetails': loadTs(fs.readFileSync(path.join(root,'src/utils/liveReactionDetails.ts'),'utf8')),
+        '../utils/liveSharedCards': loadTs(fs.readFileSync(path.join(root,'src/utils/liveSharedCards.ts'),'utf8')),
+        '../utils/liveGuestIdentity': loadTs(fs.readFileSync(path.join(root,'src/utils/liveGuestIdentity.ts'),'utf8')),
+        '../utils/tripConfig': {getTripConfig:()=>({id:'synth-trip'})}
       }
     ).liveService;
 
@@ -240,7 +247,7 @@ function loadTs(source, deps = {}, globals = {}) {
 
     // Verify LiveEditorialExperience shows pendingSync badge only to internal Owner, never to external guest
     const editorialSrc = fs.readFileSync(path.join(root, 'src/views/altro/LiveEditorialExperience.tsx'), 'utf8');
-    assert.ok(editorialSrc.includes('latestPhoto.pendingSync && !props.isExternal'));
+    assert.ok(editorialSrc.includes('previewPhoto.pendingSync && !props.isExternal'));
     assert.ok(editorialSrc.includes('Solo sul dispositivo'));
 
     console.log('PASS 2: Active Worker Owner -> Publish -> External Guest 200 JPEG + private isolation verified');

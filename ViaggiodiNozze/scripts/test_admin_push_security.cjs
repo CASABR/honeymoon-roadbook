@@ -70,7 +70,8 @@ const rulesContent = fs.readFileSync(rulesPath, 'utf-8');
 
 console.log('Test 3.1: Verifica Firestore Rules per lastSeenAt...');
 assert(rulesContent.includes('lastSeenAt'), 'Manca lastSeenAt nelle regole firestore.rules');
-assert(rulesContent.includes('request.resource.data.lastSeenAt == request.time'), 'Manca vincolo server timestamp su lastSeenAt');
+assert(rulesContent.includes("request.resource.data.get('lastSeenAt', null) == request.time"), 'Manca vincolo server timestamp su lastSeenAt');
+assert(rulesContent.includes("!request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSeenAt'])"), 'Aggiornamenti non correlati devono preservare il timestamp esistente');
 assert(rulesContent.includes("match /users/{userId}"), 'Manca match per /users/{userId}');
 assert(rulesContent.includes('match /system_admins/{adminId}') || rulesContent.includes('match /system_admins/{uid}'), 'Manca match per /system_admins/{adminId}');
 console.log('✓ Regole Firestore conformi: serverTimestamp vincolante e accesso /users solo admin');

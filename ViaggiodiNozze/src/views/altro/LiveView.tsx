@@ -8,7 +8,7 @@ import { suggestPhotoCapturePlace } from '../../utils/livePhotoCaptureLocation';
 import { sharedCardPhotoText, isExplicitSharedCard, livePhotoCaptionText, legacyLivePhotoCaption } from '../../utils/liveSharedCards';
 import { publishLivePhotoOnce, stableLivePhotoId } from '../../services/livePhotoPublication';
 import { loadPredeparturePhoto, type JournalPhotoRecord } from '../../services/photoJournalService';
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { storageService } from '../../storage/storageService';
 import type { TimelineItem, Alloggio, Giorno, Trasporto, Tappa, DeviceRole, Attivita } from '../../types';
@@ -117,15 +117,23 @@ import {
   setContinuityLiveGpsState,
   setTripLocationContext,
   startSingleGpsWatcher,
+  readSharingFlags,
+  lastKnownGpsStorageKey,
   syncOptimisticActiveLease,
   syncPublishedGpsTimestamp,
   useLiveGpsContinuity
 } from '../../services/liveGpsContinuity';
 import { registerDeviceOnFirestore } from '../../utils/deviceSession';
 
-export default function LiveView({ onBack, isStandaloneExternal = false, tripId, guestFooter, guestTripOffer }: LiveViewProps) {
-  const activeTripId = tripId || getTripConfig()?.id || null;
-  const { cloudRole, currentUid } = useAuthIdentity();
+export default function LiveView(props: LiveViewProps) {
+  const activeTripId = props.tripId || getTripConfig()?.id || null;
+  const { cloudRole: localCloudRole, currentUid } = useAuthIdentity();
+  const cloudRole = props.isStandaloneExternal ? 'viewer' : localCloudRole;
+  return <ScopedLiveView key={JSON.stringify([activeTripId,currentUid,Boolean(props.isStandaloneExternal),cloudRole === 'owner' || cloudRole === 'copilota'])}
+    {...props} activeTripId={activeTripId} cloudRole={cloudRole} currentUid={currentUid} />;
+}
+function ScopedLiveView({ onBack, isStandaloneExternal = false, guestFooter, guestTripOffer, activeTripId, cloudRole, currentUid }:
+  LiveViewProps & { activeTripId: string | null; cloudRole: ReturnType<typeof useAuthIdentity>['cloudRole']; currentUid: ReturnType<typeof useAuthIdentity>['currentUid'] }) {
   const isContinuityManaged = Boolean(
     activeTripId &&
     !isStandaloneExternal &&
@@ -332,7 +340,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   const statusTimestamp = scopedStatusDate?.tripId === activeTripId ? scopedStatusDate?.timestamp : undefined;
 
   // Posizione GPS Reale rilevata da dispositivo (persistita in localStorage)
-  const [liveGpsState, setLiveGpsState] = useState<GeolocationState | null>(() => getSavedLiveLocation());
+  const [liveGpsState, setLiveGpsState] = useState<GeolocationState | null>(() => isContinuityManaged && activeTripId && currentUid ? getSavedLiveLocation({ tripId: activeTripId, uid: currentUid }) : null);
   const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [gpsStage, setGpsStage] = useState<'acquiring' | 'publishing' | null>(null);
   const [gpsStopRevision, setGpsStopRevision] = useState(0);
@@ -350,6 +358,11 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
           ? 'Fermato su questo telefono. In attesa di conferma sul LIVE.'
           : null;
   const gpsActionGeneration = useRef(0);
+  const mountedGpsScope = useRef(true);
+  useLayoutEffect(() => { mountedGpsScope.current = true; return () => { mountedGpsScope.current = false; ++gpsActionGeneration.current; }; }, []);
+  const isCurrentGpsScope = useCallback(() => mountedGpsScope.current && !isStandaloneExternal && Boolean(currentUid && activeTripId)
+    && auth.currentUser?.uid === currentUid && getTripConfig()?.id === activeTripId && !isTripAuthRevoked(activeTripId!),
+    [activeTripId,currentUid,isStandaloneExternal]);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
   const [fallbackRemoteGpsLease, setFallbackRemoteGpsLease] = useState<LiveGpsLease | null>(null);
@@ -358,9 +371,9 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   // Conservazione ultima posizione conosciuta autorizzata (persistita localmente)
   const [lastKnownLocation, setLastKnownLocation] = useState<LiveGpsLocation | null>(() => {
     // External guests must revalidate the cached fix against the public STOP state.
-    if (typeof window !== 'undefined' && activeTripId && !isStandaloneExternal) {
+    if (typeof window !== 'undefined' && activeTripId && currentUid && isContinuityManaged) {
       try {
-        const cached = localStorage.getItem(`hounigo_live_last_known_loc_${activeTripId}`);
+        const cached = localStorage.getItem(lastKnownGpsStorageKey(activeTripId, currentUid!));
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && typeof parsed.lat === 'number' && typeof parsed.lng === 'number' && parsed.status === 'active') {
@@ -395,7 +408,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   const [tileLoadFailed, setTileLoadFailed] = useState(false);
   const [showMyCurrentGps, setShowMyCurrentGps] = useState(true);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
-  const [deviceRole, setDeviceRole] = useState<DeviceRole>(() => storageService.getDeviceRole());
+  const [deviceRole, setDeviceRole] = useState<DeviceRole>(() => isStandaloneExternal ? 'viewer' : storageService.getDeviceRole());
 
   useEffect(() => {
     remoteLocationRef.current = remoteGpsLocation;
@@ -408,10 +421,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   }, [activeTripId, isStandaloneExternal, remoteGpsLocation]);
 
   useEffect(() => {
-    if (continuity.liveGpsState) {
+    if (isContinuityManaged && continuity.liveGpsState) {
       setLiveGpsState(continuity.liveGpsState);
     }
-  }, [continuity.liveGpsState]);
+  }, [continuity.liveGpsState, isContinuityManaged]);
 
   useEffect(() => {
     if (continuity.gpsError) {
@@ -435,32 +448,35 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   }, [activeTripId, cloudRole, isStandaloneExternal, guestHistoryScope, guestPageCount, guestRetry]);
 
   useEffect(() => {
-    if (!activeTripId || isStandaloneExternal) return;
+    if (!activeTripId || !currentUid || !isContinuityManaged) return;
+    let active = true;
     const isPrivileged = cloudRole === 'owner' || cloudRole === 'copilota';
     const unsubscribeLocation = liveGpsService.subscribeLocation(
       activeTripId,
       isPrivileged,
       (location) => {
+        if (!active || !isCurrentGpsScope()) return;
         setRemoteGpsLocation(location);
         if (location && location.status === 'active') {
           setLastKnownLocation(location);
           try {
             if (!isStandaloneExternal) {
-              localStorage.setItem(`hounigo_live_last_known_loc_${activeTripId}`, JSON.stringify(location));
+              localStorage.setItem(lastKnownGpsStorageKey(activeTripId, currentUid!), JSON.stringify(location));
             }
           } catch {}
         } else if (location?.status === 'stopped') {
           setLastKnownLocation(null);
           try {
-            localStorage.removeItem(`hounigo_live_last_known_loc_${activeTripId}`);
+            localStorage.removeItem(lastKnownGpsStorageKey(activeTripId, currentUid!));
           } catch {}
         }
       }
     );
     return () => {
+      active = false;
       unsubscribeLocation();
     };
-  }, [activeTripId, cloudRole, isStandaloneExternal]);
+  }, [activeTripId, cloudRole, currentUid, isContinuityManaged, isCurrentGpsScope, isStandaloneExternal]);
 
   const canWriteOffline = Boolean(
     !isStandaloneExternal &&
@@ -542,9 +558,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     };
   }, [isOnline, canWriteOffline, activeTripId, currentUid, cloudRole]);
 
-  const activeTripCfg = getTripConfig();
-  const isTripOwner = Boolean(currentUid && activeTripCfg?.ownerUid && currentUid === activeTripCfg.ownerUid);
-  const isOwnerOrCopilota = cloudRole === 'owner' || cloudRole === 'copilota' || isTripOwner;
+  const localTripCfg = getTripConfig();
+  const activeTripCfg = !isStandaloneExternal && localTripCfg?.id === activeTripId ? localTripCfg : null;
+  const isTripOwner = isContinuityManaged && cloudRole === 'owner';
+  const isOwnerOrCopilota = isContinuityManaged;
 
   useEffect(() => {
     if (!activeTripId || !isOwnerOrCopilota) {
@@ -587,7 +604,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   // Rileva posizione GPS reale su richiesta o automaticamente all'apertura
   const handleDetectGps = useCallback(async (isSilent = false) => {
     // Il GPS autorevole deve seguire l'owner del viaggio verificato dal cloud
-    if (cloudRole !== 'owner') {
+    if (cloudRole !== 'owner' || !activeTripId || !currentUid || !isCurrentGpsScope()) {
       if (!isSilent) {
         setGpsError('Solo l’organizzatore del viaggio verificato dal cloud può trasmettere la posizione GPS autorevole.');
         setTimeout(() => setGpsError(null), 4000);
@@ -597,8 +614,8 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     try {
       if (!isSilent) setIsDetectingGps(true);
       setGpsError(null);
-      const res = await updateRealLocation();
-      setLiveGpsState(res);
+      const res = await updateRealLocation({ tripId: activeTripId, uid: currentUid });
+      if (isCurrentGpsScope()) setLiveGpsState(res);
     } catch (err: unknown) {
       console.warn('[LiveView] Errore acquisizione GPS:', err);
       if (!isSilent) {
@@ -609,7 +626,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     } finally {
       if (!isSilent) setIsDetectingGps(false);
     }
-  }, []);
+  }, [activeTripId, currentUid, cloudRole, isCurrentGpsScope]);
 
   const startGpsWatcher = useCallback(() => {
     if (!activeTripId) return;
@@ -621,10 +638,10 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   }, [activeTripId]);
 
   const handleStartGps = useCallback(async () => {
-    if (!activeTripId || !currentUid || (cloudRole !== 'owner' && cloudRole !== 'copilota')) return;
+    if (!activeTripId || !currentUid || !isCurrentGpsScope() || (cloudRole !== 'owner' && cloudRole !== 'copilota')) return;
     if (hasPendingLiveGpsStopIntent(activeTripId, currentUid)) return;
     const generation = ++gpsActionGeneration.current;
-    const stillStarting = () => generation === gpsActionGeneration.current
+    const stillStarting = () => generation === gpsActionGeneration.current && isCurrentGpsScope()
       && !hasPendingLiveGpsStopIntent(activeTripId, currentUid);
     setIsDetectingGps(true);
     setGpsStage('acquiring');
@@ -652,7 +669,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
         throw new Error('Un altro dispositivo sta condividendo la posizione.');
       }
 
-      const detected = await updateRealLocation();
+      const detected = await updateRealLocation({ tripId: activeTripId, uid: currentUid });
       if (!stillStarting()) return;
       setLiveGpsState(detected);
       setContinuityLiveGpsState(detected);
@@ -664,28 +681,30 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
 
       if (cloudRole === 'owner') {
         if (!ownsLease || remoteGpsLease?.status !== 'active' || remoteGpsLease?.holderDeviceId !== deviceId) {
-          await liveGpsService.assignGuide(activeTripId, currentUid, deviceId);
+          await liveGpsService.assignGuide(activeTripId, currentUid, deviceId, stillStarting);
+          if (!stillStarting()) return;
           syncOptimisticActiveLease(activeTripId, currentUid, deviceId);
           persistDeviceSession(activeTripId, 'guida').catch(() => {});
         }
       } else if (isDelegatedToCurrentUser && remoteGpsLease) {
         if (remoteGpsLease.status !== 'active' || remoteGpsLease.holderDeviceId !== deviceId) {
-          await liveGpsService.claimOrResumeDelegatedGuide(activeTripId, currentUid, deviceId, remoteGpsLease.expiresAt);
+          await liveGpsService.claimOrResumeDelegatedGuide(activeTripId, currentUid, deviceId, remoteGpsLease.expiresAt, stillStarting);
+          if (!stillStarting()) return;
           syncOptimisticActiveLease(activeTripId, currentUid, deviceId, remoteGpsLease.expiresAt);
         }
       } else {
         throw new Error('L’Organizzatore deve prima delegare la Guida GPS a questo profilo Copilota.');
       }
       if (!stillStarting()) return;
-      await liveGpsService.publishLocation(activeTripId, {
+      const published = await liveGpsService.publishLocation(activeTripId, {
         lat: detected.coords.lat,
         lng: detected.coords.lng,
         accuracy: detected.accuracy,
         city: detected.city,
         country: detected.country,
         capturedAt: detected.capturedAt,
-      }, { force: true });
-      if (!stillStarting()) return;
+      }, { force: true, mayPublish: stillStarting });
+      if (!stillStarting() || !published) return;
       syncPublishedGpsTimestamp(Date.now());
       clearLiveGpsStopIntent(activeTripId, currentUid);
       markSharingOptedIn(activeTripId);
@@ -708,7 +727,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
         setGpsStage(null);
       }
     }
-  }, [activeTripId, cloudRole, currentUid, remoteGpsLease, startGpsWatcher]);
+  }, [activeTripId, cloudRole, currentUid, remoteGpsLease, startGpsWatcher, isCurrentGpsScope]);
 
   // GPS AUTOMATICO OWNER & DELEGA COPILOTA
   // La continuità tra schermate e il listener globale di visibilitychange / focus vivono in liveGpsContinuity.ts (montato in App.tsx)
@@ -718,7 +737,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     if (hasLiveGpsStopBarrier(activeTripId, currentUid)) return false;
     let isSharingEnabled = false;
     try {
-      isSharingEnabled = localStorage.getItem(`hounigo_live_sharing_enabled_${activeTripId}`) === 'true';
+      isSharingEnabled = readSharingFlags(activeTripId).sharingEnabled;
     } catch {}
     if (!isSharingEnabled) return false;
     if (remoteGpsLease?.status === 'stopped' || remoteGpsLease?.status === 'paused') return false;
@@ -772,13 +791,14 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
   }, [activeTripId, currentUid, remoteGpsLease, cloudRole]);
 
   const handleTransferGps = useCallback(async (uid: string, deviceId?: string) => {
-    if (!activeTripId || cloudRole !== 'owner') return;
+    if (!activeTripId || cloudRole !== 'owner' || !isCurrentGpsScope()) return;
     if (currentUid && hasPendingLiveGpsStopIntent(activeTripId, currentUid)) return;
     setIsDetectingGps(true);
     setGpsError(null);
     setContinuityGpsError(null);
     try {
-      await liveGpsService.assignGuide(activeTripId, uid, deviceId);
+      await liveGpsService.assignGuide(activeTripId, uid, deviceId, isCurrentGpsScope);
+      if (!isCurrentGpsScope()) return;
       const myDeviceId = liveGpsService.getDeviceId();
       if (uid !== currentUid || (deviceId && deviceId !== myDeviceId)) {
         clearSingleGpsWatcher(activeTripId);
@@ -789,19 +809,19 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     } finally {
       setIsDetectingGps(false);
     }
-  }, [activeTripId, cloudRole, currentUid]);
+  }, [activeTripId, cloudRole, currentUid, isCurrentGpsScope]);
 
   // Ruolo del dispositivo: 'guida' | 'copilota' | 'viewer' (default 'viewer')
   useEffect(() => {
     const handleRoleChanged = (e: Event) => {
       const customEvent = e as CustomEvent<{ role: DeviceRole }>;
-      if (customEvent.detail?.role) {
+      if (!isStandaloneExternal && customEvent.detail?.role) {
         setDeviceRole(customEvent.detail.role);
       }
     };
     window.addEventListener('device_role_changed', handleRoleChanged);
     return () => window.removeEventListener('device_role_changed', handleRoleChanged);
-  }, []);
+  }, [isStandaloneExternal]);
 
   // La condivisione della posizione NON si attiva mai automaticamente.
   // L'aggiornamento GPS avviene solo su esplicita richiesta dell'utente tramite pulsante dedicato.
@@ -937,7 +957,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
           return [{
             id: 'legacy_custom_photo_1',
             url: parsed.dataUrl,
-            caption: parsed.caption || 'Foto scattata dagli sposi ❤️',
+            caption: parsed.caption || (legacyLive ? 'Foto scattata dagli sposi ❤️' : 'Un ricordo di viaggio'),
             timestamp: new Date(parsed.timestamp || Date.now()).getTime(),
             isCustom: true,
             tripId: parsed.tripId, userId: parsed.userId
@@ -1020,7 +1040,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       && customPhoto.dataUrl && !map.has(customPhoto.dataUrl)) {
       map.set(customPhoto.dataUrl, {
         id: 'sposi_custom_photo_' + customPhoto.timestamp, url: customPhoto.dataUrl,
-        caption: customPhoto.caption || 'Foto scattata dagli sposi ❤️',
+        caption: customPhoto.caption || (legacyLive ? 'Foto scattata dagli sposi ❤️' : 'Un ricordo di viaggio'),
         timestamp: new Date(customPhoto.timestamp || Date.now()).getTime(), isCustom: true
       });
     }
@@ -1080,7 +1100,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       tripId: activeTripId || undefined,
       userId: currentUid || undefined,
       dataUrl: pendingPhotoUrl,
-      caption: photoCaptionInput.trim() || 'Foto scattata dagli sposi ❤️',
+      caption: photoCaptionInput.trim() || (legacyLive ? 'Foto scattata dagli sposi ❤️' : 'Un ricordo di viaggio'),
       timestamp: new Date().toISOString()
     };
     setCustomPhoto(photoObj);
@@ -2097,11 +2117,12 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       return {
         url: customPhoto.dataUrl,
         caption: customPhoto.caption,
-        tag: `📸 Sposi • ${timeAgo}`,
+        tag: `📸 ${legacyLive ? 'Sposi' : 'Viaggio'} • ${timeAgo}`,
         isCustom: true
       };
     }
 
+    if (!legacyLive) return { url: '', caption: 'Nessuna foto ancora', tag: 'Foto del viaggio' };
     const locLower = `${currentLocation?.title || ''} ${currentLocation?.city || ''}`.toLowerCase();
     
     if (locLower.includes('filippine') || locLower.includes('coron') || locLower.includes('el nido') || locLower.includes('palawan')) {
@@ -2138,7 +2159,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       caption: 'Inizio del viaggio on the road • Verso la baia di Auckland',
       tag: '🇳🇿 Nuova Zelanda'
     };
-  }, [currentLocation, customPhoto, activeTripId, currentUid, cloudRole, localGalleryRole, isStandaloneExternal]);
+  }, [currentLocation, customPhoto, activeTripId, currentUid, cloudRole, localGalleryRole, isStandaloneExternal, legacyLive]);
 
   // Calcolo stato temporale per la timeline (Completato, ORA, Previsto)
   const evaluatedTimeline = useMemo(() => {
@@ -2331,9 +2352,9 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
       lastKnownLocation={lastKnownLocation}
       isGpsHolder={isGpsHolder}
       isDesignatedGuide={isDesignatedGuide}
-      isOwner={cloudRole === 'owner' || (Boolean(currentUid) && currentUid === activeTripCfg?.ownerUid)}
-      insightScope={!isStandaloneExternal && currentUid && activeTripId && (cloudRole === 'owner' || currentUid === activeTripCfg?.ownerUid) ? { tripId:activeTripId, uid:currentUid } : undefined}
-      isCopilota={cloudRole === 'copilota' || (Boolean(currentUid) && tripMembers.some(m => m.uid === currentUid && m.role === 'copilota'))}
+      isOwner={isTripOwner}
+      insightScope={isTripOwner && currentUid && activeTripId ? { tripId:activeTripId, uid:currentUid } : undefined}
+      isCopilota={isContinuityManaged && cloudRole === 'copilota'}
       gpsDevices={gpsDevices}
       tripMembers={tripMembers}
       membersMap={membersMap}

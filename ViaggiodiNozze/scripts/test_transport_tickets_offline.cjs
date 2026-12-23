@@ -133,7 +133,17 @@ async function run() {
       localStorage.setItem('ios_install_prompt_dismissed_v1','true');
       localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
       localStorage.setItem('roadbook_trip_config',JSON.stringify({id:tripId,title:'Collaudo offline',startDate:'2026-12-05',endDate:'2026-12-08'}));
-      if (legacyUnboundRole) localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
+      if (legacyUnboundRole) {
+        localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
+        window.privateTripReads=0;
+        for(const method of ['get','getAll']){
+          const original=IDBObjectStore.prototype[method];
+          IDBObjectStore.prototype[method]=function(...args){
+            if(this.name!=='settings'&&this.transaction.db.name.endsWith(encodeURIComponent(tripId))) window.privateTripReads++;
+            return original.apply(this,args);
+          };
+        }
+      }
     },{tripId:ID,legacyUnboundRole});
     await context.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
     const install=await context.newPage();
@@ -192,10 +202,13 @@ async function run() {
     await context.close();
 
     const denied=await openFixture('synthetic-unverified-ferry',true);
-    await denied.page.getByText('Traghetto sintetico',{exact:true}).first().waitFor();
+    await denied.page.getByTestId('private-workspace-locked').waitFor();
+    assert.equal(await denied.page.getByText('Traghetto sintetico',{exact:true}).count(),0,'Private itinerary must not mount for an unverified shared session');
+    assert.equal(await denied.page.getByText('Collaudo offline',{exact:true}).count(),0,'Do not show private trip title before recovery');
     assert.equal(await denied.page.getByRole('button',{name:'Biglietto / QR',exact:true}).count(),0,'An unbound owner record must not expose ticket entry or stored PDF');
     assert.equal(await denied.page.getByText('SYNTH-PNR',{exact:true}).count(),0);
     assert.equal(await denied.page.getByText('Biglietto fittizio.pdf',{exact:true}).count(),0);
+    assert.equal(await denied.page.evaluate(()=>window.privateTripReads),0,'Unauthorized startup must not read cached private operational stores');
     await denied.context.close();
     console.log('PASS unverified shared trip with cached private tickets cannot expose PNR or attachments offline.');
   } finally { if(browser) await browser.close(); await new Promise(resolve=>server.close(resolve)); }

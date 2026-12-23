@@ -25,7 +25,7 @@ import { getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig
 import { getPersistedSession, registerDeviceOnFirestore } from './utils/deviceSession';
 import { withTimeout } from './utils/withTimeout';
 import { storageService } from './storage/storageService';
-import { useAuthIdentity } from './utils/useAuthIdentity';
+import { canOpenTripWorkspace, useAuthIdentity } from './utils/useAuthIdentity';
 import { useLiveGpsContinuity } from './services/liveGpsContinuity';
 import { useLiveNextTransportPublisher } from './hooks/useLiveNextTransportPublisher';
 import { useLiveDayPlanPublisher } from './hooks/useLiveDayPlan';
@@ -126,9 +126,11 @@ export default function App() {
 
   const [tripConfig, setTripConfig] = useState<TripConfig | null>(getInitialTripConfig);
   const { cloudRole, currentUid, isSimulated, simulatedRole, setSimulatedRole } = useAuthIdentity();
+  const workspaceAllowed = Boolean(tripConfig?.id && canOpenTripWorkspace(tripConfig.id));
   useLiveGpsContinuity({
     enabled: Boolean(
       isAuthenticated &&
+      workspaceAllowed &&
       tripConfig?.id &&
       currentUid &&
       !isExternalLive &&
@@ -143,6 +145,7 @@ export default function App() {
   useLiveNextTransportPublisher({
     enabled: Boolean(
       isAuthenticated &&
+      workspaceAllowed &&
       tripConfig?.id &&
       currentUid &&
       !isExternalLive &&
@@ -154,7 +157,7 @@ export default function App() {
     currentUid,
     cloudRole,
   });
-  useLiveDayPlanPublisher(Boolean(isAuthenticated && !isExternalLive && !isAdminRoute), tripConfig?.id || null, currentUid, cloudRole);
+  useLiveDayPlanPublisher(Boolean(isAuthenticated && workspaceAllowed && !isExternalLive && !isAdminRoute), tripConfig?.id || null, currentUid, cloudRole);
   const [uiDebugActive, setUiDebugActive] = useState<boolean>(() => isUiDebugEnabled());
 
   if (uiDebugActive) bumpUiDebugCounter('appRenders');
@@ -382,7 +385,7 @@ export default function App() {
           await (auth as any).authStateReady();
         }
         const redirectRes = await checkPendingRedirectResult();
-        if (!isCancelled && redirectRes.success && redirectRes.user) {
+        if (!isCancelled && redirectRes.success && redirectRes.user && auth.currentUser?.uid===redirectRes.user.uid) {
           setAuthUser(redirectRes.user);
           console.log('[Auth] Rientro da redirect OAuth completato per UID:', redirectRes.user.uid);
           return;
@@ -419,7 +422,7 @@ export default function App() {
 
   // A public/admin route must not initialize a private generic workspace in the background.
   // The protected legacy trip retains its established startup lifecycle.
-  const genericStartupAllowed = tripConfig?.id === '0000' || (isAuthenticated && !isExternalLive && !isAdminRoute);
+  const genericStartupAllowed = tripConfig?.id === '0000' || (isAuthenticated && workspaceAllowed && !isExternalLive && !isAdminRoute);
   useEffect(() => {
     // Aspettiamo di avere sia il config del viaggio sia l'autenticazione prima di avviare il sync
     if (!tripConfig || !authUser || !genericStartupAllowed) return;
@@ -511,7 +514,7 @@ export default function App() {
       if (isSmartInsertOpen || !window.location.hash.startsWith(ROADBOOK_DRAFT_PREFIX)) return;
       const draft = decodeRoadbookDraft(window.location.hash);
       if (!draft || !mayOpenRoadbookDraft(draft, {
-        authenticated: isAuthenticated, external: isExternalLive, admin: isAdminRoute,
+        authenticated: isAuthenticated && workspaceAllowed, external: isExternalLive, admin: isAdminRoute,
         simulated: Boolean(isSimulated), tripId: tripConfig?.id, role: cloudRole,
         uid: currentUid, authUid: auth.currentUser?.uid || null,
         anonymous: Boolean(auth.currentUser?.isAnonymous),
@@ -525,7 +528,7 @@ export default function App() {
     openDraft();
     window.addEventListener('hashchange', openDraft);
     return () => window.removeEventListener('hashchange', openDraft);
-  }, [isSmartInsertOpen, isAuthenticated, isExternalLive, isAdminRoute, isSimulated, tripConfig?.id, cloudRole, currentUid]);
+  }, [isSmartInsertOpen, isAuthenticated, workspaceAllowed, isExternalLive, isAdminRoute, isSimulated, tripConfig?.id, cloudRole, currentUid]);
 
   
 
@@ -928,6 +931,22 @@ export default function App() {
   }
 
 
+  // The public LIVE and Admin entry points above are independent. Never mount
+  // a generic private workspace (including its search and sync) just because
+  // this browser remembers a trip ID from a previous user.
+  if (tripConfig && !workspaceAllowed) {
+    return (
+      <div data-testid="private-workspace-locked" className="min-h-screen bg-[#F8F7F3] dark:bg-[#172033] flex flex-col items-center justify-center p-6 text-center">
+        <StartupReady />
+        <HounigoLogo variant="onLight" size="md" />
+        <h2 className="mt-4 text-lg font-bold text-slate-800 dark:text-slate-100">Verifica il tuo account</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm my-4">Per proteggere il viaggio, aprilo con l’account autorizzato. I dati sul dispositivo restano conservati.</p>
+        <button type="button" onClick={()=>{setOpenAccountRecovery(true);setIsAuthenticated(false);}}
+          className="min-h-12 px-5 rounded-xl bg-[#172033] text-white text-sm font-bold">Accedi al tuo viaggio</button>
+        <button type="button" onClick={()=>window.location.reload()} className="min-h-11 px-4 text-sm font-semibold">Riprova</button>
+      </div>
+    );
+  }
 
   const handleSelectDesktopSection = (section: DesktopNavSection) => {
     setDesktopSection(section);
@@ -970,7 +989,7 @@ export default function App() {
   };
 
   isForcedMobileViewRef.current = isCompactShell;
-  const canOpenMissions = Boolean(tripConfig?.id && currentUid && (cloudRole === 'owner' || cloudRole === 'copilota'));
+  const canOpenMissions = Boolean(isAuthenticated && workspaceAllowed && !isExternalLive && !isAdminRoute && tripConfig?.id && currentUid && (cloudRole === 'owner' || cloudRole === 'copilota'));
   const missionControl = canOpenMissions ? <TripMissionsButton onClick={() => setMissionOpen(true)} /> : null;
 
   return (

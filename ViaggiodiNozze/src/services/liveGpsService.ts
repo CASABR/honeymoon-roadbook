@@ -278,9 +278,9 @@ export const liveGpsService = {
     }, () => callback([]));
   },
 
-  async assignGuide(tripId: string, holderUid: string, holderDeviceId?: string): Promise<void> {
+  async assignGuide(tripId: string, holderUid: string, holderDeviceId?: string, mayProceed: () => boolean = () => true): Promise<void> {
     const user = auth.currentUser;
-    if (!user) throw new Error('Accedi prima di assegnare la guida GPS.');
+    if (!user || !mayProceed()) throw new Error('Accedi prima di assegnare la guida GPS.');
     const safeDeviceId = holderDeviceId && holderDeviceId.trim().length >= 16
       ? holderDeviceId.trim()
       : `delegated_pending_${holderUid}`.slice(0, 120);
@@ -288,7 +288,7 @@ export const liveGpsService = {
       await runTransaction(db, async tx => {
         const ref = leaseRef(tripId);
         await tx.get(ref);
-        if (auth.currentUser?.uid !== user.uid) throw new Error('Sessione GPS cambiata.');
+        if (!mayProceed() || auth.currentUser?.uid !== user.uid) throw new Error('Sessione GPS cambiata.');
         tx.set(ref, {
           holderUid,
           holderDeviceId: safeDeviceId,
@@ -302,14 +302,14 @@ export const liveGpsService = {
     }
   },
 
-  async claimOrResumeDelegatedGuide(tripId: string, holderUid: string, holderDeviceId: string, expiresAt: Date): Promise<void> {
+  async claimOrResumeDelegatedGuide(tripId: string, holderUid: string, holderDeviceId: string, expiresAt: Date, mayProceed: () => boolean = () => true): Promise<void> {
     const user = auth.currentUser;
-    if (!user || user.uid !== holderUid) throw new Error('Solo la guida designata può attivare questa delega GPS.');
+    if (!user || user.uid !== holderUid || !mayProceed()) throw new Error('Solo la guida designata può attivare questa delega GPS.');
     try {
       await runTransaction(db, async tx => {
         const ref = leaseRef(tripId);
         const lease = (await tx.get(ref)).data();
-        if (auth.currentUser?.uid !== user.uid || lease?.holderUid !== holderUid
+        if (!mayProceed() || auth.currentUser?.uid !== user.uid || lease?.holderUid !== holderUid
             || asDate(lease?.expiresAt).getTime() !== expiresAt.getTime()) {
           throw new Error('La guida è cambiata da un altro dispositivo. Stato aggiornato.');
         }
@@ -321,10 +321,11 @@ export const liveGpsService = {
     }
   },
 
-  async publishLocation(tripId: string, position: LiveGpsPositionInput, options: { force?: boolean } = {}): Promise<boolean> {
+  async publishLocation(tripId: string, position: LiveGpsPositionInput, options: { force?: boolean; mayPublish?: () => boolean } = {}): Promise<boolean> {
     const user = auth.currentUser;
     if (!user) throw new Error('Accedi prima di condividere la posizione.');
     try {
+      if (options.mayPublish && !options.mayPublish()) return false;
       const now = Date.now();
       assertFreshFix(position.capturedAt, now);
       const lastPublishTimestamp = lastPublishTimestampByTrip.get(tripId) || 0;
@@ -337,7 +338,7 @@ export const liveGpsService = {
       await runTransaction(db, async tx => {
         const lease = (await tx.get(leaseRef(tripId))).data();
         assertFreshFix(position.capturedAt, Date.now());
-        if (auth.currentUser?.uid !== user.uid || lease?.status !== 'active'
+        if ((options.mayPublish && !options.mayPublish()) || auth.currentUser?.uid !== user.uid || lease?.status !== 'active'
             || lease.holderUid !== user.uid || lease.holderDeviceId !== deviceId
             || asDate(lease.expiresAt).getTime() <= Date.now()) {
           throw new Error('La guida GPS non è più attiva su questo dispositivo.');

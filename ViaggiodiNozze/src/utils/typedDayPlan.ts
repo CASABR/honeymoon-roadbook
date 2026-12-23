@@ -90,7 +90,7 @@ export function buildTypedDayOperations(plan:DayPlan,snapshot:DayImportSnapshot,
     }
     if(choice.action==='convert'){
       if(!before||!canConvertPlainStop(before as Tappa)||linkedDoc(snapshot,before.id))throw new Error('Tappa protetta.');
-      const tombstone={id:'tombstone_tappe_'+before.id,value:{entityType:'tappe',deletedId:before.id,timestamp:now,deletedAt:now,pending:true,explicitDeleteBy:uid}};
+      const tombstone={id:'tombstone_tappe_'+before.id,value:{entityType:'tappe',deletedId:before.id,timestamp:now,deletedAt:now,pending:true,explicitDeleteBy:uid,baseUpdatedAt:before.updatedAt||0,baseCreatedAt:before.createdAt||0}};
       ops.push({store:'settings',action:'save',record:tombstone},{store:'tappe',action:'delete',record:before});
     }
   }

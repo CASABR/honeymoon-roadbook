@@ -74,7 +74,7 @@ async function run() {
       : await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
     const origin='http://127.0.0.1:'+server.address().port;
     const base=origin+prefix;
-    const id='fixture-offline-config';
+    const id='local_fixture-offline-config'; // Explicit local-only synthetic test; no Firebase credentials.
     const dbName='ViaggiodiNozzeDB_'+id;
     const configKey='roadbook_trip_config';
     const config={

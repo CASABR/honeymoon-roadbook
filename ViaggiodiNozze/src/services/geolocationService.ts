@@ -168,19 +168,33 @@ export function getCurrentDevicePosition(options?: PositionOptions): Promise<Geo
   });
 }
 
-let inMemoryLiveLocation: GeolocationState | null = null;
+export interface LiveLocationScope { tripId: string; uid: string }
+function liveLocationKey(scope?: LiveLocationScope): string {
+  return scope ? `${STORAGE_KEY}:${JSON.stringify([scope.tripId, scope.uid])}` : STORAGE_KEY;
+}
+const inMemoryLiveLocations = new Map<string, GeolocationState>();
+const locationVersions = new Map<string, number>();
+export function clearSavedLiveLocation(scope?: LiveLocationScope): void {
+  const key = liveLocationKey(scope);
+  locationVersions.set(key, (locationVersions.get(key) || 0) + 1);
+  inMemoryLiveLocations.delete(key);
+  try { localStorage.removeItem(key); } catch {}
+  try { sessionStorage.removeItem(key); } catch {}
+}
 
 /**
  * Legge l'ultima posizione GPS reale salvata (controlla localStorage, poi sessionStorage, poi memoria)
  */
-export function getSavedLiveLocation(): GeolocationState | null {
-  if (typeof window === 'undefined') return inMemoryLiveLocation;
+export function getSavedLiveLocation(scope?: LiveLocationScope): GeolocationState | null {
+  const key = liveLocationKey(scope);
+  const memory = inMemoryLiveLocations.get(key) || null;
+  if (typeof window === 'undefined') return memory;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return inMemoryLiveLocation;
+    const raw = localStorage.getItem(key) || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(key) : null);
+    if (!raw) return memory;
     return JSON.parse(raw) as GeolocationState;
   } catch {
-    return inMemoryLiveLocation;
+    return memory;
   }
 }
 
@@ -193,15 +207,15 @@ export function getSavedLiveLocation(): GeolocationState | null {
  */
 export function safeLocalStorageSet(key: string, value: string): boolean {
   if (typeof window === 'undefined') {
-    if (key === STORAGE_KEY) {
-      try { inMemoryLiveLocation = JSON.parse(value); } catch {}
+    if (key === STORAGE_KEY || key.startsWith(STORAGE_KEY + ':')) {
+      try { inMemoryLiveLocations.set(key, JSON.parse(value)); } catch {}
     }
     return true;
   }
 
   // Memorizza sempre anche in memoria come fallback immediato
-  if (key === STORAGE_KEY) {
-    try { inMemoryLiveLocation = JSON.parse(value); } catch {}
+  if (key === STORAGE_KEY || key.startsWith(STORAGE_KEY + ':')) {
+    try { inMemoryLiveLocations.set(key, JSON.parse(value)); } catch {}
   }
 
   try {
@@ -256,13 +270,22 @@ export function safeLocalStorageSet(key: string, value: string): boolean {
 /**
  * Rileva la posizione GPS reale, esegue reverse geocoding e salva su localStorage
  */
-let liveLocationInFlight: Promise<GeolocationState> | null = null;
+const liveLocationInFlight = new Map<string, Promise<GeolocationState>>();
 
 /** A foreground/lease wake can coincide with a tap, especially while iOS shows its GPS prompt. */
-export function updateRealLocation(): Promise<GeolocationState> {
-  if (liveLocationInFlight) return liveLocationInFlight;
-  liveLocationInFlight = acquireLiveLocation().finally(() => { liveLocationInFlight = null; });
-  return liveLocationInFlight;
+export function updateRealLocation(scope?: LiveLocationScope): Promise<GeolocationState> {
+  const key = liveLocationKey(scope);
+  const version = locationVersions.get(key) || 0;
+  const flightKey = JSON.stringify([key, version]);
+  const existing = liveLocationInFlight.get(flightKey);
+  if (existing) return existing;
+  const promise = acquireLiveLocation().then(state => {
+    if ((locationVersions.get(key) || 0) !== version) throw new Error('Rilevazione GPS interrotta.');
+    if (typeof window !== 'undefined') safeLocalStorageSet(key, JSON.stringify(state));
+    return state;
+  }).finally(() => { liveLocationInFlight.delete(flightKey); });
+  liveLocationInFlight.set(flightKey, promise);
+  return promise;
 }
 
 async function acquireLiveLocation(): Promise<GeolocationState> {
@@ -300,10 +323,6 @@ async function acquireLiveLocation(): Promise<GeolocationState> {
     updatedAt: new Date().toISOString(),
     isLiveGps: true
   };
-
-  if (typeof window !== 'undefined') {
-    safeLocalStorageSet(STORAGE_KEY, JSON.stringify(state));
-  }
 
   return state;
 }

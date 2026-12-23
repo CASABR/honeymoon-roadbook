@@ -41,6 +41,21 @@ export function isMissionWithinTrip(day:string,start:string,end:string) {
   return [day,start,end].every(isRealMissionDay) && day>=start && day<=end;
 }
 
+/** A prompt is an invitation, not a claim or a point award. Use the actual
+ * trip phase rather than giving every traveller the same daily suggestion.
+ * Historical pickMission remains unchanged for existing receipts. */
+export function contextualMissionPrompt(day:string,start:string,end:string) {
+  if (isMissionWithinTrip(day,start,end)) {
+    if (start===end) return {quick:'Un giorno, un ricordo',mode:'Osserva',title:'Un giorno, un ricordo',
+      text:'Prima di tornare, scegli un dettaglio che non era scritto nell’itinerario. Sarà il ricordo migliore della giornata.'};
+    if (day===start) return {quick:'Scegli il primo fotogramma',mode:'Osserva',title:'Il primo fotogramma',
+      text:'Quale immagine racconterebbe l’inizio del viaggio? Anche il caffè dell’aeroporto è un candidato. Non serve pubblicarla.'};
+    if (day===end) return {quick:'Scegliete il ricordo da rifare',mode:'Scegli',title:'Titoli di coda',
+      text:'Scegli il ricordo più assurdo e quello che rifaresti domani. Se siete in più persone, confrontatevi. Nessuna classifica Excel.'};
+  }
+  return missionFor(pickMission(day));
+}
+
 export function isCurrentMissionDay(day:string,today:string) {
   return isRealMissionDay(day) && day===today;
 }

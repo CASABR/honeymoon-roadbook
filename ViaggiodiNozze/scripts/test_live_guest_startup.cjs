@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_onboarding_lookup_retry.cjs')], { stdio: 'inherit' });
 
 const root = path.resolve(__dirname, '..');
@@ -21,6 +21,14 @@ async function isolatedContext(browser, origin, storageState) {
   );
   await context.addInitScript(() => {
     window.startupSawLogo = false;
+    // Observe the actual sign-in intent, even when a blocked popup fails fast
+    // and the app correctly clears the pending marker before the test reads it.
+    window.createTripIntentSeen=false;
+    const originalSetItem=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(this===sessionStorage&&key==='houni_pending_action'&&value==='create_trip')window.createTripIntentSeen=true;
+      return originalSetItem.call(this,key,value);
+    };
     new MutationObserver(() => {
       if (document.querySelector('[data-testid="hounigo-app-splash"]')) window.startupSawLogo = true;
     }).observe(document, { childList: true, subtree: true });
@@ -38,7 +46,7 @@ async function isolatedContext(browser, origin, storageState) {
   const home = origin + '/honeymoon-roadbook/';
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] });
+    browser = process.env.HOUNIGO_TEST_WEBKIT_PATH ? await webkit.launch({executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH}) : await chromium.launch({ executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] });
     for (const suffix of variants) {
       const guest = await isolatedContext(browser, origin);
       await guest.addInitScript(() => {
@@ -363,10 +371,18 @@ async function isolatedContext(browser, origin, storageState) {
       const edge=interactiveGuest.getByTestId('live-message-scroll-more');
       await edge.scrollIntoViewIfNeeded();
       await edge.evaluate(node=>{
-        const start=new Touch({identifier:1,target:node,clientX:110,clientY:500});
-        const end=new Touch({identifier:1,target:node,clientX:111,clientY:390});
-        node.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[start]}));
-        node.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[end]}));
+        // WebKit exposes Touch but cannot construct it in some Linux test builds.
+        // Keep the native path when available; otherwise dispatch the same event
+        // fields to the real React touch handlers (not a physical gesture test).
+        const emit=(type,position,key)=>{
+          const fields={identifier:1,target:node,...position};
+          let event;
+          try { event=new TouchEvent(type,{bubbles:true,[key]:[new Touch(fields)]}); }
+          catch { event=new Event(type,{bubbles:true}); Object.defineProperties(event,{touches:{value:type==='touchstart'?[fields]:[]},changedTouches:{value:[fields]},targetTouches:{value:type==='touchstart'?[fields]:[]}}); }
+          node.dispatchEvent(event);
+        };
+        emit('touchstart',{clientX:110,clientY:500},'touches');
+        emit('touchend',{clientX:111,clientY:390},'changedTouches');
       });
     };
     await swipeForOlderMessages();
@@ -426,7 +442,7 @@ async function isolatedContext(browser, origin, storageState) {
     await fresh.getByRole('button',{name:'Ho già un viaggio',exact:true}).waitFor();
     await fresh.getByText('Per creare e ritrovare il viaggio userai il tuo account Google.', { exact: true }).waitFor();
     await fresh.getByRole('button',{name:'Crea il tuo viaggio',exact:true}).click();
-    await fresh.waitForFunction(() => sessionStorage.getItem('houni_pending_action') === 'create_trip');
+    await fresh.waitForFunction(() => window.createTripIntentSeen === true);
     assert.equal(await fresh.getByRole('button',{name:'Ho già un viaggio',exact:true}).count(),1,
       'Create starts Google access on the entry page instead of opening an extra introduction page');
     const browserIconSize = await fresh.evaluate(async () => {
@@ -454,7 +470,7 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(await fromLive.evaluate(() => sessionStorage.getItem('houni_pending_action')), null);
     await fromLive.getByRole('button', { name: /Indietro/ }).click();
     await directEntry.getByRole('button', { name: 'Continua con Google', exact: true }).click();
-    await fromLive.waitForFunction(() => sessionStorage.getItem('houni_pending_action') === 'create_trip');
+    await fromLive.waitForFunction(() => window.createTripIntentSeen === true);
     await liveToApp.close();
 
     // A brand new browser context has no sessionStorage from the old window.
@@ -467,12 +483,12 @@ async function isolatedContext(browser, origin, storageState) {
 
     const owner = await isolatedContext(browser, origin);
     await owner.addInitScript(() => {
-      const tripId = 'owner-startup-test';
+      const tripId = 'local_owner-startup-test'; // Explicit read-only local fixture.
       localStorage.setItem('live_travel_status_message', 'Messaggio privato di un altro viaggio');
       localStorage.setItem('live_travel_status_updated_at', 'Data privata di un altro viaggio');
       localStorage.setItem('houni_authenticated', 'true');
       localStorage.setItem('houni_trip_id', tripId);
-      localStorage.setItem('houni_device_role', 'guida');
+      localStorage.setItem('houni_device_role', 'viewer');
       localStorage.setItem('walkthrough_seen', 'true');
       localStorage.setItem('ios_install_prompt_dismissed', 'true');
       localStorage.setItem('hounigo_predeparture_dismissed_v1', 'true');
@@ -505,7 +521,7 @@ async function isolatedContext(browser, origin, storageState) {
     await otherEntry.getByRole('button',{name:'Entra nel LIVE'}).click();
     await ownerPage.getByTestId('live-tab-mappa').waitFor();
     assert.equal(await ownerPage.evaluate(()=>localStorage.getItem('hounigo_live_guest_entered_v1:guest-startup-test')),'1','Use explicit public trip link, not organizer cache');
-    assert.equal(await ownerPage.evaluate(()=>localStorage.getItem('houni_trip_id')),'owner-startup-test','Guest entry does not change owner session');
+    assert.equal(await ownerPage.evaluate(()=>localStorage.getItem('houni_trip_id')),'local_owner-startup-test','Guest entry does not change owner session');
     assert.equal(await ownerPage.getByTestId('live-tab-mappa').getAttribute('aria-selected'),'true');
     assert.equal(await ownerPage.evaluate(() => window.startupSawLogo),false,'External link still skips the logo on an organizer device');
     await owner.close();

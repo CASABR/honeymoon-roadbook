@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import { storageService } from '../../storage/storageService';
 import { clearTripConfig } from '../../utils/tripConfig';
 import { clearDeviceSession } from '../../utils/deviceSession';
-import { idbClearAll } from '../../storage/indexedDB';
+import { getActiveTripId, idbClearAll } from '../../storage/indexedDB';
+import { checkTripLogoutSafety } from '../../utils/tripLogoutSafety';
 import AccountSyncModal from '../modals/AccountSyncModal';
 import PushNotificationModal from '../modals/PushNotificationModal';
 import { APP_VERSION, BUILD_TIME, COMMIT_HASH, FORMATTED_RELEASE_TIME } from '../../utils/appVersion';
@@ -23,10 +24,13 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutBusy = useRef(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [showPushModal, setShowPushModal] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const importScope = useRef<ReturnType<typeof storageService.captureBackupImportScope> | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
 
@@ -114,31 +118,27 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
     }
   };
 
+  const openBackupFile = () => {
+    try {
+      importScope.current = storageService.captureBackupImportScope();
+      fileRef.current?.click();
+    } catch { showToast('error', 'Apri il viaggio con un account autorizzato.'); }
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    const confirmRestore = window.confirm(
-      'Attenzione: il ripristino del backup sostituirà i dati locali correnti con quelli contenuti nel file selezionato.\n\nVuoi procedere con l\'importazione?'
-    );
-    if (!confirmRestore) {
-      if (fileRef.current) fileRef.current.value = '';
-      return;
-    }
-
+    const scope = importScope.current;
+    importScope.current = null;
+    if (!file || !scope) return;
     setImporting(true);
     try {
       const text = await file.text();
-      const success = await storageService.importAllData(text);
-      if (success) {
-        showToast('ok', 'Dati ripristinati con successo! Ricaricamento...');
-        setTimeout(() => window.location.reload(), 1200);
-      } else {
-        showToast('error', 'Formato del backup non valido.');
-      }
+      const count = storageService.previewBackupRecovery(text, scope);
+      if (!window.confirm(`Il backup contiene ${count} elementi. Recuperiamo solo quelli mancanti nel viaggio attuale. Le modifiche recenti e gli elementi già cancellati restano intatti. Non vengono ripristinati account, GPS o LIVE. Procedere?`)) return;
+      const result = await storageService.importAllData(text, scope);
+      showToast('ok', `Recuperati in locale: ${result.recovered}. Già presenti: ${result.alreadyPresent}. Esclusi: ${result.excluded}.`);
     } catch (err) {
-      showToast('error', 'Errore durante l\'importazione del file.');
-      console.error(err);
+      showToast('error', err instanceof Error ? err.message : 'Recupero non completato.');
     } finally {
       setImporting(false);
       setOpen(false);
@@ -253,20 +253,48 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
               {/* 4. Esci dal viaggio */}
               <button
                 type="button"
+                disabled={loggingOut}
                 onClick={async () => {
-                  if (confirm('Sei sicuro di voler uscire da questo viaggio? I dati non sincronizzati andranno persi.')) {
-                    try {
-                      const { auth } = await import('../../firebase');
-                      if (auth) {
-                        const { signOut } = await import('firebase/auth');
-                        await signOut(auth).catch(() => {});
-                      }
-                    } catch {}
-                    await clearDeviceSession();
-                    await idbClearAll();
+                  if (logoutBusy.current) return;
+                  logoutBusy.current = true;
+                  setLoggingOut(true);
+                  try {
+                    const first = await checkTripLogoutSafety();
+                    if (!first.ok) { showToast('error', first.message); return; }
+                    if (!confirm('Uscire da questo viaggio? Le modifiche sincronizzate restano online. I file offline sul dispositivo saranno rimossi e dovranno essere scaricati di nuovo.')) return;
+                    const second = await checkTripLogoutSafety(first.scope);
+                    if (!second.ok) { showToast('error', second.message); return; }
+                    const { auth } = await import('../../firebase');
+                    const { signOut } = await import('firebase/auth');
+                    // An account switch during the imports must never clear the next trip.
+                    if (!auth || auth.currentUser?.uid !== second.scope.uid || getActiveTripId() !== second.scope.tripId) {
+                      showToast('error', 'Il viaggio o l’account è cambiato. Nessun dato locale eliminato.');
+                      return;
+                    }
+                    // If sign-out fails, retain the current session and all its data.
+                    await signOut(auth);
+                    if (getActiveTripId() !== second.scope.tripId || auth.currentUser) {
+                      showToast('error', 'La sessione è cambiata. I dati locali sono conservati.');
+                      return;
+                    }
+                    await clearDeviceSession(second.scope.tripId);
+                    if (getActiveTripId() !== second.scope.tripId || auth.currentUser ||
+                        localStorage.getItem('houni_explicit_logout') !== 'true') {
+                      showToast('error', 'La sessione è cambiata. I dati locali sono conservati.');
+                      return;
+                    }
+                    await idbClearAll(second.scope.tripId, () => getActiveTripId() === second.scope.tripId && !auth.currentUser &&
+                      localStorage.getItem('houni_explicit_logout') === 'true');
+                    if (getActiveTripId() !== second.scope.tripId || auth.currentUser ||
+                        localStorage.getItem('houni_explicit_logout') !== 'true') return;
                     clearTripConfig();
                     setOpen(false);
                     window.location.reload();
+                  } catch {
+                    showToast('error', 'Uscita non completata. Riprova dalla sezione Account.');
+                  } finally {
+                    logoutBusy.current = false;
+                    setLoggingOut(false);
                   }
                 }}
                 className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-semibold text-rose-500 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors border-t border-slate-100 dark:border-slate-800 cursor-pointer"
@@ -274,7 +302,7 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
                 <div className="flex items-center gap-2.5">
                   <span>🚪</span>
                   <div className="text-left">
-                    <span className="block text-xs font-bold">Esci dal viaggio</span>
+                    <span className="block text-xs font-bold">{loggingOut ? "Verifica in corso…" : "Esci dal viaggio"}</span>
                     <span className="block text-[10px] text-rose-400/80 font-normal">Cambia account o viaggio</span>
                   </div>
                 </div>
@@ -328,11 +356,11 @@ export default function SettingsMenu({onOpenGuide}: {onOpenGuide?:()=>void} = {}
                     <button
                       type="button"
                       disabled={importing}
-                      onClick={() => fileRef.current?.click()}
+                      onClick={openBackupFile}
                       className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-50 border-t border-slate-100 dark:border-slate-800"
                     >
                       <span className="text-purple-500">📂</span>
-                      <span>{importing ? 'Importazione...' : 'Importa backup JSON'}</span>
+                      <span>{importing ? 'Importazione...' : 'Recupera dati da backup'}</span>
                     </button>
 
                     {/* Verifica Aggiornamenti PWA */}

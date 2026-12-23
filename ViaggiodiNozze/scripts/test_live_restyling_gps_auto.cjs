@@ -13,7 +13,7 @@ const liveGpsSource = fs.readFileSync(path.join(__dirname, '../src/services/live
 
 console.log('--- TEST 1: AUTO-RESUME GPS OWNER & DELEGA COPILOTA ---');
 assert.ok(liveViewSource.includes('autoResumeGpsIfEligible'), 'LiveView deve definire autoResumeGpsIfEligible');
-assert.ok(liveViewSource.includes('hounigo_live_sharing_enabled'), 'LiveView deve verificare il flag di consenso hounigo_live_sharing_enabled');
+assert.ok(liveViewSource.includes('readSharingFlags(activeTripId).sharingEnabled'), 'LiveView deve verificare il flag di consenso hounigo_live_sharing_enabled');
 assert.ok(liveViewSource.includes('remoteGpsLease?.status === \'stopped\''), 'LiveView non deve riprendere se la condivisione è stata interrotta');
 assert.ok(liveViewSource.includes('remoteGpsLease.holderUid !== currentUid'), 'LiveView deve rispettare la delega al Copilota');
 assert.ok(liveViewSource.includes('remoteGpsLease.holderDeviceId !== deviceId'), 'LiveView non deve attivare due dispositivi trasmittenti contemporaneamente');
@@ -23,7 +23,7 @@ console.log('✓ [PASS] Logica di auto-resume implementata con rispetto delega C
 
 console.log('--- TEST 2: ULTIMA POSIZIONE CONOSCIUTA & TIMESTAMP EFFETTIVO ---');
 assert.ok(liveViewSource.includes('lastKnownLocation'), 'LiveView deve gestire lastKnownLocation persistente');
-assert.ok(liveViewSource.includes('hounigo_live_last_known_loc_'), 'LiveView deve memorizzare localmente l\'ultima posizione autorizzata');
+assert.ok(liveViewSource.includes('lastKnownGpsStorageKey(activeTripId, currentUid!)'), 'LiveView deve memorizzare localmente l\'ultima posizione autorizzata');
 assert.ok(liveExpSource.includes('isStaleGps'), 'LiveEditorialExperience deve distinguere esplicitamente lo stato isStaleGps');
 assert.ok(liveExpSource.includes('Ultima posizione conosciuta'), 'LiveEditorialExperience deve mostrare "Ultima posizione conosciuta"');
 assert.ok(liveExpSource.includes('Ultima posizione nota'), 'La mappa deve mostrare il marker "Ultima posizione nota"');
@@ -104,7 +104,7 @@ console.log('TUTTI I 5 TEST DI RESTYLING LIVE E GPS AUTOMATICO SUPERATI!');
 console.log('========================================================================');
 
 // Exercise the real transport and continuity helpers, not only the model above.
-for (const name of ['test_live_gps_capture_time.cjs', 'test_live_gps_transaction.cjs',
+for (const name of ['test_live_gps_capture_time.cjs', 'test_live_gps_scope.cjs', 'test_live_gps_transaction.cjs',
   'test_live_gps_stop_intent.cjs', 'test_public_live_gps_service_metadata.cjs']) {
   require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, name)], { stdio: 'inherit' });
 }

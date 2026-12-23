@@ -60,8 +60,8 @@ function writeAllQueue(items: LiveOfflineQueueItem[], strict = false): void {
   notifyQueueChanged();
 }
 
-export function loadLiveOfflineQueue(tripId?: string): LiveOfflineQueueItem[] {
-  const all = readAllQueue();
+export function loadLiveOfflineQueue(tripId?: string, strict = false): LiveOfflineQueueItem[] {
+  const all = readAllQueue(strict);
   if (!tripId) return all;
   return all.filter(item => item.tripId === tripId);
 }

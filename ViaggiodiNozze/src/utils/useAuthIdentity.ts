@@ -248,6 +248,27 @@ export function getAuthorizedLocalEditorRole(tripId: string | null, uid: string 
   return verified?.uid === uid && ['owner', 'copilota'].includes(verified.role) ? verified.role : null;
 }
 
+function isLocalWorkspaceConfig(config: ReturnType<typeof getTripConfig>, tripId: string): boolean {
+  return tripId !== '0000' && tripId !== 'default' && !config?.ownerUid &&
+    (tripId.startsWith('demo_') || tripId.startsWith('local_') ||
+      Boolean((config as any)?.isLocalDemo) || Boolean((config as any)?.isLocalOnly));
+}
+
+/** The cached "authenticated device" flag is navigation state, not permission
+ * to render another account's private workspace. Local-only demos and the
+ * historical 0000 travel recovery are separate, intentional paths. */
+export function canOpenTripWorkspace(tripId: string): boolean {
+  if (!tripId) return false;
+  const config = getTripConfig();
+  if (tripId === '0000') return true;
+  if (config?.id !== tripId) return false;
+  if (import.meta.env.DEV && getSimulatedRole()) return true;
+  if (isLocalWorkspaceConfig(config, tripId)) return true;
+  // Online: wait for a current server-confirmed role. Offline: only a
+  // previously verified grant with the exact current UID can open the cache.
+  return Boolean(getAuthorizedLocalEditorRole(tripId, auth?.currentUser?.uid || null));
+}
+
 export function canMutateLocally(targetTripId?: string): boolean {
   if (import.meta.env.DEV) {
     const sim = getSimulatedRole();
@@ -292,17 +313,8 @@ export function canMutateLocally(targetTripId?: string): boolean {
     }
   }
 
-  // Viaggi secondari esplicitamente identificati come locali e isolati dalla sincronizzazione:
-  // (l'assenza di ownerUid da sola NON è sufficiente a concedere permessi)
-  const isExplicitLocalDemoTrip = currentTripId !== '0000' &&
-    currentTripId !== 'default' &&
-    !config?.ownerUid &&
-    (
-      currentTripId.startsWith('demo_') ||
-      currentTripId.startsWith('local_') ||
-      Boolean((config as any)?.isLocalDemo) ||
-      Boolean((config as any)?.isLocalOnly)
-    );
+  // The explicitly local demo is never a cloud workspace.
+  const isExplicitLocalDemoTrip = isLocalWorkspaceConfig(config, currentTripId);
 
   if (isExplicitLocalDemoTrip) {
     const localRole = getLocalDeviceRole();

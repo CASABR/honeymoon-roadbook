@@ -100,6 +100,13 @@ async function run() {
       'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify('demo-hounigo-test'),
       'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify('demo-key'),
     },
+    plugins: [{ name: 'price-gesture-seed-page', configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url !== '/honeymoon-roadbook/__price-fixture__') return next();
+        res.setHeader('content-type', 'text/html; charset=utf-8');
+        res.end('<!doctype html><title>Synthetic price fixture</title>');
+      });
+    } }],
     server: { host: '127.0.0.1', port: 5239, strictPort: true },
   });
   await server.listen();
@@ -150,8 +157,9 @@ async function run() {
     // Keep OggiView aligned with the synthetic itinerary regardless of CI execution date.
     await page.clock.setFixedTime(new Date('2026-12-01T10:00:00Z'));
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
-    page.setDefaultTimeout(8000);
-    await page.goto('http://127.0.0.1:5239/honeymoon-roadbook/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
+    page.setDefaultTimeout(20000); // Cold development bundles can exceed the old setup deadline.
+    // A same-origin HTML seed page avoids browser-specific manifest download behavior.
+    await page.goto('http://127.0.0.1:5239/honeymoon-roadbook/__price-fixture__', { waitUntil: 'domcontentloaded' });
     await seedIndexedDB(page, DB_NAME, FIXTURES);
     await page.goto('http://127.0.0.1:5239/honeymoon-roadbook/', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(500);
@@ -182,7 +190,9 @@ async function run() {
       if(session) await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
       else {await page.mouse.move(x,y);await page.mouse.down();}
       if(move) {if(session) await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+30}]});else await page.mouse.move(x,y+30);}
-      await page.waitForTimeout(720);
+      // The gesture fires at 650 ms. Give the real IndexedDB transaction time
+      // to commit while the pointer is still held (including slower WebKit CI).
+      await page.waitForTimeout(verifyBeforeRelease ? 1100 : 720);
       if(verifyBeforeRelease) assert.match(await locator.getAttribute('aria-label')||'',/Spesa effettiva: zero euro/,'hold must complete before lifting the finger');
       if(session) await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});else await page.mouse.up();
     };
