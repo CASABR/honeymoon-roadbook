@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "f1232ad75b2e938b2af1a37569759342e5db36a0",
+  "ref": "39008e0e36e520deef46e328b9e96bc206b8ca93",
   "confirm": "CONFERMA",
-  "requestId": "pr199-v1764-actual-history-20261224",
+  "requestId": "pr200-v1765-deploy-20261224",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.64, Pages confermato 21:03:42.845 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "PR 200 CI 51438426064 61/61 success. Pacchetto integrato affidabilità, privacy e primo viaggio; nessuna modifica Rules, Worker o dati."
 }
