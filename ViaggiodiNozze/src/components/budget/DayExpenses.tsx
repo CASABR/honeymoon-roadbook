@@ -195,8 +195,7 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
             <div className="flex shrink-0 flex-col items-end gap-1 text-right">
               {row.currencyUncertain && <span className="text-xs">Da verificare</span>}
               <ManagedCardPrice category="spese" entity={row} raw={row.currencyUncertain ? (row.originalCost !== undefined && row.originalCurrency ? `${row.originalCost} ${row.originalCurrency}` : undefined) : row.amount} canEdit={mayEdit()}
-                onTogglePayment={async () => { if (!mayEdit()) return; const source = snapshot?.rows.find(expense => expense.id === row.id); if (!source) return;
-                  await storageService.saveSpesa({ ...source, status: source.status === 'saldato' ? 'da_saldare' : 'saldato' }, { tripId, revision: source.updatedAt }); }} />
+                allowToggle />
               {row.original && <p className="text-xs text-slate-500 dark:text-slate-400">{row.original}</p>}
               {row.cancellation && row.cents !== null && <span className="text-xs">{eur.format(row.cents / 100)}</span>}
             </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { MouseEventHandler } from 'react';
+import { useConfirmedPriceEntity } from './useConfirmedPriceEntity';
+import type { Ristorante } from '../../types';
 import { canQuickCancelActivity, cancellationPayment, priceEntityAsActivity, type PriceCategory, type PriceEntity } from '../../utils/activityCancellation';
 import type { PricePaymentInfo } from '../../utils/priceHelper';
 import { storageService } from '../../storage/storageService';
@@ -7,41 +8,52 @@ import CardRecordedPrice from './CardRecordedPrice';
 import ActivityCancellationDialog from '../modals/ActivityCancellationDialog';
 
 /** A single price gesture for every privately visible itinerary or expense amount. */
-export default function ManagedCardPrice<T extends PriceEntity>({ category, entity, raw, paymentInfo, canEdit, onUpdate, onTogglePayment, toggleLabel, toggleTitle, togglePressed, displayPrice }: {
+export default function ManagedCardPrice<T extends PriceEntity>({ category, entity, raw, paymentInfo, canEdit, onUpdate, allowToggle, toggleLabel, toggleTitle, togglePressed, displayPrice }: {
   category: PriceCategory; entity: T; raw: string | number | null | undefined; paymentInfo?: PricePaymentInfo;
-  canEdit: boolean; onUpdate?: (updated: T) => void; onTogglePayment?: MouseEventHandler<HTMLButtonElement>;
+  canEdit: boolean; onUpdate?: (updated: T) => void; allowToggle?: boolean;
   toggleLabel?: string; toggleTitle?: string; togglePressed?: boolean; displayPrice?: string;
 }) {
   const [opened, setOpened] = useState<T | null>(null);
-  const adapted = priceEntityAsActivity(category, entity);
-  const payment = paymentInfo ?? cancellationPayment(adapted);
-  const quickRestore = entity.cancellation?.refundStatus === 'nessun_addebito' &&
+  const [current,commitLocal,isCurrentScope] = useConfirmedPriceEntity(entity);
+  const publish = (updated:T) => { commitLocal(updated); onUpdate?.(updated); };
+  const adapted = priceEntityAsActivity(category, current);
+  const payment = current === entity && paymentInfo ? paymentInfo : cancellationPayment(adapted);
+  const restaurantConfirm = category === 'ristoranti' && !payment.isPaid && payment.paidNum === 0;
+  const toggle = async () => {
+    try {
+      const updated = restaurantConfirm
+        ? await storageService.toggleRestaurantPriceConfirmation(current as Ristorante) as T
+        : await storageService.togglePricePayment(category,current);
+      publish(updated);
+    } catch (error) { throw error; }
+  };
+  const quickRestore = current.cancellation?.refundStatus === 'nessun_addebito' &&
     canQuickCancelActivity({ ...adapted, cancellation: null }) &&
-    !entity.cancellation.paidEurCents && !entity.cancellation.refundEurCents;
+    !current.cancellation.paidEurCents && !current.cancellation.refundEurCents;
   const restore = async () => {
-    if (!canEdit || !entity.cancellation) return;
-    if (!quickRestore) { setOpened(entity); return; }
-    const updated = await storageService.setPriceCancellation(category, entity, null);
-    onUpdate?.(updated);
+    if (!canEdit || !current.cancellation) return;
+    if (!quickRestore) { setOpened(current); return; }
+    const updated = await storageService.setPriceCancellation(category, current, null, { restorePaid: true });
+    publish(updated);
   };
   const cancel = async () => {
-    if (!canEdit || entity.cancellation) return;
-    if (!canQuickCancelActivity(adapted)) { setOpened(entity); return; }
-    const updated = await storageService.setPriceCancellation(category, entity, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true });
-    onUpdate?.(updated);
+    if (!canEdit || current.cancellation) return;
+    if (!canQuickCancelActivity(adapted)) { setOpened(current); return; }
+    const updated = await storageService.setPriceCancellation(category, current, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true });
+    publish(updated);
   };
   return <>
-    <CardRecordedPrice raw={raw} paymentInfo={payment} cancelled={Boolean(entity.cancellation)}
-      cancelledNoCharge={entity.cancellation?.refundStatus === 'nessun_addebito'}
+    <CardRecordedPrice raw={raw} paymentInfo={payment} isCurrentScope={isCurrentScope} cancelled={Boolean(current.cancellation)}
+      cancelledNoCharge={current.cancellation?.refundStatus === 'nessun_addebito'}
       quickRestore={quickRestore}
-      onOpenCancellation={canEdit && entity.cancellation ? restore : undefined}
-      onTogglePayment={canEdit && !entity.cancellation ? onTogglePayment : undefined}
-      onLongPress={canEdit && !entity.cancellation && !payment.isFree && !payment.isPackageIncluded ? cancel : undefined}
-      toggleLabel={toggleLabel} toggleTitle={toggleTitle} togglePressed={togglePressed} displayPrice={displayPrice} />
+      onOpenCancellation={canEdit && current.cancellation ? restore : undefined}
+      onTogglePayment={canEdit && !current.cancellation && allowToggle ? toggle : undefined}
+      onLongPress={canEdit && !current.cancellation && !payment.isFree && !payment.isPackageIncluded ? cancel : undefined}
+      toggleLabel={current === entity ? toggleLabel : undefined} toggleTitle={current === entity ? toggleTitle : undefined} togglePressed={current === entity ? togglePressed : restaurantConfirm ? (current as Ristorante).costEstimated === false : payment.isPaid} displayPrice={displayPrice} />
     {opened && canEdit && <ActivityCancellationDialog activity={priceEntityAsActivity(category, opened)} genericPrice={category !== 'attivita'}
       onClose={() => setOpened(null)} saveCancellation={async value => {
         const updated = await storageService.setPriceCancellation(category, opened, value);
-        onUpdate?.(updated);
+        publish(updated);
         return priceEntityAsActivity(category, updated);
       }} onSaved={() => setOpened(null)} />}
   </>;

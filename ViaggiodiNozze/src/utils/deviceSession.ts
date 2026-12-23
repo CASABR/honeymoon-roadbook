@@ -32,7 +32,7 @@ export function getOrCreateDeviceId(): string {
  * Path: /trips/{tripId}/devices/{deviceId}
  * Payload: { deviceId, role, lastSeen: Date.now() }
  */
-export async function registerDeviceOnFirestore(tripId: string, role: DeviceRole): Promise<void> {
+export async function registerDeviceOnFirestore(tripId: string, role: DeviceRole, expectedUid?: string): Promise<void> {
   if (!tripId || tripId.trim() === '') return;
   const deviceId = getOrCreateDeviceId();
 
@@ -41,10 +41,13 @@ export async function registerDeviceOnFirestore(tripId: string, role: DeviceRole
     const { doc, setDoc } = await import('firebase/firestore');
     if (!db) return;
 
+    const uid = auth.currentUser?.uid || '';
+    // A verified generic startup may outlive its account while imports load.
+    if (expectedUid && uid !== expectedUid) return;
     const deviceDocRef = doc(db, 'trips', tripId, 'devices', deviceId);
     await setDoc(deviceDocRef, {
       deviceId,
-      uid: auth.currentUser?.uid || '',
+      uid,
       role,
       label: role === 'guida' ? 'Dispositivo guida' : role === 'copilota' ? 'Dispositivo copilota' : 'Dispositivo viewer',
       lastSeen: Date.now()

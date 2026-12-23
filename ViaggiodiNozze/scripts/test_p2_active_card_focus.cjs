@@ -262,7 +262,7 @@ async function runBrowserTests() {
   try {
     browser = await engine.launch({
       ...(!useWebKit ? {
-        executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+        executablePath: process.env.CHROME_PATH || undefined,
         args: ['--no-sandbox'],
       } : {}),
       headless: true,

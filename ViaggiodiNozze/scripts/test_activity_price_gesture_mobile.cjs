@@ -174,30 +174,34 @@ async function run() {
     assert.equal(quickSaved.depositPaid,'');
     // Simulate actual touch gestures through Chromium's input layer, not a direct handler invocation.
     const session=await ctx.newCDPSession(page);
-    const holdBadge=async(locator,move=false)=>{
+    const holdBadge=async(locator,move=false,verifyBeforeRelease=false)=>{
       await locator.scrollIntoViewIfNeeded();
       const bounds=await locator.boundingBox();
       const x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
       await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
       if(move) await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y+30}]});
       await page.waitForTimeout(720);
+      if(verifyBeforeRelease) assert.match(await locator.getAttribute('aria-label')||'',/Spesa effettiva: zero euro/,'hold must complete before lifting the finger');
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     };
     await holdBadge(badge,true);
     assert.equal((await readActivityFromDb(page,DB_NAME,quick.id)).cancellation,undefined,'Scrolling cannot cancel a card');
-    await holdBadge(badge);
+    await holdBadge(badge,false,true);
     await quickFront.getByLabel('Spesa effettiva: zero euro').waitFor();
     quickSaved=await readActivityFromDb(page,DB_NAME,quick.id);
     assert.equal(quickSaved.cost,quick.cost);
     assert.equal(quickSaved.paymentStatus,'da_saldare','Long hold must not additionally confirm the price');
     assert.equal(quickSaved.cancellation.refundStatus,'nessun_addebito');
     await quickFront.getByRole('button',{name:/Ripristina prezzo/}).tap();
-    await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-attivita')].find(x=>x.textContent.includes('Attività da saltare'))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false');
+    await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-attivita')].find(x=>x.textContent.includes('Attività da saltare'))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='true');
     quickSaved=await readActivityFromDb(page,DB_NAME,quick.id);
-    assert.equal(quickSaved.cancellation,null,'One tap restores the previous status');
-    assert.equal(quickSaved.paymentStatus,'da_saldare');
+    assert.equal(quickSaved.cancellation,null,'One explicit red tap restores and confirms the price');
+    assert.equal(quickSaved.paymentStatus,'saldato');
+    assert.equal(quickSaved.cost,quick.cost);
     assert.equal(await page.getByRole('dialog',{name:'Annullamento attività'}).count(),0);
-    await holdBadge(badge);
+    await badge.tap();
+    await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-attivita')].find(x=>x.textContent.includes('Attività da saltare'))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false');
+    await holdBadge(badge,false,true);
     await quickFront.getByLabel('Spesa effettiva: zero euro').waitFor();
     const paidFront=page.locator('.hounigo-ds-cat-attivita').filter({hasText:paidQuick.title});
     await holdBadge(paidFront.getByTestId('card-recorded-price'));
@@ -216,12 +220,20 @@ async function run() {
       await price.waitFor();
       await holdBadge(price,true);
       assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).cancellation,undefined,category+' scrolling safe');
+      // Simulate shopping changed in storage while the shown card keeps its old revision.
+      if(category==='shopping') await page.evaluate(({dbName,id})=>new Promise((resolve,reject)=>{
+        const req=indexedDB.open(dbName);req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+          const db=req.result;const tx=db.transaction('shopping','readwrite');const store=tx.objectStore('shopping');
+          const q=store.get(id);q.onsuccess=()=>store.put({...q.result,updatedAt:Date.now()+1000,notes:'Newer unrelated note'});
+          tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+        };
+      }),{dbName:DB_NAME,id:fixture.id});
       // A regular tap is reversible; restaurant confirms its estimate rather than inventing a payment.
       await price.tap();
       await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='true',{name,css});
       await price.tap();
       await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false',{name,css});
-      await holdBadge(price);
+      await holdBadge(price,false,true);
       await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
       let saved=await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category);
       assert.equal(saved.cancellation.refundStatus,'nessun_addebito');
@@ -229,10 +241,20 @@ async function run() {
       assert.equal(saved.status,fixture.status,category+' reservation status remains');
       assert.equal(await page.getByRole('dialog',{name:'Annullamento prezzo'}).count(),0,'hold must not also open the restore dialog');
       await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).tap();
-      await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='false',{name,css});
-      assert.equal(await page.getByRole('dialog',{name:'Annullamento prezzo'}).count(),0,'No refund popup when undoing an unpaid cancellation');
-      assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).cancellation,null);
-      await holdBadge(price);
+      await page.waitForFunction(({name,css})=>[...document.querySelectorAll('.hounigo-ds-cat-'+css)].find(n=>n.textContent.includes(name))?.querySelector('[data-testid="card-recorded-price"]')?.getAttribute('aria-pressed')==='true',{name,css});
+      assert.equal(await page.getByRole('dialog',{name:'Annullamento prezzo'}).count(),0,'No refund popup when restoring an unpaid cancellation');
+      const restored=await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category);
+      assert.equal(restored.cancellation,null);
+      assert.equal(restored.paymentStatus,'saldato');
+      assert.equal(restored.cost??restored.budget,fixture.cost??fixture.budget);
+      if(category==='shopping') assert.equal(restored.notes,'Newer unrelated note');
+      await price.tap();
+      for (let attempt=0;attempt<30;attempt++) {
+        if ((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).paymentStatus==='da_saldare') break;
+        await page.waitForTimeout(50);
+      }
+      assert.equal((await readActivityFromDb(page,DB_NAME,fixture.id,undefined,category)).paymentStatus,'da_saldare');
+      await holdBadge(price,false,true);
       await card.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
     }
     const paidMeal=page.locator('.hounigo-ds-cat-ristorante').filter({hasText:paidRestaurant.nome});
@@ -258,10 +280,12 @@ async function run() {
     assert.equal((await readActivityFromDb(page,DB_NAME,manual.id,undefined,'spese')).amount,13);
     assert.match(await day.locator('summary').innerText(),/0,00/);
     await day.getByRole('button',{name:/Ripristina prezzo/}).tap();
-    await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-testid="itinerary-day-expenses"] [data-testid="card-recorded-price"]')).some(n=>n.getAttribute('aria-pressed')==='false'));
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-testid="itinerary-day-expenses"] [data-testid="card-recorded-price"]')).some(n=>n.getAttribute('aria-pressed')==='true'));
     assert.equal((await readActivityFromDb(page,DB_NAME,manual.id,undefined,'spese')).cancellation,null);
-    assert.equal((await readActivityFromDb(page,DB_NAME,manual.id,undefined,'spese')).status,'da_saldare');
-    await holdBadge(manualPrice);
+    assert.equal((await readActivityFromDb(page,DB_NAME,manual.id,undefined,'spese')).status,'saldato');
+    await manualPrice.tap();
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('[data-testid="itinerary-day-expenses"] [data-testid="card-recorded-price"]')).some(n=>n.getAttribute('aria-pressed')==='false'));
+    await holdBadge(manualPrice,false,true);
     await day.getByRole('button',{name:/Spesa effettiva: zero euro/}).waitFor();
     await page.locator('nav').getByRole('button',{name:'Altro',exact:true}).tap();
     await page.getByRole('button',{name:/Spese & Budget/}).tap();

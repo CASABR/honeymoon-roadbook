@@ -80,13 +80,23 @@ async function readIdbSnapshot(page, dbName) {
   const rulesSrc = fs.readFileSync(path.join(projectRoot, 'firestore.rules'), 'utf8');
   assert.match(rulesSrc, /match \/note\/\{docId\}\s*\{\s*allow read, write: if isTripPrivilegedMember\(tripId\);/m, 'Rules /note/{docId} devono restare strettamente private (Owner/Copilota)');
 
-  const { preview } = await import(pathToFileURL(path.join(projectRoot, 'node_modules/vite/dist/node/index.js')).href);
-  const server = await preview({
+  const { createServer } = await import(pathToFileURL(path.join(projectRoot, 'node_modules/vite/dist/node/index.js')).href);
+  // The production build correctly refuses a forged local role. Use the same
+  // explicit development-only simulation as the touch gesture suite; all
+  // non-local requests are blocked below, and Firestore rules checked above.
+  const server = await createServer({
     root: projectRoot,
-    configFile: false,
-    base: '/honeymoon-roadbook/',
-    preview: { host: '127.0.0.1', port: 5207, strictPort: true },
+    define: {
+      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify('demo-hounigo-test'),
+      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify('demo-key'),
+      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify('demo-hounigo-test.invalid'),
+      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify('demo-hounigo-test.invalid'),
+      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify('123'),
+      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify('1:123:web:synthetic')
+    },
+    server: { host: '127.0.0.1', port: 5207, strictPort: true, hmr:false },
   });
+  await server.listen();
 
   let browser;
   try {
@@ -103,6 +113,8 @@ async function readIdbSnapshot(page, dbName) {
     await ctx.route('**/*', (r) => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
+      sessionStorage.setItem('houni_dev_simulated_role', 'owner');
+      localStorage.setItem('houni_verified_trip_auth', JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
       localStorage.setItem('houni_authenticated', 'true');
       localStorage.setItem('houni_trip_id', tripId);
       localStorage.setItem('houni_device_role', 'guida');
@@ -119,7 +131,7 @@ async function readIdbSnapshot(page, dbName) {
     }, { tripId: TRIP_ID });
 
     const page = await ctx.newPage();
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     await page.goto('http://127.0.0.1:5207/honeymoon-roadbook/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
     await seedLegacyBudget(page, DB_NAME, 13000);
 
@@ -225,7 +237,7 @@ async function readIdbSnapshot(page, dbName) {
             });
             tx.oncomplete = () => {
               db.close();
-              window.dispatchEvent(new CustomEvent('roadbook_cloud_synced'));
+              window.dispatchEvent(new CustomEvent('roadbook_cloud_synced', { detail: {pulledCount:1} }));
               resolve();
             };
           };
@@ -246,7 +258,7 @@ async function readIdbSnapshot(page, dbName) {
             tx.objectStore('note').put({ id: '__hounigo_trip_budget_goal_v1', recordKind: 'budget_goal', amount: null, createdAt: 10, updatedAt: Date.now() + 2000 });
             tx.oncomplete = () => {
               db.close();
-              window.dispatchEvent(new CustomEvent('roadbook_cloud_synced'));
+              window.dispatchEvent(new CustomEvent('roadbook_cloud_synced', { detail: {pulledCount:1} }));
               resolve();
             };
           };
@@ -270,6 +282,6 @@ async function readIdbSnapshot(page, dbName) {
     console.log('✓ [PASS] Budget privato: accesso autorizzato, offline, modifica, rimozione, sync dispositivi, 13.000 EUR preservato e zero leak LIVE.');
   } finally {
     if (browser) await browser.close().catch(() => {});
-    if (server?.httpServer) await new Promise((r) => server.httpServer.close(r));
+    if (server) {server.httpServer?.closeAllConnections?.();await server.close();}
   }
 })();

@@ -91,6 +91,7 @@ function LiveMapTiles({ grid }: { grid: NonNullable<LiveEditorialExperienceProps
 
 export interface LiveEditorialExperienceProps {
   guestFooter?: React.ReactNode;
+  guestTripOffer?: React.ReactNode;
   isExternal: boolean;
   activeTripId?: string | null;
   onBack?: () => void;
@@ -332,9 +333,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     [effectiveNowMs, effectiveClockResolution]
   );
   const plannedLocation = props.liveIntelligence?.plannedLocation || null;
-  const hasPlannedLocation = Boolean(plannedLocation?.coords);
-  const showRealMarker = hasRealLocation && props.mapCenterMode !== 'planned';
-  const showPlannedMarker = hasPlannedMarkerCheck(hasPlannedLocation, props.mapCenterMode);
+  const plannedCoords = plannedLocation?.coords;
+  const hasPlannedLocation = Boolean(plannedCoords && Number.isFinite(plannedCoords.lat)
+    && Math.abs(plannedCoords.lat) <= 90 && Number.isFinite(plannedCoords.lng) && Math.abs(plannedCoords.lng) <= 180);
+  const displayMapMode = props.mapCenterMode === 'planned' && !hasPlannedLocation && hasRealLocation
+    ? 'real' : props.mapCenterMode ?? 'both';
+  const selectedMapMode = displayMapMode === 'both' && !(hasRealLocation && hasPlannedLocation)
+    ? hasRealLocation ? 'real' : hasPlannedLocation ? 'planned' : 'both'
+    : displayMapMode;
+  const showRealMarker = hasRealLocation && displayMapMode !== 'planned';
+  const showPlannedMarker = hasPlannedMarkerCheck(hasPlannedLocation, displayMapMode);
   const permissionDenied = Boolean(props.gpsError && /permess|denied|negat|autorizzat|attiva la posizione/i.test(props.gpsError));
 
   function hasPlannedMarkerCheck(hasPlanned: boolean, mode?: 'both' | 'real' | 'planned') {
@@ -803,6 +811,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
   };
   const sharedCardUpdates = useMemo(() => sortedUpdates.filter(isSharedItineraryCard), [sortedUpdates]);
   const upcomingPublicCards = useMemo(() => upcomingSharedCards(sharedCardUpdates, dualClock.travel?.isoDate), [sharedCardUpdates, dualClock.travel?.isoDate]);
+  const hasGuestMapSidebar = Boolean(props.nextImportantTransport || props.upcomingTransports?.length || publicTripId === '0000'
+    || upcomingPublicCards.length || (hasPlannedLocation && displayMapMode !== 'planned'));
   const canSeeMessageReactionReport = !props.isExternal && Boolean(props.isOwner || props.isCopilota);
   const canSeeInteractionReport = canSeeMessageReactionReport || (!props.isExternal && Boolean(props.canPublish));
   const reactionTripId = props.activeTripId || tripConfig?.id;
@@ -1992,8 +2002,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         {activeTab === 'messaggi' && renderLinkStatus('message')}
       {/* B. TAB MAPPA (Mappa protagonista + Trasporti accessibili + Controlli GPS) */}
       {activeTab === 'mappa' && (
-        <div className={`mt-2 flex-1 space-y-2.5 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start ${props.isExternal ? '' : 'xl:block xl:space-y-4'}`}>
-          <div className="min-w-0 lg:col-span-7">
+        <div data-testid="live-map-layout" className={`mt-2 space-y-2.5 ${props.isExternal
+          ? hasGuestMapSidebar ? 'lg:grid lg:grid-cols-[minmax(0,1.65fr)_minmax(17rem,1fr)] lg:gap-4 lg:space-y-0 lg:items-start' : 'lg:mx-auto lg:w-full lg:max-w-4xl'
+          : 'flex-1 lg:grid lg:grid-cols-12 lg:gap-4 lg:space-y-0 lg:items-start xl:block xl:space-y-4'}`}>
+          <div className={`min-w-0 ${props.isExternal ? '' : 'lg:col-span-7'}`}>
             <section id="live-position" data-testid="live-section-position" aria-labelledby="live-position-title" className="scroll-mt-20 md:scroll-mt-4">
               <div className="mb-2 flex items-end justify-between gap-2">
                 <div>
@@ -2015,19 +2027,20 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               )}
               {props.isUsingPlannedFallback && <p role="status" className="mb-2 text-xs text-slate-600 dark:text-slate-300">GPS non disponibile. Mostriamo la posizione da programma.</p>}
 
-                    <div className="relative mb-2 grid grid-cols-3 gap-1 rounded-full bg-[#172033]/90 p-1 text-[10px] font-bold text-white backdrop-blur" role="group" aria-label="Centra mappa">
-                      {(['both', 'real', 'planned'] as const).map(mode => (
-                        <button
+                    <div className="relative mb-2 grid grid-cols-3 gap-1 rounded-full bg-[#172033]/90 p-1 text-[10px] font-bold text-white backdrop-blur" role="group" aria-label="Centra mappa" aria-describedby={!hasPlannedLocation ? 'live-map-mode-note' : undefined}>
+                      {(['both', 'real', 'planned'] as const).map(mode => {
+                        const available = mode === 'both' ? hasRealLocation && hasPlannedLocation : mode === 'real' ? hasRealLocation : hasPlannedLocation;
+                        return <button
                           key={mode}
                           type="button"
-                          onClick={() => props.onChangeMapCenterMode?.(mode)}
-                          disabled={mode === 'real' && !hasRealLocation}
-                          className={`min-h-9 rounded-full px-2 disabled:opacity-35 ${props.mapCenterMode === mode ? 'bg-[#FF6B5F] text-white' : 'text-white/75'}`}
-                          aria-pressed={props.mapCenterMode === mode}
+                          onClick={() => { if (available) props.onChangeMapCenterMode?.(mode); }}
+                          disabled={!available}
+                          className={`min-h-11 rounded-full px-2 disabled:opacity-35 ${available && selectedMapMode === mode ? 'bg-[#FF6B5F] text-white' : 'text-white/75'}`}
+                          aria-pressed={available && selectedMapMode === mode}
                         >
                           {mode === 'both' ? 'GPS + Programma' : mode === 'real' ? 'GPS' : 'Programma'}
-                        </button>
-                      ))}
+                        </button>;
+                      })}
                     </div>
 
               {!props.isExternal && !props.gpsStopPending && (props.isOwner || props.isDesignatedGuide) && !isFreshGps && (
@@ -2041,10 +2054,10 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </div>
               )}
 
-              {props.mapCenterMode === 'both' && !hasPlannedLocation && (
-                <p role="status" className={`mb-2 text-xs text-slate-500 dark:text-slate-400 ${hasRealLocation ? 'live-map-has-gps-notice' : ''}`}>Programma non ancora disponibile. Mostriamo il GPS, se condiviso.</p>
+              {!hasPlannedLocation && (
+                <p id="live-map-mode-note" role="status" className="mb-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">Programma non disponibile.{hasRealLocation ? ' Il GPS resta visibile.' : ''}</p>
               )}
-              {props.mapCenterMode === 'planned' && !hasPlannedLocation ? (
+              {displayMapMode === 'planned' && !hasPlannedLocation ? (
                 <div role="status" data-testid="live-planned-unavailable" className="rounded-2xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
                   <p className="font-bold">Posizione programmata non disponibile</p>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">In attesa di una posizione indicativa condivisa dall'organizzatore. Il GPS non sostituisce il programma.</p>
@@ -2095,7 +2108,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <div data-testid="live-map-summary" className="flex items-center justify-between gap-2 rounded-b-2xl bg-slate-900 px-3 py-1.5 text-white">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5">
-                        {props.mapCenterMode === 'planned' ? (
+                        {displayMapMode === 'planned' ? (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-slate-500/30 text-slate-200 text-[10px] font-bold uppercase tracking-wider">
                             Programma
                           </span>
@@ -2115,16 +2128,16 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                         )}
                       </div>
                       <p className="truncate text-sm sm:text-base font-black tracking-tight text-white">
-                        {props.mapCenterMode === 'planned'
+                        {displayMapMode === 'planned'
                           ? plannedLocation?.title || 'Programma non disponibile'
                           : hasRealLocation
                             ? displayLocation?.city || 'Posizione condivisa'
                             : plannedLocation?.title || 'GPS non condiviso'}
                       </p>
-                      {hasRealLocation && displayLocation && displayLocation.accuracy >= 100 && props.mapCenterMode !== 'planned' && (
+                      {hasRealLocation && displayLocation && displayLocation.accuracy >= 100 && displayMapMode !== 'planned' && (
                         <p className="text-[10px] text-white/85">Precisione stimata: {Math.round(displayLocation.accuracy)} m</p>
                       )}
-                      {hasRealLocation && lastDetectedDate && props.mapCenterMode !== 'planned' && (
+                      {hasRealLocation && lastDetectedDate && displayMapMode !== 'planned' && (
                         <p data-testid="live-gps-card-age" className="mt-0.5 text-[10px] leading-tight text-white/85">
                           <time data-testid="live-gps-updated-ago">{positionAgeLabel}</time> · {formatLastDetectedTimestamp(lastDetectedDate)?.replace('Aggiornata ', '')}
                         </p>
@@ -2184,7 +2197,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
             </section>
           </div>
-          <div className="min-w-0 lg:col-span-5 space-y-2">
+          <div className={`min-w-0 space-y-2 ${props.isExternal ? hasGuestMapSidebar ? '' : 'hidden' : 'lg:col-span-5'}`}>
             <div className="flex flex-col gap-2">
              {(props.nextImportantTransport || Boolean(props.upcomingTransports?.length)) && (
                <div aria-label="Prossimi trasporti"
@@ -2237,7 +2250,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 ))}
               </section>
             )}
-            {hasPlannedLocation && props.mapCenterMode !== 'planned' && (
+            {hasPlannedLocation && displayMapMode !== 'planned' && (
               <div className="flex items-start gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs dark:border-slate-800">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
                 <div className="min-w-0">
@@ -2880,6 +2893,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
         </section>
       )}
 
+      {props.isExternal && activeTab === 'mappa' && props.guestTripOffer && <div className="mx-auto mt-3 w-full max-w-4xl">{props.guestTripOffer}</div>}
       {props.isExternal && props.guestFooter && <footer data-testid="live-guest-footer" className="mt-2 border-t border-slate-200 dark:border-slate-800">{props.guestFooter}</footer>}
       </div>
 

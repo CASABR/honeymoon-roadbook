@@ -8,8 +8,17 @@ const project = path.resolve(__dirname, '..');
 const loaded = new Map();
 let transactionCount = 0;
 const writes = new Map();
+const reads = [];
+let noteDocuments = [];
+const row = (id, fields, hasPendingWrites=false) => ({id,data:()=>fields,metadata:{hasPendingWrites}});
+
 const firestore = {
   doc: (_, ...parts) => parts.join('/'),
+  collection: (_, ...parts) => parts.join('/'),
+  query: (path,...clauses) => ({path,clauses}),
+  where: (...args) => ['where',...args],
+  limit: n => ['limit',n],
+  getDocsFromServer: async req => { reads.push(req); const docs=req.path.endsWith('/note')?noteDocuments:[]; return {docs,size:docs.length}; },
   runTransaction: async (_, action) => {
     transactionCount++;
     return action({
@@ -67,6 +76,24 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   assert.equal(progress.transferProgress([{...transport,date:'2026-02-31'}], '2026-02-28', '2026-03-02'), 0);
   assert.equal(progress.transferProgress([{...transport,date:'2026-03-01'}], '2026-02-28', '2026-03-02'), 1);
 
+  const realNote = {recordKind:'nota',content:'Una frase dal viaggio'};
+  const excluded = [{id:'metadata',recordKind:'budget_goal',content:'Budget'}, {id:'deadline',recordKind:'scadenza',content:'Scadenza'},
+    {id:'deposit',recordKind:'deposit_tracker',content:'Deposito'}, {id:'copilota_2026-02-28',...realNote},
+    {id:'old-daily',title:'Note Copilota di Giornata',...realNote}, {id:'deleted',...realNote,deleted:true},
+    {id:'empty',recordKind:'nota',content:'  '}];
+  assert.deepEqual(progress.noteProgress(excluded),{note:0,journal:0});
+  assert.deepEqual(progress.noteProgress([ ...excluded,{id:'a',...realNote},{id:'a',recordKind:'nota',content:'Altro'},
+    {id:'b',recordKind:'nota',content:'  UNA   FRASE dal viaggio '},{id:'c',recordKind:'nota',content:'Una scoperta'}]),{note:1,journal:2});
+  noteDocuments=[row('pending',realNote,true),row('misc',{recordKind:'scadenza',content:'Non conta'}),row('a',realNote)];
+  let actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-01','2026-03-01');
+  assert.equal(actual.note,1); assert.equal(actual.journal,null,'Incomplete server read cannot assert negative or partial progress');
+  assert.ok(reads.some(req=>req.path==='trips/synthetic-trip/note'&&JSON.stringify(req.clauses)==='[["where","recordKind","==","nota"],["limit",40]]'));
+  assert.ok(reads.every(req=>req.path.startsWith('trips/synthetic-trip/')));
+  noteDocuments=[row('a',realNote),row('b',{recordKind:'nota',content:'Una scoperta'}),row('c',{recordKind:'nota',content:'Un dettaglio'})];
+  actual=await sharedTripMissions.loadAutomatic('synthetic-trip','synthetic-user','2026-02-01','2026-03-01');
+  assert.equal(actual.note,1);assert.equal(actual.journal,3);
+  assert.equal(transactionCount,0,'Automatic data checks must not write or award points');
+
   // The actual store refuses an impossible, past, or future NEW action, not merely the UI.
   for (const date of ['2026-02-31', '2026-02-27', '2026-03-01']) {
     await assert.rejects(sharedTripMissions.record('synthetic-trip','synthetic-user',date,'done'), /Giorno non valido/);
@@ -78,5 +105,5 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   assert.equal(repeated.created, false);
   assert.deepEqual(repeated.receipt, created.receipt);
   assert.equal(writes.size, 1);
-  console.log('PASS real calendar dates, new receipt guard and idempotent retry; legacy receipt points preserved');
+  console.log('PASS real dates, legacy receipts, private note evidence, partial/pending reads and no automatic writes');
 })().catch(err => { console.error(err); process.exitCode = 1; });

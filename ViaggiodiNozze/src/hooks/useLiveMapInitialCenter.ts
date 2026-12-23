@@ -31,8 +31,17 @@ export function useLiveMapInitialCenter(real: Point | null, planned: Point | nul
     setMode('real');
   }, [realLat, realLng]);
 
+  useEffect(() => {
+    // Program coordinates can disappear when the shared schedule changes.
+    // Keep an authorized GPS fix visible instead of retaining a dead mode.
+    if (mode !== 'planned' || valid(planned)) return;
+    setMode(valid(real) ? 'real' : 'both');
+    setFixedCenter(valid(real) ? { ...real } : null);
+  }, [mode, real, planned]);
+
   const selectMode = useCallback((next: Mode) => {
-    // A manual choice made before the first fix also takes precedence over auto-centering.
+    if ((next === 'planned' && !valid(planned)) || (next === 'real' && !valid(real))) return;
+    // A valid manual choice made before the first fix takes precedence over auto-centering.
     handled.current = true;
     setMode(next);
     const point = centerFor(next, valid(real) ? real : null, valid(planned) ? planned : null);
@@ -40,13 +49,16 @@ export function useLiveMapInitialCenter(real: Point | null, planned: Point | nul
   }, [real, planned]);
 
   const isUsingPlannedFallback = mode === 'real' && !valid(real) && valid(planned);
+  const isUsingRealFallback = mode === 'planned' && !valid(planned) && valid(real);
   return {
-    mapCenterMode: (isUsingPlannedFallback ? 'planned' : mode) as Mode,
+    mapCenterMode: (isUsingPlannedFallback ? 'planned' : isUsingRealFallback ? 'real' : mode) as Mode,
     isUsingPlannedFallback,
     setMapCenterMode: selectMode,
     // Show ONLY the planned point if the actual fix is withdrawn or unavailable.
-    effectiveMapCenter: mode === 'planned' || isUsingPlannedFallback
-      ? (valid(planned) ? planned : null)
+    effectiveMapCenter: isUsingRealFallback
+      ? real
+      : mode === 'planned' || isUsingPlannedFallback
+        ? (valid(planned) ? planned : null)
       : mode === 'both'
         ? centerFor(mode, valid(real) ? real : null, valid(planned) ? planned : null)
         : valid(real)

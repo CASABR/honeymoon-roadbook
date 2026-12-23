@@ -1,5 +1,5 @@
 import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdate, type DepositRecord, type DepositTerms, type DepositUpdate } from '../utils/depositTracker';
-import { activityPaymentTogglePatch, canQuickCancelActivity, validateCancellation, priceEntityAsActivity, preserveCancelledPrice, cancellationPayment, type PriceCategory, type PriceEntity } from '../utils/activityCancellation';
+import { activityPaymentTogglePatch, samePriceSnapshot, canQuickCancelActivity, validateCancellation, priceEntityAsActivity, preserveCancelledPrice, cancellationPayment, type PriceCategory, type PriceEntity } from '../utils/activityCancellation';
 import { restaurantPriceConfirmationPatch } from '../utils/restaurantMoney';
 import { isTaskTappa } from '../utils/taskTappa';
 import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
@@ -622,11 +622,11 @@ class StorageService {
     }
   }
 
-  async setActivityCancellation(opened: Pick<Attivita, 'id' | 'createdAt' | 'cancellation'>, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean }): Promise<Attivita> {
+  async setActivityCancellation(opened: Attivita, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean; restorePaid?: boolean }): Promise<Attivita> {
     return this.setPriceCancellation('attivita', opened as Attivita, cancellation, options);
   }
 
-  async setPriceCancellation<T extends PriceEntity>(category: PriceCategory, opened: T, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean }): Promise<T> {
+  async setPriceCancellation<T extends PriceEntity>(category: PriceCategory, opened: T, cancellation: ActivityCancellation | null, options?: { requireUnpaid?: boolean; restorePaid?: boolean }): Promise<T> {
     const store = { attivita: STORES.ATTIVITA, alloggi: STORES.ALLOGGI, trasporti: STORES.TRASPORTI,
       ristoranti: STORES.RISTORANTI, shopping: STORES.SHOPPING, spese: STORES.SPESE }[category];
     assertCanMutate(category);
@@ -648,18 +648,29 @@ class StorageService {
         }
       }
     }
-    const signature = (value?: ActivityCancellation | null) =>
-      value ? [value.reason, value.refundStatus, value.refundEurCents ?? 0, value.paidEurCents ?? 0].join(':') : '';
     const item = await idbPatchExisting<T>(tripId, store, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
           this.isTombstoneActiveSync(category, opened.id)) {
         throw new Error('La card non è più disponibile. Nessun dato modificato.');
       }
-      if (signature(current.cancellation) !== signature(opened.cancellation) ||
-          (category !== 'attivita' && normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt))) {
+      if (!samePriceSnapshot(opened, current)) {
         throw new Error('La card o il rimborso sono già cambiati. Riapri il prezzo aggiornato.');
       }
       const financial = priceEntityAsActivity(category, current);
+      if (options?.restorePaid) {
+        const previous = current.cancellation;
+        if (cancellation !== null || previous?.refundStatus !== 'nessun_addebito' ||
+            previous.paidEurCents || previous.refundEurCents ||
+            !canQuickCancelActivity({ ...financial, cancellation: null })) {
+          throw new Error('Il prezzo è cambiato. Controlla prima il rimborso.');
+        }
+        // One explicit tap, one atomic write. The original amount is never changed.
+        if (category === 'spese') return { ...current, status: 'saldato', ...(Object.hasOwn(current, 'paymentStatus') ? { paymentStatus: 'saldato' } : {}), cancellation: null, ...computeMonotonicUpdatedAt(current) };
+        const patch = activityPaymentTogglePatch({ ...financial, cancellation: null });
+        return { ...current, ...patch, cancellation: null,
+          ...(category === 'ristoranti' ? { status: patch.paymentStatus, costEstimated: false, completed: true } : {}),
+          ...computeMonotonicUpdatedAt(current) };
+      }
       if (options?.requireUnpaid && !canQuickCancelActivity(financial)) {
         throw new Error('Il pagamento è cambiato o non è verificato. Apri annullamento e rimborso.');
       }
@@ -668,7 +679,14 @@ class StorageService {
       }
       validateCancellation(financial, cancellation);
       return { ...current, cancellation, ...computeMonotonicUpdatedAt(current) };
-    }, mayContinue);
+    }, mayContinue).catch(error => {
+      if (mayContinue()) {
+        this.memoryCache.delete(store);
+        // Read-only notification: refresh stale UI, never enqueue a failed gesture.
+        notifyDataChanged(category, 'save', undefined, 'cloud');
+      }
+      throw error;
+    });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(store);
     notifyDataChanged(category, 'save', item);
@@ -687,7 +705,7 @@ class StorageService {
     };
     const item = await idbPatchExisting<T>(tripId, store, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
-          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          !samePriceSnapshot(opened, current) ||
           current.cancellation || this.isTombstoneActiveSync(category, opened.id)) {
         throw new Error('Prezzo non disponibile o già cambiato. Riprova.');
       }
@@ -695,13 +713,21 @@ class StorageService {
       if (category === 'spese') {
         const expense = current as Spesa;
         if (expense.currencyUncertain || !(expense.amount > 0)) throw new Error('Verifica prima importo e valuta.');
-        return { ...current, status: expense.status === 'saldato' ? 'da_saldare' : 'saldato', ...computeMonotonicUpdatedAt(current) };
+        const status = expense.status === 'saldato' ? 'da_saldare' : 'saldato';
+        return { ...current, status, ...(Object.hasOwn(current, 'paymentStatus') ? { paymentStatus: status } : {}), ...computeMonotonicUpdatedAt(current) };
       }
       const patch = activityPaymentTogglePatch(financial);
       return { ...current, ...patch,
         ...(category === 'ristoranti' ? { status: patch.paymentStatus, costEstimated: false, completed: patch.paymentStatus === 'saldato' } : {}),
         ...computeMonotonicUpdatedAt(current) };
-    }, mayContinue);
+    }, mayContinue).catch(error => {
+      if (mayContinue()) {
+        this.memoryCache.delete(store);
+        // Read-only notification: refresh stale UI, never enqueue a failed gesture.
+        notifyDataChanged(category, 'save', undefined, 'cloud');
+      }
+      throw error;
+    });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(store);
     notifyDataChanged(category, 'save', item);
@@ -718,12 +744,18 @@ class StorageService {
     };
     const item = await idbPatchExisting<Attivita>(tripId, STORES.ATTIVITA, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
-          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          !samePriceSnapshot(opened, current) ||
           this.isTombstoneActiveSync('attivita', opened.id)) {
         throw new Error('La scheda è cambiata. Riprova sul prezzo aggiornato.');
       }
       return { ...current, ...activityPaymentTogglePatch(current), ...computeMonotonicUpdatedAt(current) };
-    }, mayContinue);
+    }, mayContinue).catch(error => {
+      if (mayContinue()) {
+        this.memoryCache.delete(STORES.ATTIVITA);
+        notifyDataChanged('attivita', 'save', undefined, 'cloud');
+      }
+      throw error;
+    });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(STORES.ATTIVITA);
     notifyDataChanged('attivita', 'save', item);
@@ -981,24 +1013,10 @@ class StorageService {
     }
   }
 
+  /** Legacy compatibility: document suggestions now live in the explicit creation form.
+   * Reading an empty trip must not recreate deleted records or write placeholders. */
   async ensureGenericDocumentTemplates(): Promise<TravelDocument[]> {
-    const tripId = (() => {
-      try {
-        return JSON.parse(localStorage.getItem('roadbook_trip_config') || '{}')?.id || '0000';
-      } catch {
-        return '0000';
-      }
-    })();
-    const existing = await this.getDocuments();
-    if (tripId === '0000' || existing.length > 0) return existing;
-
-    const now = new Date().toISOString();
-    const templates: TravelDocument[] = [
-      { id: 'doc_template_passaporto', category: 'passaporto', title: 'Passaporto', description: '', status: 'Da verificare', attachments: [], updatedAt: now },
-      { id: 'doc_template_identita', category: 'altro', title: "Carta d'identità", description: '', status: 'Da verificare', attachments: [], updatedAt: now }
-    ];
-    for (const template of templates) await this.saveDocument(template);
-    return templates;
+    return this.getDocuments();
   }
 
   async getDocumentById(id: string): Promise<TravelDocument | undefined> {
@@ -1507,12 +1525,15 @@ class StorageService {
     };
     const item = await idbPatchExisting<Ristorante>(tripId, STORES.RISTORANTI, opened.id, current => {
       if (normalizeTimestamp(current.createdAt) !== normalizeTimestamp(opened.createdAt) ||
-          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(opened.updatedAt) ||
+          !samePriceSnapshot(opened, current) ||
           current.cancellation || this.isTombstoneActiveSync('ristoranti', opened.id)) {
         throw new Error('La scheda è cambiata. Riprova sul prezzo aggiornato.');
       }
       return { ...current, ...restaurantPriceConfirmationPatch(current), ...computeMonotonicUpdatedAt(current) };
-    }, mayContinue);
+    }, mayContinue).catch(error => {
+      if (mayContinue()) { this.memoryCache.delete(STORES.RISTORANTI); notifyDataChanged('ristoranti', 'save', undefined, 'cloud'); }
+      throw error;
+    });
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
     this.memoryCache.delete(STORES.RISTORANTI);
     notifyDataChanged('ristoranti', 'save', item);

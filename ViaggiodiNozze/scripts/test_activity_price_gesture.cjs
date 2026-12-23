@@ -13,7 +13,7 @@ function load(file) {
   new Function('require','exports','module',code)(id=>load(path.resolve(path.dirname(file),id+'.ts')), mod.exports,mod);
   return mod.exports;
 }
-const {canQuickCancelActivity, cancellationPayment, cancelledActivityNet, activityPaymentTogglePatch, validateCancellation} = load(path.resolve(__dirname,'../src/utils/activityCancellation.ts'));
+const {samePriceSnapshot,canQuickCancelActivity, cancellationPayment, cancelledActivityNet, activityPaymentTogglePatch, validateCancellation} = load(path.resolve(__dirname,'../src/utils/activityCancellation.ts'));
 const row={cost:'120 EUR',acconto:'',paymentStatus:'da_saldare',status:'non_bloccato'};
 const toggle=a=>({...a,...activityPaymentTogglePatch(a)});
 assert.equal(cancellationPayment(toggle(row)).paidNum,120);
@@ -36,3 +36,9 @@ validateCancellation(row,cancellation);
 assert.deepEqual(cancelledActivityNet(cancellationPayment(row),cancellation),{net:0,refund:0});
 assert.throws(()=>activityPaymentTogglePatch({...row,cancellation}));
 console.log('PASS price toggles, partial payments, preserved booking, cancellation guard and net zero');
+
+const shopping={id:'synthetic-shopping',budget:'65 EUR',paymentStatus:'da_saldare',createdAt:100,updatedAt:101};
+assert.ok(samePriceSnapshot(shopping,{...shopping,updatedAt:102,notes:'New note'}),'Revision-only unrelated edit must not block tap');
+for(const changes of [{budget:'66 EUR'},{budget:'65 AUD'},{originalCurrency:'AUD'},{costEstimated:false},{paymentStatus:'saldato'},{amountPaid:30},{cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}},{currencyUncertain:true}]) assert.equal(samePriceSnapshot(shopping,{...shopping,...changes}),false,JSON.stringify(changes));
+assert.equal(samePriceSnapshot(shopping,{...shopping,id:'different'}),false);
+console.log('PASS financial compare-and-swap distinguishes currency, estimated status, actual payments and cancellations.');

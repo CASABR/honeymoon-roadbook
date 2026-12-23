@@ -13,7 +13,27 @@ export function priceEntityAsActivity(category: PriceCategory, row: PriceEntity)
     : category === 'spese' ? item.amount : item.cost;
   const depositPaid = category === 'ristoranti' ? restaurantPaidAmount(item)
     : item.depositPaid || item.acconto || item.amountPaid;
-  return { ...item, title: item.title || item.name || item.nome || 'Spesa', cost: raw, depositPaid } as unknown as Attivita;
+  return { ...item, ...(category === 'spese' && (item.status === 'saldato' || item.status === 'da_saldare') ? { paymentStatus: item.status } : {}), title: item.title || item.name || item.nome || 'Spesa', cost: raw, depositPaid } as unknown as Attivita;
+}
+
+/** Exact financial compare-and-swap snapshot. Revision-only edits to unrelated
+ * fields may be merged; any changed payment/currency/cancellation evidence rejects. */
+const PRICE_GUARD_FIELDS = [
+  'cost','costo','budget','amount','depositPaid','acconto','amountPaid','paymentStatus','status','completed',
+  'costEstimated','confirmedPrice','packageIncluded','currency','currencyUncertain','originalCurrency',
+  'originalCost','originalDepositPaid','originalDepositCurrency','originalRemaining','exchangeRate',
+  'exchangeRateDate','exchangeRateSource','depositExchangeRate','depositExchangeRateDate','depositExchangeRateSource',
+  'conversionType','depositConversionType','bookingCode','pnr','cancellation',
+] as const;
+const stablePriceValue = (value: unknown): unknown => {
+  if (Array.isArray(value)) return ['array', value.map(stablePriceValue)];
+  if (value !== null && typeof value === 'object') return ['object', Object.keys(value).sort().map(key => [key,stablePriceValue((value as Record<string,unknown>)[key])])];
+  return [typeof value,value];
+};
+export function samePriceSnapshot(before: PriceEntity, current: PriceEntity): boolean {
+  const a=before as PriceEntity & Record<string, unknown>, b=current as PriceEntity & Record<string,unknown>;
+  return before.id===current.id && PRICE_GUARD_FIELDS.every(key =>
+    JSON.stringify(stablePriceValue(a[key]))===JSON.stringify(stablePriceValue(b[key])));
 }
 
 /** Edits unrelated to cancellation may not overwrite its original debit or refund evidence. */

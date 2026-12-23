@@ -83,9 +83,13 @@ export default function GoogleDriveFolderModal({
       setErrorMessage(validation.error || 'Link Google Drive non valido.');
       return;
     }
+    if (!validation.isFolder || !validation.fileId) {
+      setErrorMessage('Incolla il link di una cartella Google Drive, non quello di un file.');
+      return;
+    }
 
     const cleanName = folderName.trim() || 'Cartella Viaggio Drive';
-    const folderId = validation.fileId || `folder_${Date.now()}`;
+    const folderId = validation.fileId;
     const targetUrl = validation.cleanUrl;
 
     onSave({
@@ -114,7 +118,7 @@ export default function GoogleDriveFolderModal({
         </div>
 
         {errorMessage && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
+          <div role="alert" className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
             {errorMessage}
           </div>
         )}
@@ -181,7 +185,7 @@ export default function GoogleDriveFolderModal({
                 type="text"
                 value={folderName}
                 onChange={(e) => setFolderName(e.target.value)}
-                placeholder="es. Documenti Viaggio di Nozze"
+                placeholder="es. Documenti del viaggio"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
               />
             </div>
