@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "2056fc87ae1a77482287e02fde4f388cf4fde5ab",
+  "ref": "5c6145159519f10aac12d158fdd35cf61b76dc66",
   "confirm": "CONFERMA",
-  "requestId": "pr197-v1762-actual-history-20261223",
+  "requestId": "pr198-v1763-20261223",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.62, Pages confermato 08:12:12.484 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "PR 198 CI 59/59 su tree verificato; isolamento sessioni, biglietti riservati, nickname per UID. Nessuna modifica dati, Rules o Worker."
 }
