@@ -754,6 +754,7 @@ service cloud.firestore {
       allow update: if isSignedIn()
                     && hasNoSensitiveKeys(request.resource.data)
                     && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null)
+                    && request.resource.data.get('ownerId', null) == resource.data.get('ownerId', null)
                     && (
                       isTripOwner(tripId)
                       || (isGlobalAdmin() && tripId != '0000')
