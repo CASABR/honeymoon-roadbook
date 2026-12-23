@@ -2,13 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.58",
+      "publishedAt": "2026-12-22",
+      "sourceCommit": "89c6ee57836e8307ddb85fc3d0f4737c3b62e5a8",
+      "changes": [
+        "Primo viaggio? La guida iniziale ti aiuta a partire, senza un manuale da leggere.",
+        "Tocca un importo per confermare il pagamento, tienilo premuto per annullarlo. Gli importi annullati senza addebito non pesano sul budget.",
+        "Crea cartoline da condividere con le tue foto. Il LIVE si adatta a telefono, tablet e computer."
+      ],
+      "publishedAtIso": "2026-12-22T23:47:27Z"
+    },
+    {
       "version": "1.7.56",
       "publishedAt": "2026-11-28",
       "sourceCommit": "af43c2683518e0abf388acd17873b4f408b63b09",
       "changes": [
-        "Visualizzazione tablet dedicata, automatica e selezionabile, in entrambe le orientazioni.",
-        "Icona di duplicazione nascosta nelle interfacce touch.",
-        "Indicazione dello scalo previsto e del volo successivo dai dati delle prenotazioni esistenti."
+        "HouniGo si usa comodamente anche su tablet, in verticale e in orizzontale.",
+        "Meno pulsanti superflui sullo schermo touch.",
+        "Vedi gli scali e il volo successivo direttamente nella prenotazione."
       ],
       "publishedAtIso": "2026-11-28T22:07:00Z"
     },
@@ -17,8 +28,8 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "5370b4f3d0971c14c707bad6468f6ba6b7fbd939",
       "changes": [
-        "Selettori LIVE Programma e GPS + Programma disponibili, con indicazione esplicita se manca la posizione prevista.",
-        "Evidenziazione automatica delle tappe solo durante l'evento o nell'ora precedente."
+        "In LIVE scegli se seguire il programma o la posizione insieme al programma.",
+        "La tappa imminente si riconosce a colpo d’occhio, senza confonderla con quelle di domani."
       ],
       "publishedAtIso": "2026-11-28T13:43:23Z"
     },
@@ -27,8 +38,8 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "317e0237c910be0d1553b94e0438a85e90c6a4f3",
       "changes": [
-        "Importazione di ristoranti e metro in categorie corrette, con conversione facoltativa delle tappe semplici.",
-        "Rotte senza coordinate indicate come da verificare, senza distanze fittizie; modifiche manuali conservate."
+        "Ristoranti e metropolitana finiscono nelle categorie giuste quando importi il tuo itinerario.",
+        "Se una rotta è incerta, te lo diciamo: niente distanze inventate."
       ],
       "publishedAtIso": "2026-11-28T11:07:24Z"
     },
@@ -37,8 +48,8 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "cd7050bfdc27cfed661248fc3ccce64b2924b6cb",
       "changes": [
-        "Card foto ricordo più compatta, miniatura espandibile e azioni su una riga.",
-        "Didascalia modificabile e conservata offline; inclusa nelle nuove pubblicazioni LIVE."
+        "Le foto ricordo occupano meno spazio, ma basta un tocco per vederle grandi.",
+        "Scrivi e modifica le didascalie anche offline."
       ],
       "publishedAtIso": "2026-11-28T10:59:20Z"
     },
@@ -47,8 +58,8 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "ba468200a05765a292eeeb96e4a82bec64c6c7a2",
       "changes": [
-        "Importazione strutturata di una giornata dagli appunti direttamente in PWA, con anteprima e conferma.",
-        "Aggiornamento sicuro degli orari delle tappe corrispondenti e aggiunta delle nuove, senza cancellare prenotazioni o documenti."
+        "Dagli appunti a un giorno di viaggio: controlla l’anteprima e importa tutte le tappe senza ricopiare.",
+        "Aggiorna gli orari senza perdere biglietti, documenti o prenotazioni."
       ],
       "publishedAtIso": "2026-11-28T10:39:23Z"
     },
@@ -57,8 +68,8 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "8d52492c4ccd780c3d71696d46a6fd8356f29d83",
       "changes": [
-        "Rimozione delle foto LIVE confermata dal server, senza far ricomparire copie locali collegate.",
-        "Indicatore della provenienza dalle tappe del viaggio per le foto riconoscibili, senza eliminare gli originali."
+        "Le foto eliminate dal LIVE non ricompaiono al prossimo aggiornamento.",
+        "Riconosci le foto che arrivano dalle tappe del viaggio."
       ],
       "publishedAtIso": "2026-11-28T10:29:49Z"
     },
@@ -67,7 +78,7 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "e0768a2b9ccd8970f2bff1e3561f1b7d10fcd9e9",
       "changes": [
-        "Importi compatti sulle card: verde per saldato e giallo per il residuo da pagare, senza diciture ripetitive."
+        "A colpo d’occhio sai cosa hai pagato (verde) e cosa resta da pagare (giallo)."
       ],
       "publishedAtIso": "2026-11-28T10:22:53Z"
     },
@@ -76,7 +87,7 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "b357be0f6bece4fd323feb8dea9519d0205132fa",
       "changes": [
-        "Apertura di una proposta itinerario da un collegamento ChatGPT, nel viaggio autorizzato, senza copia-incolla o salvataggi automatici."
+        "Apri una proposta di itinerario da ChatGPT e scegli se importarla: niente copia e incolla."
       ],
       "publishedAtIso": "2026-11-28T10:12:36Z"
     },
@@ -85,9 +96,9 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "4fb4a1e9819908bd674c56eccc29337b9a6e25e3",
       "changes": [
-        "Card attiva con cornice corallo ben visibile.",
-        "Foto ricordo con archivio locale e anteprima persistente.",
-        "Protezione contro nuove pubblicazioni LIVE duplicate della stessa immagine normalizzata."
+        "Una cornice corallo ti indica la tappa in corso.",
+        "Le foto ricordo rimangono consultabili anche offline.",
+        "Una foto già condivisa non finisce due volte nel LIVE."
       ],
       "publishedAtIso": "2026-11-28T09:59:19Z"
     },
@@ -96,7 +107,7 @@
       "publishedAt": "2026-11-28",
       "sourceCommit": "37e7541828d577fd5cf8a4939e086ec4a60b9a52",
       "changes": [
-        "Posizione programmata indicativa disponibile anche agli ospiti nel LIVE, senza accesso al programma privato."
+        "Chi segue il LIVE può vedere la posizione prevista, senza entrare nel programma privato."
       ],
       "publishedAtIso": "2026-11-28T09:47:36Z"
     }

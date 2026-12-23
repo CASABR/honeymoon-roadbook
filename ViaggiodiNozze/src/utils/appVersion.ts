@@ -3,6 +3,7 @@ import releaseHistory from '../data/releaseHistory.json';
 declare const __APP_VERSION__: string;
 declare const __BUILD_TIME__: string;
 declare const __COMMIT_HASH__: string;
+declare const __APP_RELEASE_DRAFT__: { version: string; changes: string[] } | null;
 
 export const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
 export const BUILD_TIME = typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : '';
@@ -59,12 +60,16 @@ export function formatReleaseTimeOnly(isoOrDate?: string): string {
 }
 
 
-const currentRelease = (releaseHistory.releases as ReleaseHistoryItem[]).find(
+export const INSTALLED_RELEASE = (releaseHistory.releases as ReleaseHistoryItem[]).find(
   (r) => r.version === APP_VERSION
-) || (releaseHistory.releases as ReleaseHistoryItem[])[0];
+);
+const installedDraft = typeof __APP_RELEASE_DRAFT__ !== 'undefined' && __APP_RELEASE_DRAFT__?.version === APP_VERSION
+  ? __APP_RELEASE_DRAFT__
+  : null;
+export const INSTALLED_RELEASE_NOTES = INSTALLED_RELEASE?.changes ?? installedDraft?.changes ?? [];
 
-export const LAST_PUBLISHED_VERSION = (releaseHistory.releases as ReleaseHistoryItem[])[0]?.version || '1.6.5';
-export const IS_RELEASE_DRAFT = APP_VERSION !== LAST_PUBLISHED_VERSION;
+export const LAST_PUBLISHED_VERSION = (releaseHistory.releases as ReleaseHistoryItem[])[0]?.version || '';
+export const IS_RELEASE_DRAFT = !INSTALLED_RELEASE;
 
-export const RELEASE_TIMESTAMP_ISO = currentRelease?.publishedAtIso || currentRelease?.publishedAt || '';
+export const RELEASE_TIMESTAMP_ISO = INSTALLED_RELEASE?.publishedAtIso || INSTALLED_RELEASE?.publishedAt || '';
 export const FORMATTED_RELEASE_TIME = formatReleaseTimestamp(RELEASE_TIMESTAMP_ISO);

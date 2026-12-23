@@ -6,11 +6,16 @@ import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 import { execSync } from "child_process";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const packageMetadata = JSON.parse(readFileSync(path.resolve(__dirname, "package.json"), "utf8"));
+
+const releaseDraftPath = path.resolve(__dirname, "release-draft.json");
+const releaseDraft = existsSync(releaseDraftPath)
+  ? JSON.parse(readFileSync(releaseDraftPath, "utf8"))
+  : null;
 
 let commitHash = 'unknown';
 try {
@@ -43,6 +48,7 @@ export default defineConfig(({ command }) => ({
   base: command === "serve" ? "/" : "/honeymoon-roadbook/",
   define: {
     __APP_VERSION__: JSON.stringify(packageMetadata.version),
+    __APP_RELEASE_DRAFT__: JSON.stringify(releaseDraft?.version === packageMetadata.version ? releaseDraft : null),
     __BUILD_TIME__: JSON.stringify(new Date().toLocaleString('it-IT', { 
       day: '2-digit', 
       month: 'short', 

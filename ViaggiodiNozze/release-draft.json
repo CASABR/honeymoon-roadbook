@@ -1,8 +1,8 @@
 {
-  "version": "1.7.58",
-  "preparedAt": "2026-12-01",
+  "version": "1.7.59",
+  "preparedAt": "2026-12-23",
   "changes": [
-    "Coda offline LIVE: messaggi precedenti preservati se la memoria è piena; testo mantenuto nel campo in caso di mancato salvataggio.",
-    "LIVE: volo evidenziato nei 60 minuti precedenti la partenza prevista, con conto alla rovescia."
+    "Sai subito quale versione di HouniGo stai usando, anche senza connessione.",
+    "Scopri le novità più utili al tuo viaggio: meno tecnicismi, più cose da provare."
   ]
 }
