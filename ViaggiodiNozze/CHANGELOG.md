@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.63 — 2026-12-23
+
+- Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline.
+- I biglietti e i codici di prenotazione rimangono riservati ai viaggiatori autorizzati; anche il soprannome resta associato al suo account.
+
 ## 1.7.62 — 2026-12-23
 
 - Il prossimo viaggio è il tuo: scopri HouniGo da ogni sezione del LIVE, senza interrompere chi vi segue.

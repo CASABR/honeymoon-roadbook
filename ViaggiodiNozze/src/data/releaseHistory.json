@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.63",
+      "publishedAt": "2026-12-23",
+      "sourceCommit": "5c6145159519f10aac12d158fdd35cf61b76dc66",
+      "changes": [
+        "Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline.",
+        "I biglietti e i codici di prenotazione rimangono riservati ai viaggiatori autorizzati; anche il soprannome resta associato al suo account."
+      ],
+      "publishedAtIso": "2026-12-23T12:32:36.409Z"
+    },
+    {
       "version": "1.7.62",
       "publishedAt": "2026-12-23",
       "sourceCommit": "6b464a771b2e2f5373cff0bb566263a3adb2e35e",
