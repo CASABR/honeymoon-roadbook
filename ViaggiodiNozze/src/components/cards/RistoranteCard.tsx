@@ -141,13 +141,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
             <>
               <ManagedCardPrice category="ristoranti" entity={ristorante} raw={frontPrice} paymentInfo={paymentInfo}
                 canEdit={canEdit} onUpdate={onUpdate}
-                onTogglePayment={paymentLabel === 'Costo previsto' || paymentLabel === 'Da saldare' ? async () => {
-                  const updated = await storageService.toggleRestaurantPriceConfirmation(ristorante);
-                  onUpdate?.(updated);
-                } : paymentLabel === 'Saldato' || paymentLabel === 'Pagato in parte' ? async () => {
-                  const updated = await storageService.togglePricePayment('ristoranti', ristorante);
-                  onUpdate?.(updated);
-                } : undefined}
+                allowToggle={Boolean(paymentLabel)}
                 toggleLabel={paymentLabel === 'Saldato' || paymentLabel === 'Pagato in parte' ? undefined : ristorante.costEstimated === false ? 'Torna al costo previsto' : 'Conferma importo effettivo'}
                 toggleTitle={paymentLabel === 'Saldato' || paymentLabel === 'Pagato in parte' ? undefined : ristorante.costEstimated === false ? 'Tocca per tornare alla stima' : 'Tocca per confermare il costo, senza segnarlo pagato'}
                 togglePressed={paymentLabel === 'Saldato' || paymentLabel === 'Pagato in parte' ? paymentInfo.isPaid : ristorante.costEstimated === false} />

@@ -476,6 +476,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             ? `${item.originalCost} ${item.originalCurrency || ''}` : item[costField]))
           : (item[costField] ?? item[altCostField]);
         const paymentInput = buildPaymentInput(item, rawCost);
+        if (cat === 'altro' && (item.status === 'saldato' || item.status === 'da_saldare')) paymentInput.paymentStatus = item.status;
         if (cat === 'ristoranti') paymentInput.depositPaid = restaurantPaidAmount(item);
         const paymentInfo = resolvePaymentInfo(paymentInput);
         const cancellation: ActivityCancellation | undefined = item.cancellation || undefined;
@@ -1249,10 +1250,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 const entity = item.rawItem;
                 const raw = priceEntityAsActivity(category, entity).cost;
                 return <ManagedCardPrice category={category} entity={entity} raw={raw} displayPrice={formatDisplayValue(rowDisplay.cost)} canEdit={true}
-                  onTogglePayment={async () => {
-                    if (category === 'ristoranti' && !item.paid && item.paidAmount === 0) await storageService.toggleRestaurantPriceConfirmation(entity);
-                    else await storageService.togglePricePayment(category, entity);
-                  }} />;
+                  allowToggle />;
               })() : <span className={`text-sm font-black ${config.text.replace('text-', 'text-').replace('600', '950')} font-mono block`}>
                 {formatDisplayValue(rowDisplay.cost)}
               </span>}

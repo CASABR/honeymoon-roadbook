@@ -509,7 +509,9 @@ async function run() {
     await cancellation.waitFor({state:'hidden'});
     await form.getByRole('button',{name:'Annulla',exact:true}).tap();
     await form.waitFor({state:'hidden'});
-    assert.doesNotMatch(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
+    // A conflicting edit now invalidates the stale view and reloads the actual protected row.
+    await page.waitForFunction(()=>[...document.querySelectorAll('.hounigo-ds-cat-attivita')].find(card=>card.textContent.includes('Tour sintetico'))?.querySelector('[data-testid="card-recorded-price"]')?.classList.contains('text-red-700'));
+    assert.match(await frontPrice.getAttribute('class'), /(?:^|\s)text-red-700(?:\s|$)/);
     await page.reload();
     form=await open(tour.title);
     cancellation=await openCancellation('Annullamento e rimborso');

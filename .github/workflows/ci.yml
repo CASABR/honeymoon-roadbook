@@ -204,7 +204,7 @@ jobs:
 
       - name: Test - Gesti prezzo e annullamento in tutte le categorie
         working-directory: ViaggiodiNozze
-        run: node scripts/test_activity_price_gesture_mobile.cjs
+        run: node scripts/test_activity_price_gesture.cjs && node scripts/test_price_atomic_cas.cjs && node scripts/test_activity_price_gesture_mobile.cjs
 
       - name: Test - Apertura notifiche LIVE e bersaglio del commento
         working-directory: ViaggiodiNozze

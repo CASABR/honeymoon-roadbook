@@ -61,11 +61,6 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
     exchangeRateSource: (accommodation as any).exchangeRateSource
   });
 
-  const handleTogglePayment = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = await storageService.togglePricePayment('alloggi', accommodation);
-    onUpdate?.(updated);
-  };
 
   const handleToggleCheckIn = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -321,7 +316,7 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO, CHECK-IN/OUT & AZIONI OPERATIVE */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canSeePrivateInfo && <ManagedCardPrice category="alloggi" entity={accommodation} canEdit={canEdit} onUpdate={onUpdate} raw={accommodation.cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
+          {canSeePrivateInfo && <ManagedCardPrice category="alloggi" entity={accommodation} canEdit={canEdit} onUpdate={onUpdate} raw={accommodation.cost} paymentInfo={paymentInfo} allowToggle />}
 
           {accommodation.checkInDone && (
             <button

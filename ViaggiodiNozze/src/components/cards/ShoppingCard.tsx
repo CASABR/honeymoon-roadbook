@@ -48,11 +48,6 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
     exchangeRateSource: (shopping as any).exchangeRateSource
   });
 
-  const handleTogglePayment = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = await storageService.togglePricePayment('shopping', shopping);
-    onUpdate?.(updated);
-  };
 
   const mapUrl = resolveEntityMapUrl({
     coordinate: shopping.coordinate,
@@ -142,7 +137,7 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
       {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI DISPONIBILI */}
       <div className="hounigo-ds-card-footer">
         <div className="flex items-center gap-1.5 flex-wrap">
-          {canSeePrivateInfo && <ManagedCardPrice category="shopping" entity={shopping} canEdit={canEdit} onUpdate={onUpdate} raw={shopping.budget || (shopping as any).cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
+          {canSeePrivateInfo && <ManagedCardPrice category="shopping" entity={shopping} canEdit={canEdit} onUpdate={onUpdate} raw={shopping.budget || (shopping as any).cost} paymentInfo={paymentInfo} allowToggle />}
         </div>
 
         <div className="hounigo-ds-actions-group">

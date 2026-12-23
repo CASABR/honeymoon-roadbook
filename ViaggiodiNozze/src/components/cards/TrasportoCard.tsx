@@ -266,11 +266,6 @@ export default function TrasportoCard({
     exchangeRateSource: (transport as any).exchangeRateSource
   });
 
-  const handleTogglePayment = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = await storageService.togglePricePayment('trasporti', transport);
-    onUpdate?.(updated);
-  };
 
   const supportsCheckIn = ['volo', 'traghetto', 'treno', 'auto', 'camper', 'transfer'].includes(transport.type);
   const isCheckedIn = isRental && isDropoffDay ? Boolean(transport.dropoffDone) : Boolean(transport.checkInDone);
@@ -712,7 +707,7 @@ export default function TrasportoCard({
         {/* 3. FOOTER: TAGLIANDO STATO ECONOMICO & AZIONI OPERATIVE */}
         <div className="hounigo-ds-card-footer">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {canSeePrivateInfo && <ManagedCardPrice category="trasporti" entity={transport} canEdit={canEdit} onUpdate={onUpdate} raw={transport.cost} paymentInfo={paymentInfo} onTogglePayment={handleTogglePayment} />}
+            {canSeePrivateInfo && <ManagedCardPrice category="trasporti" entity={transport} canEdit={canEdit} onUpdate={onUpdate} raw={transport.cost} paymentInfo={paymentInfo} allowToggle />}
           </div>
 
           <div className="hounigo-ds-actions-group">
