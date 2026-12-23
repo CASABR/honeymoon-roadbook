@@ -115,26 +115,27 @@ check('4. index.css preserva layout header flessibile (.hounigo-ds-header-top/.h
 });
 
 check('5. Tutte le 6 card preservano indicatori confermato/indicativo, orari multipli e fallback previsti', () => {
+  assert(badgeSource.includes("status === 'indicativo'") && badgeSource.includes('· Da confermare') && badgeSource.includes('aria-pressed={isConfirmed}'), 'Stato centralizzato nel cartellino accessibile mancante');
   const alloggio = read('src/components/cards/AlloggioCard.tsx');
   assert(alloggio.includes('IN ${accommodation.checkInTime} · OUT ${accommodation.checkOutTime}'), 'AlloggioCard: formato IN/OUT mancante');
   assert(alloggio.includes('Check-in ${accommodation.checkInTime}'), 'AlloggioCard: fallback solo Check-in mancante');
   assert(alloggio.includes('Check-out ${accommodation.checkOutTime}'), 'AlloggioCard: fallback solo Check-out mancante');
 
   const attivita = read('src/components/cards/AttivitaCard.tsx');
-  assert(attivita.includes('${meetingTime} → ${startTime}${timeStatusSuffix}'), 'AttivitaCard: formato doppio orario mancante');
-  assert(attivita.includes('Ore ${displayTime}${timeStatusSuffix}'), 'AttivitaCard: formato orario singolo mancante');
+  assert(attivita.includes('${meetingTime} → ${startTime}'), 'AttivitaCard: formato doppio orario mancante');
+  assert(attivita.includes('Ore ${displayTime}'), 'AttivitaCard: formato orario singolo mancante');
   assert(attivita.includes("status={displayTime ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}"), 'AttivitaCard: indicatore confermato/indicativo mancante');
 
   const ristorante = read('src/components/cards/RistoranteCard.tsx');
-  assert(ristorante.includes("`Ore ${time}${isConfirmed ? ' · Confermato' : ' · indicativo'}`"), 'RistoranteCard: label orario/stato mancante');
+  assert(ristorante.includes("`Ore ${time}`") && ristorante.includes("status={time ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}"), 'RistoranteCard: label orario/stato mancante');
   assert(ristorante.includes('formatDateIT((ristorante.data || ristorante.date)!)'), 'RistoranteCard: fallback data non compatta mancante');
 
   const shopping = read('src/components/cards/ShoppingCard.tsx');
-  assert(shopping.includes("`Ore ${displayTime}${isConfirmed ? ' · Confermato' : ' · indicativo'}`"), 'ShoppingCard: label orario/stato mancante');
+  assert(shopping.includes("`Ore ${displayTime}`") && shopping.includes("status={displayTime ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}"), 'ShoppingCard: label orario/stato mancante');
   assert(shopping.includes('formatDateIT((shopping.data || shopping.date)!)'), 'ShoppingCard: fallback data mancante');
 
   const tappa = read('src/components/cards/TappaCard.tsx');
-  assert(tappa.includes("`Ore ${orario}${isConfirmed ? ' · Confermato' : ' · indicativo'}`"), 'TappaCard: label orario/stato mancante');
+  assert(tappa.includes("`Ore ${orario}`") && tappa.includes("status={orario ? (isConfirmed ? 'confermato' : 'indicativo') : undefined}"), 'TappaCard: label orario/stato mancante');
   assert(tappa.includes('formatDateIT(tappa.data)'), 'TappaCard: fallback data non compatta mancante');
   assert(tappa.includes('sequenceInfo?.inSequence'), 'TappaCard: badge sequenza passeggiata mancante');
 
@@ -156,8 +157,8 @@ check('7. Swipe orizzontale in Oggi dedicato al cambio giorno e isolato dallo sw
   assert(oggiSource.includes('const handleDaySwipeStart ='), 'OggiView: handleDaySwipeStart mancante');
   assert(oggiSource.includes('const handleDaySwipeMove ='), 'OggiView: handleDaySwipeMove mancante');
   assert(oggiSource.includes('const handleDaySwipeEnd ='), 'OggiView: handleDaySwipeEnd mancante');
-  assert(oggiSource.includes('setSelectedDate(tripDays[currentIndex - 1].dateStr)'), 'OggiView: navigazione giorno precedente mancante nello swipe');
-  assert(oggiSource.includes('setSelectedDate(tripDays[currentIndex + 1].dateStr)'), 'OggiView: navigazione giorno successivo mancante nello swipe');
+  assert(oggiSource.includes('selectDateManually(tripDays[currentIndex - 1].dateStr)'), 'OggiView: navigazione giorno precedente mancante nello swipe');
+  assert(oggiSource.includes('selectDateManually(tripDays[currentIndex + 1].dateStr)'), 'OggiView: navigazione giorno successivo mancante nello swipe');
   assert(appSource.includes("if (activeTab === 'oggi'"), 'App.tsx: blocco swipe globale su activeTab === oggi mancante');
 });
 

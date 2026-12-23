@@ -21,7 +21,7 @@ import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
 import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
-import { getTripConfig, getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig, normalizeTripConfig, type TripConfig } from './utils/tripConfig';
+import { getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig, type TripConfig } from './utils/tripConfig';
 import { getPersistedSession, registerDeviceOnFirestore } from './utils/deviceSession';
 import { withTimeout } from './utils/withTimeout';
 import { storageService } from './storage/storageService';
@@ -417,9 +417,13 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [authUser, tripConfig?.id]);
 
+  // A public/admin route must not initialize a private generic workspace in the background.
+  // The protected legacy trip retains its established startup lifecycle.
+  const genericStartupAllowed = tripConfig?.id === '0000' || (isAuthenticated && !isExternalLive && !isAdminRoute);
   useEffect(() => {
     // Aspettiamo di avere sia il config del viaggio sia l'autenticazione prima di avviare il sync
-    if (!tripConfig || !authUser) return;
+    if (!tripConfig || !authUser || !genericStartupAllowed) return;
+    if (tripConfig.id !== '0000' && auth.currentUser?.uid !== authUser.uid) return;
 
     let isMounted = true;
     let syncService: SyncService | null = null;
@@ -434,12 +438,15 @@ export default function App() {
         const { verifyInviteMembership } = await import('./services/tripInviteService');
         const verified = await verifyInviteMembership(tripConfig.id, authUser);
         if (!verified || !isMounted || auth.currentUser?.uid !== authUser.uid) return;
+        // A trip switch/logout can update the persisted session before React cleanup.
+        const activeSession = getPersistedSession();
+        if (!activeSession.isAuthenticated || activeSession.tripId !== tripConfig.id) return;
         if (verified.tripData.ownerName && !tripConfig.ownerName) {
           saveTripConfig({ ...tripConfig, ownerName: verified.tripData.ownerName });
         }
         recordUserAccess(authUser, tripConfig.id);
         const verifiedRole = verified.role === 'owner' ? 'guida' : 'copilota';
-        registerDeviceOnFirestore(tripConfig.id, verifiedRole).catch(console.error);
+        registerDeviceOnFirestore(tripConfig.id, verifiedRole, authUser.uid).catch(console.error);
         await storageService.ensureRefuels();
       } catch (err) {
         // Network failure is not proof of absence and must never recreate anything.
@@ -474,7 +481,7 @@ export default function App() {
       window.removeEventListener('online', retryWhenOnline);
       if (syncService) syncService.destroy();
     };
-  }, [tripConfig?.id, authUser?.uid]);
+  }, [tripConfig?.id, authUser?.uid, genericStartupAllowed]);
 
   // Quando il cloud porta nuovi dati, forza il re-render delle view
   
@@ -875,12 +882,23 @@ export default function App() {
       <DeferredAppSection label="configurazione">
         <StartupReady />
         <OnboardingView
+          key={openAccountRecovery ? 'recovery' : 'entry'}
           openAccountRecovery={openAccountRecovery}
           onComplete={(newCfg, createdTrip) => {
+            // An absent/mismatched completion must never turn into the historic master trip.
+            // Onboarding persists the selected session synchronously before confirming entry.
+            const session = getPersistedSession();
+            if (typeof newCfg?.id !== 'string' || !newCfg.id.trim() ||
+                !session.isAuthenticated || session.tripId !== newCfg.id ||
+                (createdTrip && newCfg.id === '0000')) {
+              setIsAuthenticated(false);
+              setTripConfig(null);
+              setOpenAccountRecovery(true);
+              return;
+            }
             setOpenAccountRecovery(false);
             setIsAuthenticated(true);
-            const finalCfg = newCfg || getTripConfig() || normalizeTripConfig({ id: '0000', title: 'Viaggio Originale', startDate: '', endDate: '' });
-            setTripConfig(finalCfg);
+            setTripConfig(newCfg);
             if (createdTrip) {
               try {
                 const uid = auth?.currentUser?.uid;

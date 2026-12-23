@@ -981,24 +981,10 @@ class StorageService {
     }
   }
 
+  /** Legacy compatibility: document suggestions now live in the explicit creation form.
+   * Reading an empty trip must not recreate deleted records or write placeholders. */
   async ensureGenericDocumentTemplates(): Promise<TravelDocument[]> {
-    const tripId = (() => {
-      try {
-        return JSON.parse(localStorage.getItem('roadbook_trip_config') || '{}')?.id || '0000';
-      } catch {
-        return '0000';
-      }
-    })();
-    const existing = await this.getDocuments();
-    if (tripId === '0000' || existing.length > 0) return existing;
-
-    const now = new Date().toISOString();
-    const templates: TravelDocument[] = [
-      { id: 'doc_template_passaporto', category: 'passaporto', title: 'Passaporto', description: '', status: 'Da verificare', attachments: [], updatedAt: now },
-      { id: 'doc_template_identita', category: 'altro', title: "Carta d'identità", description: '', status: 'Da verificare', attachments: [], updatedAt: now }
-    ];
-    for (const template of templates) await this.saveDocument(template);
-    return templates;
+    return this.getDocuments();
   }
 
   async getDocumentById(id: string): Promise<TravelDocument | undefined> {

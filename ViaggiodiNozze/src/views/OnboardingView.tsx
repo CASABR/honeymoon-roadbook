@@ -36,6 +36,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
 }) {
   const [mode, setMode] = useState<OnboardingMode>(openAccountRecovery ? 'account_login' : 'select');
   const [sampleStop, setSampleStop] = useState<number | null>(null);
+  const [samplePanel, setSamplePanel] = useState<'ticket' | 'expense' | null>(null);
+  const [samplePaidStops, setSamplePaidStops] = useState<number[]>([]);
+  const openSample = () => { setSampleStop(null); setSamplePanel(null); setSamplePaidStops([]); setMode('sample'); };
   const [tempConfig, setTempConfig] = useState<any>(null);
   const [savedLocalTrip] = useState<any>(() => (!openAccountRecovery && typeof localStorage !== 'undefined' ? getTripConfig() : null));
   const [tempRole, setTempRole] = useState<'guida' | 'copilota'>('guida');
@@ -679,36 +682,64 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   // 1. SELECT MODE (Schermata Principale Editoriale Light)
   // ─────────────────────────────────────────
   if (mode === 'sample') {
-    // Read-only example: no trip config, network, account or browser data writes.
+    // Purely fictitious local preview. It never writes a trip, ticket, expense,
+    // user identity, trip configuration or location to any store.
     const stops = [
-      { name: 'Partenza da Tekapo', time: '09:00', lat: 73, lon: 14, detail: 'Ritrovo sul lungolago.' },
-      { name: 'Sosta al lago Pukaki', time: '11:30', lat: 52, lon: 48, detail: 'Dieci minuti per la foto. Sì, certo.' },
-      { name: 'Passeggiata ai piedi dell’Aoraki', time: '15:00', lat: 27, lon: 81, detail: 'Si parte dal parcheggio del sentiero.' },
+      { name: 'Arrivo in stazione', time: '09:00', y: 73, x: 14, detail: 'Tutti gli orari e i biglietti nello stesso posto.', ticket: 'Treno · posto di esempio', price: 18 },
+      { name: 'Visita al museo', time: '11:30', y: 52, x: 48, detail: 'Ingresso prenotato. Niente caccia al PDF nella chat.', ticket: 'Ingresso museo · esempio', price: 12 },
+      { name: 'Pranzo in centro', time: '13:00', y: 27, x: 81, detail: 'Una pausa e poi via, senza fare i conti a mente.', ticket: null, price: 15 },
     ];
+    const selected = sampleStop ?? 0;
+    const stop = stops[selected];
+    const isPaid = samplePaidStops.includes(selected);
+    const paidTotal = stops.reduce((total, item, i) => total + (samplePaidStops.includes(i) ? item.price : 0), 0);
+    const euro = (value: number) => value.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' });
+    const chooseStop = (index: number) => { setSampleStop(index); setSamplePanel(null); };
     return renderLayout(
       <div className="space-y-3 rounded-3xl border border-slate-200 bg-white p-4 text-[#172033]" data-testid="onboarding-example">
         <div className="flex items-center justify-between gap-2">
           <button type="button" onClick={() => setMode('select')} className="min-h-11 rounded-lg px-2 text-sm font-bold hover:bg-slate-100">← Indietro</button>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">Solo un esempio</span>
+          <span className="rounded-full bg-[#FFF2EF] px-2.5 py-1 text-xs font-bold text-[#98372f]">Esempio inventato</span>
         </div>
         <div>
-          <h1 className="text-xl font-black tracking-tight">Un giorno in Nuova Zelanda</h1>
-          <p className="mt-1 text-sm text-slate-600">Tocca una tappa.</p>
+          <h1 className="text-xl font-black tracking-tight">Un giorno in città</h1>
+          <p className="mt-1 text-sm leading-snug text-slate-600">Prova tappe, biglietti e spese. Non serve accedere.</p>
         </div>
-        <div className="relative h-40 overflow-hidden rounded-xl border border-slate-200 bg-[#eaf0e9]" aria-label="Mappa illustrativa delle tappe">
+        <div className="relative h-36 overflow-hidden rounded-xl border border-slate-200 bg-[#eaf0e9]" aria-label="Mappa illustrativa delle tappe">
           <svg viewBox="0 0 300 160" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 h-full w-full">
             <path d="M56-10 97 70 149 108 121 163 89 161 97 126 36 101 14 29Z" fill="#c6e2e4" />
             <path d="M208-4 249 0 235 62 282 102 273 164 244 166 232 109 197 80Z" fill="#c6e2e4" />
             <path d="M42 117 Q88 126 144 83 T243 43" fill="none" stroke="#b53f37" strokeWidth="3" strokeDasharray="5 6" />
           </svg>
-          {stops.map((stop,index) => <button key={stop.name} type="button" aria-label={stop.name} aria-pressed={sampleStop === index}
-            className={'absolute grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-sm font-black text-white shadow ' + (sampleStop === index ? 'bg-[#a63830]' : 'bg-[#172033]')}
-            style={{top:stop.lat+'%',left:stop.lon+'%'}} onClick={() => setSampleStop(index)}>{index+1}</button>)}
+          {stops.map((item,index) => <button key={item.name} type="button" aria-label={item.name} aria-pressed={selected === index}
+            className={'absolute grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-sm font-black text-white shadow ' + (selected === index ? 'bg-[#a63830]' : 'bg-[#172033]')}
+            style={{top:item.y+'%',left:item.x+'%'}} onClick={() => chooseStop(index)}>{index+1}</button>)}
         </div>
-        {sampleStop !== null && <div role="status" className="rounded-xl border-l-4 border-[#FF6B5F] bg-slate-50 p-3">
-          <p className="text-sm font-extrabold">{stops[sampleStop].time} · {stops[sampleStop].name}</p>
-          <p className="mt-1 text-sm text-slate-700">{stops[sampleStop].detail}</p>
-        </div>}
+        <section className="rounded-2xl border border-slate-200 p-3" aria-label="Tappa di esempio">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[#98372f]">Tappa {selected+1} di {stops.length}</span>
+            <button type="button" onClick={() => chooseStop((selected+1)%stops.length)} className="min-h-11 rounded-lg px-1 text-xs font-bold underline underline-offset-2">{selected === stops.length-1 ? 'Ricomincia' : 'Tappa successiva →'}</button>
+          </div>
+          <p role="status" className="text-sm font-extrabold">{stop.time} · {stop.name}</p>
+          <p className="mt-1 text-sm text-slate-600">{stop.detail}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {stop.ticket && <button type="button" aria-expanded={samplePanel==='ticket'} onClick={() => setSamplePanel(samplePanel==='ticket'?null:'ticket')} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-2 text-xs font-bold">Mostra biglietto</button>}
+            <button type="button" aria-expanded={samplePanel==='expense'} onClick={() => setSamplePanel(samplePanel==='expense'?null:'expense')} className="min-h-11 flex-1 rounded-xl border border-slate-300 px-2 text-xs font-bold">Spesa {euro(stop.price)}</button>
+          </div>
+          {samplePanel==='ticket' && stop.ticket && <div data-testid="sample-ticket" className="mt-2 rounded-xl border border-dashed border-slate-400 bg-slate-50 p-3">
+            <p className="text-[10px] font-bold uppercase text-slate-500">Biglietto di esempio · non valido</p>
+            <p className="mt-1 text-sm font-bold">{stop.ticket}</p>
+            <p className="text-xs text-slate-600">Ore {stop.time} · dimostrazione, non prenotato</p>
+          </div>}
+          {samplePanel==='expense' && <div data-testid="sample-expense" className="mt-2 rounded-xl bg-slate-50 p-3">
+            <div className="flex items-center justify-between gap-2"><p className="text-sm font-bold">{euro(stop.price)}</p><span role="status" className={isPaid?'text-xs font-bold text-emerald-700':'text-xs font-bold text-amber-800'}>{isPaid?'Pagata':'Da pagare'}</span></div>
+            <button type="button" aria-pressed={isPaid} onClick={() => setSamplePaidStops(previous => previous.includes(selected) ? previous.filter(i=>i!==selected) : [...previous,selected])} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 px-2 text-xs font-bold">{isPaid?'Annulla pagamento di prova':'Segna come pagata'}</button>
+          </div>}
+        </section>
+        <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-[#F8F7F3] p-3 text-xs">
+          <span>Budget dimostrativo · <strong>{euro(stops.reduce((sum,item)=>sum+item.price,0))}</strong></span>
+          <span role="status" className="font-bold text-emerald-700">Pagato {euro(paidTotal)}</span>
+        </div>
         <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
           className="min-h-12 w-full rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">{createLabel}</button>
         {createFeedback}
@@ -727,7 +758,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         <div className="grid gap-1">
           <button type="button" onClick={() => void handleStartCreateTrip()} disabled={loading}
             className="min-h-12 rounded-xl bg-[#172033] px-4 font-bold text-white disabled:opacity-50">{createLabel}</button>
-          <button type="button" onClick={() => {setSampleStop(null);setMode('sample');}} disabled={loading}
+          <button type="button" onClick={openSample} disabled={loading}
             className="min-h-11 rounded-xl px-2 text-sm font-bold underline underline-offset-4 disabled:opacity-50">Guarda un esempio senza accedere</button>
         </div>
         {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
@@ -751,7 +782,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         {savedLocalTrip ? <button type="button" onClick={() => handleFinishOnboarding(undefined, savedLocalTrip, tempRole)}
           className="min-h-12 w-full rounded-xl bg-[#172033] px-4 text-base font-bold text-white">
           Continua il viaggio
-        </button> : <button type="button" onClick={() => {setSampleStop(null);setMode('sample');}}
+        </button> : <button type="button" onClick={openSample}
           className="min-h-12 w-full rounded-xl bg-[#172033] px-4 text-base font-bold text-white">
           Guarda un viaggio di esempio
         </button>}

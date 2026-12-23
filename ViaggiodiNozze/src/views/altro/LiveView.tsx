@@ -60,6 +60,7 @@ interface LiveViewProps {
   isStandaloneExternal?: boolean;
   tripId?: string;
   guestFooter?: React.ReactNode;
+  guestTripOffer?: React.ReactNode;
 }
 
 interface DestinationTimezone {
@@ -122,7 +123,7 @@ import {
 } from '../../services/liveGpsContinuity';
 import { registerDeviceOnFirestore } from '../../utils/deviceSession';
 
-export default function LiveView({ onBack, isStandaloneExternal = false, tripId, guestFooter }: LiveViewProps) {
+export default function LiveView({ onBack, isStandaloneExternal = false, tripId, guestFooter, guestTripOffer }: LiveViewProps) {
   const activeTripId = tripId || getTripConfig()?.id || null;
   const { cloudRole, currentUid } = useAuthIdentity();
   const isContinuityManaged = Boolean(
@@ -2298,6 +2299,7 @@ export default function LiveView({ onBack, isStandaloneExternal = false, tripId,
     <LiveEditorialExperience
       isExternal={isStandaloneExternal}
       guestFooter={guestFooter}
+      guestTripOffer={guestTripOffer}
       activeTripId={activeTripId}
       onBack={onBack}
       location={currentLocation}

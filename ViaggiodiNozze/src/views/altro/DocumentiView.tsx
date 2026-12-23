@@ -166,14 +166,14 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
     try {
       setLoading(true);
       if (!canSeePrivateInfo || getActiveTripId() !== activeTripId) { setDocuments([]); return; }
-      const loaded = canEdit ? await storageService.ensureGenericDocumentTemplates() : await storageService.getDocuments();
+      const loaded = await storageService.getDocuments();
       if (getActiveTripId() === activeTripId) setDocuments(loaded);
     } catch (err) {
       console.error('Errore caricamento documenti:', err);
     } finally {
       setLoading(false);
     }
-  }, [canEdit, canSeePrivateInfo, activeTripId]);
+  }, [canSeePrivateInfo, activeTripId]);
 
   useEffect(() => {
     loadDocs();

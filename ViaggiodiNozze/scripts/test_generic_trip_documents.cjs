@@ -18,12 +18,13 @@ import {storageService} from '../src/storage/storageService';
 const params=new URLSearchParams(location.search);
 const tripId=params.get('legacy')?'0000':'synthetic-doc-trip';
 localStorage.setItem('roadbook_trip_config',JSON.stringify({id:tripId,title:'Fixture',startDate:'2027-01-10',endDate:'2027-01-15'}));
-window.docs={};window.saves=[];window.failCount=0;
+window.docs={};window.saves=[];window.failCount=0;window.templateCalls=0;
 if(params.get('legacy')||params.get('policy')) window.docs.doc_assicurazione={id:'doc_assicurazione',category:'assicurazione',title:'Polizza Fixture',company:'Compagnia Fixture',policyNumber:'TEST-ONLY-123',assistancePhones:'+39 012 345 6789',usefulContacts:'Contatto Fixture',description:'Dati inseriti dall’utente',attachments:[],updatedAt:new Date().toISOString()};
 if(params.get('drive')) window.docs.doc_drive_fixture={id:'doc_drive_fixture',category:'visto',title:'Visto Drive Fixture',description:'Dati originali',status:'Valido',validity:'Condizione salvata',expiresAt:'2035-02-01',source:'google_drive',driveUrl:'https://drive.google.com/file/d/FIXTURE12345/view',driveFileId:'FIXTURE12345',company:'Compagnia Fixture',policyNumber:'TEST-ONLY-123',attachments:[],updatedAt:new Date().toISOString()};
 if(params.get('document')) window.docs.doc_visto_nzeta={id:'doc_visto_nzeta',category:'visto',title:'Documento Fixture',description:'Dati inseriti dall’utente',status:'Non valido',validity:'Condizione salvata',attachments:[],updatedAt:new Date().toISOString()};
 storageService.getDocuments=async()=>Object.values(window.docs);
-storageService.ensureGenericDocumentTemplates=storageService.getDocuments;
+storageService.ensureGenericDocumentTemplates=async()=>{window.templateCalls++;return storageService.getDocuments();};
+storageService.deleteDocument=async id=>{delete window.docs[id];};
 storageService.getDocumentById=async id=>window.docs[id];
 storageService.saveDocument=async value=>{window.saves.push(value);window.docs[value.id]=value;if(window.failCount-->0)throw Error('synthetic lost acknowledgement');};
 createRoot(document.getElementById('root')).render(params.has('insurance')?<AssicurazioneView onBack={()=>{}}/>:<DocumentiView onBack={()=>{}}/>);
@@ -51,6 +52,21 @@ createRoot(document.getElementById('root')).render(params.has('insurance')?<Assi
     page.setDefaultNavigationTimeout(45000);
     const base=origin+'/'+path.basename(fixture)+'/';
     await page.goto(base);
+    await page.getByText('Nessun documento trovato',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>({templateCalls:window.templateCalls,saves:window.saves.length,ids:Object.keys(window.docs)})),{templateCalls:0,saves:0,ids:[]});
+    // A favorite folder must be an actual folder, not a document URL.
+    await page.getByRole('button',{name:/Collega cartella/}).click();
+    let folderModal=page.getByRole('dialog');
+    await folderModal.waitFor();
+    const manualFolder=folderModal.getByRole('button',{name:/Oppure incolla il link della cartella manualmente/});
+    if(await manualFolder.isVisible())await manualFolder.click();
+    await folderModal.getByPlaceholder('https://drive.google.com/drive/folders/...').fill('https://drive.google.com/file/d/FIXTURE12345/view');
+    await folderModal.getByRole('button',{name:'Salva cartella'}).click();
+    await folderModal.getByRole('alert').filter({hasText:'non quello di un file'}).waitFor();
+    await folderModal.getByPlaceholder('https://drive.google.com/drive/folders/...').fill('https://drive.google.com/drive/folders/FOLDER_FIXTURE');
+    await folderModal.getByRole('button',{name:'Salva cartella'}).click();
+    await folderModal.waitFor({state:'hidden'});
+    await page.getByText('Cartella Viaggio Drive',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Nuovo Documento'}).click();
     let modal=page.getByRole('dialog');
     await modal.getByRole('button',{name:/Visti e autorizzazioni/}).click();
@@ -69,6 +85,10 @@ createRoot(document.getElementById('root')).render(params.has('insurance')?<Assi
     assert.equal(created.saves.length,2);
     assert.equal(created.saves[0].id,created.saves[1].id,'Lost ack must reuse draft ID');
     assert.equal(created.saves[1].status,'In attesa');
+    await page.getByRole('button',{name:'Elimina',exact:true}).click();
+    await page.locator('.app-modal-panel').getByRole('button',{name:'Elimina',exact:true}).click();
+    await page.getByText('Nessun documento trovato',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>({templateCalls:window.templateCalls,saves:window.saves.length,ids:Object.keys(window.docs)})),{templateCalls:0,saves:2,ids:[]});
     await page.goto(base+'?document=1');
     await page.getByText('Documento Fixture',{exact:true}).waitFor();
     assert.equal(await page.getByText('Non valido',{exact:true}).evaluate(el=>el.className.includes('emerald')),false);
@@ -135,6 +155,6 @@ createRoot(document.getElementById('root')).render(params.has('insurance')?<Assi
     await page.getByText('Canguro: attacco, ferite o incidente in auto').waitFor();
     await page.getByText('TEST-ONLY-123',{exact:true}).waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(),/H24 ATTIVA|EA-2026-NOSTOP|Europ Assistance/);
-    console.log('PASS mobile documents: generic templates, missing status pending, saved user values, cancelled draft, stable retry ID, recoverable edit errors, generic assistance contacts, legacy 0000 guidance retained, linked Drive retry and metadata preservation.');
+    console.log('PASS mobile documents: no automatic reseeding, strict folder links, generic templates, missing status pending, saved user values, cancelled draft, stable retry ID, recoverable edit errors, generic assistance contacts, legacy 0000 guidance retained, linked Drive retry and metadata preservation.');
   }finally{await browser?.close();await server?.close();fs.rmSync(fixture,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});

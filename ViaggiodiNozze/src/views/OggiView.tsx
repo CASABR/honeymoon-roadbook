@@ -5,7 +5,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -1608,16 +1608,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             : {}}
         >
           {heroBgImage && (
-            <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px]" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/55 to-black/35" />
           )}
 
-          <div className="relative z-10 px-2.5 py-1 sm:px-4 sm:py-1.5">
+          <div className="relative z-10 px-3 py-1.5 sm:px-4 sm:py-2">
             {/* Date, status and reminders share one row. */}
-            <div className="flex min-h-6 items-center gap-1.5">
+            <div className="flex min-h-6 items-center gap-1.5 flex-wrap">
               <div className="flex flex-1 items-center gap-1 min-w-0">
-                <span className={`text-[10px] font-black uppercase tracking-tight truncate sm:tracking-wider ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
+                <span className={`text-[11px] font-bold tracking-tight sm:tracking-wide ${heroBgImage ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'}`}>
                   {currentDayMeta && currentDayMeta.dayNum > 0
-                    ? `GIORNO ${currentDayMeta.dayNum} DI ${tripDays.length} • ${formatDateHuman(selectedDate).toUpperCase()}`
+                    ? `Giorno ${currentDayMeta.dayNum}/${tripDays.length} · ${formatDateHuman(selectedDate)}`
                     : `PRE-VIAGGIO • ${formatDateHuman(selectedDate).toUpperCase()}`}
                 </span>
 
@@ -1639,7 +1639,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
                   if (isToday) {
                     return (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${heroBgImage ? 'bg-black/35 text-white' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'} border border-emerald-500/30`}>
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                         OGGI IN CORSO
                       </span>
@@ -1661,7 +1661,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <button
                   type="button"
                   onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
-                  className={`inline-flex min-h-7 shrink-0 items-center gap-1 px-1.5 rounded-lg text-[10px] font-extrabold transition-colors cursor-pointer sm:px-2.5 ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1 px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer sm:px-2.5 ${
                     deadlineSummary.reminders > 0
                       ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 animate-pulse shadow-xs'
                       : heroBgImage
@@ -1678,18 +1678,18 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
             <div className="flex min-h-10 items-center justify-between gap-1.5 sm:gap-2">
               <div className="min-w-0 flex-1">
-                <h1 className={`text-lg sm:text-xl font-black font-brand-title tracking-tight leading-tight truncate ${
+                <h1 className={`text-xl sm:text-2xl font-black font-brand-title tracking-tight leading-tight break-words ${
                   heroBgImage ? 'text-white' : 'text-[#172033] dark:text-white'
                 }`}>
                   {currentDayData?.title || dynamicCountries || 'Diario di Bordo'}
                 </h1>
                 
                 {currentDayData?.location && (
-                  <p className={`text-xs font-semibold flex items-center gap-1 mt-0.5 truncate ${
+                  <p className={`text-[13px] font-semibold flex items-start gap-1 mt-0.5 ${
                     heroBgImage ? 'text-rose-200' : 'text-slate-600 dark:text-slate-300'
                   }`}>
-                    <span className="text-rose-500 shrink-0">📍</span>
-                    <span className="truncate">{currentDayData.location}</span>
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#FF6B5F]" aria-hidden="true" />
+                    <span className="min-w-0 break-words">{currentDayData.location}</span>
                   </p>
                 )}
               </div>
@@ -1699,9 +1699,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <button
                   type="button"
                   onClick={() => selectDateManually(getLocalIsoDate())}
-                  className="inline-flex min-h-9 shrink-0 items-center px-2 rounded-full text-[10px] font-extrabold bg-[#FFF0ED] text-[#FF6B5F] dark:bg-rose-950/40 dark:text-rose-300 border border-[#FF6B5F]/30 hover:bg-[#FFE2DE] transition-colors cursor-pointer"
+                  aria-label="Torna a Oggi"
+                  className="inline-flex min-h-11 shrink-0 items-center px-2 rounded-full text-xs font-bold bg-[#FFF0ED] text-[#FF6B5F] dark:bg-rose-950/40 dark:text-rose-300 border border-[#FF6B5F]/30 hover:bg-[#FFE2DE] transition-colors cursor-pointer"
                 >
-                  Torna a Oggi ➔
+                  Oggi ➔
                 </button>
               )}
               {canEdit && (
@@ -1714,7 +1715,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     ? 'bg-white/15 text-white hover:bg-white/30'
                     : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'}`}
                 >
-                  <span aria-hidden="true">✏️</span>
+                  <Pencil className="h-4 w-4" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -1807,7 +1808,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                       : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
                   }`}
                 >
-                  <span className={`text-[10px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400 dark:text-slate-500'}`}>
+                  <span className={`text-[11px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>
                     {item.dayNameShort}
                   </span>
                   <span className="text-base font-extrabold my-0.5 leading-none">
@@ -1838,7 +1839,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             return (
               <div
                 onClick={() => scrollToTimelineCard(nextEventItem.id)}
-                className="bg-white dark:bg-[#172033] text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-800 border-l-4 border-l-[#FF6B5F] px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-xs space-y-1.5 cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 transition-colors group"
+                className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
@@ -1848,9 +1849,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   }
                 }}
                 title="Tocca per andare alla card nella timeline"
+                aria-label="Raggiungi card nella timeline"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FF6B5F] dark:text-[#ff9a90] flex items-center gap-1.5">
+                  <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B5F]" />
                     Focus della giornata · {formatDateHuman(selectedDate)}
                   </span>
@@ -1871,10 +1873,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight truncate">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
                       {nextEventItem.title}
                     </h2>
-                    <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-medium mt-0.5 truncate">
+                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
                       {(() => {
                         if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
                           const tr = nextEventItem.originalData as Trasporto;
@@ -1887,18 +1889,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      scrollToTimelineCard(nextEventItem.id);
-                    }}
-                    className="p-1 rounded-md text-slate-400 group-hover:text-[#FF6B5F] dark:text-slate-400 dark:group-hover:text-[#ff9a90] group-hover:translate-x-0.5 transition-all shrink-0 cursor-pointer"
-                    aria-label="Raggiungi card nella timeline"
-                    title="Raggiungi card nella timeline"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
+                    Vai alla tappa <ArrowRight className="w-4 h-4" />
+                  </span>
                 </div>
               </div>
             );
@@ -1941,10 +1934,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 </span>
                 <div>
                   <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
-                    💍 Viaggio concluso il {formatDateHuman(endDateStr)}
+                    Viaggio concluso il {formatDateHuman(endDateStr)}
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                    Tutte le tappe del diario sono state completate. Puoi ripercorrere l'itinerario e i ricordi nelle sezioni dell'app.
+                    Il periodo del viaggio è terminato. Puoi ripercorrere l'itinerario e i ricordi.
                   </p>
                 </div>
               </div>
@@ -1958,14 +1951,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Attività di oggi completate
+                    Programma di oggi terminato
                   </span>
                 </div>
                 <div>
                   <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
-                    Tutti gli impegni di oggi sono stati conclusi
+                    Non ci sono altri impegni programmati oggi
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-sm text-slate-200 mt-0.5">
                     {tonightsAccommodation ? `Pernottamento serale: ${tonightsAccommodation.name}. Riposa o goditi la serata.` : 'Tempo libero e relax serale.'}
                   </p>
                 </div>
@@ -1977,9 +1970,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           return (
             <div
               onClick={() => nextEventItem && scrollToTimelineCard(nextEventItem.id)}
-              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 border-l-4 border-l-[#FF6B5F] px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-xs space-y-1.5 cursor-pointer hover:border-slate-300 dark:hover:border-slate-700 transition-colors group"
-              role="button"
-              tabIndex={0}
+              className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
+              role={nextEventItem ? "button" : undefined}
+              tabIndex={nextEventItem ? 0 : undefined}
+              aria-label={nextEventItem ? "Raggiungi card nella timeline" : undefined}
               onKeyDown={(e) => {
                 if ((e.key === 'Enter' || e.key === ' ') && nextEventItem) {
                   e.preventDefault();
@@ -1989,9 +1983,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               title="Tocca per andare alla card nella timeline"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FF6B5F] flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#FF6B5F] animate-pulse" />
-                  In questo momento • Prossimo passo
+                <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#FF6B5F]" />
+                  Prossimo passo
                 </span>
 
                 {nextEventItem?.time ? (
@@ -2012,10 +2006,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               {nextEventItem ? (
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-xs sm:text-sm font-extrabold text-[#172033] dark:text-white leading-tight truncate">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
                       {nextEventItem.title}
                     </h2>
-                    <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
                       {(() => {
                         if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
                           const tr = nextEventItem.originalData as Trasporto;
@@ -2028,22 +2022,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      scrollToTimelineCard(nextEventItem.id);
-                    }}
-                    className="p-1 rounded-md text-slate-400 group-hover:text-[#FF6B5F] dark:text-slate-400 dark:group-hover:text-[#ff9a90] group-hover:translate-x-0.5 transition-all shrink-0 cursor-pointer"
-                    aria-label="Raggiungi card nella timeline"
-                    title="Raggiungi card nella timeline"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
+                    Vai alla tappa <ArrowRight className="w-4 h-4" />
+                  </span>
                 </div>
               ) : (
                 <div className="py-1">
-                  <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+                  <p className="text-sm font-bold text-white">
                     Giornata libera senza trasferimenti programmati
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -2202,6 +2187,27 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           </div>
         </div>,
         document.body
+      )}
+
+      {/* Strumenti di bordo: le azioni quotidiane sono raggiungibili prima di scorrere tutte le card. */}
+      {(canEdit || onNavigateTab) && (
+        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools" className={`grid gap-1.5 ${canEdit && onNavigateTab ? 'grid-cols-3' : onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
+            aria-label="Nuova Spesa"
+            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-1.5 py-2 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" /> Spesa
+          </button>}
+          {onNavigateTab && <>
+            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-xs font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> Documenti
+            </button>
+            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-1.5 py-2 text-xs font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200" aria-label="Emergenze e assistenza">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" /> SOS
+            </button>
+          </>}
+        </section>
       )}
 
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
@@ -2542,7 +2548,12 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                             {addDayItem}
                           </div>
                         ) : focusLabel && (
-                          <div className="hounigo-card-upcoming-label">{focusLabel}</div>
+                          <div className="mb-1 flex items-center justify-between gap-2 rounded-xl bg-[#172033] px-2.5 py-0.5 text-white" data-testid="timeline-focus-tools">
+                            <span className="hounigo-card-upcoming-label !m-0 !bg-transparent !text-white">{focusLabel}</span>
+                            {timeline.some(t => t.id === item.id) && <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-xs font-bold text-white hover:text-[#ffab9f]" onClick={() => { const found = timeline.find(t => t.id === item.id); if (found) setDetailItem(found); }}>
+                              Dettagli <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                            </button>}
+                          </div>
                         )}
                         {isCheckinCallout ? (
                           /* Tappa informativa rapida per check-in */
@@ -2867,39 +2878,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       </div>
 
       {canEdit && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
-
-      {/* QUICK ACTIONS 2-COLONNE: Nuova Spesa ed Emergenze */}
-      <div className="grid grid-cols-2 gap-3 mt-1 mb-4">
-        {/* Pulsante 1: Nuova Spesa (verde tenue coerente con token semantici) */}
-        <button
-          type="button"
-          onClick={() => setIsQuickExpenseOpen(true)}
-          className="bg-emerald-50/70 hover:bg-emerald-100/70 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 shadow-sm active:scale-[0.98] rounded-xl py-3 px-3.5 flex items-center gap-2.5 transition-all cursor-pointer text-left w-full text-emerald-950 dark:text-emerald-100"
-        >
-          <span className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-base shrink-0">
-            💳
-          </span>
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-emerald-800 dark:text-emerald-200 leading-tight">Nuova Spesa</p>
-            <p className="text-[12px] text-emerald-700/80 dark:text-emerald-300/80 leading-tight mt-0.5 truncate">Registra o converti</p>
-          </div>
-        </button>
-
-        {/* Pulsante 2: Emergenze & SOS */}
-        <button
-          type="button"
-          onClick={() => onNavigateTab?.('altro', undefined, 'assicurazione')}
-          className="bg-rose-50/60 dark:bg-rose-950/30 border border-rose-200/70 dark:border-rose-900/50 hover:bg-rose-100/60 dark:hover:bg-rose-950/50 active:scale-[0.98] rounded-xl py-3 px-3.5 flex items-center gap-2.5 transition-all cursor-pointer text-left w-full text-rose-900 dark:text-rose-200"
-        >
-          <span className="w-8 h-8 rounded-full bg-rose-100 dark:bg-rose-900/60 text-rose-600 dark:text-rose-300 flex items-center justify-center text-base shrink-0">
-            🚨
-          </span>
-          <div className="min-w-0">
-            <p className="text-[14px] font-semibold text-rose-700 dark:text-rose-300 leading-tight">Emergenze</p>
-            <p className="text-[12px] text-rose-500/90 dark:text-rose-400 leading-tight mt-0.5 truncate">SOS, Polizia, H24</p>
-          </div>
-        </button>
-      </div>
 
       {nextDayMeta && (
         <NextDayPreview

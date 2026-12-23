@@ -50,7 +50,7 @@ jobs:
 
       - name: Test - Budget e pagamenti multivaluta
         working-directory: ViaggiodiNozze
-        run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs && node scripts/test_budget_strict_db.cjs && node scripts/test_deposit_tracker.cjs
+        run: node scripts/test_budget_currency_projection.cjs && node scripts/test_budget_country.cjs && node scripts/test_budget_strict_db.cjs && node scripts/test_deposit_tracker.cjs && node scripts/test_budget_equal_revision_recovery.cjs
 
       - name: Test - Geografia dei trasporti nei nuovi viaggi
         working-directory: ViaggiodiNozze
@@ -192,7 +192,7 @@ jobs:
 
       - name: Test - Saldo progressivo delle spese per giorno
         working-directory: ViaggiodiNozze
-        run: node scripts/test_daily_paid_timeline.cjs --browser
+        run: node scripts/test_daily_paid_timeline.cjs --browser && node scripts/test_budget_loading_integrity.cjs
 
       - name: Test - Categorie delle spese manuali dall’itinerario
         working-directory: ViaggiodiNozze
@@ -250,6 +250,6 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_ipad_mini_landscape.cjs
 
-      - name: Test - Card attiva e cambio giornata locale (unitari)
+      - name: Test - Card attiva, giorno locale e invarianti UI
         working-directory: ViaggiodiNozze
-        run: node scripts/test_p2_active_card_focus.cjs --unit-only
+        run: node scripts/test_p2_active_card_focus.cjs --require-browser && node scripts/test_card_ui_invariants.cjs && node scripts/test_live_initial_map_center.cjs

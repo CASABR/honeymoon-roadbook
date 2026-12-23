@@ -3,7 +3,7 @@ import { auth, db } from '../firebase';
 import { getLocalIsoDate } from '../utils/reliableTimeZone';
 import { asMissionReceipt, isMissionDay, isCurrentMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
 
-import { emptyAutoProgress, stopProgress, transferProgress, type AutoProgress } from '../utils/tripMissionProgress';
+import { emptyAutoProgress, stopProgress, transferProgress, noteProgress, type AutoProgress } from '../utils/tripMissionProgress';
 
 export interface TripMissionStore {
   loadAutomatic?(tripId:string, uid:string, start:string, end:string):Promise<AutoProgress>;
@@ -21,10 +21,12 @@ export const sharedTripMissions:TripMissionStore = {
   async loadAutomatic(tripId,uid,start,end) {
     const firestore = requireSession(uid);
     // Only confirmed cloud state; no mission-specific writer or public tracking.
-    const [stops,members,transports] = await Promise.allSettled([
+    const [stops,members,transports,notes] = await Promise.allSettled([
       getDocsFromServer(query(collection(firestore,'trips',tripId,'tappe'),limit(160))),
       getDocsFromServer(query(collection(firestore,'trips',tripId,'members'),where('role','==','copilota'),limit(10))),
       getDocsFromServer(query(collection(firestore,'trips',tripId,'trasporti'),limit(100))),
+      // Private, explicitly typed notes only. No public LIVE read or new telemetry.
+      getDocsFromServer(query(collection(firestore,'trips',tripId,'note'),where('recordKind','==','nota'),limit(40))),
     ]);
     requireSession(uid);
     const progress = {...emptyAutoProgress};
@@ -47,6 +49,14 @@ export const sharedTripMissions:TripMissionStore = {
       const confirmed=transports.value.docs.filter(row=>!row.metadata.hasPendingWrites);
       if (transferProgress(confirmed.map(row=>row.data()),start,end)) progress.transfer=1;
       else if (confirmed.length===transports.value.size && transports.value.size<100) progress.transfer=0;
+    }
+    if (notes.status==='fulfilled') {
+      const confirmed=notes.value.docs.filter(row=>!row.metadata.hasPendingWrites);
+      Object.assign(progress,noteProgress(confirmed.map(row=>({...row.data(),id:row.id}))));
+      if (notes.value.size===40 || confirmed.length!==notes.value.size) {
+        if (progress.note!==1) progress.note=null;
+        if (progress.journal!==3) progress.journal=null;
+      }
     }
     return progress;
   },
@@ -73,6 +83,8 @@ export const sharedTripMissions:TripMissionStore = {
       },onError);
     } catch { onError();return ()=>{}; }
   },
+  // Retained for legacy clients and receipts. New mission UI does not call either
+  // manual writer, and these records are never verified awards.
   async completeChallenge(tripId,uid,challengeId) {
     if (!isTripChallengeId(challengeId)) throw new Error('Sfida non valida');
     const firestore = requireSession(uid);

@@ -1629,7 +1629,18 @@ export class SyncService {
 
           // VERIFICA RECUPERO PREZZI P0: Se l'utente è Owner/Copilota e la copia locale ha perso i prezzi
           // (cache precedentemente sanitizzata), ricostruisci automaticamente dalla cassaforte ANCHE a timestamp uguali!
-          const needsPrivateReconstruction = Boolean(privData && localData && (
+          // Only reconstruct an equal, reliable revision. A newer local record must
+          // reach the existing conflict/preservation logic, not be overwritten by an older vault.
+          const equalRevision = Boolean(privData && localData && localUpdated > 0 && localUpdated === serverUpdated);
+          const reconstructedCandidate = equalRevision ? mergeEntitySecurityData(localData, privData) : null;
+          const missingFinancialMetadata = reconstructedCandidate && (
+            ['amount', 'amountPaid', 'cauzione', 'costEstimated', 'cancellation', 'currencyUncertain',
+              'originalCurrency', 'originalCost', 'originalDepositPaid', 'originalDepositCurrency',
+              'conversionType', 'depositConversionType'].some(key =>
+                reconstructedCandidate[key] !== undefined && localData[key] === undefined)
+          );
+          const needsPrivateReconstruction = Boolean(equalRevision && (
+            missingFinancialMetadata ||
             (privData.cost !== undefined && localData.cost === undefined && localData.costo === undefined) ||
             (privData.costo !== undefined && localData.cost === undefined && localData.costo === undefined) ||
             (privData.acconto !== undefined && localData.acconto === undefined) ||
@@ -1646,7 +1657,7 @@ export class SyncService {
 
           if (needsPrivateReconstruction) {
             console.log(`[SyncService] Recupero automatico prezzi da cassaforte per ${fb}/${docId} (timestamp uguale)`);
-            let reconstructed = mergeEntitySecurityData(localData, privData);
+            let reconstructed = reconstructedCandidate!;
             if (Array.isArray(reconstructed.attachments) && reconstructed.attachments.length > 0) {
               const resolved = [];
               for (const att of reconstructed.attachments) {
@@ -1669,7 +1680,10 @@ export class SyncService {
               }
               reconstructed.attachments = resolved;
             }
-            await idbPut(store, reconstructed);
+            if (!canApply()) return { pulledCount, pushedCount, deletedCount, failedCount: failedCount + 1 };
+            // Commit against the same local revision in a trip-pinned transaction.
+            // A user edit or deletion while downloading an attachment must win.
+            await idbPutExistingAtRevision(this.tripId, store, localData, reconstructed, canApply);
             pulledCount++;
             continue;
           }

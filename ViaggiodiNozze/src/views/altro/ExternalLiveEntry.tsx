@@ -59,14 +59,14 @@ function GuestLive({ tripId, excludeFromInsights }: { tripId: string; excludeFro
       <main className="live-guest-workspace w-full max-w-md md:max-w-2xl lg:max-w-7xl mx-auto flex-1 flex flex-col px-4 lg:px-8 pt-1 pb-4" style={entered ? undefined : { paddingTop: "max(var(--app-safe-top, 0px), 1.25rem)", paddingBottom: "max(var(--app-safe-bottom, 0px), 1.25rem)" }}>
         {entered ? (
           <LiveView isStandaloneExternal tripId={tripId}
-            guestFooter={<>
-              {!excludeFromInsights && !isKnownLiveTeamBrowser(tripId) && <aside aria-label="Scopri HouniGo" className="mx-auto my-2 max-w-xl rounded-2xl border border-[#e7dcd1] bg-[#fffaf4] px-4 py-3 dark:border-slate-700 dark:bg-slate-800" data-testid="live-create-trip-offer">
+            guestTripOffer={!excludeFromInsights && !isKnownLiveTeamBrowser(tripId) && <aside aria-label="Scopri HouniGo" className="flex flex-col gap-1 rounded-2xl border border-[#e7dcd1] bg-[#fffaf4] px-3 py-2 sm:flex-row sm:items-center sm:justify-between dark:border-slate-700 dark:bg-slate-800" data-testid="live-create-trip-offer">
+              <div className="min-w-0">
                 <p className="text-sm font-bold text-[#172033] dark:text-slate-100">Il prossimo viaggio potrebbe essere il tuo.</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Organizzalo come noi, senza impazzire tra mille app.</p>
-                <a href={import.meta.env.BASE_URL + '?inizia=viaggio'} referrerPolicy="no-referrer" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-[#98372f] underline underline-offset-4 dark:text-[#FF9F95]">Scopri HouniGo <span aria-hidden="true">→</span></a>
-              </aside>}
-              <LiveVisitPrivacy tripId={tripId} excluded={excludeFromInsights} />
-            </>} />
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">Organizzalo come noi, senza impazzire tra mille app.</p>
+              </div>
+              <a href={import.meta.env.BASE_URL + '?inizia=viaggio'} referrerPolicy="no-referrer" className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-bold text-[#98372f] underline underline-offset-4 dark:text-[#FF9F95]">Scopri HouniGo <span aria-hidden="true">→</span></a>
+            </aside>}
+            guestFooter={<LiveVisitPrivacy tripId={tripId} excluded={excludeFromInsights} />} />
         ) : (
           <section data-testid="live-first-entry" aria-labelledby="live-entry-title"
             className="mx-auto my-auto flex w-full max-w-[25rem] flex-col items-center overflow-hidden rounded-[1.75rem] border border-[#e7dcd1] bg-[#fffaf4] px-5 pb-5 pt-4 text-center shadow-[0_12px_42px_-24px_rgba(23,32,51,0.28)] sm:px-7 sm:pb-7 sm:pt-6 dark:border-slate-700 dark:bg-slate-800">

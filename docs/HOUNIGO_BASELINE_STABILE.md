@@ -209,3 +209,12 @@ Vincoli anti-regressione non modificabili in interventi futuri senza richiesta e
 
 - Test automatici su viewport mobili 320/393 px e inset superiore simulato: il margine tra barra e copertina passa da 16 a 6 px. Altezza della barra, area sicura, dimensioni dei giorni e ritaglio della copertina invariati. Nessun dato del viaggio modificato.
 - La suite statica delle card riporta lo stesso controllo preesistente sul doppio orario di Attività sia prima che dopo la modifica; nessuna regressione associata al padding. Nessuna verifica su hardware fisico in questo intervento.
+
+## Pacchetto 1.7.60 — Viaggio, passaporto missioni e stabilità (23/12/2026)
+
+- Candidato verificato localmente: copertina e priorità della giornata, accesso rapido a dettagli, spese, documenti ed emergenze. Mantiene calendario sticky, focus, timeline, prezzi e dati offline; nessuna modifica al viaggio reale.
+- Passaporto missioni: spunto contestuale senza interrogazioni aggiuntive, timbri di appunti privati confermati dalla sincronizzazione, storico e livelli esistenti conservati. I vecchi punti non sono verifiche autorevoli; niente assegnazioni manuali nuove, premi o promesse GPS. Registro server autorevole, missioni geografiche verificate e referral restano da realizzare.
+- LIVE: gestione del programma non disponibile senza nascondere GPS valido, layout ospite adattivo e invito unico dalla mappa. Esempio generico interattivo senza accesso, dati privati o scritture.
+- Recupero finanziario: ripristino circoscritto dei metadati economici mancanti a pari revisione dal vault autorizzato; modifiche più recenti, pendenti e concorrenti preservate. Mai sostituire prezzi reali stimati con importi inventati.
+- Documenti: lettura senza ricreare documenti cancellati; link Drive cartella validato. Onboarding: configurazione esplicita e sessione corrispondente; percorso pubblico/amministrativo non inizializza il viaggio privato generico. Nessuna migrazione di cache o mutazione di dati reali.
+- Test locali: build PWA, lint senza errori, privacy bundle (82 file), versionamento, invarianti card (13), focus P2, spesa rapida, documenti, isolamento avvio, recupero prezzi, LIVE guest / zoom / responsive e missioni con fixture sintetiche. Resta verifica su iPhone fisici e account Google reali. La pubblicazione e la data effettiva restano da confermare tramite CI e cronologia verificata.
