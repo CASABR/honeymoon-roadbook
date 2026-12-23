@@ -116,6 +116,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_startup_recovery.cjs
 
+      - name: Test - Isolamento dei backup e dei permessi al cambio viaggio
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_trip_session_isolation.cjs && node scripts/test_trip_session_isolation_browser.cjs && node scripts/test_uid_nickname_isolation.cjs
+
       - name: Test - Ripristino offline della configurazione del viaggio
         working-directory: ViaggiodiNozze
         run: node scripts/test_offline_trip_config_recovery.cjs

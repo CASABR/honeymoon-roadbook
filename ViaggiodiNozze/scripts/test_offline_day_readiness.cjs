@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium, devices } = require('playwright');
+const { chromium, webkit, devices } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const { jsPDF } = require('jspdf');
 const document = new jsPDF();
@@ -42,7 +42,13 @@ function Screen() {
   },[]);
   const otherDay=location.search.includes('other-day');
   const [tickets,setTickets]=useState(false);
-  return <><button onClick={()=>setTickets(true)}>Apri biglietti del traghetto</button><Tickets isOpen={tickets} showPrivateTicketUrl transport={{id:'ferry',carrier:'Traghetto prova',ticketUrl:'https://provider.test/booking'}} onUpdateTransport={()=>{}} onClose={()=>setTickets(false)}/><Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/></>;
+  const [allowTickets,setAllowTickets]=useState(true);
+  useEffect(()=>{
+    const revoke=()=>setAllowTickets(false);
+    window.addEventListener('qa-revoke-tickets',revoke);
+    return()=>window.removeEventListener('qa-revoke-tickets',revoke);
+  },[]);
+  return <><button onClick={()=>setTickets(true)}>Apri biglietti del traghetto</button><Tickets isOpen={tickets} showPrivateTicketUrl={allowTickets} transport={{id:'ferry',carrier:'Traghetto prova',ticketUrl:'https://provider.test/booking'}} onUpdateTransport={()=>{}} onClose={()=>setTickets(false)}/><Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/></>;
 }
 createRoot(document.getElementById('root')!).render(<Screen/>);
 `);
@@ -67,7 +73,7 @@ createRoot(document.getElementById('root')!).render(<Screen/>);
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     const url=origin+'/'+path.basename(dir)+'/';
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
+    browser=process.env.HOUNIGO_TEST_WEBKIT_PATH ? await webkit.launch({executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH}) : await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
     const context=await browser.newContext({...devices['iPhone 15'],serviceWorkers:'block'});
     const external=[];
     await context.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():(external.push(r.request().url()),r.abort()));
@@ -106,6 +112,10 @@ createRoot(document.getElementById('root')!).render(<Screen/>);
     await context.setOffline(false);
     await modal.getByText('Biglietto salvato.pdf',{exact:true}).click();
     await page.locator('[data-testid="offline-pdf-canvas"][data-rendered-page="1"]').waitFor();
+    await page.evaluate(()=>window.dispatchEvent(new Event('qa-revoke-tickets')));
+    await modal.waitFor({state:'hidden'});
+    await page.locator('[data-testid="offline-pdf-canvas"]').waitFor({state:'hidden'});
+    assert.equal(await modal.getByText('Biglietto salvato.pdf',{exact:true}).count(),0,'Revoking access closes the open private ticket and lightbox');
     assert.deepEqual(downloads,[['qa-travel','remote']]);
     await context.setOffline(false);
     await page.evaluate(()=>localStorage.setItem('qa-uid','copilot'));

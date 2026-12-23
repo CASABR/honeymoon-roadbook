@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { getTripConfig } from './tripConfig';
 import type { DeviceRole } from '../types';
@@ -44,7 +44,15 @@ let cachedRoleResult: CachedCloudRoleResult | null = null;
 let inFlightRoleVerification: { key: string; promise: Promise<CachedCloudRoleResult> } | null = null;
 let lastObservedAuthKey: string | null = null;
 
+function hasMatchingEditorIdentity(tripId: string): boolean {
+  const user = auth?.currentUser;
+  return Boolean(user && (!user.isAnonymous || tripId === '0000') &&
+    authorizedIdentity?.uid === user.uid && authorizedIdentity?.tripId === tripId);
+}
+
 export function getAuthoritativeCloudRole(): CloudRole {
+  if ((authoritativeCloudRole === 'owner' || authoritativeCloudRole === 'copilota') &&
+      !hasMatchingEditorIdentity(getTripConfig()?.id || '0000')) return 'checking';
   return authoritativeCloudRole;
 }
 
@@ -119,7 +127,7 @@ export function revokeTripAuth(tripId: string): void {
 export function isTripAuthRevoked(tripId: string): boolean {
   if (typeof window === 'undefined') return false;
   // Se il backend cloud conferma owner o copilota, l'autorizzazione NON è revocata
-  if (authoritativeCloudRole === 'owner' || authoritativeCloudRole === 'copilota') {
+  if ((authoritativeCloudRole === 'owner' || authoritativeCloudRole === 'copilota') && hasMatchingEditorIdentity(tripId)) {
     try {
       localStorage.removeItem(`houni_revoked_trip_${tripId}`);
     } catch {}
@@ -194,7 +202,7 @@ export function canMutateLocally(targetTripId?: string): boolean {
   }
   // Se il backend Cloud conferma Owner o Copilota, modifiche consentite
   if (authoritativeCloudRole === 'owner' || authoritativeCloudRole === 'copilota') {
-    return true;
+    return hasMatchingEditorIdentity(currentTripId);
   }
   // Membri precedentemente verificati e non revocati (offline, in verifica o transitori):
   // richiede tassativamente un utente autenticato non anonimo con lo stesso UID e per lo stesso viaggio.
@@ -211,7 +219,7 @@ export function canMutateLocally(targetTripId?: string): boolean {
         if (verified.uid === user.uid) {
           return true;
         }
-      } else if (!user && (authoritativeCloudRole === 'checking' || authoritativeCloudRole === 'offline')) {
+      } else if (!user && currentTripId === '0000' && (authoritativeCloudRole === 'checking' || authoritativeCloudRole === 'offline')) {
         return true;
       }
     }
@@ -390,8 +398,9 @@ export function useAuthIdentity(): AuthIdentityState {
   useEffect(() => {
     let isMounted = true;
 
+    const stillCurrentTrip = () => (getTripConfig()?.id || '0000') === tripId;
     function updateRole(newRole: CloudRole) {
-      if (!isMounted) return;
+      if (!isMounted || !stillCurrentTrip()) return;
       setCloudRole(newRole);
       setAuthoritativeCloudRole(newRole);
     }
@@ -409,7 +418,8 @@ export function useAuthIdentity(): AuthIdentityState {
           await (auth as any).authStateReady();
         } catch { }
       }
-      const activeUser = auth?.currentUser || currentUser;
+      if (!isMounted || !stillCurrentTrip()) return;
+      const activeUser = auth?.currentUser;
       // 2. Utente non autenticato -> sessione non verificata sul backend Cloud
       if (!activeUser) {
         updateRole('unverified');
@@ -437,7 +447,7 @@ export function useAuthIdentity(): AuthIdentityState {
       const verifyKey = `${activeUser.uid}:${tripId}`;
       const now = Date.now();
       if (!forceRefresh && cachedRoleResult && cachedRoleResult.key === verifyKey && now - cachedRoleResult.timestamp < CLOUD_ROLE_CACHE_TTL_MS) {
-        if (isMounted) {
+        if (isMounted && stillCurrentTrip() && auth?.currentUser?.uid === activeUser.uid) {
           if (cachedRoleResult.ownerUid) setAuthoritativeOwnerUid(cachedRoleResult.ownerUid);
           if (cachedRoleResult.ownerName) setAuthoritativeOwnerName(cachedRoleResult.ownerName);
           updateRole(cachedRoleResult.role);
@@ -460,13 +470,14 @@ export function useAuthIdentity(): AuthIdentityState {
           const firestoreDb = db;
           const runCheck = async (): Promise<CachedCloudRoleResult> => {
             const tripRef = doc(firestoreDb, 'trips', tripId);
-            const tripSnap = await getDoc(tripRef);
+            const readTripDoc = tripId === '0000' ? getDoc : getDocFromServer;
+            const tripSnap = await readTripDoc(tripRef);
 
             if (!tripSnap.exists()) {
               return { key: verifyKey, role: isAdmin ? 'admin' : 'unverified', ownerUid: null, timestamp: Date.now() };
             }
 
-            if (auth?.currentUser?.uid !== activeUser.uid) {
+            if (!stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) {
               return { key: verifyKey, role: 'unverified', ownerUid: null, timestamp: Date.now() };
             }
 
@@ -482,14 +493,14 @@ export function useAuthIdentity(): AuthIdentityState {
             const memRef = doc(firestoreDb, 'trips', tripId, 'members', activeUser.uid);
             let memSnap = null;
             try {
-              memSnap = await getDoc(memRef);
+              memSnap = await readTripDoc(memRef);
             } catch (memErr) {
               console.warn('[useAuthIdentity] Errore lettura membro (transitorio):', memErr);
               // NON interpretare errori temporanei come revoche definitive: mantieni offline
               return { key: verifyKey, role: 'offline', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
             }
 
-            if (auth?.currentUser?.uid !== activeUser.uid) {
+            if (!stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) {
               return { key: verifyKey, role: 'unverified', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
             }
             if (memSnap?.exists() && ['owner', 'copilota'].includes(memSnap.data()?.role)) {
@@ -507,8 +518,8 @@ export function useAuthIdentity(): AuthIdentityState {
 
           const sharedPromise = runCheck().then(
             (res) => {
-              cachedRoleResult = res;
               if (inFlightRoleVerification?.promise === sharedPromise) {
+                if (stillCurrentTrip() && auth?.currentUser?.uid === activeUser.uid) cachedRoleResult = res;
                 inFlightRoleVerification = null;
               }
               return res;
@@ -524,7 +535,7 @@ export function useAuthIdentity(): AuthIdentityState {
         }
 
         const result = await inFlightRoleVerification.promise;
-        if (!isMounted || auth?.currentUser?.uid !== activeUser.uid) return;
+        if (!isMounted || !stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) return;
         if (result.ownerUid) setAuthoritativeOwnerUid(result.ownerUid);
         if (result.ownerName) setAuthoritativeOwnerName(result.ownerName);
         updateRole(result.role);
@@ -585,7 +596,7 @@ export function useAuthIdentity(): AuthIdentityState {
     ownerUid,
     shortOwnerUid,
     isOwnerUidVerified,
-    cloudRole,
+    cloudRole: (cloudRole === 'owner' || cloudRole === 'copilota') && !hasMatchingEditorIdentity(tripId) ? 'checking' : cloudRole,
     deviceRole,
     isCloudAuthorized: isCloudAuthorizedState,
     hasDiscrepancy,

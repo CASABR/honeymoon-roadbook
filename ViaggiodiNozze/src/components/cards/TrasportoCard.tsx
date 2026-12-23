@@ -768,7 +768,7 @@ export default function TrasportoCard({
               </button>
             )}
 
-            <button
+            {canSeePrivateInfo && <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setIsTicketsOpen(true); }}
               data-action-color="ticket"
@@ -778,7 +778,7 @@ export default function TrasportoCard({
             >
               {isFlight ? <Ticket className="flight-front-action-icon" aria-hidden="true" /> : <span aria-hidden="true">🎟️</span>}
               <span className="hounigo-ds-btn-text">{currentType.ticketLabel}</span>
-            </button>
+            </button>}
 
             {onDuplicate && (
               <button

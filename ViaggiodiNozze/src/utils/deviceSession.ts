@@ -71,6 +71,7 @@ let lastSessionMutationTime = 0;
 export async function persistDeviceSession(tripId: string, role: DeviceRole): Promise<void> {
   const mutationTime = Date.now();
   lastSessionMutationTime = mutationTime;
+  const sessionUid = auth?.currentUser?.uid || null;
 
   if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     localStorage.removeItem('houni_explicit_logout');
@@ -87,19 +88,23 @@ export async function persistDeviceSession(tripId: string, role: DeviceRole): Pr
     await idbPut('settings', {
       id: 'device_session_backup',
       value: {
-        uid: auth?.currentUser?.uid || null,
+        uid: sessionUid,
         tripId,
         role,
         authenticated: true,
         updatedAt: mutationTime
       }
-    });
+    }, tripId === 'default' ? '0000' : tripId);
   } catch (err) {
     console.warn('[DeviceSession] Backup IndexedDB non riuscito (fallback su localStorage):', err);
   }
 
   // Registra su Firestore in background senza bloccare la UI
-  registerDeviceOnFirestore(tripId, role).catch(console.error);
+  const current = getPersistedSession();
+  if (current.isAuthenticated && current.tripId === tripId &&
+      (auth?.currentUser?.uid || null) === sessionUid) {
+    registerDeviceOnFirestore(tripId, role, sessionUid || undefined).catch(console.error);
+  }
 }
 
 /**

@@ -125,26 +125,14 @@ export function addKnownTripId(tripId: string): void {
 
 export function saveTripConfig(config: TripConfig): void {
   if (typeof localStorage === 'undefined') return;
-  const oldStored = localStorage.getItem(CONFIG_KEY);
-  let oldId: string | null = null;
-  if (oldStored) {
-    try {
-      oldId = JSON.parse(oldStored)?.id;
-    } catch {}
-  }
-
   const normalized = normalizeTripConfig(config);
   localStorage.setItem(CONFIG_KEY, JSON.stringify(normalized));
   addKnownTripId(normalized.id);
   
-  if (oldId && oldId !== normalized.id) {
-    import('../storage/indexedDB').then(({ closeAndResetDatabases }) => {
-      closeAndResetDatabases().catch(() => {});
-    });
-  }
-
+  // Connections are already keyed by trip. Closing all connections here races
+  // with the previous trip's pending IndexedDB transaction and the new backup.
   import('../storage/indexedDB').then(({ idbPut }) => {
-    idbPut('settings', { id: 'trip_config_backup', value: normalized }).catch(() => {});
+    idbPut('settings', { id: 'trip_config_backup', value: normalized }, normalized.id).catch(() => {});
   });
   
   // Dispatch event so App.tsx and views can re-render if needed

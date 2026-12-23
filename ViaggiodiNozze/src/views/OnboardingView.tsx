@@ -590,7 +590,9 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
       addKnownTripId(targetTripId);
     });
 
+    const finishingUid = auth.currentUser?.uid || null;
     import('../storage/storageService').then(({ storageService }) => {
+      if ((auth.currentUser?.uid || null) !== finishingUid || getTripConfig()?.id !== targetTripId) return;
       storageService.setDeviceRole(finalRole);
       storageService.ensureRefuels().catch(console.error);
     });

@@ -81,7 +81,14 @@ export default function TrasportoTicketsModal({
     return () => { alive = false; };
   }, [mayReadCache, transport, currentUid, tripId, cacheScope, cloudRole, sourcesMissingOffline]);
 
-  if (!transport) return null;
+  useEffect(() => {
+    // Never reopen a previous document after an account, trip or ticket change.
+    setZoomedIndex(null);
+  }, [isOpen, showPrivateTicketUrl, tripId, currentUid, transport?.id]);
+
+  // A stale local transport can still contain private PDF bytes or booking links.
+  // Closing the card entry point alone is insufficient if access changes while open.
+  if (!transport || !showPrivateTicketUrl) return null;
 
   const attachments = transport.attachments || [];
   const privateTicket = showPrivateTicketUrl ? transport.ticketUrl?.trim() : undefined;
@@ -302,7 +309,7 @@ export default function TrasportoTicketsModal({
 
       {/* CAROSELLO SFOGLIABILE A SCHERMO INTERO CON SUPPORTO TOUCH SWIPE */}
       <LightboxCarousel
-        isOpen={zoomedIndex !== null}
+        isOpen={isOpen && zoomedIndex !== null}
         onClose={() => setZoomedIndex(null)}
         items={offlineFiles}
         initialIndex={zoomedIndex ?? 0}
