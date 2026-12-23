@@ -43,6 +43,14 @@ const CLOUD_ROLE_CACHE_TTL_MS = 3_000;
 let cachedRoleResult: CachedCloudRoleResult | null = null;
 let inFlightRoleVerification: { key: string; promise: Promise<CachedCloudRoleResult> } | null = null;
 let lastObservedAuthKey: string | null = null;
+let authorizationLookupEpoch = 0;
+let lastObservedTripId: string | null = null;
+
+function resetRoleVerification(): void {
+  authorizationLookupEpoch++;
+  cachedRoleResult = null;
+  inFlightRoleVerification = null;
+}
 
 function hasMatchingEditorIdentity(tripId: string): boolean {
   const user = auth?.currentUser;
@@ -86,46 +94,105 @@ export interface VerifiedTripAuth {
   verifiedAt: number;
 }
 
+const verificationKey = (tripId: string, uid: string) =>
+  `houni_verified_trip_auth_v2:${encodeURIComponent(tripId)}:${encodeURIComponent(uid)}`;
+const revocationKey = (tripId: string, uid: string) =>
+  `houni_revoked_trip_v2:${encodeURIComponent(tripId)}:${encodeURIComponent(uid)}`;
+
+function parseVerification(raw: string | null): VerifiedTripAuth | null {
+  try {
+    const value = JSON.parse(raw || 'null') as VerifiedTripAuth | null;
+    return value && (value.role === 'owner' || value.role === 'copilota') ? value : null;
+  } catch { return null; }
+}
+
 export function getVerifiedTripAuth(tripId?: string): VerifiedTripAuth | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem('houni_verified_trip_auth');
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as VerifiedTripAuth;
-    if (tripId && parsed.tripId !== tripId) return null;
-    return parsed;
+    const targetTrip = tripId || getTripConfig()?.id || '0000';
+    const uid = auth?.currentUser?.uid;
+    if (uid && targetTrip !== '0000') {
+      if (localStorage.getItem(revocationKey(targetTrip, uid)) === 'true') return null;
+      const scoped = parseVerification(localStorage.getItem(verificationKey(targetTrip, uid)));
+      if (scoped?.tripId === targetTrip && scoped.uid === uid) return scoped;
+    }
+    const legacy = parseVerification(localStorage.getItem('houni_verified_trip_auth'));
+    if (!legacy || legacy.tripId !== targetTrip) return null;
+    // Leave the historic master trip's offline recovery unchanged. For every
+    // other trip the old record is usable only with the matching authenticated UID.
+    if (targetTrip === '0000' || (uid && legacy.uid === uid)) return legacy;
+    return null;
   } catch {
     return null;
   }
 }
 
 export function recordVerifiedTripAuth(tripId: string, uid: string, role: 'owner' | 'copilota'): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || !tripId || !uid) return;
   try {
-    localStorage.setItem('houni_verified_trip_auth', JSON.stringify({
-      tripId,
-      uid,
-      role,
-      verifiedAt: Date.now()
-    }));
+    const value = JSON.stringify({ tripId, uid, role, verifiedAt: Date.now() });
+    if (tripId !== '0000') {
+      localStorage.setItem(verificationKey(tripId, uid), value);
+      localStorage.removeItem(revocationKey(tripId, uid));
+    }
+    // Keep the existing master-trip offline fallback. The old mirror is also
+    // retained for compatibility with the LIVE team-browser exclusion hint.
+    const legacy = parseVerification(localStorage.getItem('houni_verified_trip_auth'));
+    if (legacy?.tripId && legacy.tripId !== '0000' && legacy.uid) {
+      // Preserve the single pre-upgrade record if it is still valid, but do
+      // not resurrect a revoked entry or overwrite a more recent scoped one.
+      const legacyKey = verificationKey(legacy.tripId, legacy.uid);
+      if (!localStorage.getItem(legacyKey) &&
+          localStorage.getItem(revocationKey(legacy.tripId, legacy.uid)) !== 'true' &&
+          localStorage.getItem(`houni_revoked_trip_${legacy.tripId}`) !== 'true') {
+        localStorage.setItem(legacyKey, JSON.stringify(legacy));
+      }
+    }
+    if (tripId === '0000' || legacy?.tripId !== '0000') {
+      localStorage.setItem('houni_verified_trip_auth', value);
+    }
     localStorage.removeItem(`houni_revoked_trip_${tripId}`);
+  } catch { }
+}
+
+/** Server-confirmed denial, not a network timeout. Invalidate this one account
+ * and journey without erasing any itinerary, queue, documents or other proof. */
+export function invalidateVerifiedTripAuth(tripId: string, uid: string): void {
+  if (typeof window === 'undefined' || tripId === '0000' || !tripId || !uid) return;
+  try {
+    // Write the denial first so even an interrupted cleanup cannot grant access.
+    localStorage.setItem(revocationKey(tripId, uid), 'true');
+    localStorage.removeItem(verificationKey(tripId, uid));
+    const legacy = parseVerification(localStorage.getItem('houni_verified_trip_auth'));
+    if (legacy?.tripId === tripId && legacy.uid === uid) localStorage.removeItem('houni_verified_trip_auth');
   } catch { }
 }
 
 export function revokeTripAuth(tripId: string): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.removeItem('houni_verified_trip_auth');
-    localStorage.setItem(`houni_revoked_trip_${tripId}`, 'true');
-    localStorage.setItem('houni_device_role', 'viewer');
-    localStorage.setItem('app_device_role', 'viewer');
-    setAuthoritativeCloudRole('viewer');
+    const uid = auth?.currentUser?.uid;
+    if (tripId !== '0000' && uid) invalidateVerifiedTripAuth(tripId, uid);
+    else {
+      const legacy = parseVerification(localStorage.getItem('houni_verified_trip_auth'));
+      if (tripId === '0000' || legacy?.tripId === tripId) localStorage.removeItem('houni_verified_trip_auth');
+      localStorage.setItem(`houni_revoked_trip_${tripId}`, 'true');
+    }
+    if ((getTripConfig()?.id || '0000') === tripId) {
+      localStorage.setItem('houni_device_role', 'viewer');
+      localStorage.setItem('app_device_role', 'viewer');
+      setAuthoritativeCloudRole('viewer');
+    }
     window.dispatchEvent(new CustomEvent('houni_trip_auth_revoked', { detail: { tripId } }));
   } catch { }
 }
 
 export function isTripAuthRevoked(tripId: string): boolean {
   if (typeof window === 'undefined') return false;
+  const currentUid = auth?.currentUser?.uid;
+  try {
+    if (tripId !== '0000' && currentUid && localStorage.getItem(revocationKey(tripId, currentUid)) === 'true') return true;
+  } catch {}
   // Se il backend cloud conferma owner o copilota, l'autorizzazione NON è revocata
   if ((authoritativeCloudRole === 'owner' || authoritativeCloudRole === 'copilota') && hasMatchingEditorIdentity(tripId)) {
     try {
@@ -317,12 +384,21 @@ export function useAuthIdentity(): AuthIdentityState {
   const config = activeConfig || getTripConfig();
   const tripId = config?.id || '0000';
 
-  // Listener Trip Config Change
+  // Listener Trip Config Change. Metadata and unrelated storage events for
+  // the same trip must not cancel an in-flight membership check.
   useEffect(() => {
+    const observeTrip = (next: ReturnType<typeof getTripConfig>) => {
+      const nextId = next?.id || '0000';
+      if (lastObservedTripId !== nextId) {
+        lastObservedTripId = nextId;
+        resetRoleVerification();
+      }
+    };
+    observeTrip(getTripConfig());
     const handleConfig = () => {
-      cachedRoleResult = null;
-      inFlightRoleVerification = null;
-      setActiveConfig(getTripConfig());
+      const next = getTripConfig();
+      observeTrip(next);
+      setActiveConfig(next);
     };
     window.addEventListener('trip_config_changed', handleConfig);
     window.addEventListener('storage', handleConfig);
@@ -357,8 +433,7 @@ export function useAuthIdentity(): AuthIdentityState {
       const nextAuthKey = user ? `${user.uid}:${Boolean(user.isAnonymous)}` : 'none';
       if (lastObservedAuthKey !== nextAuthKey) {
         lastObservedAuthKey = nextAuthKey;
-        cachedRoleResult = null;
-        inFlightRoleVerification = null;
+        resetRoleVerification();
         setAuthoritativeCloudRole('checking');
       }
       setCurrentUser(prev => {
@@ -455,6 +530,10 @@ export function useAuthIdentity(): AuthIdentityState {
         return;
       }
 
+      let verificationEpoch = authorizationLookupEpoch;
+      const stillCurrentRequest = () => authorizationLookupEpoch === verificationEpoch &&
+        stillCurrentTrip() && auth?.currentUser?.uid === activeUser.uid;
+
       try {
         // Evita di far oscillare il ruolo già risolto tornando a 'checking' su altri mount
         if (
@@ -466,7 +545,8 @@ export function useAuthIdentity(): AuthIdentityState {
           updateRole('checking');
         }
 
-        if (forceRefresh || !inFlightRoleVerification || inFlightRoleVerification.key !== verifyKey) {
+        if (!inFlightRoleVerification || inFlightRoleVerification.key !== verifyKey) {
+          verificationEpoch = ++authorizationLookupEpoch;
           const firestoreDb = db;
           const runCheck = async (): Promise<CachedCloudRoleResult> => {
             const tripRef = doc(firestoreDb, 'trips', tripId);
@@ -474,10 +554,11 @@ export function useAuthIdentity(): AuthIdentityState {
             const tripSnap = await readTripDoc(tripRef);
 
             if (!tripSnap.exists()) {
+              if (stillCurrentRequest()) invalidateVerifiedTripAuth(tripId, activeUser.uid);
               return { key: verifyKey, role: isAdmin ? 'admin' : 'unverified', ownerUid: null, timestamp: Date.now() };
             }
 
-            if (!stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) {
+            if (!stillCurrentRequest()) {
               return { key: verifyKey, role: 'unverified', ownerUid: null, timestamp: Date.now() };
             }
 
@@ -496,11 +577,16 @@ export function useAuthIdentity(): AuthIdentityState {
               memSnap = await readTripDoc(memRef);
             } catch (memErr) {
               console.warn('[useAuthIdentity] Errore lettura membro (transitorio):', memErr);
+              if (tripId !== '0000' && (memErr as {code?: string})?.code === 'permission-denied' &&
+                  stillCurrentRequest()) {
+                invalidateVerifiedTripAuth(tripId, activeUser.uid);
+                return { key: verifyKey, role: 'viewer', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
+              }
               // NON interpretare errori temporanei come revoche definitive: mantieni offline
               return { key: verifyKey, role: 'offline', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
             }
 
-            if (!stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) {
+            if (!stillCurrentRequest()) {
               return { key: verifyKey, role: 'unverified', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
             }
             if (memSnap?.exists() && ['owner', 'copilota'].includes(memSnap.data()?.role)) {
@@ -513,13 +599,14 @@ export function useAuthIdentity(): AuthIdentityState {
               return { key: verifyKey, role: 'admin', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
             }
 
+            invalidateVerifiedTripAuth(tripId, activeUser.uid);
             return { key: verifyKey, role: 'viewer', ownerUid: remoteOwnerUid, ownerName: remoteOwnerName, timestamp: Date.now() };
           };
 
           const sharedPromise = runCheck().then(
             (res) => {
               if (inFlightRoleVerification?.promise === sharedPromise) {
-                if (stillCurrentTrip() && auth?.currentUser?.uid === activeUser.uid) cachedRoleResult = res;
+                if (stillCurrentRequest()) cachedRoleResult = res;
                 inFlightRoleVerification = null;
               }
               return res;
@@ -535,12 +622,19 @@ export function useAuthIdentity(): AuthIdentityState {
         }
 
         const result = await inFlightRoleVerification.promise;
-        if (!isMounted || !stillCurrentTrip() || auth?.currentUser?.uid !== activeUser.uid) return;
+        if (!isMounted || !stillCurrentRequest()) return;
         if (result.ownerUid) setAuthoritativeOwnerUid(result.ownerUid);
         if (result.ownerName) setAuthoritativeOwnerName(result.ownerName);
         updateRole(result.role);
       } catch (err: any) {
+        if (!isMounted || !stillCurrentRequest()) return;
         console.warn('[useAuthIdentity] Errore lettura remota autorizzazioni:', err);
+        if (tripId !== '0000' && err?.code === 'permission-denied' &&
+            stillCurrentRequest()) {
+          invalidateVerifiedTripAuth(tripId, activeUser.uid);
+          updateRole('viewer');
+          return;
+        }
         const isOffline = (typeof navigator !== 'undefined' && !navigator.onLine) ||
           err?.code === 'unavailable' ||
           err?.code === 'failed-precondition' ||
@@ -557,6 +651,7 @@ export function useAuthIdentity(): AuthIdentityState {
       verifyCloudRole(true);
     };
     const handleOffline = () => {
+      resetRoleVerification();
       updateRole('offline');
     };
     window.addEventListener('online', handleOnline);

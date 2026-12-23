@@ -84,8 +84,16 @@ function endpoint(tripId: string, action: 'visit' | 'summary' | 'name-consent') 
 // This saved role is used to suppress counting only. It never grants access.
 export function isKnownLiveTeamBrowser(tripId: string): boolean {
   try {
+    const uid = auth?.currentUser?.uid;
+    if (uid && tripId !== '0000') {
+      const suffix = `${encodeURIComponent(tripId)}:${encodeURIComponent(uid)}`;
+      if (localStorage.getItem(`houni_revoked_trip_v2:${suffix}`) === 'true') return false;
+      const scoped = JSON.parse(localStorage.getItem(`houni_verified_trip_auth_v2:${suffix}`) || 'null');
+      if (scoped?.tripId === tripId && scoped.uid === uid && (scoped.role === 'owner' || scoped.role === 'copilota')) return true;
+    }
     const role = JSON.parse(localStorage.getItem('houni_verified_trip_auth') || 'null');
-    return role?.tripId === tripId && (role.role === 'owner' || role.role === 'copilota');
+    return role?.tripId === tripId && (!uid || tripId === '0000' || role.uid === uid) &&
+      (role.role === 'owner' || role.role === 'copilota');
   } catch {
     return false;
   }
