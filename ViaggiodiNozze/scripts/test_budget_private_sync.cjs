@@ -91,7 +91,7 @@ async function readIdbSnapshot(page, dbName) {
   let browser;
   try {
     browser = await chromium.launch({
-      executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+      ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : process.platform === 'win32' ? { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' } : {}),
       headless: true,
       timeout: 15000,
       args: ['--no-sandbox'],
