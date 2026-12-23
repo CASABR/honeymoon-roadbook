@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.65 — 2026-12-24
+
+- Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.
+- I backup recuperano solo gli elementi mancanti; spese, modifiche e cancellazioni concorrenti non si sovrascrivono alla cieca.
+- Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata.
+
 ## 1.7.64 — 2026-12-24
 
 - I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete.

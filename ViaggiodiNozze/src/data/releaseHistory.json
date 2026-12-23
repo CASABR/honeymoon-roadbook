@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.65",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "39008e0e36e520deef46e328b9e96bc206b8ca93",
+      "changes": [
+        "Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.",
+        "I backup recuperano solo gli elementi mancanti; spese, modifiche e cancellazioni concorrenti non si sovrascrivono alla cieca.",
+        "Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata."
+      ],
+      "publishedAtIso": "2026-12-23T21:20:22.790Z"
+    },
+    {
       "version": "1.7.64",
       "publishedAt": "2026-12-24",
       "sourceCommit": "13733e96de981420c095e98f498661bad8e027c1",
