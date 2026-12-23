@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.62",
+      "publishedAt": "2026-12-23",
+      "sourceCommit": "6b464a771b2e2f5373cff0bb566263a3adb2e35e",
+      "changes": [
+        "Il prossimo viaggio è il tuo: scopri HouniGo da ogni sezione del LIVE, senza interrompere chi vi segue.",
+        "Chiudi l’invito per quattro giorni; il link per creare un viaggio resta sempre accessibile."
+      ],
+      "publishedAtIso": "2026-12-23T08:12:12.484Z"
+    },
+    {
       "version": "1.7.61",
       "publishedAt": "2026-12-23",
       "sourceCommit": "6bb2297d819c33ce613db775ba85e2e16c335714",
