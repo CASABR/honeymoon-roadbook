@@ -2350,13 +2350,14 @@ export class SyncService {
       });
     const alignLocalRevision = async (replacement: any) => {
       const store = this.getStoreForEntity(collectionName);
-      if (!store) return;
+      if (!store) return false;
       const previous = await idbGet<any>(store, data.id);
-      if (previous?.updatedAt !== originalLocalRevision || previous?.createdAt !== data.createdAt) return;
+      if (previous?.updatedAt !== originalLocalRevision || previous?.createdAt !== data.createdAt) return false;
       await idbPutExistingAtRevision(this.tripId, store, previous, replacement, () => {
         assertAuthorized();
         return true;
       });
+      return true;
     };
     const safeSet: typeof setDoc = ((...args: Parameters<typeof setDoc>) => {
       assertAuthorized();
@@ -2581,8 +2582,10 @@ export class SyncService {
                 const store = this.getStoreForEntity(collectionName);
                 if (store) {
                   const merged = mergeEntitySecurityData({ ...serverData, id: data.id }, data);
-                  if (guardedReplay) await alignLocalRevision(merged).catch(() => {});
-                  else await idbPut(store, merged);
+                  const aligned = guardedReplay
+                    ? await alignLocalRevision(merged).catch(() => false)
+                    : await idbPut(store, merged).then(() => true);
+                  if (aligned) notifyDataChanged(collectionName, 'save', merged, 'cloud');
                 }
                 // Rimuovi la mutazione pendente dalla coda poiché il dato locale è archiviato in sicurezza
                 await this.removePendingPushFromStore(collectionName, data.id, { action, data, mutationId: options.mutationId });

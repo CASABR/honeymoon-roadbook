@@ -14,7 +14,7 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
   toggleLabel?: string; toggleTitle?: string; togglePressed?: boolean; displayPrice?: string;
 }) {
   const [opened, setOpened] = useState<T | null>(null);
-  const [current,commitLocal,isCurrentScope] = useConfirmedPriceEntity(entity);
+  const [current,commitLocal,isCurrentScope,resetLocal] = useConfirmedPriceEntity(entity, category);
   const publish = (updated:T) => { commitLocal(updated); onUpdate?.(updated); };
   const adapted = priceEntityAsActivity(category, current);
   const payment = current === entity && paymentInfo ? paymentInfo : cancellationPayment(adapted);
@@ -25,7 +25,7 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
         ? await storageService.toggleRestaurantPriceConfirmation(current as Ristorante) as T
         : await storageService.togglePricePayment(category,current);
       publish(updated);
-    } catch (error) { throw error; }
+    } catch (error) { resetLocal(); throw error; }
   };
   const quickRestore = current.cancellation?.refundStatus === 'nessun_addebito' &&
     canQuickCancelActivity({ ...adapted, cancellation: null }) &&
@@ -33,14 +33,18 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
   const restore = async () => {
     if (!canEdit || !current.cancellation) return;
     if (!quickRestore) { setOpened(current); return; }
-    const updated = await storageService.setPriceCancellation(category, current, null, { restorePaid: true });
-    publish(updated);
+    try {
+      const updated = await storageService.setPriceCancellation(category, current, null, { restorePaid: true });
+      publish(updated);
+    } catch (error) { resetLocal(); throw error; }
   };
   const cancel = async () => {
     if (!canEdit || current.cancellation) return;
     if (!canQuickCancelActivity(adapted)) { setOpened(current); return; }
-    const updated = await storageService.setPriceCancellation(category, current, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true });
-    publish(updated);
+    try {
+      const updated = await storageService.setPriceCancellation(category, current, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true });
+      publish(updated);
+    } catch (error) { resetLocal(); throw error; }
   };
   return <>
     <CardRecordedPrice raw={raw} paymentInfo={payment} isCurrentScope={isCurrentScope} cancelled={Boolean(current.cancellation)}

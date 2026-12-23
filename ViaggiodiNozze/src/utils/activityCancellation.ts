@@ -86,7 +86,10 @@ export function activityPaymentTogglePatch(activity: Attivita) {
   const partial = !deposit.isForeign && !deposit.isAmbiguous && deposit.amount > 0 && deposit.amount < payment.costNum
     ? deposit.amount : 0;
   const preserved = payment.isPaid ? partial : (payment.paidNum < payment.costNum ? payment.paidNum : 0);
-  const acconto = preserved > 0 ? formatCompactEuro(preserved) : '';
+  // Explicit zero is an accounting value, not an omitted field. The private
+  // vault intentionally drops empty strings, and Firestore merge would
+  // otherwise retain the old payment after a deliberate reversal.
+  const acconto = formatCompactEuro(preserved);
   const paid = payment.isPaid ? acconto : formatCompactEuro(payment.costNum);
   return { paymentStatus: payment.isPaid ? 'da_saldare' as const : 'saldato' as const, acconto, depositPaid: paid, amountPaid: paid };
 }

@@ -141,7 +141,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
 
   const hasCopilotNotes = Boolean(copilotNotes.trim());
 
-  const [priceActivity,commitPriceActivity,isCurrentPriceScope] = useConfirmedPriceEntity(activity);
+  const [priceActivity,commitPriceActivity,isCurrentPriceScope,resetLocalPrice] = useConfirmedPriceEntity(activity, 'attivita');
   const paymentInfo = cancellationPayment(priceActivity);
   const [cancellationOpen, setCancellationOpen] = useState(false);
   const publishActivityUpdate = (updated: Attivita) => {
@@ -152,13 +152,15 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
   const handleTogglePayment = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!canEdit || !canSeePrivateInfo || priceActivity.cancellation) return;
-    publishActivityUpdate(await storageService.toggleActivityPayment(priceActivity));
+    try { publishActivityUpdate(await storageService.toggleActivityPayment(priceActivity)); }
+    catch (error) { resetLocalPrice(); throw error; }
   };
   const handleHoldPrice = async () => {
     if (!canEdit || !canSeePrivateInfo || priceActivity.cancellation) return;
     // Unpaid cards can be skipped in one gesture. Never infer a refund on paid or uncertain cards.
     if (!canQuickCancelActivity(priceActivity)) { setCancellationOpen(true); return; }
-    publishActivityUpdate(await storageService.setActivityCancellation(priceActivity, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true }));
+    try { publishActivityUpdate(await storageService.setActivityCancellation(priceActivity, { reason: 'viaggiatore', refundStatus: 'nessun_addebito' }, { requireUnpaid: true })); }
+    catch (error) { resetLocalPrice(); throw error; }
   };
 
   const quickRestore = priceActivity.cancellation?.refundStatus === 'nessun_addebito' &&
@@ -167,7 +169,8 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
   const handleRestorePrice = async () => {
     if (!canEdit || !canSeePrivateInfo || !priceActivity.cancellation) return;
     if (!quickRestore) { setCancellationOpen(true); return; }
-    publishActivityUpdate(await storageService.setActivityCancellation(priceActivity, null, { restorePaid: true }));
+    try { publishActivityUpdate(await storageService.setActivityCancellation(priceActivity, null, { restorePaid: true })); }
+    catch (error) { resetLocalPrice(); throw error; }
   };
 
   const [isTicketsOpen, setIsTicketsOpen] = useState(false);

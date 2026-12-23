@@ -42,3 +42,20 @@ assert.ok(samePriceSnapshot(shopping,{...shopping,updatedAt:102,notes:'New note'
 for(const changes of [{budget:'66 EUR'},{budget:'65 AUD'},{originalCurrency:'AUD'},{costEstimated:false},{paymentStatus:'saldato'},{amountPaid:30},{cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}},{currencyUncertain:true}]) assert.equal(samePriceSnapshot(shopping,{...shopping,...changes}),false,JSON.stringify(changes));
 assert.equal(samePriceSnapshot(shopping,{...shopping,id:'different'}),false);
 console.log('PASS financial compare-and-swap distinguishes currency, estimated status, actual payments and cancellations.');
+
+// A full payment cleared locally must also clear the old vault fields on merge.
+const {splitEntitySecurityData,mergeEntitySecurityData}=load(path.resolve(__dirname,'../src/utils/securityDataSplitter.ts'));
+for (const category of ['attivita','alloggi','trasporti','shopping','ristoranti']) {
+  const paid={id:'synthetic-'+category,cost:'65 EUR',paymentStatus:'saldato',depositPaid:'65 EUR',amountPaid:'65 EUR',acconto:'65 EUR'};
+  const previous=splitEntitySecurityData(category,'test',paid);
+  const unpaid=toggle(paid);
+  const next=splitEntitySecurityData(category,'test',unpaid);
+  const remote=mergeEntitySecurityData({...previous.publicDoc,...next.publicDoc},{...previous.privateCredentialsDoc,...next.privateCredentialsDoc});
+  assert.equal(remote.cost,'65 EUR');
+  assert.equal(remote.paymentStatus,'da_saldare');
+  assert.equal(cancellationPayment(remote).paidNum,0,category+' cloud must not retain the old payment');
+  assert.equal(cancellationPayment(remote).isPaid,false);
+  assert.equal(canQuickCancelActivity(remote),true);
+  for(const key of ['acconto','depositPaid','amountPaid']) assert.equal(Object.hasOwn(next.publicDoc,key),false);
+}
+console.log('PASS all categories: an explicit zero survives private vault merge without reviving prior payment.');
