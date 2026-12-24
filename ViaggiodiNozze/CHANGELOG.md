@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.75 — 2026-12-25
+
+- Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida.
+
 ## 1.7.74 — 2026-12-25
 
 - Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.
@@ -120,7 +124,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.50 — 2026-11-28
 
 - A colpo d’occhio sai cosa hai pagato (verde) e cosa resta da pagare (giallo).
-
-## 1.7.49 — 2026-11-28
-
-- Apri una proposta di itinerario da ChatGPT e scegli se importarla: niente copia e incolla.

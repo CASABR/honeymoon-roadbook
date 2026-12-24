@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.75",
+      "publishedAt": "2026-12-25",
+      "sourceCommit": "3c54b5ddc16d4bf3a4e97b7dfce94b5326921a8b",
+      "changes": [
+        "Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida."
+      ],
+      "publishedAtIso": "2026-12-24T20:54:23.185Z"
+    },
+    {
       "version": "1.7.74",
       "publishedAt": "2026-12-25",
       "sourceCommit": "23c3d5f0e2fc6e4c886f699e76ddefe9e3199db5",
@@ -239,15 +248,6 @@
         "A colpo d’occhio sai cosa hai pagato (verde) e cosa resta da pagare (giallo)."
       ],
       "publishedAtIso": "2026-11-28T10:22:53Z"
-    },
-    {
-      "version": "1.7.49",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "b357be0f6bece4fd323feb8dea9519d0205132fa",
-      "changes": [
-        "Apri una proposta di itinerario da ChatGPT e scegli se importarla: niente copia e incolla."
-      ],
-      "publishedAtIso": "2026-11-28T10:12:36Z"
     }
   ]
 }
