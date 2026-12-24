@@ -1115,11 +1115,14 @@ class StorageService {
   }
 
   // --- DOCUMENTI ---
-  async getDocuments(): Promise<TravelDocument[]> {
+  async getDocuments(options?: { strict?: boolean }): Promise<TravelDocument[]> {
     try {
       const scope = this.getMemoryScope();
       const rawItems = await idbGetAll<any>(STORES.DOCUMENTI, scope.tripId);
-      if (!this.isMemoryScopeCurrent(scope)) return [];
+      if (!this.isMemoryScopeCurrent(scope)) {
+        if (options?.strict) throw new Error('Sessione cambiata durante la lettura dei documenti.');
+        return [];
+      }
       const validItems: TravelDocument[] = [];
 
       for (const doc of rawItems) {
@@ -1136,6 +1139,7 @@ class StorageService {
       return validItems;
     } catch (err) {
       console.error('[StorageService] Errore lettura documenti:', err);
+      if (options?.strict) throw err;
       return [];
     }
   }

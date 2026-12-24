@@ -5,7 +5,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, Hourglass } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -1733,7 +1733,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   className={`relative h-11 w-11 shrink-0 grid place-items-center rounded-full border transition-colors cursor-pointer ${deadlineSummary.reminders > 0 ? 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800' : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800'}`}
                   aria-label={`Visualizza scadenze e promemoria: ${deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}`}
                   title="Visualizza scadenze e promemoria">
-                  <span aria-hidden="true">🔔</span>
+                  <Hourglass className="h-5 w-5 shrink-0" aria-hidden="true" />
                   <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[#172033] px-1 text-[10px] font-bold leading-4 text-white dark:bg-white dark:text-[#172033]">{Math.min(deadlineSummary.reminders || deadlineSummary.active, 99)}{(deadlineSummary.reminders || deadlineSummary.active) > 99 ? '+' : ''}</span>
                 </button>
               )}
@@ -1806,7 +1806,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   key={item.dateStr}
                   ref={isSelected ? selectedDayBtnRef : undefined}
                   type="button"
-                  onClick={() => selectDateManually(item.dateStr)}
+                  onClick={() => {
+                    if (isSelected && item.dateStr === getLocalIsoDate() && entryTargetId) scrollToTimelineCard(entryTargetId);
+                    else selectDateManually(item.dateStr);
+                  }}
+                  title={isSelected && item.dateStr === getLocalIsoDate() && entryTargetId ? 'Vai all’impegno di oggi' : undefined}
                   aria-current={isSelected ? 'date' : undefined}
                   className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 min-h-11 py-1 rounded-2xl transition-all duration-200 cursor-pointer ${
                     isSelected
@@ -1981,21 +1985,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
           </div>
           <div className="flex items-center gap-1">
-            {loadedSchedule && selectedDate === getLocalIsoDate() && entryTargetId && (
-              <button type="button" onClick={() => scrollToTimelineCard(entryTargetId)}
-                aria-label="Vai alla card di riferimento" title="Vai alla card di riferimento"
-                className="inline-grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-600 dark:text-slate-300">
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-            {onNavigateTab && (
-              <button type="button" onClick={() => onNavigateTab('categorie', 'tappe')}
-                aria-label="Apri tutte le tappe" className="min-h-11 px-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer">Tappe</button>
-            )}
             {canEdit && <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
               title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
-              className="inline-flex min-h-11 shrink-0 items-center gap-1 px-2.5 rounded-xl bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 text-[#a4382e] dark:text-[#ff9a90] text-xs font-bold border border-[#FF6B5F]/30">
-              <span aria-hidden="true">+</span> Aggiungi
+              aria-label="Aggiungi alla giornata"
+              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[#a4382e] dark:text-[#ff9a90] hover:bg-[#FFF0ED] dark:hover:bg-[#FF6B5F]/20">
+              <span aria-hidden="true" className="text-xl font-semibold leading-none">+</span>
             </button>}
           </div>
         </div>
