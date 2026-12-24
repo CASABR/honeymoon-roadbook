@@ -166,7 +166,7 @@ jobs:
 
       - name: Test - Statistiche LIVE solo owner e isolamento dei viaggi
         working-directory: ViaggiodiNozze
-        run: node scripts/test_live_insights_worker.mjs && node scripts/test_platform_insights_worker.mjs && node scripts/test_platform_insights_ui.cjs
+        run: node scripts/test_live_insights_worker.mjs && node scripts/test_platform_insights_worker.mjs && node scripts/test_platform_insights_ui.cjs && node scripts/test_admin_user_access_layout.cjs
 
       - name: Test - Percorso indicativo della Mappa al tocco
         working-directory: ViaggiodiNozze

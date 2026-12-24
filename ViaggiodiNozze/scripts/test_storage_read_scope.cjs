@@ -38,6 +38,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
   assert.deepEqual(ids(await f.api.getDays()),['fresh']);
   const bounce=fixture(); const before=bounce.api.getDays();bounce.change('fixture-b','owner-b');bounce.change('fixture-a','owner-a');bounce.pending[0].resolve([row('cached-before-switch')]);assert.deepEqual(ids(await before),[],'A→B→A still invalidates old reads');
   const d=fixture();const docs=d.api.getDocuments();d.change('fixture-b','owner-b');d.pending[0].resolve([row('a-private'),row('att_chunk_fixture')]);assert.deepEqual(ids(await docs),[]);assert.equal(d.writes.length,0,'reading documents must never delete from a different trip');
+  const strict=fixture();const strictDocs=strict.api.getDocuments({strict:true});strict.change('fixture-b','owner-b');strict.pending[0].resolve([row('a-private')]);await assert.rejects(strictDocs,/Sessione cambiata/);
   const now=d.api.getDocuments();d.pending[1].resolve([row('b-doc'),row('att_chunk_fixture')]);assert.deepEqual(ids(await now),['b-doc']);assert.equal(d.writes.length,0,'legacy chunks should be hidden, never silently deleted');
   const single=d.api.getDocumentById('b-doc');d.change('fixture-c','owner-c');d.pending[2].resolve([row('b-doc')]);assert.equal(await single,undefined);
   const budget=fixture();const total=budget.api.getBudgetCollections('fixture-a');budget.auth.currentUser={uid:'owner-b'};

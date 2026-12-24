@@ -104,8 +104,21 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const activeTripId = authTripId || tripConfig?.id || '0000';
 
   const pickerStatus = getGooglePickerConfigStatus();
-  const [documents, setDocuments] = useState<TravelDocument[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Keep the last confirmed list visible during refresh; a different account,
+  // trip or privacy permission must never inherit it (including A→B→A).
+  const readKey = JSON.stringify([activeTripId, currentUid, canSeePrivateInfo]);
+  const readScopeRef = useRef({ key: readKey, generation: 0 });
+  if (readScopeRef.current.key !== readKey) {
+    readScopeRef.current = { key: readKey, generation: readScopeRef.current.generation + 1 };
+  }
+  const readScope = readScopeRef.current;
+  const readRequestRef = useRef(0);
+  const [docSnapshot, setDocSnapshot] = useState<{ generation: number; rows: TravelDocument[] } | null>(null);
+  const [readError, setReadError] = useState<{ generation: number; text: string } | null>(null);
+  const currentSnapshot = canSeePrivateInfo && docSnapshot?.generation === readScope.generation ? docSnapshot : null;
+  const error = readError?.generation === readScope.generation ? readError.text : '';
+  const documents = currentSnapshot?.rows ?? [];
+  const loading = canSeePrivateInfo && !currentSnapshot && !error;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const importBusyRef = useRef(false);
   const [importBusy, setImportBusy] = useState(false);
@@ -163,25 +176,38 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   }, [initialOpenDriveModal]);
 
   const loadDocs = useCallback(async () => {
+    const scope = readScope;
+    if (readScopeRef.current !== scope) return;
+    const request = ++readRequestRef.current;
+    const isCurrent = () => readScopeRef.current === scope && request === readRequestRef.current &&
+      getActiveTripId() === activeTripId;
+    if (!canSeePrivateInfo || getActiveTripId() !== activeTripId) return;
     try {
-      setLoading(true);
-      if (!canSeePrivateInfo || getActiveTripId() !== activeTripId) { setDocuments([]); return; }
-      const loaded = await storageService.getDocuments();
-      if (getActiveTripId() === activeTripId) setDocuments(loaded);
+      const loaded = await storageService.getDocuments({ strict: true });
+      if (!isCurrent()) return;
+      setDocSnapshot({ generation: scope.generation, rows: loaded });
+      setReadError(null);
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('Errore caricamento documenti:', err);
-    } finally {
-      setLoading(false);
+      setReadError({ generation: scope.generation, text: 'Aggiornamento documenti non riuscito.' });
     }
-  }, [canSeePrivateInfo, activeTripId]);
+  }, [canSeePrivateInfo, activeTripId, readScope]);
 
   useEffect(() => {
-    loadDocs();
-    const handleDataMutated = () => {
-      loadDocs();
+    void loadDocs();
+    const handleDataMutated = (event: Event) => {
+      const entityType = (event as CustomEvent<{ entityType?: string }>).detail?.entityType;
+      if (entityType && !['documenti', 'documento', 'all'].includes(entityType)) return;
+      void loadDocs();
     };
     window.addEventListener('roadbook_data_mutated', handleDataMutated);
-    return () => window.removeEventListener('roadbook_data_mutated', handleDataMutated);
+    window.addEventListener('roadbook_cloud_synced', loadDocs);
+    return () => {
+      ++readRequestRef.current;
+      window.removeEventListener('roadbook_data_mutated', handleDataMutated);
+      window.removeEventListener('roadbook_cloud_synced', loadDocs);
+    };
   }, [loadDocs]);
 
   const handleSelectPresetClick = (preset: CategoryPreset) => {
@@ -375,7 +401,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   return (
-    <div className="flex flex-col w-full max-w-full min-w-0 h-full animate-fade-in pb-16 space-y-4">
+    <div className="flex flex-col w-full max-w-full min-w-0 h-full pb-16 space-y-4">
       {/* HEADER STILE iOS FOLDER RESPONSIVE */}
       <header className="flex flex-col gap-3 px-1 w-full max-w-full min-w-0">
         <div className="flex items-center justify-between gap-2 w-full min-w-0">
@@ -535,7 +561,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
               : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
           }`}
         >
-          Tutti ({documents.length})
+          Tutti{currentSnapshot ? ` (${documents.length})` : ''}
         </button>
         {CATEGORY_PRESETS.map((p) => {
           const count = documents.filter(d => d.category === p.id).length;
@@ -559,9 +585,15 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
       </div>
 
       {/* GRIGLIA CARD DOCUMENTI iOS FOLDER */}
+      {error && canSeePrivateInfo && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="status">
+          <span>{error}{currentSnapshot ? ' Ultima lista disponibile.' : ''}</span>
+          <button type="button" onClick={()=>void loadDocs()} className="min-h-11 shrink-0 px-2 font-bold underline">Riprova</button>
+        </div>
+      )}
       {loading ? (
-        <div className="p-8 text-center text-slate-400 text-xs font-medium">Caricamento documenti...</div>
-      ) : filteredDocs.length === 0 ? (
+        <div role="status" className="p-8 text-center text-slate-400 text-xs font-medium">Caricamento documenti...</div>
+      ) : !currentSnapshot && canSeePrivateInfo ? null : filteredDocs.length === 0 ? (
         <div className="bg-slate-50 dark:bg-slate-800/50 rounded-3xl border border-slate-200 dark:border-slate-700 border-dashed p-8 text-center my-4">
           <span className="text-4xl mb-2 block">📄</span>
           <p className="text-xs font-bold text-slate-700 dark:text-slate-300">Nessun documento trovato</p>

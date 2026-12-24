@@ -292,6 +292,7 @@ async function runBrowserTests() {
         { id: 'd7_01', dayId: 'day_2026-12-04', date: '2026-12-04', title: 'Parco Geotermico', time: '09:00', timeStatus: 'confermato', timeZone: 'Pacific/Auckland', location: 'Rotorua', category: 'natura', status: 'prenotato', createdAt: 1, updatedAt: 1 },
       ],
       tappe: [],
+      note: [{id:'qa-deadline',recordKind:'scadenza',title:'Scadenza sintetica',content:'',color:'rose',dueDate:'2026-12-10',dateVerified:true,status:'da_fare',reminderMinutesBefore:0,createdAt:1,updatedAt:1}],
       ristoranti: [],
       shopping: [],
       alloggi: [],
@@ -423,6 +424,12 @@ async function runBrowserTests() {
       assert.equal(await page.getByTestId('viaggio-compact-tools').getByTestId('day-quick-tools').count(),0);
       assert.equal(await page.getByTestId('day-quick-tools').count(),1);
       assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button',{name:'Emergenze e assistenza'}).count(),1);
+      const deadlineButton=page.getByRole('button',{name:'Visualizza scadenze e promemoria: 1 scadenze'});
+      await deadlineButton.waitFor();
+      assert.equal(await deadlineButton.locator('svg.lucide-hourglass').count(),1);
+      assert.equal(await deadlineButton.innerText(),'1','Scadenze retains its count');
+      assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Vai alla card di riferimento'}).count(),0);
+      assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Apri tutte le tappe'}).count(),0);
       assert.ok(await page.evaluate(() => Boolean(document.getElementById('oggi-programma').compareDocumentPosition(document.querySelector('[data-testid="day-quick-tools"]')) & Node.DOCUMENT_POSITION_FOLLOWING)),
         'Daily tools are below the itinerary, not above the first card');
       const strip = page.getByRole('region', {name:'Giorni del viaggio'});
@@ -542,6 +549,9 @@ async function runBrowserTests() {
       await dock.getByRole('button', {name:'Viaggio',exact:true}).tap();
       await assertNextInView();
       await nextStop.getByText('Prossimo impegno', {exact:true}).waitFor();
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+      await strip.locator('[aria-current="date"]').tap();
+      await assertNextInView();
       assert.equal(await nextStop.getAttribute('data-active-card'), null, 'A distant stop is not presented as ongoing');
 
       await strip.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i }).tap();

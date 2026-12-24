@@ -38,6 +38,7 @@ import {
 import { DatabaseUsagePanel } from './DatabaseUsagePanel';
 import { AdminNotificationsPanel } from './AdminNotificationsPanel';
 import { AdminPlatformInsightsPanel } from './AdminPlatformInsightsPanel';
+import { AdminUserAccessTable } from './AdminUserAccessTable';
 
 /** Sottocollezioni note del viaggio gestite dall'app */
 export const KNOWN_ADMIN_DELETION_SUBCOLLECTIONS = [
@@ -2899,156 +2900,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
 
           {/* Tabella Dati Utenti con Paginazione Reale */}
           <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 text-[11px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                    <th className="py-3 px-4">Nome Visualizzato</th>
-                    <th className="py-3 px-4">UID Utente</th>
-                    <th className="py-3 px-4">Viaggi Associati</th>
-                    <th className="py-3 px-4">Ultimo Accesso</th>
-                    <th className="py-3 px-4">Ultima Attività</th>
-                    <th className="py-3 px-4 text-center">Stato Dato</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                  {loadingUsers && usersList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
-                        <div className="flex flex-col items-center justify-center gap-2">
-                          <span className="inline-block w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                          <span className="text-xs">Interrogazione collezione /users su Firestore in corso…</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : usersList.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400">
-                        Nessun utente registrato nella collezione /users.
-                      </td>
-                    </tr>
-                  ) : (
-                    usersList.map((user) => {
-                      // Risoluzione autoritativa dei viaggi associati a partire dai dati reali dei viaggi caricati
-                      const tripLabels: string[] = [];
-                      const authoritativeTrips = trips.filter(
-                        t => t.ownerUid === user.uid || (Array.isArray(t.membersList) && t.membersList.includes(user.uid))
-                      );
-                      if (authoritativeTrips.length > 0) {
-                        authoritativeTrips.forEach((t) => {
-                          tripLabels.push(`${t.title} (${t.id})`);
-                        });
-                      } else if (user.lastTripId && user.lastTripId !== '0000') {
-                        const matchedTrip = trips.find(t => t.id === user.lastTripId);
-                        if (matchedTrip) {
-                          tripLabels.push(`${matchedTrip.title} (${matchedTrip.id})`);
-                        }
-                      }
-
-                      return (
-                        <tr
-                          key={user.uid}
-                          className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
-                        >
-                          {/* Nome Visualizzato */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center text-xs shrink-0">
-                                {user.displayName ? user.displayName.charAt(0).toUpperCase() : '👤'}
-                              </span>
-                              <div className="min-w-0">
-                                <span className="font-bold text-slate-900 dark:text-white block truncate">
-                                  {user.displayName || (user.isAnonymous ? 'Utente Anonimo (Ospite)' : 'Nome non specificato')}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* UID con Copia negli Appunti */}
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                              <span className="truncate max-w-[140px] sm:max-w-[200px]" title={user.uid}>
-                                {user.uid}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyUid(user.uid)}
-                                className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-sans font-bold transition-colors cursor-pointer shrink-0"
-                                title="Copia UID negli appunti"
-                              >
-                                {copiedUid === user.uid ? '✓ Copiato' : '📋 Copia'}
-                              </button>
-                            </div>
-                          </td>
-
-                          {/* Viaggi Associati */}
-                          <td className="py-3 px-4">
-                            {tripLabels.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {tripLabels.map((lbl, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200/60 dark:border-indigo-800/40 text-indigo-800 dark:text-indigo-300 text-[10px] font-semibold truncate max-w-[180px]"
-                                    title={lbl}
-                                  >
-                                    ✈️ {lbl}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400 text-[11px] italic">
-                                Nessun viaggio registrato
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Ultimo Accesso */}
-                          <td className="py-3 px-4">
-                            {user.lastAccessAt ? (
-                              <div className="font-semibold text-slate-900 dark:text-white">
-                                {formatDateTimeIT(user.lastAccessAt)}
-                              </div>
-                            ) : (
-                              <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 text-[10px] font-bold">
-                                Non disponibile
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Ultima Attività (lastSeenAt) */}
-                          <td className="py-3 px-4">
-                            {user.lastSeenAt ? (
-                              <div className="font-semibold text-indigo-700 dark:text-indigo-300">
-                                {formatDateTimeIT(user.lastSeenAt)}
-                              </div>
-                            ) : (
-                              <span className="inline-block px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-[10px]">
-                                Nessuna attività
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Stato Dato */}
-                          <td className="py-3 px-4 text-center">
-                            {user.lastAccessAt || user.lastSeenAt ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300/60">
-                                <span>✓</span>
-                                <span>Attivo</span>
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/60">
-                                <span>⚠️</span>
-                                <span>In attesa</span>
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <AdminUserAccessTable usersList={usersList} loadingUsers={loadingUsers} trips={trips}
+              copiedUid={copiedUid} onCopyUid={handleCopyUid} formatTimestamp={formatDateTimeIT} />
 
             {/* Controlli di Paginazione Reale Cursore startAfter */}
             <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
