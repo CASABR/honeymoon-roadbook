@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1fe5fe4f737aa1da61e24762e0a043ccf809c7aa",
+  "ref": "d63350a25dc1d62391c30ae00b703709891bbbfa",
   "confirm": "CONFERMA",
-  "requestId": "1776-micro-motion-20261225",
+  "requestId": "1776-release-history-20261225",
   "requestedBy": "CASABR",
-  "note": "Microanimazioni leggere, nessun ritardo artificiale; CI 61/61."
+  "note": "Pubblicazione cronologia 1.7.76 con timestamp effettivo."
 }
