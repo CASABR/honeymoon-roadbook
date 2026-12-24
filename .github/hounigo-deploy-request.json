@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ed30040acaa16b75ff6d88757df452d32243379c",
+  "ref": "06cbbabae8ad1293346a87b2899424f308d6efab",
   "confirm": "CONFERMA",
-  "requestId": "pr201-v1766-actual-history-20261224",
+  "requestId": "pr202-v1767-20261224",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.66, Pages confermato 01:07:51.392 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "CI PR 51561551907: 61/61 superati; Spesa e Documenti in fondo a Viaggio, solo PWA. Nessun dato/Rules/Worker modificato."
 }
