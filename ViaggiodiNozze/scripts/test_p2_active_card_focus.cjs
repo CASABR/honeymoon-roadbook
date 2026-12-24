@@ -403,20 +403,24 @@ async function runBrowserTests() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await ongoing.locator('.hounigo-card-active-label').waitFor();
       const nextStop = page.locator('#timeline-card-d6_07');
-      await nextStop.getByText('Prossima tappa', {exact:true}).waitFor();
+      await nextStop.getByText('Prossimo impegno', {exact:true}).waitFor();
+      const focusBox=await nextStop.getByTestId('timeline-focus-tools').boundingBox();
+      if (focusBox) assert.ok(focusBox.height < 30, 'Upcoming label is a small badge, not a second toolbar');
       assert.equal(await page.locator('.hounigo-card-active-now').count(), 1);
       assert.equal(await nextStop.locator('.hounigo-card-active-now').count(), 0);
       assert.equal(await nextStop.locator('.hounigo-card-upcoming-label').count(), 1);
 
       await page.clock.setSystemTime(new Date('2026-12-03T13:30:00+13:00'));
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.locator('.hounigo-card-upcoming-label').getByText('Prossima ora', {exact:true}).waitFor();
+      await page.locator('.hounigo-card-upcoming-label').getByText('Tra poco', {exact:true}).waitFor();
       assert.equal(await page.locator('.hounigo-card-active-now').count(), 0);
 
       await page.clock.setSystemTime(new Date('2026-12-03T14:18:00+13:00'));
       await page.reload({ waitUntil: 'domcontentloaded' });
       await ongoing.locator('.hounigo-card-active-label').waitFor();
 
+      assert.equal(await page.getByText('Spunto di oggi · facoltativo',{exact:true}).count(),0);
+      assert.equal(await page.getByTestId('viaggio-compact-tools').getByTestId('day-quick-tools').count(),1);
       const strip = page.getByRole('region', {name:'Giorni del viaggio'});
       await page.waitForFunction(() => {
         const strip = document.getElementById('oggi-calendario');
@@ -517,7 +521,7 @@ async function runBrowserTests() {
       });
       assert.equal(scrollAfterReturn, 0, 'Non riscorre durante la navigazione manuale della stessa visita');
 
-      // Outside the highlight window the same "Prossima tappa" card is revealed,
+      // Outside the highlight window the same "Prossimo impegno" card is revealed,
       // both on a section re-entry and on a real visibility lifecycle.
       await page.clock.setSystemTime(new Date('2026-12-03T16:45:00+13:00'));
       const dock = page.getByRole('navigation', {name:'Navigazione del viaggio'});
@@ -533,7 +537,7 @@ async function runBrowserTests() {
       await page.locator('#timeline-card-d6_07').waitFor({state:'detached'});
       await dock.getByRole('button', {name:'Viaggio',exact:true}).tap();
       await assertNextInView();
-      await nextStop.getByText('Prossima tappa', {exact:true}).waitFor();
+      await nextStop.getByText('Prossimo impegno', {exact:true}).waitFor();
       assert.equal(await nextStop.getAttribute('data-active-card'), null, 'A distant stop is not presented as ongoing');
 
       await strip.locator('button').filter({ hasText: /Ven\s*04\s*Dic/i }).tap();
@@ -550,7 +554,7 @@ async function runBrowserTests() {
       await assertNextInView();
       await page.reload({waitUntil:'domcontentloaded'});
       await assertNextInView();
-      console.log('[PASS E2E B2] Prossima tappa lontana, ritorno da Altro, riapertura app e ricarica.');
+      console.log('[PASS E2E B2] Prossimo impegno lontana, ritorno da Altro, riapertura app e ricarica.');
 
       await Promise.race([ctxTrip.close().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
       console.log('[PASS E2E B] Durante il viaggio: giorno locale corretto, evidenziazione discreta, scroll singolo non invasivo.');
