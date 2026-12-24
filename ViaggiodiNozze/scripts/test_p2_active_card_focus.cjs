@@ -354,6 +354,17 @@ async function runBrowserTests() {
       await ctxTrip.clock.install({ time: new Date('2026-12-03T14:18:00+13:00') });
       await ctxTrip.route('**/*', (r) => (new URL(r.request().url()).hostname === '127.0.0.1' ? r.continue() : r.abort()));
       await ctxTrip.addInitScript(initAppStorage, { tripId: TRIP_ID });
+      await ctxTrip.addInitScript(() => {
+        window.__dayMotionCalls = [];
+        const originalAnimate = Element.prototype.animate;
+        if (!originalAnimate) return;
+        Element.prototype.animate = function(frames, options) {
+          if (this.getAttribute('data-testid') === 'day-motion-surface') {
+            window.__dayMotionCalls.push({ frames, options, date: document.querySelector('input[aria-label="Scegli data dal calendario"]')?.value });
+          }
+          return originalAnimate.call(this, frames, options);
+        };
+      });
       await ctxTrip.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
         document.documentElement.style.setProperty('--app-safe-top', '47px');
       }, { once: true }));
@@ -387,6 +398,9 @@ async function runBrowserTests() {
 
       assert.equal(pageErrors.length, 0, `Trip pageErrors: ${pageErrors.join(' | ')}`);
       assert.equal(tripState.selectedDateVal, '2026-12-03', 'Deve selezionare il giorno locale corrente 2026-12-03');
+      assert.equal(await page.evaluate(() => window.__dayMotionCalls.length), 0, 'No day animation on first entry');
+      assert.equal(await page.locator('#timeline-card-act_target_1425').evaluate(el => getComputedStyle(el).animationName), 'none',
+        'Timeline is immediately readable without staggered entry');
       assert.ok(tripState.body.includes('OGGI IN CORSO'), 'Deve mostrare badge OGGI IN CORSO');
       assert.equal(tripState.activeTotal, 1, 'Una sola card deve essere evidenziata');
       assert.equal(tripState.activeAttr, 'true', 'Deve evidenziare act_target_1425 confermata e non d6_ind_1400 indicativa');
@@ -560,6 +574,11 @@ async function runBrowserTests() {
       // Apertura modifica non deve essere interrotta né generare errori
       await page.locator('#timeline-card-act_target_1425').click();
       await page.waitForSelector('text=Dettagli Attività', { timeout: 5000 });
+      const dialogMotion = await page.locator('[data-hounigo-modal="true"]').filter({hasText:'Dettagli Attività'}).evaluate(el => ({
+        animation:getComputedStyle(el).animationName,transform:getComputedStyle(el).transform
+      }));
+      assert.equal(dialogMotion.animation,'hounigoSheetReveal','Modal has a lightweight reveal');
+      assert.equal(dialogMotion.transform,'none','Modal position and keyboard geometry remain stable');
       await page.locator('button[aria-label="Chiudi"]').first().click().catch(async () => {
         await page.keyboard.press('Escape');
       });
@@ -571,6 +590,15 @@ async function runBrowserTests() {
       await day4Btn.tap();
       await page.waitForSelector('#timeline-card-d7_01', { timeout: 6000 });
       assert.equal(await page.evaluate(() => window.scrollY), 0, 'A different day starts at the top');
+      await page.waitForFunction(() => window.__dayMotionCalls.length === 1);
+      const reveal = await page.evaluate(() => window.__dayMotionCalls[0]);
+      assert.equal(reveal.date,'2026-12-04');
+      assert.equal(reveal.options.duration,170);
+      assert.ok(reveal.frames[0].opacity>=.8 && reveal.frames[1].opacity===1 &&
+        reveal.frames.every(frame=>!('transform' in frame)), 'Only a subtle opacity reveal, no position changes');
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('roadbook_data_mutated')));
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => window.__dayMotionCalls.length),1,'A same-day refresh does not replay the animation');
       await page.waitForFunction(() => {
         const strip = document.getElementById('oggi-calendario');
         return document.querySelector('.oggi-day-strip-anchor')?.contains(strip) &&
@@ -592,8 +620,17 @@ async function runBrowserTests() {
 
       // Returning explicitly to today reveals its relevant card once, then leaves manual scroll alone.
       const day3Btn = page.locator('button').filter({ hasText: /Gio\s*03\s*Dic/i }).first();
+      await page.emulateMedia({reducedMotion:'reduce'});
       await day3Btn.click();
       await page.waitForSelector('#timeline-card-act_target_1425', { timeout: 6000 });
+      assert.equal(await page.evaluate(() => window.__dayMotionCalls.length),1,'Reduced motion prevents day transition animation');
+      await page.locator('#timeline-card-act_target_1425').click();
+      await page.waitForSelector('text=Dettagli Attività', {timeout:5000});
+      assert.equal(await page.locator('[data-hounigo-modal="true"]').filter({hasText:'Dettagli Attività'}).evaluate(el=>getComputedStyle(el).animationName),'none',
+        'Reduced motion disables sheet reveal');
+      await page.locator('button[aria-label="Chiudi"]').first().click().catch(async()=>page.keyboard.press('Escape'));
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      console.log('[PASS E2E motion] One intentional reveal, no initial or sync replay, reduced motion and stable sheets.');
       await page.waitForFunction(() => {
         const target = document.getElementById('timeline-card-act_target_1425');
         const strip = document.getElementById('oggi-calendario');

@@ -159,12 +159,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const entryScrollCancelledRef = useRef(false);
   const [entryRevision, setEntryRevision] = useState(0);
   const pendingDayScrollResetRef = useRef<string | null>(null);
+  const pendingDayMotionRef = useRef<{ date: string; scope: string } | null>(null);
   const lastTimelineLocalDateRef = useRef(getLocalIsoDate(new Date(nowTickMs)));
   const selectDateManually = useCallback((nextDate: string) => {
     if (nextDate === selectedDateRef.current) return;
     const now = new Date();
     const goingBackToToday = nextDate === getLocalIsoDate(now);
     pendingDayScrollResetRef.current = nextDate;
+    pendingDayMotionRef.current = { date: nextDate, scope: storageService.getScheduleScopeKey() };
     hasUserSelectedDateRef.current = !goingBackToToday;
     if (goingBackToToday) {
       hasAutoFocusedOnOpenRef.current = false;
@@ -406,6 +408,28 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const selectedDayBtnRef = useRef<HTMLDivElement>(null);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
   const timelineItemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+  const dayMotionSurfaceRef = useRef<HTMLDivElement>(null);
+
+  // One short, non-blocking reveal after an intentional day change. Never
+  // fade out cards individually or replay the animation on sync, entry or reload.
+  useLayoutEffect(() => {
+    const pending = pendingDayMotionRef.current;
+    if (!pending) return;
+    if (pending.date !== selectedDate || pending.scope !== scheduleScope) {
+      pendingDayMotionRef.current = null;
+      return;
+    }
+    if (timelineLoadedDate !== selectedDate) return;
+    pendingDayMotionRef.current = null;
+    const surface = dayMotionSurfaceRef.current;
+    if (!surface || typeof surface.animate !== 'function' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const motion = surface.animate(
+      [{ opacity: 0.84 }, { opacity: 1 }],
+      { duration: 170, easing: 'cubic-bezier(.16, 1, .3, 1)' }
+    );
+    return () => motion.cancel();
+  }, [selectedDate, timelineLoadedDate, scheduleScope]);
 
   // A different calendar day starts at its heading, not the last day's scroll offset.
   // Reset at commit, not when data arrives: a late fetch must not interrupt reading.
@@ -2150,6 +2174,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
 
         {/* Sequenza Unificata: timeline con sezioni chiare + alloggio fisso in fondo */}
+        <div ref={dayMotionSurfaceRef} data-testid="day-motion-surface">
         {!loadedSchedule ? (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
             <p role="status">{hasDayError ? 'Programma momentaneamente non disponibile.' : 'Caricamento giornata…'}</p>
@@ -2411,7 +2436,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                         ref={(el) => { timelineItemRefs.current[item.id] = el; }}
                         data-active-card={isActiveNow ? 'true' : undefined}
                         className={`hounigo-timeline-item transition-colors duration-200 ${(isCheckinCallout || (isTransport && item.id.endsWith('_arrival'))) ? 'hounigo-ipad-landscape-span-full' : ''} ${highlightedCardId === item.id ? 'hounigo-card-highlighted' : ''}`}
-                        style={{ animationDelay: `${Math.min(idx * 28, 168)}ms` }}
                       >
                         <div className={hasActiveFrame ? 'hounigo-card-active-now' : undefined}>
                         {hasActiveFrame ? (
@@ -2745,6 +2769,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             </div>
           );
         })()}
+        </div>
       </div>
 
       <div className="space-y-3">
