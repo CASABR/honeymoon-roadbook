@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.68",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "9714e6fc30695bd246ae6152806e47819dd1a46a",
+      "changes": [
+        "Viaggio più essenziale: clessidra per scadenze, aggiunta discreta e accesso diretto al giorno di oggi.",
+        "Console amministratore leggibile su mobile, con accessi e copia UID.",
+        "Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista."
+      ],
+      "publishedAtIso": "2026-12-24T10:37:55.655Z"
+    },
+    {
       "version": "1.7.67",
       "publishedAt": "2026-12-24",
       "sourceCommit": "06cbbabae8ad1293346a87b2899424f308d6efab",

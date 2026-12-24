@@ -1,9 +1,0 @@
-{
-  "version": "1.7.68",
-  "preparedAt": "2026-12-24",
-  "changes": [
-    "Viaggio più essenziale: clessidra per scadenze, aggiunta discreta e accesso diretto al giorno di oggi.",
-    "Console amministratore leggibile su mobile, con accessi e copia UID.",
-    "Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista."
-  ]
-}

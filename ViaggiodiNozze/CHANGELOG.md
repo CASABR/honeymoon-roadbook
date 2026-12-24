@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.68 — 2026-12-24
+
+- Viaggio più essenziale: clessidra per scadenze, aggiunta discreta e accesso diretto al giorno di oggi.
+- Console amministratore leggibile su mobile, con accessi e copia UID.
+- Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista.
+
 ## 1.7.67 — 2026-12-24
 
 - Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata.
