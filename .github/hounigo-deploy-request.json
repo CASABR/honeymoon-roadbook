@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "5aa48fa5d85efcfd5dcd2a61332b2ea8a2821e38",
+  "ref": "35adfca9f056cf04005cd50752af93d21551b325",
   "confirm": "CONFERMA",
-  "requestId": "pr204-v1769-actual-history-20261224",
+  "requestId": "pr205-v1770-20261224",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.69, Pages confermato 10:51:10.382 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "Solo missioni automatiche in Sfide; archivio, idee e storico conservati. CI 61/61 verde. Nessun dato, Worker o regole modificati."
 }
