@@ -420,7 +420,11 @@ async function runBrowserTests() {
       await ongoing.locator('.hounigo-card-active-label').waitFor();
 
       assert.equal(await page.getByText('Spunto di oggi · facoltativo',{exact:true}).count(),0);
-      assert.equal(await page.getByTestId('viaggio-compact-tools').getByTestId('day-quick-tools').count(),1);
+      assert.equal(await page.getByTestId('viaggio-compact-tools').getByTestId('day-quick-tools').count(),0);
+      assert.equal(await page.getByTestId('day-quick-tools').count(),1);
+      assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button',{name:'Emergenze e assistenza'}).count(),1);
+      assert.ok(await page.evaluate(() => Boolean(document.getElementById('oggi-programma').compareDocumentPosition(document.querySelector('[data-testid="day-quick-tools"]')) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        'Daily tools are below the itinerary, not above the first card');
       const strip = page.getByRole('region', {name:'Giorni del viaggio'});
       await page.waitForFunction(() => {
         const strip = document.getElementById('oggi-calendario');

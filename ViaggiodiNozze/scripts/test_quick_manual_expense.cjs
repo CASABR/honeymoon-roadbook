@@ -160,7 +160,17 @@ async function run() {
 
 
 
-    const open = page.getByRole('button', { name: /Nuova Spesa/ });
+    const tools = page.getByTestId('day-quick-tools');
+    const open = tools.getByRole('button', { name: /Nuova Spesa/ });
+    const docs = tools.getByRole('button', { name: 'Documenti', exact: true });
+    await open.waitFor();
+    await docs.waitFor();
+    const [rowBox, expenseBox, docBox] = await Promise.all([tools.boundingBox(),open.boundingBox(),docs.boundingBox()]);
+    assert.ok(rowBox && expenseBox && docBox && Math.abs(expenseBox.width-docBox.width)<2 &&
+      expenseBox.width+docBox.width >= rowBox.width-12 && expenseBox.height>=44 && docBox.height>=44,
+      'Both clearly labelled controls share the full-width row with comfortable touch targets');
+    assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button', {name:/Nuova Spesa|^Documenti$/}).count(),0);
+
     const dialog = page.getByRole('dialog', { name: /Nuova Spesa Rapida/ });
     const title = dialog.getByLabel(/Descrizione/);
     const chip = dialog.getByRole('combobox', { name: 'Categoria spesa' });
@@ -391,6 +401,14 @@ async function run() {
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
     await calendar.fill('2026-12-03');
     await dayExpenses.waitFor();
+
+    // The moved Documents shortcut opens the same existing section.
+    await docs.click();
+    await page.getByText('Documenti del Viaggio',{exact:true}).waitFor();
+    await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
+    await calendar.fill('2026-12-03');
+    await dayExpenses.waitFor();
+    console.log('PASS full-width bottom shortcuts: selected-day expense and document navigation preserved.');
 
     await page.evaluate(()=>{
       sessionStorage.setItem('houni_dev_simulated_role','viewer');

@@ -1721,26 +1721,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         {/* Calendar tools stay with the heading and scroll away. */}
         <div className="oggi-calendar-tools">
           <div className="flex items-center justify-between gap-1 mb-0.5" data-testid="viaggio-compact-tools">
-{/* Azioni essenziali, sulla stessa riga degli strumenti calendario. */}
-      {(canEdit || onNavigateTab) && (
-        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools" className="flex items-center gap-1 shrink-0">
-          {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
-            aria-label="Nuova Spesa"
-            className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-200 bg-emerald-50 px-1 py-1 text-[10px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-            <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Spesa</span>
-          </button>}
-          {onNavigateTab && <>
-            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')} aria-label="Documenti"
-              className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1 py-1 text-[10px] font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
-              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Doc.</span>
-            </button>
-            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
+            {/* SOS remains immediately accessible, even while the itinerary is loading. */}
+            {onNavigateTab && <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
               className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-rose-200 bg-rose-50 px-1 py-1 text-[10px] font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200" aria-label="Emergenze e assistenza">
               <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" /><span>SOS</span>
-            </button>
-          </>}
-        </section>
-      )}
+            </button>}
             <div className="flex shrink-0 items-center gap-1">
               {/* Reminders share the existing calendar-tool row, not another cover line. */}
               {deadlineSummary.active > 0 && (
@@ -2858,6 +2843,22 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           onOpenLive={() => onNavigateTab?.('altro', undefined, 'live')}
         />
       </div>
+
+      {/* Everyday tools belong beside the day summary, not above the itinerary. */}
+      {(canEdit || onNavigateTab) && (
+        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools"
+          className={`grid w-full gap-2 ${canEdit && onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
+            aria-label="Nuova Spesa"
+            className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <CreditCard className="h-5 w-5 shrink-0" aria-hidden="true" /><span>Nuova spesa</span>
+          </button>}
+          {onNavigateTab && <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')} aria-label="Documenti"
+            className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+            <FileText className="h-5 w-5 shrink-0" aria-hidden="true" /><span>Documenti</span>
+          </button>}
+        </section>
+      )}
 
       {canEdit && daySchedule?.tripId === tripId && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
 
