@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "4d11a09b6572d91f031231a9ba0e8801217b0a24",
+  "ref": "0e56d45d3ca3a55d431ea7d5ae7209e56fa7a0f2",
   "confirm": "CONFERMA",
-  "requestId": "1772-fast-days-20261224-1213",
+  "requestId": "1772-actual-history-20261224",
   "requestedBy": "CASABR",
-  "note": "PR 207 CI 61/61, SOS e cambio giornata"
+  "note": "Solo cronologia reale 1.7.72: Pages 12:16:43.223 UTC, versioning PASS."
 }
