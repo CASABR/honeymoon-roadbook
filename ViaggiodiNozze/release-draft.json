@@ -1,0 +1,8 @@
+{
+  "version": "1.7.66",
+  "preparedAt": "2026-12-24",
+  "changes": [
+    "Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.",
+    "Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute."
+  ]
+}

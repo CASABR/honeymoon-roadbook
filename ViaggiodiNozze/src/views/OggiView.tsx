@@ -246,6 +246,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   } | null>(null);
   const loadedSchedule = daySchedule?.date === selectedDate && daySchedule.tripId === tripId ? daySchedule : null;
   const timeline = loadedSchedule?.items ?? EMPTY_TIMELINE;
+  const [slowDay, setSlowDay] = useState(false);
+  useEffect(() => {
+    setSlowDay(false);
+    if (loadedSchedule) return;
+    const timer = setTimeout(() => setSlowDay(true), 2000);
+    return () => clearTimeout(timer);
+  }, [selectedDate, tripId, Boolean(loadedSchedule)]);
   const timelineLoadedDate = loadedSchedule?.date ?? null;
   const activeCollision = loadedSchedule?.collision ?? null;
   const clearActiveCollision = () => setDaySchedule(prev => prev?.date === selectedDate && prev.tripId === tripId && prev.collision
@@ -256,6 +263,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     ? tomorrowSchedule : null;
   const tomorrowTimeline = loadedTomorrow?.items ?? EMPTY_TIMELINE;
   const [dynamicCountries, setDynamicCountries] = useState<string>(tripConfig?.title || 'Il mio Viaggio');
+  const [savedCoverTitle, setSavedCoverTitle] = useState<string | null>(null);
   const [heroBgImage, setHeroBgImage] = useState<string | null>(() => {
     if (typeof localStorage !== 'undefined') {
       if (tripConfig?.headerImageUrl) return tripConfig.headerImageUrl;
@@ -417,7 +425,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       + (Number.parseFloat(styles?.getPropertyValue('--oggi-day-strip-height') || '') || 0);
     target.scrollIntoView({
       behavior,
-      block: target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
+      block: behavior === 'instant' || target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
     });
   }, []);
 
@@ -614,11 +622,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
     
     const nextSchedule = { tripId: activeTripId, date: target, items: filteredItems, collision: foundCollision };
-    setDaySchedule(prev => JSON.stringify(prev) === JSON.stringify(nextSchedule) ? prev : nextSchedule);
+    setDaySchedule(nextSchedule);
 
     // Independent secondary panels must not block the selected day's cards.
+    // Yield a frame and a task so mobile Safari has a chance to paint the cards.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    if (!isCurrent()) return;
     const tomorrowStr = getTomorrowDateStr(target);
-    await Promise.all([
+    await Promise.allSettled([
       storageService.getDayMapsRoutes(target).then(routes => {
         if (!isCurrent()) return;
         const next = { tripId: activeTripId, date: target, routes };
@@ -627,7 +638,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       (tomorrowStr ? storageService.getTimelineForDate(tomorrowStr, source) : Promise.resolve(EMPTY_TIMELINE)).then(items => {
         if (!isCurrent()) return;
         const next = { tripId: activeTripId, date: target, forDate: tomorrowStr, items };
-        setTomorrowSchedule(prev => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+        setTomorrowSchedule(next);
       }),
     ]);
   }, [readSchedule]);
@@ -657,46 +668,42 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     const activeTripId = storageService.getCurrentTripId();
     const request = ++overviewRequestRef.current;
     const isCurrent = () => request === overviewRequestRef.current && activeTripId === storageService.getCurrentTripId();
-    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       if (isInitial && daysData.length === 0) {
         setLoading(true);
       }
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('Timeout caricamento dati (1.5s)')), 1500);
-      });
       const source = readSchedule();
-      const dataPromise = Promise.all([
-        source,
-        getTripDateRange([], source),
+      const coverPromise = Promise.all([
         storageService.getSetting('hero_custom_title'),
         storageService.getSetting('trip_header_image').then(v => v || storageService.getSetting('hero_bg_image')),
         storageService.getSetting('hero_title_mode'),
         storageService.getSetting<HeroCrop>(HERO_CROP_SETTING).catch(() => null),
       ]);
-      const [{ accommodations: accs, days, transports, tappe }, range, heroTitle, heroBg, heroMode, heroCrop] =
-        await Promise.race([dataPromise, timeoutPromise]);
+      // Start both reads, but never block the date/title overview on the cover.
+      void coverPromise.then(([heroTitle, heroBg, heroMode, heroCrop]) => {
       if (!isCurrent()) return;
-
-      if (heroTitle) setDynamicCountries(heroTitle);
+      setSavedCoverTitle(typeof heroTitle === 'string' && heroTitle.trim() && heroMode !== 'auto' ? heroTitle : null);
       if (heroBg) {
         setHeroBgImage(heroBg);
         if (typeof localStorage !== 'undefined') {
           if (isMasterTrip) {
-            localStorage.setItem('trip_header_image', heroBg);
-            localStorage.setItem('hero_bg_image', heroBg);
+            if (localStorage.getItem('trip_header_image') !== heroBg) localStorage.setItem('trip_header_image', heroBg);
+            if (localStorage.getItem('hero_bg_image') !== heroBg) localStorage.setItem('hero_bg_image', heroBg);
           } else {
-            localStorage.setItem(`hero_bg_image_${tripId}`, heroBg);
+            if (localStorage.getItem(`hero_bg_image_${tripId}`) !== heroBg) localStorage.setItem(`hero_bg_image_${tripId}`, heroBg);
           }
         }
       }
       setSavedHeroCrop(heroCrop);
       if (heroMode) setHeroTitleMode(heroMode as 'custom' | 'auto');
+      }).catch(err => console.warn('[OggiView] Copertina non disponibile:', err));
+      const [{ accommodations: accs, days, transports, tappe }, range] = await Promise.all([source, getTripDateRange([], source)]);
+      if (!isCurrent()) return;
 
       const nextAccs = accs || [];
       const nextDays = days || [];
-      setAccommodations(prev => (JSON.stringify(prev) === JSON.stringify(nextAccs) ? prev : nextAccs));
-      setDaysData(prev => (JSON.stringify(prev) === JSON.stringify(nextDays) ? prev : nextDays));
+      setAccommodations(nextAccs);
+      setDaysData(nextDays);
 
       // Calcolo dinamico paesi visitati: eseguito ESCLUSIVAMENTE per il viaggio storico Nuova Zelanda (0000)
       if (isMasterTrip) {
@@ -799,7 +806,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     } catch (err) {
       console.error('Errore caricamento dati OggiView:', err);
     } finally {
-      if (timeout !== undefined) clearTimeout(timeout);
       if (isCurrent()) setLoading(false);
     }
   }, [readSchedule]);
@@ -839,35 +845,38 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   // Ascolta eventi globali di mutazione dati (roadbook_data_mutated) e aggiornamento attività
   useEffect(() => {
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshNote = false;
+    const queueRefresh = (withNote = false) => {
+      refreshNote ||= withNote;
+      invalidateSchedule();
+      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined;
+        void fetchTimeline();
+        if (refreshNote) void fetchDailyCopilotNote(selectedDateRef.current);
+        refreshNote = false;
+        void loadData(false);
+      }, 32);
+    };
     const handleDataMutated = (e: Event) => {
-      const customEvt = e as CustomEvent<{ entityType?: string; action?: string; data?: any; source?: string }>;
-      // Manual expenses belong to DayExpenses, not the itinerary schedule.
-      if (customEvt.detail?.entityType === 'spese') return;
-      invalidateSchedule();
-      fetchTimeline();
-      if (!customEvt.detail?.entityType || customEvt.detail.entityType === 'note') {
+      const detail = (e as CustomEvent<{ entityType?: string }>).detail;
+      // These collections do not define chronological itinerary cards.
+      if (detail?.entityType === 'spese') return;
+      if (detail?.entityType === 'note') {
         void fetchDailyCopilotNote(selectedDateRef.current);
+        return;
       }
-      loadData(false);
+      queueRefresh(!detail?.entityType || detail.entityType === 'all');
     };
-
-    const handleActivityUpdated = () => {
-      invalidateSchedule();
-      fetchTimeline();
-      loadData(false);
-    };
-
-    const handleCloudSynced = () => {
-      invalidateSchedule();
-      fetchTimeline();
-      void fetchDailyCopilotNote(selectedDateRef.current);
-      loadData(false);
-    };
+    const handleActivityUpdated = () => queueRefresh();
+    const handleCloudSynced = () => queueRefresh(true);
 
     window.addEventListener('roadbook_data_mutated', handleDataMutated);
     window.addEventListener('activity_updated', handleActivityUpdated);
     window.addEventListener('roadbook_cloud_synced', handleCloudSynced);
     return () => {
+      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
       window.removeEventListener('roadbook_data_mutated', handleDataMutated);
       window.removeEventListener('activity_updated', handleActivityUpdated);
       window.removeEventListener('roadbook_cloud_synced', handleCloudSynced);
@@ -1178,7 +1187,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   // --- Hero customization handlers ---
   const handleOpenHeroEdit = () => {
-    setHeroEditTitle(dynamicCountries);
+    setHeroEditTitle(savedCoverTitle || dynamicCountries);
     setHeroDraftPosition(heroPosition);
     setHeroSaveError('');
     const banner = heroBannerRef.current?.getBoundingClientRect();
@@ -1209,6 +1218,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         }).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).slice(0, 4).join(', ')
       : heroEditTitle;
     setDynamicCountries(title || heroEditTitle);
+    setSavedCoverTitle(heroTitleMode === 'custom' ? title || heroEditTitle : null);
     localStorage.setItem('hero_custom_title', title || heroEditTitle);
     localStorage.setItem('hero_title_mode', heroTitleMode);
     setIsHeroEditOpen(false);
@@ -1509,7 +1519,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   return (
     <div
       ref={oggiRootRef}
-      className="oggi-view space-y-4 pt-1 animate-fade-in pb-6 sm:pb-8"
+      className="oggi-view space-y-2 pt-1 pb-6 sm:space-y-3 sm:pb-8"
       onTouchStart={handleDaySwipeStart}
       onTouchMove={handleDaySwipeMove}
       onTouchEnd={handleDaySwipeEnd}
@@ -1662,10 +1672,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
             <div className="flex min-h-10 items-center justify-between gap-1.5 sm:gap-2">
               <div className="min-w-0 flex-1">
-                <h1 title={currentDayData?.title || dynamicCountries || 'Diario di Bordo'} className={`truncate text-xl sm:text-2xl font-black font-brand-title tracking-tight leading-[1.1] ${
+                <h1 title={currentDayData?.title || savedCoverTitle || dynamicCountries || 'Diario di Bordo'} className={`truncate text-xl sm:text-2xl font-black font-brand-title tracking-tight leading-[1.1] ${
                   heroBgImage ? 'text-white' : 'text-[#172033] dark:text-white'
                 }`}>
-                  {currentDayData?.title || dynamicCountries || 'Diario di Bordo'}
+                  {currentDayData?.title || savedCoverTitle || dynamicCountries || 'Diario di Bordo'}
                 </h1>
                 
                 {currentDayData?.location && (
@@ -1710,11 +1720,28 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
         {/* Calendar tools stay with the heading and scroll away. */}
         <div className="oggi-calendar-tools">
-          <div className="flex items-center justify-between px-1 mb-0.5">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 font-brand-title">
-              Giorni del viaggio
-            </span>
-            <div className="flex shrink-0 items-center gap-2">
+          <div className="flex items-center justify-between gap-1 mb-0.5" data-testid="viaggio-compact-tools">
+{/* Azioni essenziali, sulla stessa riga degli strumenti calendario. */}
+      {(canEdit || onNavigateTab) && (
+        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools" className="flex items-center gap-1 shrink-0">
+          {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
+            aria-label="Nuova Spesa"
+            className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-200 bg-emerald-50 px-1 py-1 text-[10px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Spesa</span>
+          </button>}
+          {onNavigateTab && <>
+            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')} aria-label="Documenti"
+              className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1 py-1 text-[10px] font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /><span>Doc.</span>
+            </button>
+            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
+              className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-rose-200 bg-rose-50 px-1 py-1 text-[10px] font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200" aria-label="Emergenze e assistenza">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" /><span>SOS</span>
+            </button>
+          </>}
+        </section>
+      )}
+            <div className="flex shrink-0 items-center gap-1">
               {/* Reminders share the existing calendar-tool row, not another cover line. */}
               {deadlineSummary.active > 0 && (
                 <button type="button" onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
@@ -1768,7 +1795,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 />
                 <span className="text-sm select-none pointer-events-none">📅</span>
               </label>
-              <span className="hidden text-xs text-slate-400 font-medium sm:inline">
+              <span className="hidden text-xs text-slate-400 font-medium lg:inline">
                 {currentDayMeta && currentDayMeta.dayNum > 0
                   ? `Giorno ${currentDayMeta.dayNum}`
                   : currentDayMeta
@@ -1814,237 +1841,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             })}
           </div>
       </section>
-
-      <div className="space-y-3">
-        {/* ─── LIVELLO 1: HERO PROSSIMA ATTIVITÀ / FOCUS TEMPORALE REALE ─── */}
-        {loadedSchedule && (() => {
-          const todayStr = getLocalIsoDate();
-          const startDateStr = tripConfig?.startDate || tripDays[0]?.dateStr || (isMasterTrip ? '2026-11-28' : todayStr);
-          const endDateStr = tripConfig?.endDate || (isMasterTrip ? '2027-01-10' : startDateStr);
-          const isViewingOtherDate = selectedDate !== todayStr;
-          const isPreTrip = !isViewingOtherDate && todayStr < startDateStr && !nextEventItem;
-          const isPostTrip = !isViewingOtherDate && todayStr > endDateStr;
-
-          if (focalInTimeline && !isPostTrip && !focalResult.allCompleted) return null;
-
-          if (isViewingOtherDate) {
-            if (!nextEventItem) return null;
-
-            return (
-              <div
-                onClick={() => scrollToTimelineCard(nextEventItem.id)}
-                className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    scrollToTimelineCard(nextEventItem.id);
-                  }
-                }}
-                title="Tocca per andare alla card nella timeline"
-                aria-label="Raggiungi card nella timeline"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B5F]" />
-                    Focus della giornata · {formatDateHuman(selectedDate)}
-                  </span>
-                  {nextEventItem.time ? (
-                    <span className={`font-mono text-xs font-extrabold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
-                      nextEventItem.timeStatus === 'confermato' && nextEventItem.type !== 'trasporto'
-                        ? 'text-[#E11D48] dark:text-[#FF6B5F] bg-rose-50 dark:bg-rose-950/40 border-[#E11D48]/35 font-black'
-                        : 'text-slate-800 dark:text-white bg-slate-100 dark:bg-white/12 border-slate-200/80 dark:border-white/15'
-                    }`}>
-                      ORE {nextEventItem.time}{nextEventItem.type !== 'trasporto' ? (nextEventItem.timeStatus === 'confermato' ? ' · CONF.' : ' · IND.') : ''}
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded shrink-0">
-                      Orario libero
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
-                      {nextEventItem.title}
-                    </h2>
-                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
-                      {(() => {
-                        if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
-                          const tr = nextEventItem.originalData as Trasporto;
-                          const dep = tr.departureLocation || nextEventItem.location;
-                          const arr = tr.dropoffLocation || tr.arrivalLocation;
-                          if (dep && arr && dep !== arr) return `${dep} → ${arr}`;
-                        }
-                        return nextEventItem.location || 'Posizione programmata';
-                      })()}
-                    </p>
-                  </div>
-
-                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
-                    Vai alla tappa <ArrowRight className="w-4 h-4" />
-                  </span>
-                </div>
-              </div>
-            );
-          }
-
-          if (isPreTrip) {
-            return (
-              <div className="bg-white dark:bg-[#172033] rounded-2xl border border-slate-200/90 dark:border-slate-800 border-l-4 border-l-[#FF6B5F] p-3.5 sm:p-4 shadow-xs space-y-2">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FF6B5F] flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#FF6B5F] animate-pulse" />
-                    In attesa della partenza
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => selectDateManually(startDateStr)}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#FF6B5F] bg-[#FFF0ED] dark:bg-rose-950/40 hover:bg-[#FFE2DE] border border-[#FF6B5F]/30 transition-colors cursor-pointer"
-                  >
-                    Giorno 1 ({formatDateHuman(startDateStr)}) ➔
-                  </button>
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold font-brand-title text-[#172033] dark:text-white">
-                    Partenza: {formatDateHuman(startDateStr)}
-                  </h2>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                    {calculateCountdown()} • Consulta le tappe nel calendario sottostante per preparare i dettagli.
-                  </p>
-                </div>
-              </div>
-            );
-          }
-
-          if (isPostTrip) {
-            return (
-              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-slate-900 dark:to-emerald-950/40 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 border-l-4 border-l-emerald-500 p-3.5 sm:p-4 shadow-xs space-y-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Viaggio completato
-                </span>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
-                    Viaggio concluso il {formatDateHuman(endDateStr)}
-                  </h2>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                    Il periodo del viaggio è terminato. Puoi ripercorrere l'itinerario e i ricordi.
-                  </p>
-                </div>
-              </div>
-            );
-          }
-
-          // Se tutte le attività programmate di oggi sono concluse
-          if (focalResult.allCompleted) {
-            return (
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/90 dark:border-slate-800 border-l-4 border-l-emerald-500 p-3.5 sm:p-4 shadow-xs space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Programma di oggi terminato
-                  </span>
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
-                    Non ci sono altri impegni programmati oggi
-                  </h2>
-                  <p className="text-sm text-slate-200 mt-0.5">
-                    {tonightsAccommodation ? `Pernottamento serale: ${tonightsAccommodation.name}. Riposa o goditi la serata.` : 'Tempo libero e relax serale.'}
-                  </p>
-                </div>
-              </div>
-            );
-          }
-
-          // Durante il viaggio nella data odierna: prossimo passo attivo
-          return (
-            <div
-              onClick={() => nextEventItem && scrollToTimelineCard(nextEventItem.id)}
-              className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
-              role={nextEventItem ? "button" : undefined}
-              tabIndex={nextEventItem ? 0 : undefined}
-              aria-label={nextEventItem ? "Raggiungi card nella timeline" : undefined}
-              onKeyDown={(e) => {
-                if ((e.key === 'Enter' || e.key === ' ') && nextEventItem) {
-                  e.preventDefault();
-                  scrollToTimelineCard(nextEventItem.id);
-                }
-              }}
-              title="Tocca per andare alla card nella timeline"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#FF6B5F]" />
-                  Prossimo passo
-                </span>
-
-                {nextEventItem?.time ? (
-                  <span className={`font-mono text-xs font-black px-2 py-0.5 rounded border tabular-nums ${
-                    nextEventItem.timeStatus === 'confermato' && nextEventItem.type !== 'trasporto'
-                      ? 'text-[#E11D48] dark:text-[#FF6B5F] bg-rose-50 dark:bg-rose-950/40 border-[#E11D48]/35'
-                      : 'text-[#172033] dark:text-white bg-slate-100 dark:bg-slate-800 border-slate-200/60 dark:border-slate-700'
-                  }`}>
-                    ORE {nextEventItem.time}{nextEventItem.type !== 'trasporto' ? (nextEventItem.timeStatus === 'confermato' ? ' · CONF.' : ' · IND.') : ''}
-                  </span>
-                ) : nextEventItem ? (
-                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
-                    Orario libero
-                  </span>
-                ) : null}
-              </div>
-
-              {nextEventItem ? (
-                <div className="flex items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
-                      {nextEventItem.title}
-                    </h2>
-                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
-                      {(() => {
-                        if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
-                          const tr = nextEventItem.originalData as Trasporto;
-                          const dep = tr.departureLocation || nextEventItem.location;
-                          const arr = tr.dropoffLocation || tr.arrivalLocation;
-                          if (dep && arr && dep !== arr) return `${dep} → ${arr}`;
-                        }
-                        return nextEventItem.location || 'Posizione da itinerario';
-                      })()}
-                    </p>
-                  </div>
-
-                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
-                    Vai alla tappa <ArrowRight className="w-4 h-4" />
-                  </span>
-                </div>
-              ) : (
-                <div className="py-1">
-                  <p className="text-sm font-bold text-white">
-                    Giornata libera senza trasferimenti programmati
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {tonightsAccommodation
-                      ? `Pernottamento presso ${tonightsAccommodation.name}. Tempo a disposizione per visite ed esplorazioni.`
-                      : 'Nessun impegno a orario fisso registrato nel roadbook per questo orario.'}
-                  </p>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Suggerimento Foto Pre-partenza (discreto, accessibile ma subordinato all'evento prioritario) */}
-        <PreDeparturePhotoCard
-          tripId={tripId}
-          startDate={tripConfig?.startDate || tripDays[0]?.dateStr || (isMasterTrip ? TRIP_START_DATE : '')}
-          selectedDate={selectedDate}
-          canEdit={canEdit}
-          onOpenLive={() => onNavigateTab?.('altro', undefined, 'live')}
-        />
-      </div>
 
       {/* HERO EDIT MODAL */}
       {isHeroEditOpen && createPortal(
@@ -2183,29 +1979,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         document.body
       )}
 
-      {/* Strumenti di bordo: le azioni quotidiane sono raggiungibili prima di scorrere tutte le card. */}
-      {(canEdit || onNavigateTab) && (
-        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools" className={`grid gap-1.5 ${canEdit && onNavigateTab ? 'grid-cols-3' : onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
-            aria-label="Nuova Spesa"
-            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-1.5 py-2 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-            <CreditCard className="h-4 w-4 shrink-0" aria-hidden="true" /> Spesa
-          </button>}
-          {onNavigateTab && <>
-            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-xs font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
-              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> Documenti
-            </button>
-            <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-1.5 py-2 text-xs font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200" aria-label="Emergenze e assistenza">
-              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" /> SOS
-            </button>
-          </>}
-        </section>
-      )}
-
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
-      <div id="oggi-programma" className="space-y-3">
+      <div id="oggi-programma" className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -2218,20 +1993,25 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 return selectedDate === todayStr ? 'Programma di Oggi' : 'Itinerario del Giorno';
               })()}
             </span>
-            <span className="shrink-0 whitespace-nowrap text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full border border-slate-200/50 dark:border-slate-700/50">
-              {formatDateHuman(selectedDate)}
-            </span>
+
           </div>
-          <div className="flex items-center gap-2">
-            {onNavigateTab && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('categorie', 'tappe')}
-                className="text-xs font-semibold text-amber-600 hover:text-amber-700 transition-colors cursor-pointer"
-              >
-                Tappe ➔
+          <div className="flex items-center gap-1">
+            {loadedSchedule && selectedDate === getLocalIsoDate() && entryTargetId && (
+              <button type="button" onClick={() => scrollToTimelineCard(entryTargetId)}
+                aria-label="Vai alla card di riferimento" title="Vai alla card di riferimento"
+                className="inline-grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-600 dark:text-slate-300">
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
+            {onNavigateTab && (
+              <button type="button" onClick={() => onNavigateTab('categorie', 'tappe')}
+                aria-label="Apri tutte le tappe" className="min-h-11 px-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer">Tappe</button>
+            )}
+            {canEdit && <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
+              title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 px-2.5 rounded-xl bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 text-[#a4382e] dark:text-[#ff9a90] text-xs font-bold border border-[#FF6B5F]/30">
+              <span aria-hidden="true">+</span> Aggiungi
+            </button>}
           </div>
         </div>
 
@@ -2252,7 +2032,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
         {/* Sequenza Unificata: timeline con sezioni chiare + alloggio fisso in fondo */}
         {!loadedSchedule ? (
-          <p role="status" className="px-1 py-3 text-xs text-slate-500 dark:text-slate-400">Caricamento giornata…</p>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
+            <p role="status">Caricamento giornata…</p>
+            {slowDay && <button type="button" className="mt-1 min-h-11 px-2 font-semibold text-slate-800 dark:text-white underline"
+              onClick={() => { invalidateSchedule(); void fetchTimeline(); }}>Riprova</button>}
+          </div>
         ) : (() => {
           const todayStr = getLocalIsoDate();
           // Prepara gli elementi di percorso sequenziali
@@ -2378,19 +2162,60 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           }
 
           const activeRentalItems = dayItems.filter(item => item.id.endsWith('_state') || (item as any).displayMode === 'state');
+          const rentalDue = (item: typeof activeRentalItems[number]) => {
+            const tr = item.originalData as Trasporto;
+            return tr?.dropoffDate === selectedDate || tr?.dropoffDate === getTomorrowDateStr(selectedDate);
+          };
+          const renderRentals = (rentalItems: typeof activeRentalItems) => (
+            rentalItems.length > 0 && (
+                <div className="space-y-2">
+                  {rentalItems.map(item => {
+                    const tr = item.originalData as Trasporto;
+                    const isCar = tr?.type === 'auto';
+                    const tomorrowDateStr = getTomorrowDateStr(selectedDate);
+                    const isTomorrowDropoff = tr?.dropoffDate === tomorrowDateStr;
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => setDetailItem(item as any as TimelineItem)}
+                        className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition-all cursor-pointer shadow-2xs hover:shadow-xs ${
+                          isTomorrowDropoff
+                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100'
+                            : 'bg-white dark:bg-[#172033] border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm shrink-0">
+                            {isCar ? '🚗' : '🚐'}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                {isCar ? 'Auto a noleggio attiva' : 'Campervan attivo'}
+                                {tr?.carrier ? ` • ${tr.carrier.split('(')[0].trim()}` : ''}
+                              </span>
+                              {isTomorrowDropoff && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-200/90 text-amber-950 dark:bg-amber-900/60 dark:text-amber-200 uppercase">
+                                  Riconsegna domani
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              Riconsegna il {tr?.dropoffDate ? formatDateIT(tr.dropoffDate) : '...'} {tr?.dropoffTime ? `alle ${tr.dropoffTime}` : ''} a {tr?.dropoffLocation?.split('(')[0]?.trim() || tr?.arrivalLocation || 'destinazione'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-xs font-bold text-slate-400 dark:text-slate-500 shrink-0">
+                          Dettagli ➔
+                        </span>
+                      </div>
+                    );
+                  })}
+</div>
+              )
+          );
           const visibleCards = dayItems.filter(item => !item.id.endsWith('_state') && (item as any).displayMode !== 'state');
           const passeggiataSequences = computePasseggiataSequences(visibleCards);
-          const firstStopId = selectedDate !== todayStr && focalInTimeline && !focalResult.allCompleted &&
-            nextEventItem && visibleCards.some(item => item.id === nextEventItem.id) ? nextEventItem.id : null;
-          const addDayItem = canEdit ? (
-            <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 px-3 rounded-xl bg-[#FFF0ED] dark:bg-[#FF6B5F]/20 text-[#FF6B5F] dark:text-[#ff9a90] text-xs font-bold hover:bg-[#ffe2dc] active:scale-95 transition-all shadow-2xs border border-[#FF6B5F]/30 cursor-pointer"
-              title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata">
-              <span className="text-sm font-extrabold leading-none" aria-hidden="true">+</span>
-              <span>Aggiungi</span>
-            </button>
-          ) : null;
-
           if (visibleCards.length === 0 && !tonightsAccommodation && activeRentalItems.length === 0) {
             return (
               <div className="bg-slate-50 dark:bg-slate-900/60 rounded-3xl border border-slate-200/80 dark:border-slate-800 border-dashed p-6 text-center space-y-3">
@@ -2436,72 +2261,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   ))}
                 </details>
               )}
-              {/* ─── LIVELLO C: INFORMAZIONI DI CONTESTO (Noleggi attivi senza spezzare la timeline) ─── */}
-              {activeRentalItems.length > 0 && (
-                <div className="space-y-2">
-                  {activeRentalItems.map(item => {
-                    const tr = item.originalData as Trasporto;
-                    const isCar = tr?.type === 'auto';
-                    const tomorrowDateStr = getTomorrowDateStr(selectedDate);
-                    const isTomorrowDropoff = tr?.dropoffDate === tomorrowDateStr;
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => setDetailItem(item as any as TimelineItem)}
-                        className={`rounded-2xl border p-3 flex items-center justify-between gap-3 transition-all cursor-pointer shadow-2xs hover:shadow-xs ${
-                          isTomorrowDropoff
-                            ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100'
-                            : 'bg-white dark:bg-[#172033] border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-sm shrink-0">
-                            {isCar ? '🚗' : '🚐'}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                                {isCar ? 'Auto a noleggio attiva' : 'Campervan attivo'}
-                                {tr?.carrier ? ` • ${tr.carrier.split('(')[0].trim()}` : ''}
-                              </span>
-                              {isTomorrowDropoff && (
-                                <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-amber-200/90 text-amber-950 dark:bg-amber-900/60 dark:text-amber-200 uppercase">
-                                  Riconsegna domani
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              Riconsegna il {tr?.dropoffDate ? formatDateIT(tr.dropoffDate) : '...'} {tr?.dropoffTime ? `alle ${tr.dropoffTime}` : ''} a {tr?.dropoffLocation?.split('(')[0]?.trim() || tr?.arrivalLocation || 'destinazione'}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-xs font-bold text-slate-400 dark:text-slate-500 shrink-0">
-                          Dettagli ➔
-                        </span>
-                      </div>
-                    );
-                  })}
-</div>
-              )}
+              {renderRentals(activeRentalItems.filter(rentalDue))}
 
               {/* TIMELINE CRONOLOGICA DEGLI EVENTI DI GIORNATA */}
               {visibleCards.length > 0 && (
                 <div className="space-y-2.5 hounigo-ipad-landscape-timeline">
-                  {!firstStopId && (
-                    <div className="hounigo-ipad-landscape-span-full flex items-center justify-between gap-2 px-1">
-                      {focalInTimeline && !focalResult.allCompleted && nextEventItem ? (
-                        <button type="button" onClick={() => scrollToTimelineCard(nextEventItem.id)}
-                          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-1 text-sm font-bold text-[#172033] hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">
-                          {selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa'}
-                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Tappe del giorno</span>
-                      )}
-                      {addDayItem}
-                    </div>
-                  )}
-
                   {visibleCards.map((item, idx) => {
                     const nextItem = isPhysicalTimelineItem(item as TimelineItem)
                       ? visibleCards.slice(idx + 1).find(candidate => isPhysicalTimelineItem(candidate as TimelineItem))
@@ -2519,7 +2283,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     const isActiveNow = activeTimelineFocus.activeItemId === item.id;
                     const isNextFocus = !isActiveNow && focalInTimeline && !focalResult.allCompleted && nextEventItem?.id === item.id;
                     const hasActiveFrame = isActiveNow && activeTimelineFocus.reason === 'ongoing_or_imminent';
-                    const focusLabel = isNextFocus ? (selectedDate === todayStr ? 'Prossima tappa' : 'Prima tappa') : isActiveNow ? 'Prossima ora' : null;
+                    const focusLabel = isNextFocus ? (selectedDate === todayStr ? 'Prossimo impegno' : 'Prima tappa') : isActiveNow ? 'Tra poco' : null;
 
                     return (
                       <div
@@ -2536,17 +2300,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                             <span className="h-2 w-2 rounded-full bg-[#44201c]" aria-hidden="true" />
                             Attiva adesso
                           </div>
-                        ) : firstStopId === item.id && addDayItem ? (
-                          <div className="mb-1 flex items-center justify-between gap-2 px-1" data-testid="first-stop-actions">
-                            <span className="hounigo-card-upcoming-label !m-0">Prima tappa</span>
-                            {addDayItem}
-                          </div>
                         ) : focusLabel && (
-                          <div className="mb-1 flex items-center justify-between gap-2 rounded-xl bg-[#172033] px-2.5 py-0.5 text-white" data-testid="timeline-focus-tools">
-                            <span className="hounigo-card-upcoming-label !m-0 !bg-transparent !text-white">{focusLabel}</span>
-                            {timeline.some(t => t.id === item.id) && <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-1 text-xs font-bold text-white hover:text-[#ffab9f]" onClick={() => { const found = timeline.find(t => t.id === item.id); if (found) setDetailItem(found); }}>
-                              Dettagli <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                            </button>}
+                          <div className="mb-0.5 flex items-center gap-1" data-testid="timeline-focus-tools">
+                            <span className="hounigo-card-upcoming-label !m-0">{focusLabel}</span>
                           </div>
                         )}
                         {isCheckinCallout ? (
@@ -2866,14 +2622,246 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   </div>
                 )}
               </div>
+              {renderRentals(activeRentalItems.filter(item => !rentalDue(item)))}
             </div>
           );
         })()}
       </div>
 
-      {canEdit && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
+      <div className="space-y-3">
+        {/* ─── LIVELLO 1: HERO PROSSIMA ATTIVITÀ / FOCUS TEMPORALE REALE ─── */}
+        {loadedSchedule && (() => {
+          const todayStr = getLocalIsoDate();
+          const startDateStr = tripConfig?.startDate || tripDays[0]?.dateStr || (isMasterTrip ? '2026-11-28' : todayStr);
+          const endDateStr = tripConfig?.endDate || (isMasterTrip ? '2027-01-10' : startDateStr);
+          const isViewingOtherDate = selectedDate !== todayStr;
+          const isPreTrip = !isViewingOtherDate && todayStr < startDateStr && !nextEventItem;
+          const isPostTrip = !isViewingOtherDate && todayStr > endDateStr;
 
-      {nextDayMeta && (
+          if (focalInTimeline && !isPostTrip && !focalResult.allCompleted) return null;
+
+          if (isViewingOtherDate) {
+            if (!nextEventItem) return null;
+
+            return (
+              <div
+                onClick={() => scrollToTimelineCard(nextEventItem.id)}
+                className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    scrollToTimelineCard(nextEventItem.id);
+                  }
+                }}
+                title="Tocca per andare alla card nella timeline"
+                aria-label="Raggiungi card nella timeline"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6B5F]" />
+                    Focus della giornata · {formatDateHuman(selectedDate)}
+                  </span>
+                  {nextEventItem.time ? (
+                    <span className={`font-mono text-xs font-extrabold px-2 py-0.5 rounded border shrink-0 tabular-nums ${
+                      nextEventItem.timeStatus === 'confermato' && nextEventItem.type !== 'trasporto'
+                        ? 'text-[#E11D48] dark:text-[#FF6B5F] bg-rose-50 dark:bg-rose-950/40 border-[#E11D48]/35 font-black'
+                        : 'text-slate-800 dark:text-white bg-slate-100 dark:bg-white/12 border-slate-200/80 dark:border-white/15'
+                    }`}>
+                      ORE {nextEventItem.time}{nextEventItem.type !== 'trasporto' ? (nextEventItem.timeStatus === 'confermato' ? ' · CONF.' : ' · IND.') : ''}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-300 bg-slate-100 dark:bg-white/10 px-2 py-0.5 rounded shrink-0">
+                      Orario libero
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
+                      {nextEventItem.title}
+                    </h2>
+                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
+                      {(() => {
+                        if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
+                          const tr = nextEventItem.originalData as Trasporto;
+                          const dep = tr.departureLocation || nextEventItem.location;
+                          const arr = tr.dropoffLocation || tr.arrivalLocation;
+                          if (dep && arr && dep !== arr) return `${dep} → ${arr}`;
+                        }
+                        return nextEventItem.location || 'Posizione programmata';
+                      })()}
+                    </p>
+                  </div>
+
+                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
+                    Vai alla tappa <ArrowRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </div>
+            );
+          }
+
+          if (isPreTrip) {
+            return (
+              <div className="bg-white dark:bg-[#172033] rounded-2xl border border-slate-200/90 dark:border-slate-800 border-l-4 border-l-[#FF6B5F] p-3.5 sm:p-4 shadow-xs space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#FF6B5F] flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#FF6B5F] animate-pulse" />
+                    In attesa della partenza
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectDateManually(startDateStr)}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#FF6B5F] bg-[#FFF0ED] dark:bg-rose-950/40 hover:bg-[#FFE2DE] border border-[#FF6B5F]/30 transition-colors cursor-pointer"
+                  >
+                    Giorno 1 ({formatDateHuman(startDateStr)}) ➔
+                  </button>
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold font-brand-title text-[#172033] dark:text-white">
+                    Partenza: {formatDateHuman(startDateStr)}
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    {calculateCountdown()} • Consulta le tappe nel calendario sottostante per preparare i dettagli.
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          if (isPostTrip) {
+            return (
+              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-slate-900 dark:to-emerald-950/40 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 border-l-4 border-l-emerald-500 p-3.5 sm:p-4 shadow-xs space-y-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Viaggio completato
+                </span>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
+                    Viaggio concluso il {formatDateHuman(endDateStr)}
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    Il periodo del viaggio è terminato. Puoi ripercorrere l'itinerario e i ricordi.
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          // Se tutte le attività programmate di oggi sono concluse
+          if (focalResult.allCompleted) {
+            return (
+              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/90 dark:border-slate-800 border-l-4 border-l-emerald-500 p-3.5 sm:p-4 shadow-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    Programma di oggi terminato
+                  </span>
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-[#172033] dark:text-white">
+                    Non ci sono altri impegni programmati oggi
+                  </h2>
+                  <p className="text-sm text-slate-200 mt-0.5">
+                    {tonightsAccommodation ? `Pernottamento serale: ${tonightsAccommodation.name}. Riposa o goditi la serata.` : 'Tempo libero e relax serale.'}
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          // Durante il viaggio nella data odierna: prossimo passo attivo
+          return (
+            <div
+              onClick={() => nextEventItem && scrollToTimelineCard(nextEventItem.id)}
+              className="bg-[#172033] text-white rounded-2xl border border-[#172033] px-3.5 py-3 shadow-sm space-y-2 cursor-pointer transition-colors group"
+              role={nextEventItem ? "button" : undefined}
+              tabIndex={nextEventItem ? 0 : undefined}
+              aria-label={nextEventItem ? "Raggiungi card nella timeline" : undefined}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && nextEventItem) {
+                  e.preventDefault();
+                  scrollToTimelineCard(nextEventItem.id);
+                }
+              }}
+              title="Tocca per andare alla card nella timeline"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wide text-[#ffab9f] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#FF6B5F]" />
+                  Prossimo passo
+                </span>
+
+                {nextEventItem?.time ? (
+                  <span className={`font-mono text-xs font-black px-2 py-0.5 rounded border tabular-nums ${
+                    nextEventItem.timeStatus === 'confermato' && nextEventItem.type !== 'trasporto'
+                      ? 'text-[#E11D48] dark:text-[#FF6B5F] bg-rose-50 dark:bg-rose-950/40 border-[#E11D48]/35'
+                      : 'text-[#172033] dark:text-white bg-slate-100 dark:bg-slate-800 border-slate-200/60 dark:border-slate-700'
+                  }`}>
+                    ORE {nextEventItem.time}{nextEventItem.type !== 'trasporto' ? (nextEventItem.timeStatus === 'confermato' ? ' · CONF.' : ' · IND.') : ''}
+                  </span>
+                ) : nextEventItem ? (
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                    Orario libero
+                  </span>
+                ) : null}
+              </div>
+
+              {nextEventItem ? (
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight break-words">
+                      {nextEventItem.title}
+                    </h2>
+                    <p className="text-[13px] text-slate-200 font-medium mt-0.5 break-words">
+                      {(() => {
+                        if (nextEventItem.type === 'trasporto' && nextEventItem.originalData) {
+                          const tr = nextEventItem.originalData as Trasporto;
+                          const dep = tr.departureLocation || nextEventItem.location;
+                          const arr = tr.dropoffLocation || tr.arrivalLocation;
+                          if (dep && arr && dep !== arr) return `${dep} → ${arr}`;
+                        }
+                        return nextEventItem.location || 'Posizione da itinerario';
+                      })()}
+                    </p>
+                  </div>
+
+                  <span className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-white/10 px-2.5 text-xs font-bold text-white shrink-0" aria-hidden="true">
+                    Vai alla tappa <ArrowRight className="w-4 h-4" />
+                  </span>
+                </div>
+              ) : (
+                <div className="py-1">
+                  <p className="text-sm font-bold text-white">
+                    Giornata libera senza trasferimenti programmati
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {tonightsAccommodation
+                      ? `Pernottamento presso ${tonightsAccommodation.name}. Tempo a disposizione per visite ed esplorazioni.`
+                      : 'Nessun impegno a orario fisso registrato nel roadbook per questo orario.'}
+                  </p>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Suggerimento Foto Pre-partenza (discreto, accessibile ma subordinato all'evento prioritario) */}
+        <PreDeparturePhotoCard
+          tripId={tripId}
+          startDate={tripConfig?.startDate || tripDays[0]?.dateStr || (isMasterTrip ? TRIP_START_DATE : '')}
+          selectedDate={selectedDate}
+          canEdit={canEdit}
+          onOpenLive={() => onNavigateTab?.('altro', undefined, 'live')}
+        />
+      </div>
+
+      {canEdit && daySchedule?.tripId === tripId && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
+
+      {loadedSchedule && nextDayMeta && (
         <NextDayPreview
           date={nextDayMeta.dateStr}
           isTomorrow={selectedDate === getLocalIsoDate()}

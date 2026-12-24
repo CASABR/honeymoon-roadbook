@@ -15,7 +15,7 @@ import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 
 const MappaView = lazyWithRetry(() => import('./views/MappaView'), 'MappaView');
 const SpeseBudgetView = lazyWithRetry(() => import('./views/altro/SpeseBudgetView'), 'SpeseBudgetView');
-import TripMissionsDialog, { TripMissionQuick, TripMissionsButton } from './components/common/TripMissionsDialog';
+import TripMissionsDialog, { TripMissionsButton } from './components/common/TripMissionsDialog';
 import NotificationBellButton from './components/common/NotificationBellButton';
 import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
@@ -1097,12 +1097,7 @@ export default function App() {
 
           {/* Viste Standard (Visibili sempre su mobile o in modalità mobile forzata, e su desktop quando selezionate dalla sidebar) */}
           <div className={!isCompactShell && desktopSection === 'prenotazioni' ? 'block md:hidden' : 'block'}>
-            {activeTab === 'oggi' && <>
-              {!missionOpen && canOpenMissions && tripConfig && currentUid &&
-                <TripMissionQuick key={`${tripConfig.id}:${currentUid}`} tripId={tripConfig.id} uid={currentUid}
-                  start={tripConfig.startDate} end={tripConfig.endDate} onOpen={() => setMissionOpen(true)} />}
-              <OggiView onNavigateTab={handleTabChange} />
-            </>}
+            {activeTab === 'oggi' && <OggiView onNavigateTab={handleTabChange} />}
             
             {activeTab === 'mappa' && (
               <RouteErrorBoundary fallbackTitle="Impossibile caricare la Mappa">
