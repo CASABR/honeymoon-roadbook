@@ -463,6 +463,34 @@ async function runBrowserTests() {
       assert.ok(pinned.tools.bottom < pinned.strip.top, 'Calendar tools and editorial header scroll away');
       assert.ok(pinned.strip.bottom <= pinned.focus.top + 1, 'Auto-focused card is not covered by the pinned strip: ' + JSON.stringify(pinned));
       assert.ok(pinned.overflow, 'The pinned row still has horizontal overflow for more days');
+      // Regression: the real iPhone PWA intermittently left a safe-area-sized
+      // gap between two independent sticky layers. The visible calendar must
+      // physically belong to the same header when pinned, with its inline slot
+      // reserved, even when the safe area or visual viewport changes.
+      const assertCalendarDock = () => page.waitForFunction(() => {
+        const header = document.querySelector('.app-mobile-header');
+        const strip = document.getElementById('oggi-calendario');
+        const slot = header?.querySelector('[data-viaggio-calendar-slot]');
+        const anchor = document.querySelector('.oggi-day-strip-anchor');
+        if (!header || !slot || !strip || !anchor || !slot.contains(strip)) return false;
+        return document.querySelectorAll('#oggi-calendario').length === 1 &&
+          Math.abs(strip.getBoundingClientRect().top - header.getBoundingClientRect().bottom) <= 1.5 &&
+          Math.abs(anchor.getBoundingClientRect().height - strip.getBoundingClientRect().height) <= 1.5;
+      }, undefined, {timeout:5000});
+      await assertCalendarDock();
+      await page.evaluate(() => {
+        window.__originalCalendar = document.getElementById('oggi-calendario');
+        document.documentElement.style.setProperty('--app-safe-top','64px');
+        window.dispatchEvent(new Event('resize'));
+        window.visualViewport?.dispatchEvent(new Event('resize'));
+      });
+      await assertCalendarDock();
+      await page.evaluate(() => document.documentElement.style.setProperty('--app-safe-top','47px'));
+      await assertCalendarDock();
+      assert.equal(await page.evaluate(()=>window.__originalCalendar===document.getElementById('oggi-calendario')), true,
+        'A viewport/safe-area change keeps the same calendar DOM');
+      console.log('[PASS E2E calendar] One header anchor through safe-area/viewport changes, with no floating gap.');
+
       if (useWebKit) {
         // WebKit exposes a real horizontal scroll surface but no CDP touch injection.
         await strip.evaluate(el => el.firstElementChild.scrollBy({left:145,behavior:'instant'}));
@@ -499,6 +527,13 @@ async function runBrowserTests() {
       await day4Btn.tap();
       await page.waitForSelector('#timeline-card-d7_01', { timeout: 6000 });
       assert.equal(await page.evaluate(() => window.scrollY), 0, 'A different day starts at the top');
+      await page.waitForFunction(() => {
+        const strip = document.getElementById('oggi-calendario');
+        return document.querySelector('.oggi-day-strip-anchor')?.contains(strip) &&
+          strip === window.__originalCalendar &&
+          !document.querySelector('[data-viaggio-calendar-slot]')?.children.length;
+      }, undefined, {timeout:5000});
+
       await page.waitForTimeout(450);
       assert.equal(await page.locator('[data-active-card="true"]').count(), 0, 'Altro giorno non deve mostrare evidenziazione attiva');
       const firstStop = page.locator('#timeline-card-d7_01');

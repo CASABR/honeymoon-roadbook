@@ -1063,6 +1063,9 @@ export default function App() {
             <NotificationBellButton />
             <SettingsMenu onOpenGuide={() => setIsWalkthroughOpen(true)} />
           </div>
+          {/* Viaggio docks its existing calendar here, underneath the same sticky
+              toolbar. The slot is absolute and contributes no header height. */}
+          <div className="oggi-calendar-dock-slot" data-viaggio-calendar-slot />
         </header>
 
         {/* Workspace Body */}
