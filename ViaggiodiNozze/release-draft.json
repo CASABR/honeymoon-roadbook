@@ -1,7 +1,0 @@
-{
-  "version": "1.7.76",
-  "preparedAt": "2026-12-25",
-  "changes": [
-    "Microanimazioni leggere su cambio giorno, selezione, pulsanti e apertura dei popup; nessun ritardo artificiale e rispetto di Riduci movimento."
-  ]
-}

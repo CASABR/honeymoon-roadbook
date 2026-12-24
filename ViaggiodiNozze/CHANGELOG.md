@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.76 — 2026-12-25
+
+- Microanimazioni leggere su cambio giorno, selezione, pulsanti e apertura dei popup; nessun ritardo artificiale e rispetto di Riduci movimento.
+
 ## 1.7.75 — 2026-12-25
 
 - Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida.
@@ -120,7 +124,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Le foto eliminate dal LIVE non ricompaiono al prossimo aggiornamento.
 - Riconosci le foto che arrivano dalle tappe del viaggio.
-
-## 1.7.50 — 2026-11-28
-
-- A colpo d’occhio sai cosa hai pagato (verde) e cosa resta da pagare (giallo).
