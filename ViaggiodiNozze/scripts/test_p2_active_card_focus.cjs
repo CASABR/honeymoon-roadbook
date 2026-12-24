@@ -568,6 +568,34 @@ async function runBrowserTests() {
       await assertNextInView();
       await page.reload({waitUntil:'domcontentloaded'});
       await assertNextInView();
+      const assertDockAtBottom = () => page.waitForFunction(() => {
+        const anchor = document.querySelector('[data-testid="mobile-nav-anchor"]');
+        const nav = anchor?.querySelector('nav.app-bottom-nav');
+        if (!anchor || !nav) return false;
+        const outer = anchor.getBoundingClientRect();
+        const inner = nav.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+        return getComputedStyle(anchor).position === 'fixed' &&
+          getComputedStyle(anchor).transform === 'none' &&
+          getComputedStyle(nav).position === 'relative' &&
+          getComputedStyle(nav).transform === 'none' &&
+          outer.height > 40 && Math.abs(outer.bottom - bottom) < 3 &&
+          Math.abs(inner.bottom - outer.bottom) < 2;
+      }, undefined, {timeout:8000});
+      await assertDockAtBottom();
+      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+      await assertDockAtBottom();
+      const originalViewport=page.viewportSize();
+      await page.setViewportSize({width:originalViewport.width,height:Math.round(originalViewport.height*0.68)});
+      await assertDockAtBottom();
+      await page.setViewportSize(originalViewport);
+      await assertDockAtBottom();
+      await dock.getByRole('button',{name:'Altro',exact:true}).tap();
+      await assertDockAtBottom();
+      await dock.getByRole('button',{name:'Viaggio',exact:true}).tap();
+      await assertDockAtBottom();
+      console.log('[PASS E2E dock] Single fixed viewport anchor through scroll, resize, restoration and section changes.');
       console.log('[PASS E2E B2] Prossimo impegno lontana, ritorno da Altro, riapertura app e ricarica.');
 
       await Promise.race([ctxTrip.close().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);

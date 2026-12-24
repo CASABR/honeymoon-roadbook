@@ -1,0 +1,7 @@
+{
+  "version": "1.7.69",
+  "preparedAt": "2026-12-24",
+  "changes": [
+    "Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate."
+  ]
+}
