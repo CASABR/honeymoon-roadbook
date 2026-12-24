@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.70",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "35adfca9f056cf04005cd50752af93d21551b325",
+      "changes": [
+        "Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati."
+      ],
+      "publishedAtIso": "2026-12-24T11:08:44.017Z"
+    },
+    {
       "version": "1.7.69",
       "publishedAt": "2026-12-24",
       "sourceCommit": "e8bb05f1540748c7956ebbbbf3fa9f833fe207bc",

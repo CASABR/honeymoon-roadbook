@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.70 — 2026-12-24
+
+- Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati.
+
 ## 1.7.69 — 2026-12-24
 
 - Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate.
