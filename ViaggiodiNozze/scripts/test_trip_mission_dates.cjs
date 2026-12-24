@@ -129,5 +129,24 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   assert.equal(repeated.created, false);
   assert.deepEqual(repeated.receipt, created.receipt);
   assert.equal(writes.size, 1);
-  console.log('PASS real dates, legacy receipts, private note evidence, partial/pending reads and no automatic writes');
+  // Award mode explicitly requested by the mission board; read-only callers stay unchanged.
+  assert.equal(progress.automaticTripMissions.reduce((sum,m)=>sum+m.points,0),100);
+  assert.equal(progress.automaticAwardPoints({note:true,journal:true,chronicle:true,unknown:true}),35);
+  assert.equal(progress.parseAutoAward(progress.autoAwardId('note'),{status:'done',version:1}),'note');
+  assert.equal(progress.parseAutoAward(progress.autoAwardId('note'),{status:'done',version:2}),null);
+  assert.equal(progress.parseAutoAward('trip_mission_v1_auto_award_unknown',{status:'done',version:1}),null);
+  noteDocuments=validDayNotes.map(({id,...fields})=>row(id,fields));
+  const awardArgs=['synthetic-trip','synthetic-user','2026-02-25','2026-02-27',undefined,{award:true}];
+  await sharedTripMissions.loadAutomatic(...awardArgs);
+  const receipts=[...writes.entries()].filter(([id])=>id.includes(progress.AUTO_AWARD_PREFIX));
+  assert.equal(receipts.length,3,'Only completed note stamps are awarded');
+  assert.ok(receipts.every(([id,value])=>id.startsWith('trips/synthetic-trip/settings/')&&value.value.version===1&&value.value.status==='done'));
+  const before=JSON.stringify(receipts);
+  await sharedTripMissions.loadAutomatic(...awardArgs);
+  assert.equal(JSON.stringify([...writes.entries()].filter(([id])=>id.includes(progress.AUTO_AWARD_PREFIX))),before,'Retry does not modify existing awards');
+  noteDocuments=[];
+  await sharedTripMissions.loadAutomatic(...awardArgs);
+  assert.equal(JSON.stringify([...writes.entries()].filter(([id])=>id.includes(progress.AUTO_AWARD_PREFIX))),before,'Edits do not erase received awards');
+  console.log('PASS real dates, private evidence, read-only default, immutable auto receipt keys, retry, archived score and point economy');
+
 })().catch(err => { console.error(err); process.exitCode = 1; });

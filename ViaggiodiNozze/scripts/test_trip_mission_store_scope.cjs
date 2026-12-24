@@ -11,10 +11,11 @@ function fixture(){
  const roleChange=next=>{role=next;window.dispatchEvent(new Event('houni_cloud_role_changed'));};
  const snapshots=new Map(['tappe','members','trasporti','note'].map(name=>[name,deferred()]));
  const snapshot=(rows=[],cache=false)=>({size:rows.length,metadata:{fromCache:cache},docs:rows.map((data,i)=>({id:data.id||String(i),data:()=>data,metadata:{hasPendingWrites:!!data.pending}}))});
- const firebase={collection:(_,...path)=>path,query:path=>path,getDocsFromServer:path=>{requests.push(path);return snapshots.get(path.at(-1)).promise;},limit:()=>{},where:()=>{},documentId:()=>{},orderBy:()=>{},startAt:()=>{},endAt:()=>{},onSnapshot:(_,opts,onValue)=>{observer=onValue;return()=>{observer=null};}};
+ const ledger=new Map();let txWrites=0,txChain=Promise.resolve();
+ const firebase={doc:(_,...path)=>path.join('/'),runTransaction:(_,fn)=>{const job=txChain.then(()=>fn({get:async id=>({exists:()=>ledger.has(id),data:()=>ledger.get(id)}),set:(id,value)=>{txWrites++;ledger.set(id,value);}}));txChain=job.catch(()=>{});return job;},collection:(_,...path)=>path,query:path=>path,getDocsFromServer:path=>{requests.push(path);return snapshots.get(path.at(-1)).promise;},limit:()=>{},where:()=>{},documentId:()=>{},orderBy:()=>{},startAt:()=>{},endAt:()=>{},onSnapshot:(_,opts,onValue)=>{observer=onValue;return()=>{observer=null};}};
  const deps={'firebase/firestore':firebase,'../firebase':{auth,db:{}},'../utils/tripConfig':{getTripConfig:()=>({id:trip})},'../utils/useAuthIdentity':{getAuthoritativeCloudRole:()=>role,isTripAuthRevoked:()=>revoked},'../utils/tripMissions':missions,'../utils/tripMissionProgress':progress,'../utils/withTimeout':{withTimeout:(p,ms,fallback)=>Promise.race([p.catch(()=>fallback),new Promise(resolve=>setTimeout(()=>resolve(fallback),80))])}};
  const exports={};vm.runInNewContext(transpile(source),{exports,require:k=>deps[k]||{},window,setTimeout,clearTimeout,Date,console});
- return {api:exports.sharedTripMissions,requests,change,roleChange,revoked:()=>{revoked=true},snapshots,snapshot,deliver:s=>observer(s),authObservers};
+ return {api:exports.sharedTripMissions,requests,change,roleChange,revoked:()=>{revoked=true},snapshots,snapshot,deliver:s=>observer(s),authObservers,ledger,writes:()=>txWrites};
 }
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));const call=(f,cb)=>f.api.loadAutomatic('A','alice','2026-12-19','2026-12-22',cb);
 (async()=>{
@@ -26,5 +27,23 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));const call=(f,cb)=>f.
  f=fixture();seen=[];pending=call(f,p=>seen.push(p));f.change('B');f.change('A');f.snapshots.get('note').resolve(f.snapshot([{recordKind:'nota',content:'Other scope'}]));await assert.rejects(pending,/Sessione cambiata/);assert.equal(seen.length,0);assert.equal(f.authObservers.size,0);
  f=fixture();seen=[];pending=call(f,p=>seen.push(p));f.roleChange('viewer');f.roleChange('owner');f.snapshots.get('members').resolve(f.snapshot());await assert.rejects(pending,/Sessione cambiata/);assert.equal(seen.length,0);
  f=fixture();let calls=0;let confirmed=true;const stop=f.api.subscribe('A','alice',(_,c)=>{calls++;confirmed=c},()=>{});f.deliver(f.snapshot());assert.equal(calls,1);assert.equal(confirmed,true);f.deliver(f.snapshot([{pending:true}]));assert.equal(confirmed,false,'history with a pending write must not replace a confirmed score');f.change('B');f.change('A');f.deliver(f.snapshot());assert.equal(calls,2,'old history listener cannot publish after switch away and back');stop();assert.equal(f.authObservers.size,0);
- console.log('PASS actual mission store progressive sources, bounded wait, cache/partial evidence, revoked/Viewer and trip/account scope, stale history suppression');
+ // Mock serializable transaction queue: two concurrent reconciliation attempts, one award per ID.
+ f=fixture();const awardCall=()=>f.api.loadAutomatic('A','alice','2026-12-19','2026-12-22',undefined,{award:true});
+ const a=awardCall(),b=awardCall();
+ f.snapshots.get('note').resolve(f.snapshot([{id:'n',recordKind:'nota',content:'Memory'}]));
+ f.snapshots.get('members').resolve(f.snapshot([{role:'copilota'}],true));
+ f.snapshots.get('tappe').resolve(f.snapshot());f.snapshots.get('trasporti').resolve(f.snapshot());
+ await Promise.all([a,b]);assert.equal(f.ledger.size,1);assert.equal(f.writes(),1);
+ assert.ok(f.ledger.has('trips/A/settings/'+progress.autoAwardId('note')));
+ await awardCall();assert.equal(f.writes(),1,'retries never rewrite receipt');
+ let seenAwards;const done=f.api.subscribe('A','alice',(_,confirmed,__,awards)=>{if(confirmed)seenAwards=awards},()=>{});
+ f.deliver(f.snapshot([{id:progress.autoAwardId('note'),value:{status:'done',version:1}},{id:progress.autoAwardId('journal'),value:{status:'done',version:99}}]));
+ assert.equal(seenAwards.note,true);assert.equal(seenAwards.journal,undefined);assert.equal(progress.automaticAwardPoints(seenAwards),5);
+ f.deliver(f.snapshot([{id:progress.autoAwardId('chronicle'),value:{status:'done',version:1},pending:true}]));
+ assert.equal(seenAwards.note,true,'pending snapshot cannot replace confirmed receipt');done();
+ f=fixture();const inflight=f.api.loadAutomatic('A','alice','2026-12-19','2026-12-22',undefined,{award:true});
+ f.change('B');f.change('A');f.snapshots.get('note').resolve(f.snapshot([{id:'n',recordKind:'nota',content:'Memory'}]));
+ await assert.rejects(inflight,/Sessione cambiata/);assert.equal(f.writes(),0);
+ console.log('PASS mission store, partial/unknown evidence, concurrent awards, scope, pending history and idempotent retry');
+
 })().catch(err=>{console.error(err);process.exitCode=1;});

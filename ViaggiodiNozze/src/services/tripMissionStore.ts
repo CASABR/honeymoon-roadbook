@@ -6,11 +6,11 @@ import { withTimeout } from '../utils/withTimeout';
 import { getLocalIsoDate } from '../utils/reliableTimeZone';
 import { asMissionReceipt, isMissionDay, isCurrentMissionDay, MISSION_RECORD_PREFIX, TRIP_CHALLENGE_PREFIX, isTripChallengeId, pickMission, type MissionHistory, type MissionReceipt, type TripChallengeHistory, type TripChallengeId } from '../utils/tripMissions';
 
-import { emptyAutoProgress, stopProgress, transferProgress, noteProgress, travelNoteDayProgress, type AutoProgress } from '../utils/tripMissionProgress';
+import { emptyAutoProgress, stopProgress, transferProgress, noteProgress, travelNoteDayProgress, eligibleAutoAwards, autoAwardId, parseAutoAward, AUTO_AWARD_PREFIX, AUTO_AWARD_VERSION, type AutoProgress, type AutoAwards } from '../utils/tripMissionProgress';
 
 export interface TripMissionStore {
-  loadAutomatic?(tripId:string, uid:string, start:string, end:string, onProgress?:(progress:Partial<AutoProgress>)=>void):Promise<AutoProgress>;
-  subscribe(tripId:string, uid:string, onValue:(history:MissionHistory, confirmed:boolean, challenges:TripChallengeHistory)=>void, onError:()=>void):()=>void;
+  loadAutomatic?(tripId:string, uid:string, start:string, end:string, onProgress?:(progress:Partial<AutoProgress>)=>void, options?:{award?:boolean;known?:AutoAwards}):Promise<AutoProgress>;
+  subscribe(tripId:string, uid:string, onValue:(history:MissionHistory, confirmed:boolean, challenges:TripChallengeHistory, awards:AutoAwards)=>void, onError:()=>void):()=>void;
   completeChallenge(tripId:string, uid:string, id:TripChallengeId):Promise<{created:boolean}>;
   record(tripId:string, uid:string, day:string, status:MissionReceipt['status']):Promise<{receipt:MissionReceipt; created:boolean}>;
 }
@@ -39,7 +39,7 @@ function missionSession(tripId:string,uid:string) {
 }
 
 export const sharedTripMissions:TripMissionStore = {
-  async loadAutomatic(tripId,uid,start,end,onProgress) {
+  async loadAutomatic(tripId,uid,start,end,onProgress,options) {
     const session=missionSession(tripId,uid);
     const firestore=session.firestore;
     const progress = {...emptyAutoProgress};
@@ -91,7 +91,29 @@ export const sharedTripMissions:TripMissionStore = {
           return result;
         }),
       ]);
-      session.check();return progress;
+      session.check();
+      // Only the confirmed positive data above may create new game points.
+      // One deterministic record per trip/mission, using a single transaction.
+      // Existing receipts remain earned if a note or plan is later edited.
+      // This is a client-side game ledger, NOT a prize-qualified server proof.
+      const eligible=options?.award?eligibleAutoAwards(progress,start,end,options.known):[];
+      if(eligible.length){
+        try {
+          await withTimeout(runTransaction(firestore,async tx=>{
+            session.check();
+            const records=await Promise.all(eligible.map(id=>tx.get(doc(firestore,'trips',tripId,'settings',autoAwardId(id)))));
+            session.check();
+            for(let i=0;i<eligible.length;i++){
+              // Never overwrite an existing receipt, even an unknown version.
+              if(records[i].exists())continue;
+              const id=autoAwardId(eligible[i]);
+              tx.set(doc(firestore,'trips',tripId,'settings',id),{id,value:{status:'done',version:AUTO_AWARD_VERSION},updatedAt:Date.now()});
+            }
+          }),8_000,undefined);
+          session.check();
+        } catch {session.check();} // Evidence remains visible; points wait for a confirmed receipt.
+      }
+      return progress;
     }finally{session.dispose();}
   },
   subscribe(tripId,uid,onValue,onError) {
@@ -106,7 +128,13 @@ export const sharedTripMissions:TripMissionStore = {
         try{activeSession.check();}catch{return;}
         const history:MissionHistory = {};
         const challenges:TripChallengeHistory = {};
+        const awards:AutoAwards = {};
         for (const row of snapshot.docs) {
+          if(row.id.startsWith(AUTO_AWARD_PREFIX)){
+            const id=parseAutoAward(row.id,row.data().value);
+            if(id&&!row.metadata.hasPendingWrites)awards[id]=true;
+            continue;
+          }
           if (row.id.startsWith(TRIP_CHALLENGE_PREFIX)) {
             const id = row.id.slice(TRIP_CHALLENGE_PREFIX.length);
             if (isTripChallengeId(id) && row.data().value?.status==='done' && !row.metadata.hasPendingWrites) challenges[id]=true;
@@ -116,7 +144,7 @@ export const sharedTripMissions:TripMissionStore = {
           const receipt = asMissionReceipt(row.data().value);
           if (isMissionDay(day) && receipt && !row.metadata.hasPendingWrites) history[day] = receipt;
         }
-        onValue(history,!snapshot.metadata.fromCache&&!snapshot.docs.some(row=>row.metadata.hasPendingWrites),challenges);
+        onValue(history,!snapshot.metadata.fromCache&&!snapshot.docs.some(row=>row.metadata.hasPendingWrites),challenges,awards);
       },()=>{try{activeSession.check();onError();}catch{}});
       return ()=>{unsubscribe();activeSession.dispose();};
     } catch { session?.dispose();onError();return ()=>{}; }

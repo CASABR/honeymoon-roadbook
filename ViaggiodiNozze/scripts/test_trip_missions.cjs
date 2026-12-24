@@ -14,19 +14,21 @@ const root = path.resolve(__dirname, '..');
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import Mission,{TripMissionQuick,TripMissionsButton} from '../src/components/common/TripMissionsDialog';
 import SettingsMenu from '../src/components/common/SettingsMenu';
-import {stopProgress,transferProgress,noteProgress,travelNoteDayProgress} from '../src/utils/tripMissionProgress';
+import {stopProgress,transferProgress,noteProgress,travelNoteDayProgress,eligibleAutoAwards} from '../src/utils/tripMissionProgress';
 import '../src/index.css';
 const params=new URLSearchParams(location.search);
 const fakeStore={
-  async loadAutomatic(tripId,uid,start,end,onProgress){
+  async loadAutomatic(tripId,uid,start,end,onProgress,options){
     const data=await fetch('/__mission-fixture/'+tripId).then(r=>r.json());
     const notePart=data.partial?{note:null,journal:null,chronicle:null}:{...noteProgress(data.notes||[]),chronicle:travelNoteDayProgress(data.notes||[],'2026-12-19','2026-12-22')};
     onProgress?.(notePart);
     if(params.has('progressive'))await new Promise(resolve=>window.releaseMissionReads=resolve);
-    return {...stopProgress(data.stops||[],'2026-12-19','2026-12-22'),copilot:data.copilot?1:0,
-      transfer:transferProgress(data.transports||[],'2026-12-19','2026-12-22'),...notePart};
+    const progress={...stopProgress(data.stops||[],start,end),copilot:data.copilot?1:0,transfer:transferProgress(data.transports||[],start,end),...notePart};
+    const eligible=options?.award?eligibleAutoAwards(progress,start,end,options.known):[];
+    if(eligible.length)await fetch('/__mission-fixture/'+tripId+'/awards',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(eligible)});
+    return progress;
   },
-  subscribe(tripId,uid,onValue,onError){let active=true;const load=()=>fetch('/__mission-fixture/'+tripId).then(r=>r.json()).then(data=>{if(active)onValue(data.daily,true,data.challenges);}).catch(()=>{if(active)onError();});void load();const timer=setInterval(load,100);return()=>{active=false;clearInterval(timer);};},
+  subscribe(tripId,uid,onValue,onError){let active=true;const load=()=>fetch('/__mission-fixture/'+tripId).then(r=>r.json()).then(data=>{if(active)onValue(data.daily,true,data.challenges,data.awards||{});}).catch(()=>{if(active)onError();});void load();const timer=setInterval(load,100);return()=>{active=false;clearInterval(timer);};},
   completeChallenge(){return fetch('/__mission-fixture/forbidden',{method:'POST'});},
   record(){return fetch('/__mission-fixture/forbidden',{method:'POST'});}
 };
@@ -39,10 +41,15 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     browser=process.env.HOUNIGO_TEST_WEBKIT_PATH ? await webkit.launch({executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH}) : await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
     const ctx=await browser.newContext({...devices['iPhone SE'],viewport:{width:320,height:640},timezoneId:'Australia/Melbourne',serviceWorkers:'block'});
     const trips=new Map([['fixture',{daily:{'2026-12-19':{kind:'detail',status:'done'},'2026-12-20':{kind:'sound',status:'skipped'},'2026-02-31':{kind:'choice',status:'done'},'2099-12-31':{kind:'sound',status:'done'}},challenges:{improvise:true},notes:[]}]]);
-    let holdReads=false,reads=0,writes=0;
+    let holdReads=false,reads=0,writes=0,awardWrites=0;
     const installRoutes=context=>context.route('**/*',r=>{
       const u=new URL(r.request().url());if(u.origin!==origin)return r.abort();
       if(!u.pathname.startsWith('/__mission-fixture/'))return r.continue();
+      if(r.request().method()==='POST'&&u.pathname.endsWith('/awards')){
+        const trip=u.pathname.split('/').at(-2),row=trips.get(trip)||{daily:{},challenges:{},awards:{}};
+        row.awards??={};for(const id of r.request().postDataJSON()){if(!row.awards[id]){awardWrites++;row.awards[id]=true;}}
+        trips.set(trip,row);return r.fulfill({json:{ok:true}});
+      }
       if(r.request().method()==='POST'){writes++;return r.fulfill({status:403,json:{error:'No manual mission write'}});}
       reads++;const row=trips.get(u.pathname.split('/').pop())||{daily:{},challenges:{}};
       return holdReads?r.abort():r.fulfill({json:row});
@@ -60,7 +67,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     assert.equal(await p.getByRole('button',{name:/Segna fatta|Completa:/}).count(),0);
     await quick.click();
     await panel.getByText('45 punti del viaggio',{exact:true}).waitFor();
-    await panel.getByText('Storici 40 · calendario 5',{exact:true}).waitFor();
+    await panel.getByText('Timbri +0 · calendario 5 · storico 40',{exact:true}).waitFor();
     const auto=panel.getByRole('region',{name:'Timbri rilevati dai dati'});
     assert.equal(await panel.getByRole('region',{name:'Spunto di oggi'}).count(),0);
     assert.equal(await panel.getByText("Altre idee per l'avventura",{exact:true}).count(),0);
@@ -74,7 +81,7 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     fixture.notes=[{id:'a',recordKind:'nota',content:'Un dettaglio',createdAt:Date.parse('2026-12-19T12:00:00Z')},{id:'dup',recordKind:'nota',content:'  UN   DETTAGLIO '},
       {id:'deposit',recordKind:'deposit_tracker',content:'No'},{id:'copilota_2026-12-20',recordKind:'nota',content:'Piano'}];
     await p.evaluate(()=>window.dispatchEvent(new Event('roadbook_cloud_synced')));
-    await auto.getByText('Nuovo timbro rilevato!',{exact:true}).waitFor();
+    await auto.getByText('Nuovi punti!',{exact:true}).waitFor();
     await auto.getByRole('article').filter({hasText:'Taccuino di bordo'}).getByText('1/3',{exact:true}).waitFor();
     await auto.getByRole('button',{name:'Chiudi avviso timbro'}).click();
     fixture.notes.push({id:'b',recordKind:'nota',content:'Una scoperta',createdAt:Date.parse('2026-12-20T12:00:00Z')},{id:'c',recordKind:'nota',content:'Un ricordo',createdAt:Date.parse('2026-12-21T12:00:00Z')});
@@ -85,17 +92,18 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     fixture.copilot=true;
     fixture.transports=[{data:'2026-12-20',departureLocation:'A',arrivalLocation:'B',departureTime:'08:15',arrivalTime:'09:45'}];
     await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await auto.getByText('8/8 rilevati',{exact:true}).waitFor();
-    await auto.getByRole('article').filter({hasText:'Cronista a puntate'}).getByText('Rilevato',{exact:true}).waitFor();
+    await auto.getByText('8/8 ottenuti',{exact:true}).waitFor();
+    await auto.getByRole('article').filter({hasText:'Cronista a puntate'}).getByText('Ottenuto',{exact:true}).waitFor();
     await panel.getByText(/Il viaggio prende forma/).click();
-    await panel.getByText('Valore storico sfide preparazione: 80 pt indicativi, non sommati al livello.',{exact:true}).waitFor();
-    await panel.getByText('45 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('145 punti del viaggio',{exact:true}).waitFor();
+    await panel.getByText('Timbri +100 · calendario 5 · storico 40',{exact:true}).waitFor();
+    assert.equal(awardWrites,8);
     assert.equal(await panel.getByRole('button',{name:/Segna fatta|Completa:/}).count(),0);
-    assert.equal(writes,0,'Neither quick, note completion, nor legacy history writes a claim');
+    assert.equal(writes,0,'No manual claim writes');
     await tab('Livelli');const ranks=panel.getByRole('region',{name:'Livelli del viaggio'});
     assert.deepEqual(await ranks.getByTestId('hounigo-level-stamp').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-level'))),['0','15','40','80','150']);
     assert.equal(await ranks.locator('[aria-current="step"]').count(),1);
-    assert.equal(await ranks.locator('[aria-current="step"]').getByText('Esploratori in proprio',{exact:true}).count(),1);
+    assert.equal(await ranks.locator('[aria-current="step"]').getByText('Capitani del fuori programma',{exact:true}).count(),1);
     assert.equal(await ranks.evaluate(el=>el.clientWidth===el.scrollWidth),true);
     await tab('Passate');const history=panel.getByRole('region',{name:'Missioni passate'});
     await history.getByText('Diario dei timbri',{exact:true}).waitFor();
@@ -107,29 +115,32 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await history.getByText('Giorno 2 dall’inizio del viaggio · +5 pt',{exact:true}).waitFor();
     await close();
     // Last good state is not replaced by zero on a partial/unavailable read.
-    fixture.partial=true;await open();await auto.getByText('8/8 rilevati',{exact:true}).waitFor();
+    fixture.partial=true;await open();await auto.getByText('8/8 ottenuti',{exact:true}).waitFor();
     await auto.getByText('Alcuni riscontri da aggiornare.',{exact:true}).waitFor();
     await close();
     holdReads=true;await open();await panel.getByText('Ultimi punti salvati · in aggiornamento',{exact:true}).waitFor();
     await tab('Livelli');assert.equal(await ranks.locator('[aria-current="step"]').count(),1);await close();holdReads=false;fixture.partial=false;
     // Another trip cannot inherit the first trip's evidence or historic score.
     await p.goto(url+'?trip=other');await open();await panel.getByText('5 punti del viaggio',{exact:true}).waitFor();
-    await auto.getByText('0/8 rilevati',{exact:true}).waitFor();await close();
+    await auto.getByText('0/8 ottenuti',{exact:true}).waitFor();await close();
     const second=await browser.newContext({...devices['iPhone SE'],viewport:{width:390,height:844},timezoneId:'Australia/Melbourne',serviceWorkers:'block'});
     await installRoutes(second);const copilot=await second.newPage();await copilot.clock.setFixedTime(date);await copilot.goto(url+'?uid=b');
     await copilot.getByRole('button',{name:'Missioni del viaggio'}).click();const their=copilot.getByRole('dialog',{name:'Missioni'});
-    await their.getByText('45 punti del viaggio',{exact:true}).waitFor();await their.getByText('8/8 rilevati',{exact:true}).waitFor();
+    await their.getByText('145 punti del viaggio',{exact:true}).waitFor();await their.getByText('8/8 ottenuti',{exact:true}).waitFor();
     assert.equal(await their.evaluate(el=>el.clientWidth===el.scrollWidth),true);await second.close();
+    const savedNotes=fixture.notes;fixture.notes=[];await p.goto(url);await open();
+    await panel.getByText('145 punti del viaggio',{exact:true}).waitFor();await auto.getByText('8/8 ottenuti',{exact:true}).waitFor();await close();fixture.notes=savedNotes;assert.equal(awardWrites,8);
     // Cold offline board shows all rank thresholds but no fabricated current rank.
     holdReads=true;await p.goto(url+'?trip=cold');await open();await tab('Livelli');
     await ranks.getByText('150 pt',{exact:true}).waitFor();assert.equal(await ranks.locator('[aria-current="step"]').count(),0);await close();holdReads=false;
     // Independent fast note evidence must render before deliberately held stop/member/transport results.
-    await p.goto(url+'?progressive=1');await open();
-    await auto.getByRole('article').filter({hasText:'Cronista a puntate'}).getByText('Rilevato',{exact:true}).waitFor();
+    trips.set('progressive',{daily:{},challenges:{},notes:fixture.notes,stops:fixture.stops,transports:fixture.transports,copilot:true});
+    await p.goto(url+'?trip=progressive&progressive=1');await open();
+    await auto.getByRole('article').filter({hasText:'Cronista a puntate'}).getByText('In attesa punti',{exact:true}).waitFor();
     await auto.getByText('Aggiornamento in corso…',{exact:true}).waitFor();
     await p.evaluate(()=>window.releaseMissionReads());
-    await auto.getByText('8/8 rilevati',{exact:true}).waitFor();await close();
-    await p.goto(url+'?short=1');
+    await auto.getByText('8/8 ottenuti',{exact:true}).waitFor();await close();
+    await p.goto(url+'?short=1&trip=short');
     await p.getByRole('button',{name:'Apri Missioni: Timbri automatici'}).waitFor();
     await open();
     await panel.getByRole('heading',{name:'Timbri automatici'}).waitFor();
@@ -143,6 +154,6 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await p.getByRole('button',{name:/Aspetto/}).click();assert.equal(await p.locator('html').evaluate(el=>el.classList.contains('dark')),true);
     await p.locator('summary').filter({hasText:'Aiuto e informazioni'}).click();await p.getByRole('button',{name:'Guida',exact:true}).click();
     await p.getByText('Guida di prova',{exact:true}).waitFor();assert.equal(await p.locator('summary').filter({hasText:'Aiuto e informazioni'}).count(),0);
-    assert.equal(writes,0);console.log('PASS compact mission strip, private automatic note evidence, no manual writes, legacy score, mobile passport, stale cache, trip/copy isolation, settings');
+    assert.equal(writes,0);console.log('PASS mobile passport, automatic award points, durable receipts after edit, no duplicate/manual writes, shared score, level and legacy history');
   } finally {await browser?.close();await server?.close();await fs.rm(dir,{recursive:true,force:true});}
 })().catch(err=>{console.error(err);process.exitCode=1;});
