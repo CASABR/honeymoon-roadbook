@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.73",
+      "publishedAt": "2026-12-25",
+      "sourceCommit": "632558d973f1bb55d1e652e6ad0dc770824792f6",
+      "changes": [
+        "La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati."
+      ],
+      "publishedAtIso": "2026-12-24T20:00:37.537Z"
+    },
+    {
       "version": "1.7.72",
       "publishedAt": "2026-12-24",
       "sourceCommit": "4d11a09b6572d91f031231a9ba0e8801217b0a24",
@@ -240,15 +249,6 @@
         "Una foto già condivisa non finisce due volte nel LIVE."
       ],
       "publishedAtIso": "2026-11-28T09:59:19Z"
-    },
-    {
-      "version": "1.7.47",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "37e7541828d577fd5cf8a4939e086ec4a60b9a52",
-      "changes": [
-        "Chi segue il LIVE può vedere la posizione prevista, senza entrare nel programma privato."
-      ],
-      "publishedAtIso": "2026-11-28T09:47:36Z"
     }
   ]
 }

@@ -1,7 +1,0 @@
-{
-  "version": "1.7.73",
-  "preparedAt": "2026-12-25",
-  "changes": [
-    "La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati."
-  ]
-}

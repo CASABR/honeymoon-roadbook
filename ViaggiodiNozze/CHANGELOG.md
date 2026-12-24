@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.73 — 2026-12-25
+
+- La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati.
+
 ## 1.7.72 — 2026-12-24
 
 - Passa da una giornata all’altra senza ricaricare continuamente tutto il viaggio: le giornate vicine sono già pronte e la sincronizzazione non interrompe la lettura.
@@ -121,7 +125,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 - Una cornice corallo ti indica la tappa in corso.
 - Le foto ricordo rimangono consultabili anche offline.
 - Una foto già condivisa non finisce due volte nel LIVE.
-
-## 1.7.47 — 2026-11-28
-
-- Chi segue il LIVE può vedere la posizione prevista, senza entrare nel programma privato.
