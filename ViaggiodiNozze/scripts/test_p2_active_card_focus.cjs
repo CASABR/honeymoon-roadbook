@@ -429,6 +429,32 @@ async function runBrowserTests() {
       await deadlineButton.waitFor();
       assert.equal(await deadlineButton.locator('svg.lucide-list-checks').count(),1);
       assert.equal(await deadlineButton.innerText(),'1','Scadenze retains its count');
+      const assertCompactProgramTools = async () => {
+        const layout = await page.evaluate(() => {
+          const heading = document.querySelector('[data-testid="day-program-heading"]');
+          const controls = heading?.querySelector('[data-testid="viaggio-compact-tools"]');
+          const items = [...(controls?.querySelectorAll('button,label') || [])].map(el=>{
+            const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom,width:r.width,height:r.height,right:r.right};
+          });
+          const row = heading?.getBoundingClientRect();
+          return {count:items.length, items, row:row&&{top:row.top,bottom:row.bottom,height:row.height,right:row.right},
+            overflow:document.documentElement.scrollWidth>window.innerWidth+1,
+            oldRow:!!document.querySelector('.oggi-day-strip-intro [data-testid="viaggio-compact-tools"]')};
+        });
+        assert.equal(layout.count,3,'Read-only fixture: Scadenze, note and calendar share a row; add remains hidden');
+        assert.equal(layout.oldRow,false,'No separate tool row below the cover');
+        assert.equal(layout.overflow,false,'No horizontal overflow');
+        assert.ok(layout.row.height<=45 && layout.items.every(x=>x.height>=43.5 && x.width>=43.5 && Math.abs(x.top-layout.items[0].top)<1.5 && x.right<=layout.row.right+1), 'Compact single-row layout: '+JSON.stringify(layout));
+      };
+      await assertCompactProgramTools();
+      const originalWidth=page.viewportSize();
+      await page.setViewportSize({width:320,height:originalWidth.height});
+      await page.waitForTimeout(100);
+      await assertCompactProgramTools();
+      await page.setViewportSize(originalWidth);
+      await page.waitForTimeout(100);
+      console.log('[PASS E2E compact tools] Read-only day tools in one 44px row at 393 and 320px.');
+
       assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Vai alla card di riferimento'}).count(),0);
       assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Apri tutte le tappe'}).count(),0);
       assert.ok(await page.evaluate(() => Boolean(document.getElementById('oggi-programma').compareDocumentPosition(document.querySelector('[data-testid="day-quick-tools"]')) & Node.DOCUMENT_POSITION_FOLLOWING)),
@@ -633,6 +659,19 @@ async function runBrowserTests() {
       await assertDockAtBottom();
       console.log('[PASS E2E dock] Single fixed viewport anchor through scroll, resize, restoration and section changes.');
       console.log('[PASS E2E B2] Prossimo impegno lontana, ritorno da Altro, riapertura app e ricarica.');
+      // Cold opening late in a multi-day trip: the active chip must be visible
+      // immediately, not the first days of November far off the chosen date.
+      await page.clock.setSystemTime(new Date('2026-12-09T08:00:00+13:00'));
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.waitForFunction(()=>{
+        const strip=document.getElementById('oggi-calendario');
+        const chip=strip?.querySelector('[aria-current="date"]');
+        if(!strip||!chip||!chip.textContent.includes('09')) return false;
+        const c=chip.getBoundingClientRect(),r=strip.firstElementChild.getBoundingClientRect();
+        return c.left>=r.left-1 && c.right<=r.right+1 && strip.firstElementChild.scrollLeft>100;
+      },undefined,{timeout:5000});
+      console.log('[PASS E2E calendar] Current day remains visible on a cold opening late in the trip.');
+
 
       await Promise.race([ctxTrip.close().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
       console.log('[PASS E2E B] Durante il viaggio: giorno locale corretto, evidenziazione discreta, scroll singolo non invasivo.');
