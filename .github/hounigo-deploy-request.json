@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "70fcba0baf0eaba9055e6e9d9412dbb388bc1abf",
+  "ref": "ed30040acaa16b75ff6d88757df452d32243379c",
   "confirm": "CONFERMA",
-  "requestId": "pr201-v1766-20261224",
+  "requestId": "pr201-v1766-actual-history-20261224",
   "requestedBy": "CASABR",
-  "note": "CI PR 51477848804: 61/61 superati; Viaggio compatto e caricamento prioritario, solo PWA. Nessun dato/Rules/Worker modificato."
+  "note": "Solo cronologia reale 1.7.66, Pages confermato 01:07:51.392 UTC; versioning PASS. Nessuna modifica funzionale o dati."
 }
