@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0432c304344a70162f6e3816feaa0df844213f51",
+  "ref": "23c3d5f0e2fc6e4c886f699e76ddefe9e3199db5",
   "confirm": "CONFERMA",
-  "requestId": "1773-actual-history-20261225",
+  "requestId": "1774-day-tools-20261225",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.73: Pages 2026-12-24 20:00:37.537 UTC, versioning PASS."
+  "note": "PR 209 CI 61/61, WebKit/Chromium: quattro comandi in una riga e giorno corrente centrato."
 }
