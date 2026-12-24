@@ -187,7 +187,7 @@ async function run() {
           items:[...(group?.querySelectorAll('button,label')||[])].map(el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height,top:r.top,right:r.right};}),
           overflow:document.documentElement.scrollWidth>window.innerWidth+1};
       });
-      assert.equal(layout.items.length,4,'Owner: all four actions next to the day heading');
+      assert.equal(layout.items.length,3,'Owner: three actions next to the day heading');
       assert.equal(layout.oldRow,false);
       assert.equal(layout.overflow,false);
       assert.ok(layout.height<=45 && layout.items.every(x=>x.width>=43.5 && x.height>=43.5 && Math.abs(x.top-layout.items[0].top)<1.5 && x.right<=layout.right+1),JSON.stringify(layout));
@@ -197,7 +197,7 @@ async function run() {
     await page.setViewportSize({width:320,height:originalViewport.height});
     await validateDayRow();
     await page.setViewportSize(originalViewport);
-    console.log('PASS compact organizer controls: four actions in a single 44px row at 393/320 CSS px.');
+    console.log('PASS compact organizer controls: three actions in a single 44px row at 393/320 CSS px.');
 
 
     const dialog = page.getByRole('dialog', { name: /Nuova Spesa Rapida/ });

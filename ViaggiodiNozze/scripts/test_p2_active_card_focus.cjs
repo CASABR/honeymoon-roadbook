@@ -441,16 +441,34 @@ async function runBrowserTests() {
             overflow:document.documentElement.scrollWidth>window.innerWidth+1,
             oldRow:!!document.querySelector('.oggi-day-strip-intro [data-testid="viaggio-compact-tools"]')};
         });
-        assert.equal(layout.count,3,'Read-only fixture: Scadenze, note and calendar share a row; add remains hidden');
+        assert.equal(layout.count,2,'Read-only fixture: Scadenze and note share a row; add remains hidden');
         assert.equal(layout.oldRow,false,'No separate tool row below the cover');
         assert.equal(layout.overflow,false,'No horizontal overflow');
         assert.ok(layout.row.height<=45 && layout.items.every(x=>x.height>=43.5 && x.width>=43.5 && Math.abs(x.top-layout.items[0].top)<1.5 && x.right<=layout.row.right+1), 'Compact single-row layout: '+JSON.stringify(layout));
       };
       await assertCompactProgramTools();
+      const assertIntegratedCalendar = async () => {
+        const layout = await page.evaluate(() => {
+          const selected = document.querySelector('[data-selected-day-chip="true"]');
+          const input = document.querySelector('input[type="date"][aria-label="Scegli data dal calendario"]');
+          const day = selected?.querySelector('button[aria-current="date"]');
+          const d = day?.getBoundingClientRect();
+          const c = input?.getBoundingClientRect();
+          return { count:document.querySelectorAll('input[aria-label="Scegli data dal calendario"]').length,
+            inside:!!selected?.contains(input), strip:!!selected?.closest('#oggi-calendario'),
+            day:d&&{left:d.left,right:d.right,top:d.top,height:d.height,width:d.width},
+            calendar:c&&{left:c.left,right:c.right,top:c.top,height:c.height,width:c.width} };
+        });
+        assert.ok(layout.count===1 && layout.inside && layout.strip && layout.day && layout.calendar &&
+          layout.day.width>=44 && layout.calendar.width>=43.5 && layout.calendar.height>=43.5 &&
+          layout.calendar.left>=layout.day.right-.5 && Math.abs(layout.calendar.top-layout.day.top)<1.5, JSON.stringify(layout));
+      };
+      await assertIntegratedCalendar();
       const originalWidth=page.viewportSize();
       await page.setViewportSize({width:320,height:originalWidth.height});
       await page.waitForTimeout(100);
       await assertCompactProgramTools();
+      await assertIntegratedCalendar();
       await page.setViewportSize(originalWidth);
       await page.waitForTimeout(100);
       console.log('[PASS E2E compact tools] Read-only day tools in one 44px row at 393 and 320px.');
