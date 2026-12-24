@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.72",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "4d11a09b6572d91f031231a9ba0e8801217b0a24",
+      "changes": [
+        "Passa da una giornata all’altra senza ricaricare continuamente tutto il viaggio: le giornate vicine sono già pronte e la sincronizzazione non interrompe la lettura.",
+        "SOS torna accanto a Nuova spesa e Documenti; le scadenze hanno una nuova icona a lista di impegni."
+      ],
+      "publishedAtIso": "2026-12-24T12:16:43.223Z"
+    },
+    {
       "version": "1.7.71",
       "publishedAt": "2026-12-24",
       "sourceCommit": "92819ffa20fb3e280bd9f7493cff7295de1a1dbf",
