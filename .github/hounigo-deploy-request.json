@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "0e56d45d3ca3a55d431ea7d5ae7209e56fa7a0f2",
+  "ref": "632558d973f1bb55d1e652e6ad0dc770824792f6",
   "confirm": "CONFERMA",
-  "requestId": "1772-actual-history-20261224",
+  "requestId": "1773-calendar-header-20261225",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.72: Pages 12:16:43.223 UTC, versioning PASS."
+  "note": "PR 208 CI 61/61, WebKit/Chromium: barra giorni ancorata alla testata."
 }
