@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.67 — 2026-12-24
+
+- Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata.
+
 ## 1.7.66 — 2026-12-24
 
 - Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.

@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.67",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "06cbbabae8ad1293346a87b2899424f308d6efab",
+      "changes": [
+        "Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata."
+      ],
+      "publishedAtIso": "2026-12-24T10:16:14.211Z"
+    },
+    {
       "version": "1.7.66",
       "publishedAt": "2026-12-24",
       "sourceCommit": "70fcba0baf0eaba9055e6e9d9412dbb388bc1abf",
