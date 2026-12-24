@@ -5,7 +5,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks, NotebookPen, CalendarDays, Plus } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -953,20 +953,23 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     [tripDays]
   );
 
-  // Centratura SOLO orizzontale del selettore dei giorni: evita qualsiasi scroll vertical jump su iOS WebKit
-  useEffect(() => {
-    const timer = setTimeout(() => {
+  // The chosen date must already be visible when the itinerary first paints,
+  // even late in a long trip. A delayed smooth scroll can be interrupted when
+  // the calendar host moves; it must never move the vertical document.
+  useLayoutEffect(() => {
+    const center = () => {
       const container = calendarContainerRef.current;
       const btn = selectedDayBtnRef.current;
-      if (container && btn) {
-        const targetLeft = Math.max(0, btn.offsetLeft - (container.clientWidth - btn.offsetWidth) / 2);
-        container.scrollTo({
-          left: targetLeft,
-          behavior: 'smooth'
-        });
-      }
-    }, 100);
-    return () => clearTimeout(timer);
+      if (!container || !btn || container.clientWidth === 0) return;
+      const viewport = container.getBoundingClientRect();
+      const chip = btn.getBoundingClientRect();
+      const targetLeft = container.scrollLeft + chip.left - viewport.left - (viewport.width - chip.width) / 2;
+      container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'instant' });
+    };
+    center();
+    // One post-layout pass handles reparenting/initial font metrics on WebKit.
+    const frame = requestAnimationFrame(center);
+    return () => cancelAnimationFrame(frame);
   }, [selectedDate, tripDaysSignature]);
 
   // Ascolta eventi globali di mutazione dati (roadbook_data_mutated) e aggiornamento attività
@@ -1864,74 +1867,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
 
 
-        {/* Calendar tools stay with the heading and scroll away. */}
-        <div className="oggi-calendar-tools">
-          <div className="flex items-center justify-end gap-1 mb-0.5" data-testid="viaggio-compact-tools">
-            <div className="flex shrink-0 items-center gap-1">
-              {/* Reminders share the existing calendar-tool row, not another cover line. */}
-              {deadlineSummary.active > 0 && (
-                <button type="button" onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
-                  className={`relative h-11 w-11 shrink-0 grid place-items-center rounded-full border transition-colors cursor-pointer ${deadlineSummary.reminders > 0 ? 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800' : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800'}`}
-                  aria-label={`Visualizza scadenze e promemoria: ${deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}`}
-                  title="Visualizza scadenze e promemoria">
-                  <ListChecks className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[#172033] px-1 text-[10px] font-bold leading-4 text-white dark:bg-white dark:text-[#172033]">{Math.min(deadlineSummary.reminders || deadlineSummary.active, 99)}{(deadlineSummary.reminders || deadlineSummary.active) > 99 ? '+' : ''}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsDailyCopilotOpen(true)}
-                title={
-                  hasDailyCopilotNote
-                    ? `Note Copilota di giornata (${formatDateHuman(selectedDate)}) presenti`
-                    : canEdit
-                    ? `Aggiungi note copilota per ${formatDateHuman(selectedDate)}`
-                    : `Nessuna nota copilota per ${formatDateHuman(selectedDate)}`
-                }
-                className={`relative h-11 w-11 flex items-center justify-center rounded-full transition-colors border cursor-pointer active:scale-95 shadow-xs ${
-                  hasDailyCopilotNote
-                    ? 'bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-700'
-                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                }`}
-                aria-label="Note Copilota di giornata"
-              >
-                <span className="text-sm select-none" aria-hidden="true">📝</span>
-                {hasDailyCopilotNote && (
-                  <span
-                    data-testid="daily-copilot-active-dot"
-                    className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-purple-500 rounded-full ring-2 ring-white dark:ring-slate-900"
-                  />
-                )}
-              </button>
-
-              <label
-                title="Scegli data dal calendario"
-                className="relative h-11 w-11 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer overflow-hidden active:scale-95 shadow-xs"
-              >
-                <input
-                  type="date"
-                  value={selectedDate}
-                  min={tripDays.length > 0 ? tripDays[0]?.dateStr : undefined}
-                  max={tripDays.length > 0 ? tripDays[tripDays.length - 1]?.dateStr : undefined}
-                  onChange={(e) => {
-                    if (e.target.value) selectDateManually(e.target.value);
-                  }}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                  aria-label="Scegli data dal calendario"
-                />
-                <span className="text-sm select-none pointer-events-none">📅</span>
-              </label>
-              <span className="hidden text-xs text-slate-400 font-medium lg:inline">
-                {currentDayMeta && currentDayMeta.dayNum > 0
-                  ? `Giorno ${currentDayMeta.dayNum}`
-                  : currentDayMeta
-                  ? `Pre-viaggio (${currentDayMeta.labelFormatted})`
-                  : '–'}
-              </span>
-            </div>
-          </div>
-
-        </div>
       </div>
 
       {/* A single calendar lives here until it reaches the top toolbar. */}
@@ -2112,26 +2047,76 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
       <div id="oggi-programma" className="space-y-2">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              {(() => {
-                const todayStr = getLocalIsoDate();
-                const startDateStr = tripDays[0]?.dateStr || '2026-11-29';
-                if (todayStr < startDateStr) {
-                  return selectedDate === startDateStr ? 'Prima Tappa in Programma' : 'Itinerario Programmato';
+        <div className="flex items-center justify-between gap-1 px-1 min-h-11" data-testid="day-program-heading">
+          <span className="min-w-0 text-[11px] sm:text-xs leading-tight font-bold uppercase tracking-wide text-slate-500">
+            {(() => {
+              const todayStr = getLocalIsoDate();
+              const startDateStr = tripDays[0]?.dateStr || '2026-11-29';
+              if (todayStr < startDateStr) {
+                return selectedDate === startDateStr ? 'Prima Tappa in Programma' : 'Itinerario Programmato';
+              }
+              return selectedDate === todayStr ? 'Programma di Oggi' : 'Itinerario del Giorno';
+            })()}
+          </span>
+          <div className="oggi-calendar-tools flex shrink-0 items-center gap-0.5 sm:gap-1" data-testid="viaggio-compact-tools">
+              {/* One row of day tools, alongside the add control. */}
+              {deadlineSummary.active > 0 && (
+                <button type="button" onClick={() => onNavigateTab?.('altro', undefined, 'scadenze')}
+                  className={`relative h-11 w-11 shrink-0 grid place-items-center rounded-full border transition-colors cursor-pointer ${deadlineSummary.reminders > 0 ? 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800' : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800'}`}
+                  aria-label={`Visualizza scadenze e promemoria: ${deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}`}
+                  title="Visualizza scadenze e promemoria">
+                  <ListChecks className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[#172033] px-1 text-[10px] font-bold leading-4 text-white dark:bg-white dark:text-[#172033]">{Math.min(deadlineSummary.reminders || deadlineSummary.active, 99)}{(deadlineSummary.reminders || deadlineSummary.active) > 99 ? '+' : ''}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsDailyCopilotOpen(true)}
+                title={
+                  hasDailyCopilotNote
+                    ? `Note Copilota di giornata (${formatDateHuman(selectedDate)}) presenti`
+                    : canEdit
+                    ? `Aggiungi note copilota per ${formatDateHuman(selectedDate)}`
+                    : `Nessuna nota copilota per ${formatDateHuman(selectedDate)}`
                 }
-                return selectedDate === todayStr ? 'Programma di Oggi' : 'Itinerario del Giorno';
-              })()}
-            </span>
+                className={`relative h-11 w-11 flex items-center justify-center rounded-full transition-colors border cursor-pointer active:scale-95 ${
+                  hasDailyCopilotNote
+                    ? 'bg-purple-100 hover:bg-purple-200 dark:bg-purple-900/40 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 border-purple-300 dark:border-purple-700'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+                aria-label="Note Copilota di giornata"
+              >
+                <NotebookPen className="h-5 w-5 shrink-0" aria-hidden="true" />
+                {hasDailyCopilotNote && (
+                  <span
+                    data-testid="daily-copilot-active-dot"
+                    className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-purple-500 rounded-full ring-2 ring-white dark:ring-slate-900"
+                  />
+                )}
+              </button>
 
-          </div>
-          <div className="flex items-center gap-1">
+              <label
+                title="Scegli data dal calendario"
+                className="relative h-11 w-11 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer overflow-hidden active:scale-95"
+              >
+                <input
+                  type="date"
+                  value={selectedDate}
+                  min={tripDays.length > 0 ? tripDays[0]?.dateStr : undefined}
+                  max={tripDays.length > 0 ? tripDays[tripDays.length - 1]?.dateStr : undefined}
+                  onChange={(e) => {
+                    if (e.target.value) selectDateManually(e.target.value);
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                  aria-label="Scegli data dal calendario"
+                />
+                <CalendarDays className="h-5 w-5 shrink-0 pointer-events-none" aria-hidden="true" />
+              </label>
             {canEdit && <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
               title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
               aria-label="Aggiungi alla giornata"
-              className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[#a4382e] dark:text-[#ff9a90] hover:bg-[#FFF0ED] dark:hover:bg-[#FF6B5F]/20">
-              <span aria-hidden="true" className="text-xl font-semibold leading-none">+</span>
+              className="relative h-11 w-11 shrink-0 grid place-items-center rounded-full border border-[#FF6B5F]/30 bg-[#FFF0ED] text-[#a4382e] dark:bg-[#FF6B5F]/15 dark:text-[#ff9a90] hover:bg-[#FFE2DE] dark:hover:bg-[#FF6B5F]/20 transition-colors cursor-pointer active:scale-95">
+              <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
             </button>}
           </div>
         </div>

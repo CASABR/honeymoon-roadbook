@@ -130,6 +130,7 @@ async function run() {
         id: 'day-switch-'+day, titolo:'Tappa QA del '+day, data:'2026-12-'+day,
         orario:'19:00', categoria:'Visita', createdAt:1, updatedAt:1,
       })),
+      note:[{id:'qa-deadline',recordKind:'scadenza',title:'Scadenza sintetica',content:'',color:'rose',dueDate:'2026-12-10',dateVerified:true,status:'da_fare',reminderMinutesBefore:0,createdAt:1,updatedAt:1}],
       spese:[{id:'uncertain-day-expense',title:'Importo da controllare',amount:0,originalCost:35,originalCurrency:'NZD',
         currencyUncertain:true,category:'altro',status:'da_saldare',date:'2026-12-02'}]
     };
@@ -173,6 +174,31 @@ async function run() {
       'Three labelled controls share the full-width row with comfortable touch targets');
     assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button', {name:'Emergenze e assistenza'}).count(),0);
     assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button', {name:/Nuova Spesa|^Documenti$/}).count(),0);
+    const group = page.getByTestId('viaggio-compact-tools');
+    const dayAdd = group.getByRole('button',{name:'Aggiungi alla giornata'});
+    await dayAdd.waitFor();
+    await group.getByRole('button',{name:/Visualizza scadenze e promemoria/}).waitFor();
+    const validateDayRow = async () => {
+      const layout = await page.evaluate(()=>{
+        const row=document.querySelector('[data-testid="day-program-heading"]');
+        const group=row?.querySelector('[data-testid="viaggio-compact-tools"]');
+        const rect=row?.getBoundingClientRect();
+        return {height:rect?.height,right:rect?.right,oldRow:!!document.querySelector('.oggi-day-strip-intro [data-testid="viaggio-compact-tools"]'),
+          items:[...(group?.querySelectorAll('button,label')||[])].map(el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height,top:r.top,right:r.right};}),
+          overflow:document.documentElement.scrollWidth>window.innerWidth+1};
+      });
+      assert.equal(layout.items.length,4,'Owner: all four actions next to the day heading');
+      assert.equal(layout.oldRow,false);
+      assert.equal(layout.overflow,false);
+      assert.ok(layout.height<=45 && layout.items.every(x=>x.width>=43.5 && x.height>=43.5 && Math.abs(x.top-layout.items[0].top)<1.5 && x.right<=layout.right+1),JSON.stringify(layout));
+    };
+    await validateDayRow();
+    const originalViewport=page.viewportSize();
+    await page.setViewportSize({width:320,height:originalViewport.height});
+    await validateDayRow();
+    await page.setViewportSize(originalViewport);
+    console.log('PASS compact organizer controls: four actions in a single 44px row at 393/320 CSS px.');
+
 
     const dialog = page.getByRole('dialog', { name: /Nuova Spesa Rapida/ });
     const title = dialog.getByLabel(/Descrizione/);
