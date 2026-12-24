@@ -394,6 +394,14 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   const oggiRootRef = useRef<HTMLDivElement>(null);
   const dayStripRef = useRef<HTMLElement>(null);
+  const dayStripAnchorRef = useRef<HTMLDivElement>(null);
+  // One stable portal host, moved between the itinerary and the toolbar slot.
+  // The actual calendar DOM (including horizontal scroll) is never duplicated.
+  const [dayStripHost] = useState(() => {
+    const host = document.createElement('div');
+    host.className = 'oggi-calendar-host';
+    return host;
+  });
   const calendarContainerRef = useRef<HTMLDivElement>(null);
   const selectedDayBtnRef = useRef<HTMLButtonElement>(null);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
@@ -408,23 +416,94 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     (pane ?? window).scrollTo({ top: 0, behavior: 'instant' });
   }, [selectedDate]);
 
-  // Use the real header height (including the iOS safe area), not a duplicate shell offset.
+  // Mobile WebKit may calculate different sticky offsets for two elements in
+  // different scroll contexts (notably after the viewport/safe area changes).
+  // Dock the one calendar into the existing sticky header instead: top:100%
+  // follows the header itself and cannot leave a strip floating over a card.
   useLayoutEffect(() => {
     const root = oggiRootRef.current;
     const strip = dayStripRef.current;
-    if (!root || !strip) return;
+    const anchor = dayStripAnchorRef.current;
+    if (!root || !strip || !anchor) return;
     const shell = root.closest('[data-main-scroll-container]');
-    const header = shell?.querySelector(':scope > .app-mobile-header');
-    const syncInsets = () => {
-      root.style.setProperty('--oggi-shell-header-height', `${header?.getBoundingClientRect().height ?? 0}px`);
-      root.style.setProperty('--oggi-day-strip-height', `${strip.getBoundingClientRect().height}px`);
+    const header = shell?.querySelector<HTMLElement>(':scope > .app-mobile-header');
+    const slot = header?.querySelector<HTMLElement>('[data-viaggio-calendar-slot]');
+    anchor.appendChild(dayStripHost);
+    let frame = 0;
+    const setProperty = (el: HTMLElement, name: string, value: string) => {
+      if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
     };
-    syncInsets();
-    const observer = new ResizeObserver(syncInsets);
+    const moveTo = (destination: HTMLElement) => {
+      if (dayStripHost.parentElement === destination) return;
+      const scroller = calendarContainerRef.current;
+      const left = scroller?.scrollLeft ?? 0;
+      const focused = document.activeElement instanceof HTMLElement && dayStripHost.contains(document.activeElement)
+        ? document.activeElement : null;
+      destination.appendChild(dayStripHost);
+      if (scroller) scroller.scrollLeft = left;
+      focused?.focus({ preventScroll: true });
+    };
+    const sync = () => {
+      frame = 0;
+      const headerRect = header?.getBoundingClientRect();
+      const mobile = Boolean(slot && headerRect && headerRect.height > 0);
+      const mode = mobile ? 'header' : 'desktop';
+      if (anchor.dataset.calendarMode !== mode) anchor.dataset.calendarMode = mode;
+      const anchorRect = anchor.getBoundingClientRect();
+      const stripHeight = strip.getBoundingClientRect().height;
+      const headerHeight = mobile ? headerRect!.height : 0;
+      setProperty(root, '--oggi-shell-header-height', `${headerHeight}px`);
+      setProperty(root, '--oggi-day-strip-height', `${stripHeight}px`);
+      // The unsticky placeholder is the threshold, never a floating strip's rect.
+      if (mobile && anchorRect.top <= headerRect!.bottom + 0.5) {
+        setProperty(anchor, 'height', `${stripHeight}px`);
+        setProperty(slot!, 'left', `${anchorRect.left - headerRect!.left}px`);
+        setProperty(slot!, 'width', `${anchorRect.width}px`);
+        moveTo(slot!);
+        // Wrapping/resizing can alter calendar height after docking.
+        const dockHeight = strip.getBoundingClientRect().height;
+        setProperty(anchor, 'height', `${dockHeight}px`);
+        setProperty(root, '--oggi-day-strip-height', `${dockHeight}px`);
+      } else {
+        moveTo(anchor);
+        anchor.style.removeProperty('height');
+        if (slot) {
+          slot.style.removeProperty('left');
+          slot.style.removeProperty('width');
+        }
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(sync);
+    };
+    sync();
+    const observer = new ResizeObserver(schedule);
     observer.observe(strip);
+    observer.observe(anchor);
+    observer.observe(root);
     if (header) observer.observe(header);
-    return () => observer.disconnect();
-  }, []);
+    window.addEventListener('scroll', schedule, { passive: true });
+    shell?.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    window.addEventListener('pageshow', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    window.visualViewport?.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('scroll', schedule);
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      shell?.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener('pageshow', schedule);
+      document.removeEventListener('visibilitychange', schedule);
+      window.visualViewport?.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('scroll', schedule);
+      dayStripHost.remove();
+      slot?.style.removeProperty('left');
+      slot?.style.removeProperty('width');
+    };
+  }, [dayStripHost]);
 
   const revealTimelineCard = useCallback((target: HTMLElement, behavior: ScrollBehavior = 'smooth') => {
     const root = oggiRootRef.current;
@@ -1855,8 +1934,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         </div>
       </div>
 
-      {/* Only the existing horizontal date strip stays visible while reading the itinerary. */}
-      <section ref={dayStripRef} id="oggi-calendario" aria-label="Giorni del viaggio" className="oggi-sticky-day-strip">
+      {/* A single calendar lives here until it reaches the top toolbar. */}
+      <div ref={dayStripAnchorRef} className="oggi-day-strip-anchor" />
+      {createPortal(<section ref={dayStripRef} id="oggi-calendario" aria-label="Giorni del viaggio" className="oggi-sticky-day-strip">
           <div
             ref={calendarContainerRef}
             className="relative flex gap-2 overflow-x-auto no-scrollbar py-1 px-0.5 snap-x"
@@ -1891,7 +1971,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               );
             })}
           </div>
-      </section>
+      </section>, dayStripHost)}
 
       {/* HERO EDIT MODAL */}
       {isHeroEditOpen && createPortal(
