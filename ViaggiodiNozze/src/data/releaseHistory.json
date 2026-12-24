@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.74",
+      "publishedAt": "2026-12-25",
+      "sourceCommit": "23c3d5f0e2fc6e4c886f699e76ddefe9e3199db5",
+      "changes": [
+        "Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.",
+        "Il selettore mostra subito il giorno corrente anche nei viaggi lunghi."
+      ],
+      "publishedAtIso": "2026-12-24T20:20:01.731Z"
+    },
+    {
       "version": "1.7.73",
       "publishedAt": "2026-12-25",
       "sourceCommit": "632558d973f1bb55d1e652e6ad0dc770824792f6",
@@ -238,17 +248,6 @@
         "Apri una proposta di itinerario da ChatGPT e scegli se importarla: niente copia e incolla."
       ],
       "publishedAtIso": "2026-11-28T10:12:36Z"
-    },
-    {
-      "version": "1.7.48",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "4fb4a1e9819908bd674c56eccc29337b9a6e25e3",
-      "changes": [
-        "Una cornice corallo ti indica la tappa in corso.",
-        "Le foto ricordo rimangono consultabili anche offline.",
-        "Una foto già condivisa non finisce due volte nel LIVE."
-      ],
-      "publishedAtIso": "2026-11-28T09:59:19Z"
     }
   ]
 }

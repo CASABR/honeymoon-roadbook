@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.74 — 2026-12-25
+
+- Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.
+- Il selettore mostra subito il giorno corrente anche nei viaggi lunghi.
+
 ## 1.7.73 — 2026-12-25
 
 - La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati.
@@ -119,9 +124,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.49 — 2026-11-28
 
 - Apri una proposta di itinerario da ChatGPT e scegli se importarla: niente copia e incolla.
-
-## 1.7.48 — 2026-11-28
-
-- Una cornice corallo ti indica la tappa in corso.
-- Le foto ricordo rimangono consultabili anche offline.
-- Una foto già condivisa non finisce due volte nel LIVE.

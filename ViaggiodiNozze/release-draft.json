@@ -1,8 +1,0 @@
-{
-  "version": "1.7.74",
-  "preparedAt": "2026-12-25",
-  "changes": [
-    "Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.",
-    "Il selettore mostra subito il giorno corrente anche nei viaggi lunghi."
-  ]
-}
