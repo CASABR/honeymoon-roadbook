@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "e8bb05f1540748c7956ebbbbf3fa9f833fe207bc",
+  "ref": "5aa48fa5d85efcfd5dcd2a61332b2ea8a2821e38",
   "confirm": "CONFERMA",
-  "requestId": "pr204-v1769-20261224",
+  "requestId": "pr204-v1769-actual-history-20261224",
   "requestedBy": "CASABR",
-  "note": "Menu iPhone: singolo anchor fixed, test mobile, tablet e desktop; CI 61/61 verde. Nessun dato, Worker o regole modificati."
+  "note": "Solo cronologia reale 1.7.69, Pages confermato 10:51:10.382 UTC; versioning PASS. Nessuna modifica funzionale o dati."
 }
