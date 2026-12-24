@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "55b689ec07a70094bc17afb77ff0614315482f20",
+  "ref": "4d11a09b6572d91f031231a9ba0e8801217b0a24",
   "confirm": "CONFERMA",
-  "requestId": "pr206-v1771-actual-history-20261224",
+  "requestId": "1772-fast-days-20261224-1213",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.71, Pages confermato 11:38:54.362 UTC; versioning PASS. Nessuna modifica funzionale o dati."
+  "note": "PR 207 CI 61/61, SOS e cambio giornata"
 }
