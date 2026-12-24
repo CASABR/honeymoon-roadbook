@@ -1,7 +1,0 @@
-{
-  "version": "1.7.71",
-  "preparedAt": "2026-12-24",
-  "changes": [
-    "Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico."
-  ]
-}

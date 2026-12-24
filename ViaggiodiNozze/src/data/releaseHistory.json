@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.71",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "92819ffa20fb3e280bd9f7493cff7295de1a1dbf",
+      "changes": [
+        "Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico."
+      ],
+      "publishedAtIso": "2026-12-24T11:38:54.362Z"
+    },
+    {
       "version": "1.7.70",
       "publishedAt": "2026-12-24",
       "sourceCommit": "35adfca9f056cf04005cd50752af93d21551b325",

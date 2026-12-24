@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.71 — 2026-12-24
+
+- Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico.
+
 ## 1.7.70 — 2026-12-24
 
 - Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati.
