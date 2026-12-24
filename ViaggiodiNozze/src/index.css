@@ -2287,7 +2287,7 @@ html.dark .flight-front-spec-icon { color:#7dd3fc; }
 }
 .app-tablet-view .app-sticky-subheader { top: calc(var(--app-safe-top) + 3.8125rem); }
 .app-tablet-dock .app-bottom-nav > div { max-width: 56rem; }
-.app-mobile-preview-dock { left: 50%; right: auto; transform: translateX(-50%) !important; }
+.app-mobile-preview-dock { left: 0; right: 0; margin-inline: auto; }
 .app-safe-shell:has(.app-tablet-view) .app-fixed-bottom-floating {
   bottom: calc(max(0.75rem, var(--app-safe-bottom)) + 5.25rem);
 }

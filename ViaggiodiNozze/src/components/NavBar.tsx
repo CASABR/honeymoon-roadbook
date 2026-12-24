@@ -47,6 +47,8 @@ interface NavBarProps {
   onOpenSmartInsert?: () => void;
   isCategorieActive?: boolean;
   floating?: boolean;
+  /** App shell already owns the one fixed viewport anchor. */
+  embedded?: boolean;
 }
 
 export default function NavBar({
@@ -55,7 +57,8 @@ export default function NavBar({
   onOpenCategorie,
   onOpenSmartInsert,
   isCategorieActive = false,
-  floating = true
+  floating = true,
+  embedded = false
 }: NavBarProps) {
   const tabDetails = {
     oggi: {
@@ -90,7 +93,7 @@ export default function NavBar({
   };
 
   return (
-    <nav style={{ WebkitTransform: "translate3d(0,0,0)", transform: "translate3d(0,0,0)", WebkitBackfaceVisibility: "hidden", backfaceVisibility: "hidden" }} aria-label="Navigazione del viaggio" className={`app-bottom-nav ${floating ? "app-bottom-nav--floating" : ""} fixed bottom-0 left-0 right-0 z-40 flex justify-center bg-[#F8F7F3]/95 dark:bg-[#172033]/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(23,32,51,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]`}>
+    <nav aria-label="Navigazione del viaggio" className={`app-bottom-nav ${floating ? "app-bottom-nav--floating" : ""} ${embedded ? "relative w-full" : "fixed bottom-0 left-0 right-0"} z-40 flex justify-center bg-[#F8F7F3]/95 dark:bg-[#172033]/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(23,32,51,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]`}>
       <div className="app-bottom-nav-dock w-full max-w-md mx-auto flex items-center justify-around gap-2 font-sans">
         {tabs.slice(0, 2).map((tab) => {
           const isSelected = tab.id === 'categorie'

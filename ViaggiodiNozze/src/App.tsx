@@ -1146,9 +1146,10 @@ export default function App() {
       </div>
 
       {/* ─── MOBILE BOTTOM BAR (Visibile su schermi < md oppure quando forzata la modalità mobile) ─ */}
-      <div className={`block fixed bottom-0 left-0 right-0 z-40 pointer-events-none ${isForcedMobileView ? 'app-mobile-preview-dock max-w-md w-full' : isTabletView ? 'app-tablet-dock w-full' : isCompactShell ? 'w-full' : 'md:hidden'}`} style={{ WebkitTransform: 'translate3d(0,0,0)', transform: 'translate3d(0,0,0)' }}>
+      <div data-testid="mobile-nav-anchor" className={`block fixed bottom-0 left-0 right-0 z-40 pointer-events-none ${isForcedMobileView ? 'app-mobile-preview-dock max-w-md w-full' : isTabletView ? 'app-tablet-dock w-full' : isCompactShell ? 'w-full' : 'md:hidden'}`}>
         <div className="pointer-events-auto w-full">
         <NavBar
+          embedded
           floating={!isTabletView}
           activeTab={activeTab}
           onTabChange={handleTabChange}
