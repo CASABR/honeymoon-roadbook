@@ -1,0 +1,7 @@
+{
+  "version": "1.7.75",
+  "preparedAt": "2026-12-25",
+  "changes": [
+    "Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida."
+  ]
+}

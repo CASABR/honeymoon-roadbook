@@ -403,7 +403,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     return host;
   });
   const calendarContainerRef = useRef<HTMLDivElement>(null);
-  const selectedDayBtnRef = useRef<HTMLButtonElement>(null);
+  const selectedDayBtnRef = useRef<HTMLDivElement>(null);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
   const timelineItemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
 
@@ -1665,6 +1665,30 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
+  const renderDayDatePicker = (attached: boolean) => (
+    <label
+      title="Scegli data dal calendario"
+      className={`relative min-h-11 w-11 shrink-0 grid place-items-center cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-inset focus-within:ring-[#FF6B5F] ${
+        attached
+          ? 'rounded-r-2xl before:absolute before:left-0 before:top-2 before:bottom-2 before:w-px before:bg-white/20 dark:before:bg-slate-200'
+          : 'rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+      }`}
+    >
+      <input
+        type="date"
+        value={selectedDate}
+        min={tripDays[0]?.dateStr}
+        max={tripDays[tripDays.length - 1]?.dateStr}
+        onChange={(e) => {
+          if (e.target.value) selectDateManually(e.target.value);
+        }}
+        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+        aria-label="Scegli data dal calendario"
+      />
+      <CalendarDays className="h-5 w-5 shrink-0 pointer-events-none" aria-hidden="true" />
+    </label>
+  );
+
   return (
     <div
       ref={oggiRootRef}
@@ -1879,32 +1903,38 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             {tripDays.map((item) => {
               const isSelected = item.dateStr === selectedDate;
               return (
-                <button
+                <div
                   key={item.dateStr}
                   ref={isSelected ? selectedDayBtnRef : undefined}
-                  type="button"
-                  onClick={() => {
-                    if (isSelected && item.dateStr === getLocalIsoDate() && entryTargetId) scrollToTimelineCard(entryTargetId);
-                    else selectDateManually(item.dateStr);
-                  }}
-                  title={isSelected && item.dateStr === getLocalIsoDate() && entryTargetId ? 'Vai all’impegno di oggi' : undefined}
-                  aria-current={isSelected ? 'date' : undefined}
-                  className={`snap-start shrink-0 flex flex-col items-center justify-center w-14 min-h-11 py-1 rounded-2xl transition-all duration-200 cursor-pointer ${
+                  className={`snap-start shrink-0 flex min-h-11 items-stretch rounded-2xl transition-colors duration-200 ${
                     isSelected
-                      ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs scale-[1.03]'
+                      ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs'
                       : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
                   }`}
+                  data-selected-day-chip={isSelected || undefined}
                 >
-                  <span className={`text-[11px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>
-                    {item.dayNameShort}
-                  </span>
-                  <span className="text-base font-extrabold my-0.5 leading-none">
-                    {item.dayOfMonth} <span className="text-[10px] font-medium">{item.monthShort}</span>
-                  </span>
-
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSelected && item.dateStr === getLocalIsoDate() && entryTargetId) scrollToTimelineCard(entryTargetId);
+                      else selectDateManually(item.dateStr);
+                    }}
+                    title={isSelected && item.dateStr === getLocalIsoDate() && entryTargetId ? 'Vai all’impegno di oggi' : undefined}
+                    aria-current={isSelected ? 'date' : undefined}
+                    className="shrink-0 flex flex-col items-center justify-center w-14 min-h-[42px] py-1 rounded-2xl cursor-pointer"
+                  >
+                    <span className={`text-[11px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>
+                      {item.dayNameShort}
+                    </span>
+                    <span className="text-base font-extrabold my-0.5 leading-none">
+                      {item.dayOfMonth} <span className="text-[10px] font-medium">{item.monthShort}</span>
+                    </span>
+                  </button>
+                  {isSelected && renderDayDatePicker(true)}
+                </div>
               );
             })}
+            {!tripDays.some(item => item.dateStr === selectedDate) && renderDayDatePicker(false)}
           </div>
       </section>, dayStripHost)}
 
@@ -2095,23 +2125,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                 )}
               </button>
 
-              <label
-                title="Scegli data dal calendario"
-                className="relative h-11 w-11 flex items-center justify-center rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-slate-700 cursor-pointer overflow-hidden active:scale-95"
-              >
-                <input
-                  type="date"
-                  value={selectedDate}
-                  min={tripDays.length > 0 ? tripDays[0]?.dateStr : undefined}
-                  max={tripDays.length > 0 ? tripDays[tripDays.length - 1]?.dateStr : undefined}
-                  onChange={(e) => {
-                    if (e.target.value) selectDateManually(e.target.value);
-                  }}
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                  aria-label="Scegli data dal calendario"
-                />
-                <CalendarDays className="h-5 w-5 shrink-0 pointer-events-none" aria-hidden="true" />
-              </label>
             {canEdit && <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
               title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
               aria-label="Aggiungi alla giornata"
