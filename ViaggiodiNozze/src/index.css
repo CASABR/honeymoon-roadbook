@@ -730,8 +730,10 @@ input[type="password"] {
   animation: hounigoTransportModeOpen 440ms 120ms cubic-bezier(.16, 1, .3, 1) both;
 }
 
+/* Timeline cards are immediately readable; day navigation animates the whole
+   program once rather than staggering dozens of cards on initial load. */
 .hounigo-timeline-item {
-  animation: fadeIn 280ms cubic-bezier(.16, 1, .3, 1) both;
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -747,6 +749,56 @@ input[type="password"] {
 
   .hounigo-live-marker-transition {
     transition: none !important;
+  }
+}
+
+/* Small, local feedback on touch surfaces. Never transform the fixed dock,
+   sticky calendar, cards, or the portal that hosts a sheet. */
+@keyframes hounigoSheetReveal {
+  from { opacity: .84; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .modal-sheet-container[data-hounigo-modal="true"] {
+    animation: hounigoSheetReveal 160ms cubic-bezier(.16, 1, .3, 1);
+  }
+
+  .oggi-calendar-tools button,
+  .oggi-sticky-day-strip button,
+  .oggi-sticky-day-strip label,
+  .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai) {
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, scale 140ms cubic-bezier(.2, .8, .2, 1);
+  }
+
+  .oggi-calendar-tools button > svg,
+  .oggi-sticky-day-strip label > svg,
+  .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai) > div {
+    transition: transform 140ms cubic-bezier(.2, .8, .2, 1), color 140ms ease;
+  }
+
+  .oggi-calendar-tools button:active > svg,
+  .oggi-sticky-day-strip label:active > svg,
+  .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai):active > div {
+    transform: scale(.90);
+  }
+
+  .oggi-sticky-day-strip button:active {
+    background-color: #94a3b82a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-sheet-container[data-hounigo-modal="true"] {
+    animation: none !important;
+  }
+  .oggi-calendar-tools button,
+  .oggi-sticky-day-strip button,
+  .oggi-sticky-day-strip label,
+  .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai),
+  .app-bottom-nav--floating :is(.app-bottom-nav-tab, .app-bottom-nav-ai) > div {
+    transform: none !important;
+    scale: none !important;
   }
 }
 
