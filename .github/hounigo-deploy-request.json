@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "92819ffa20fb3e280bd9f7493cff7295de1a1dbf",
+  "ref": "55b689ec07a70094bc17afb77ff0614315482f20",
   "confirm": "CONFERMA",
-  "requestId": "pr206-v1771-20261224",
+  "requestId": "pr206-v1771-actual-history-20261224",
   "requestedBy": "CASABR",
-  "note": "Punti automatici unici condivisi, storico e livelli conservati. CI 61/61 verde, incluso emulator Firestore. Nessun dato reale, Worker o regole modificati."
+  "note": "Solo cronologia reale 1.7.71, Pages confermato 11:38:54.362 UTC; versioning PASS. Nessuna modifica funzionale o dati."
 }
