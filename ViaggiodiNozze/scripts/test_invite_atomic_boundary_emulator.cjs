@@ -134,6 +134,51 @@ function loadRecoveryService(d,user,unavailablePath='') {
   await sdk.updateDoc(trip(owner,'test-trip'),{members:sdk.arrayUnion(viewerUID)});
   assert.ok((await sdk.getDocFromServer(trip(viewer,'test-trip'))).exists());
   await denied(()=>sdk.updateDoc(trip(viewer,'test-trip'),{title:'Viewer tamper'}));
+  if(!baseline){
+   // Test the real automatic award path in the isolated emulator, with
+   // two privileged devices, and prove that viewers cannot read/write its records.
+   const loadMissionService=(d,uid,role)=>{
+    const ts=require('typescript'),cache=new Map(),eventWindow=new EventTarget();
+    const auth={currentUser:{uid,isAnonymous:false},onAuthStateChanged:()=>()=>{}};
+    const load=file=>{
+     if(cache.has(file))return cache.get(file).exports;
+     const mod={exports:{}};cache.set(file,mod);
+     const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+     new Function('require','exports','window',source)(id=>{
+      if(id==='firebase/firestore')return sdk;
+      if(id==='../firebase')return {db:d,auth};
+      if(id==='../utils/tripConfig')return {getTripConfig:()=>({id:'test-trip'})};
+      if(id==='../utils/useAuthIdentity')return {getAuthoritativeCloudRole:()=>role,isTripAuthRevoked:()=>false};
+      if(id==='../utils/reliableTimeZone')return {getLocalIsoDate:()=> '2026-12-20'};
+      return load(path.resolve(path.dirname(file),id+'.ts'));
+     },mod.exports,eventWindow);
+     return mod.exports;
+    };
+    return load(path.resolve(__dirname,'../src/services/tripMissionStore.ts')).sharedTripMissions;
+   };
+   await sdk.setDoc(sdk.doc(owner,'trips','test-trip','note','award-fixture'),{id:'award-fixture',recordKind:'nota',content:'Synthetic memory',createdAt:Date.parse('2026-12-20T12:00Z')});
+   const a=loadMissionService(owner,ownerUID,'owner'),b=loadMissionService(copilot,copilotUID,'copilota');
+   const award=service=>service.loadAutomatic('test-trip',service===a?ownerUID:copilotUID,'2026-12-19','2026-12-22',undefined,{award:true});
+   const [ownerProgress,copilotProgress]=await Promise.all([award(a),award(b)]);
+   assert.equal(ownerProgress.note,1);assert.equal(copilotProgress.note,1);
+   const awards=await sdk.getDocsFromServer(sdk.collection(owner,'trips','test-trip','settings'));
+   const stampIds=awards.docs.map(doc=>doc.id).filter(id=>id.startsWith('trip_mission_v1_auto_award_')).sort();
+   assert.deepEqual(stampIds,['trip_mission_v1_auto_award_copilot','trip_mission_v1_auto_award_note']);
+   const noteAward=d=>sdk.doc(d,'trips','test-trip','settings','trip_mission_v1_auto_award_note');
+   const original=(await sdk.getDocFromServer(noteAward(owner))).data();
+   assert.deepEqual(original.value,{status:'done',version:1});
+   assert.deepEqual((await sdk.getDocFromServer(noteAward(copilot))).data(),original);
+   await award(b);assert.deepEqual((await sdk.getDocFromServer(noteAward(owner))).data(),original);
+   await sdk.deleteDoc(sdk.doc(owner,'trips','test-trip','note','award-fixture'));
+   await award(a);assert.deepEqual((await sdk.getDocFromServer(noteAward(owner))).data(),original);
+   await denied(()=>sdk.getDocFromServer(noteAward(viewer)));
+   await denied(()=>sdk.setDoc(noteAward(viewer),{id:'trip_mission_v1_auto_award_note',value:{status:'done',version:1},updatedAt:Date.now()}));
+   await denied(()=>sdk.getDocFromServer(noteAward(attacker)));
+   const viewerService=loadMissionService(viewer,viewerUID,'viewer');
+   await assert.rejects(viewerService.loadAutomatic('test-trip',viewerUID,'2026-12-19','2026-12-22',undefined,{award:true}),/Sessione non disponibile/);
+   console.log('PASS real automatic award transactions: owner+copilot, stable receipt, private viewer boundary');
+  }
+
   // The actual owner can continue creating/revoking invites and changing trip metadata.
   await sdk.updateDoc(invite(owner,'test-trip','burn-token'),{status:'revoked'});
   await sdk.updateDoc(trip(owner,'test-trip'),{title:'Owner edit works'});

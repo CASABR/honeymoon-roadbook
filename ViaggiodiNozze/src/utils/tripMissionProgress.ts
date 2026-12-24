@@ -1,20 +1,42 @@
 import { isRealMissionDay, isMissionWithinTrip } from './tripMissions';
 
-// These are confirmations of synchronised app data, not proof of travel or a
-// permanent award ledger. Keep the existing planning values separate from rank.
+// v1 award weights: 100 points across all eight stamps. With the existing
+// 50 calendar points, a long trip can reach 150 without legacy claims.
+// These confirm synchronised app data, not real-world travel or financial rewards.
+const AUTO_AWARD_POINTS_V1 = Object.freeze({note:5,journal:10,chronicle:20,planner:20,pins:20,copilot:10,timedDay:5,transfer:10} as const);
 export const automaticTripMissions = [
-  { id: 'note', title: 'Souvenir da zero euro', text: 'Salva un tuo appunto nelle Note del viaggio. Un dettaglio, una frase, una scoperta: non occupa spazio in valigia.', evidence: 'Appunto privato sincronizzato', group:'travel', target: 1, points: 0 },
-  { id: 'journal', title: 'Taccuino di bordo', text: 'Raccogli tre appunti diversi: le cose migliori del viaggio spesso non erano nel programma.', evidence: 'Tre appunti privati distinti', group:'travel', target: 3, points: 0 },
-  { id: 'chronicle', title: 'Cronista a puntate', text: 'Tre giorni, tre ricordi diversi nelle Note: una scena, un incontro o una cosa imprevista. Niente post obbligatori.', evidence:'Appunti sincronizzati in tre giorni UTC del viaggio', group:'travel', target: 3, points: 0 },
-  { id: 'planner', title: 'Il piano batte la chat', text: 'Salva almeno una tappa in due giorni diversi del viaggio.', evidence:'Tappe pianificate salvate', group:'planning', target: 2, points: 15 },
-  { id: 'pins', title: 'Dove hai detto che andiamo?', text: 'Salva tre tappe con tre punti diversi sulla mappa. Vale anche prima di partire.', evidence:'Punti sulla mappa salvati', group:'planning', target: 3, points: 20 },
-  { id: 'copilot', title: 'Due teste, una valigia', text: 'Aggiungi un copilota al viaggio. Conta quando risulta tra i membri.', evidence:'Copilota registrato nel viaggio', group:'planning', target: 1, points: 10 },
-  { id: 'timedDay', title: 'Non era alle otto?', text: 'Salva due tappe dello stesso giorno con orari diversi.', evidence:'Due orari pianificati salvati', group:'planning', target: 2, points: 15 },
-  { id: 'transfer', title: 'Partiti. E poi?', text: 'Salva un trasporto con partenza e arrivo: luogo e orario per entrambi.', evidence:'Trasporto pianificato salvato', group:'planning', target: 1, points: 20 },
+  { id: 'note', title: 'Souvenir da zero euro', text: 'Salva un tuo appunto nelle Note del viaggio. Un dettaglio, una frase, una scoperta: non occupa spazio in valigia.', evidence: 'Appunto privato sincronizzato', group:'travel', target: 1, points: AUTO_AWARD_POINTS_V1.note },
+  { id: 'journal', title: 'Taccuino di bordo', text: 'Raccogli tre appunti diversi: le cose migliori del viaggio spesso non erano nel programma.', evidence: 'Tre appunti privati distinti', group:'travel', target: 3, points: AUTO_AWARD_POINTS_V1.journal },
+  { id: 'chronicle', title: 'Cronista a puntate', text: 'Tre giorni, tre ricordi diversi nelle Note: una scena, un incontro o una cosa imprevista. Niente post obbligatori.', evidence:'Appunti sincronizzati in tre giorni UTC del viaggio', group:'travel', target: 3, points: AUTO_AWARD_POINTS_V1.chronicle },
+  { id: 'planner', title: 'Il piano batte la chat', text: 'Salva almeno una tappa in due giorni diversi del viaggio.', evidence:'Tappe pianificate salvate', group:'planning', target: 2, points: AUTO_AWARD_POINTS_V1.planner },
+  { id: 'pins', title: 'Dove hai detto che andiamo?', text: 'Salva tre tappe con tre punti diversi sulla mappa. Vale anche prima di partire.', evidence:'Punti sulla mappa salvati', group:'planning', target: 3, points: AUTO_AWARD_POINTS_V1.pins },
+  { id: 'copilot', title: 'Due teste, una valigia', text: 'Aggiungi un copilota al viaggio. Conta quando risulta tra i membri.', evidence:'Copilota registrato nel viaggio', group:'planning', target: 1, points: AUTO_AWARD_POINTS_V1.copilot },
+  { id: 'timedDay', title: 'Non era alle otto?', text: 'Salva due tappe dello stesso giorno con orari diversi.', evidence:'Due orari pianificati salvati', group:'planning', target: 2, points: AUTO_AWARD_POINTS_V1.timedDay },
+  { id: 'transfer', title: 'Partiti. E poi?', text: 'Salva un trasporto con partenza e arrivo: luogo e orario per entrambi.', evidence:'Trasporto pianificato salvato', group:'planning', target: 1, points: AUTO_AWARD_POINTS_V1.transfer },
 ] as const;
 
 export type AutoId = typeof automaticTripMissions[number]['id'];
 export type AutoProgress = Record<AutoId, number | null>;
+export type AutoAwards = Partial<Record<AutoId, true>>;
+// The version is frozen: later catalog weights must not revalue v1 receipts.
+export const AUTO_AWARD_PREFIX = 'trip_mission_v1_auto_award_';
+export const AUTO_AWARD_VERSION = 1;
+export const autoAwardId = (id:AutoId) => AUTO_AWARD_PREFIX + id;
+export const isAutoId = (id:string):id is AutoId => automaticTripMissions.some(item=>item.id===id);
+export function parseAutoAward(id:string,value:unknown):AutoId|null {
+  if(!id.startsWith(AUTO_AWARD_PREFIX)||!value||typeof value!=='object')return null;
+  const mission=id.slice(AUTO_AWARD_PREFIX.length);
+  const receipt=value as {status?:unknown;version?:unknown};
+  return isAutoId(mission)&&receipt.status==='done'&&receipt.version===AUTO_AWARD_VERSION?mission:null;
+}
+export function automaticAwardPoints(awards:AutoAwards) {
+  return automaticTripMissions.reduce((sum,item)=>sum+(awards[item.id]===true?AUTO_AWARD_POINTS_V1[item.id]:0),0);
+}
+export function eligibleAutoAwards(progress:AutoProgress,start:string,end:string,known:AutoAwards={}) {
+  if(!isRealMissionDay(start)||!isRealMissionDay(end)||start>end)return [];
+  return applicableTripMissions(start,end).filter(item=>!known[item.id]&&typeof progress[item.id]==='number'&&(progress[item.id]??-1)>=item.target).map(item=>item.id);
+}
+
 export const emptyAutoProgress: AutoProgress = {note:null,journal:null,chronicle:null,planner:null,pins:null,copilot:null,timedDay:null,transfer:null};
 const isActive = (row:Record<string,unknown>)=>!row.deleted && !row.deletedAt && !['annullato','annullata','cancelled','canceled'].includes(String(row.status));
 const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -78,7 +100,7 @@ export function noteProgress(rows: readonly Record<string,unknown>[]) {
 
 
 /** Existing positive note evidence, separated by recorded UTC calendar day.
- * A synchronised saved note is not GPS/photo proof or a permanent reward.
+ * A synchronised saved note is not GPS/photo proof or a prize-qualified verification.
  * Duplicates, planning outside the dates and unknown timestamps never count. */
 export function travelNoteDayProgress(rows: readonly Record<string,unknown>[],start:string,end:string): number {
   if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return 0;

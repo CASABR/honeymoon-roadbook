@@ -28,3 +28,19 @@ Il catalogo originale rimane in `src/utils/tripMissions.ts` per lo storico:
 
 La PWA non promette GPS in background; non dedurre visite o camminate da una singola
 coordinata. Aggiungere prove e assegnazioni idempotenti prima di un ledger premi.
+
+## Progressione automatica v1
+
+I timbri completati da riscontri positivi del server registrano un solo record
+per viaggio e ID missione nella collezione settings privata, mediante transazione.
+I punteggi v1 sono 5/10/20 in base alla complessità (100 punti in totale), più i
+50 punti dei traguardi da calendario già esistenti: 150 è raggiungibile nei viaggi
+lunghi con tutti i timbri, senza punti storici. Le soglie 0/15/40/80/150 non cambiano.
+Una prova già registrata rimane acquisita; un retry, due copiloti o una modifica
+dell'appunto non creano un secondo premio. Solo la ricevuta sincronizzata entra
+nel livello. Il punteggio storico resta distinto e non viene rivalutato.
+
+Questo è un registro ludico client-side con transazioni Firestore e accesso
+organizzatori esistente; non è un ledger anti-frode autorevole lato server, non
+vale per premi economici e non dimostra visite fisiche. Verifica e regole
+server-side dedicate sono necessarie prima di qualsiasi premio o competizione.
