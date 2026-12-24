@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9714e6fc30695bd246ae6152806e47819dd1a46a",
+  "ref": "76fe894a4216b4e56cf4422de9fce2331bcdb62f",
   "confirm": "CONFERMA",
-  "requestId": "pr203-v1768-20261224",
+  "requestId": "pr203-v1768-actual-history-20261224",
   "requestedBy": "CASABR",
-  "note": "Clessidra scadenze, Viaggio essenziale, console admin mobile, documenti stabili. CI 61/61 verde. Nessun dato, Worker o regole modificati."
+  "note": "Solo cronologia reale 1.7.68, Pages confermato 10:37:55.655 UTC; versioning PASS. Nessuna modifica funzionale o dati."
 }
