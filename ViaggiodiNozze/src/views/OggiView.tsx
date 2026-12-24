@@ -2005,7 +2005,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             )}
             {onNavigateTab && (
               <button type="button" onClick={() => onNavigateTab('categorie', 'tappe')}
-                className="min-h-11 px-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer">Tappe</button>
+                aria-label="Apri tutte le tappe" className="min-h-11 px-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline cursor-pointer">Tappe</button>
             )}
             {canEdit && <button type="button" onClick={() => setIsCategoryPickerOpen(true)}
               title="Aggiungi una tappa, attività, alloggio o trasporto a questa giornata"
