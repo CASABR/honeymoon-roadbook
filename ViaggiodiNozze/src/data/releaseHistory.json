@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.66",
+      "publishedAt": "2026-12-24",
+      "sourceCommit": "70fcba0baf0eaba9055e6e9d9412dbb388bc1abf",
+      "changes": [
+        "Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.",
+        "Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute."
+      ],
+      "publishedAtIso": "2026-12-24T01:07:51.392Z"
+    },
+    {
       "version": "1.7.65",
       "publishedAt": "2026-12-24",
       "sourceCommit": "39008e0e36e520deef46e328b9e96bc206b8ca93",

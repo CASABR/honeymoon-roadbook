@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.66 — 2026-12-24
+
+- Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.
+- Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute.
+
 ## 1.7.65 — 2026-12-24
 
 - Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.
