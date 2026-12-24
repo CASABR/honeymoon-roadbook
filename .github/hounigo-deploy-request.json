@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "27d5bd54cbb7e99728c7320da604d24f995c4554",
+  "ref": "3c54b5ddc16d4bf3a4e97b7dfce94b5326921a8b",
   "confirm": "CONFERMA",
-  "requestId": "1774-actual-history-20261225",
+  "requestId": "1775-calendar-selected-day-20261225",
   "requestedBy": "CASABR",
-  "note": "Solo cronologia reale 1.7.74: Pages 2026-12-24 20:20:01.731 UTC, versioning PASS."
+  "note": "Calendario integrato nel giorno selezionato, CI 61/61."
 }
