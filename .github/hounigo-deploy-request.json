@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3c54b5ddc16d4bf3a4e97b7dfce94b5326921a8b",
+  "ref": "f3bdfd8d78d46703f895a613e5ff61e78435ed11",
   "confirm": "CONFERMA",
-  "requestId": "1775-calendar-selected-day-20261225",
+  "requestId": "1775-release-history-20261225",
   "requestedBy": "CASABR",
-  "note": "Calendario integrato nel giorno selezionato, CI 61/61."
+  "note": "Pubblicazione cronologia 1.7.75 con data effettiva."
 }
