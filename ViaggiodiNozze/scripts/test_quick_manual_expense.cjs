@@ -126,7 +126,7 @@ async function run() {
     const date='2026-12-01';
     const FIXTURES={
       giorni:[{id:'day_'+date,date,title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}],
-      tappe: ['02','03','04'].map(day => ({
+      tappe: ['02','03','04','06'].map(day => ({
         id: 'day-switch-'+day, titolo:'Tappa QA del '+day, data:'2026-12-'+day,
         orario:'19:00', categoria:'Visita', createdAt:1, updatedAt:1,
       })),
@@ -165,10 +165,13 @@ async function run() {
     const docs = tools.getByRole('button', { name: 'Documenti', exact: true });
     await open.waitFor();
     await docs.waitFor();
-    const [rowBox, expenseBox, docBox] = await Promise.all([tools.boundingBox(),open.boundingBox(),docs.boundingBox()]);
-    assert.ok(rowBox && expenseBox && docBox && Math.abs(expenseBox.width-docBox.width)<2 &&
-      expenseBox.width+docBox.width >= rowBox.width-12 && expenseBox.height>=44 && docBox.height>=44,
-      'Both clearly labelled controls share the full-width row with comfortable touch targets');
+    const sos = tools.getByRole('button', { name: 'Emergenze e assistenza' });
+    await sos.waitFor();
+    const [rowBox, expenseBox, docBox, sosBox] = await Promise.all([tools.boundingBox(),open.boundingBox(),docs.boundingBox(),sos.boundingBox()]);
+    assert.ok(rowBox && expenseBox && docBox && sosBox && Math.abs(expenseBox.width-docBox.width)<2 &&
+      expenseBox.width+docBox.width+sosBox.width >= rowBox.width-18 && [expenseBox,docBox,sosBox].every(box=>box.height>=44 && box.width>=44 && Math.abs(box.y-expenseBox.y)<2),
+      'Three labelled controls share the full-width row with comfortable touch targets');
+    assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button', {name:'Emergenze e assistenza'}).count(),0);
     assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button', {name:/Nuova Spesa|^Documenti$/}).count(),0);
 
     const dialog = page.getByRole('dialog', { name: /Nuova Spesa Rapida/ });
@@ -301,16 +304,16 @@ async function run() {
       window.daySwitchHeld = 0;
       const gate = new Promise(resolve => { window.releaseDaySwitch = resolve; });
       storageService.getTimelineForDate = async (target, source) => {
-        if (target === '2026-12-03') {
+        if (target === '2026-12-06') {
           window.daySwitchHeld++;
           await gate;
         }
         return original(target, source);
       };
     });
-    await calendar.fill('2026-12-03');
+    await calendar.fill('2026-12-06');
     await page.waitForFunction(() => window.daySwitchHeld > 0);
-    assert.equal(await calendar.inputValue(), '2026-12-03');
+    assert.equal(await calendar.inputValue(), '2026-12-06');
     assert.equal(await card('02').count(), 0, 'old day must never be shown below the new date');
     await page.getByRole('status').filter({ hasText: 'Caricamento giornata' }).waitFor();
     await calendar.fill('2026-12-04');
@@ -322,7 +325,7 @@ async function run() {
     await card('04').waitFor();
     await page.waitForTimeout(100);
     assert.equal(await calendar.inputValue(), '2026-12-04');
-    assert.equal(await card('03').count(), 0, 'delayed result cannot replace the selected day');
+    assert.equal(await card('06').count(), 0, 'delayed result cannot replace the selected day');
     await calendar.fill('2026-12-03');
     await card('03').waitFor();
     assert.equal(await card('04').count(), 0);
@@ -363,6 +366,55 @@ async function run() {
     assert.equal(await page.evaluate(() => window.scheduleSourceReads), 1,
       'a sync must invalidate the snapshot and trigger one new read');
     console.log('PASS swipe: warm navigation shares the snapshot, sync refreshes the selected day.');
+    // Give the adjacent-day projection a chance to warm while the current card is already visible.
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const storage = window.__testScheduleStorage;
+      const read = storage.getTimelineForDate.bind(storage);
+      let release;
+      const hold = new Promise(resolve => { release = resolve; });
+      window.releaseWarmDay = () => { storage.getTimelineForDate = read; release(); };
+      storage.getTimelineForDate = (target, source) => target === '2026-12-04' ? hold.then(() => read(target, source)) : read(target, source);
+    });
+    await calendar.fill('2026-12-04');
+    await card('04').waitFor({timeout:1500});
+    assert.equal(await page.getByRole('status').filter({hasText:'Caricamento giornata'}).count(),0,'warm day appears before the delayed read completes');
+    assert.equal(await card('03').count(),0);
+    await page.evaluate(()=>window.releaseWarmDay());
+    // Repeated non-itinerary events never start extra whole-trip reads.
+    const beforeUnrelated = await page.evaluate(()=>window.scheduleSourceReads);
+    await page.evaluate(()=>{for(let i=0;i<30;i++)window.dispatchEvent(new CustomEvent('roadbook_data_mutated',{detail:{entityType:'settings',data:{id:'trip_mission_v1_auto_award_test'}}}));});
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(()=>window.scheduleSourceReads),beforeUnrelated);
+    console.log('PASS warm adjacent date displays while fresh read is delayed; unrelated awards do not reload itinerary.');
+    // A cold day under a continuous stream of actual itinerary changes must
+    // paint its complete local snapshot rather than restarting indefinitely.
+    await page.evaluate(() => {
+      const storage=window.__testScheduleStorage;
+      const original=storage.getTimelineForDate.bind(storage);
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      window.coldDayQueued=0;
+      storage.getTimelineForDate=(target,source)=>{
+        if(target==='2026-12-06'){window.coldDayQueued++;return gate.then(()=>original(target,source));}
+        return original(target,source);
+      };
+      window.releaseColdDay=()=>{storage.getTimelineForDate=original;release();};
+      window.syncStorm=setInterval(()=>window.dispatchEvent(new CustomEvent('roadbook_data_mutated',{detail:{entityType:'tappe'}})),25);
+    });
+    try {
+      await calendar.fill('2026-12-06');
+      await page.waitForFunction(()=>window.coldDayQueued>0);
+      await page.waitForTimeout(300);
+      assert.equal(await card('04').count(),0);
+      await page.evaluate(()=>window.releaseColdDay());
+      await card('06').waitFor({timeout:1500});
+      console.log('PASS cold-day read is not starved by continuous itinerary mutations.');
+    } finally { await page.evaluate(()=>{clearInterval(window.syncStorm);window.releaseColdDay();}); }
+    await calendar.fill('2026-12-03');
+    await card('03').waitFor();
+
+
 
 
     await page.clock.setFixedTime(new Date('2026-12-01T10:00:05Z'));
@@ -408,7 +460,12 @@ async function run() {
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
     await calendar.fill('2026-12-03');
     await dayExpenses.waitFor();
-    console.log('PASS full-width bottom shortcuts: selected-day expense and document navigation preserved.');
+    await sos.click();
+    await page.getByRole('heading',{name:/Assicurazione & SOS/}).waitFor();
+    await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
+    await calendar.fill('2026-12-03');
+    await dayExpenses.waitFor();
+    console.log('PASS bottom shortcuts: selected-day expense, documents and SOS navigation preserved.');
 
     await page.evaluate(()=>{
       sessionStorage.setItem('houni_dev_simulated_role','viewer');

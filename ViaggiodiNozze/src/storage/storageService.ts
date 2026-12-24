@@ -2358,14 +2358,43 @@ class StorageService {
   }
 
   // --- TIMELINE OGGI ---
+  // One complete local read, independent of sync invalidations of the per-store caches.
+  // In particular, never turn a busy/failed store read into a fake empty itinerary.
+  getScheduleScopeKey(): string {
+    const scope = this.getMemoryScope();
+    return JSON.stringify([scope.tripId, scope.epoch]);
+  }
+
   async readTripScheduleSource(): Promise<TripScheduleSource> {
     const scope = this.getMemoryScope();
-    const [days, activities, transports, tappe, ristoranti, shopping, accommodations] = await Promise.all([
-      this.getDays(), this.getActivities(), this.getTransports(), this.getTappe(),
-      this.getRistoranti(), this.getShopping(), this.getAccommodations(),
-    ]);
+    const [days, activities, transports, tappe, ristoranti, shopping, accommodations] = await idbReadCollectionsForTrip(scope.tripId, [
+      STORES.GIORNI, STORES.ATTIVITA, STORES.TRASPORTI, STORES.TAPPE,
+      STORES.RISTORANTI, STORES.SHOPPING, STORES.ALLOGGI,
+    ]) as [Giorno[], Attivita[], Trasporto[], Tappa[], Ristorante[], Shopping[], Alloggio[]];
     if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata durante la lettura del programma.');
-    return { days, activities, transports, tappe, ristoranti, shopping, accommodations };
+    const isoDay = (value?: string) => value && /^\d{2}-\d{2}-\d{4}$/.test(value) ? value.split('-').reverse().join('-') : value || '';
+    const active = <T extends { id: string; noteCopilota?: string; copilota?: boolean }>(store: string, rows: T[]): T[] => rows
+      .filter(row => !this.isTombstoneActiveSync(store, row.id))
+      .map(row => {
+        const source = row as T & { notes?: string; nota?: string };
+        const noteCopilota = typeof row.noteCopilota === 'string' ? row.noteCopilota.trim() || undefined : undefined;
+        const rawNotes = source.notes || source.nota;
+        const notes = typeof rawNotes === 'string' ? rawNotes.trim() || undefined : undefined;
+        return { ...row, noteCopilota, notes, nota: notes, copilota: Boolean(noteCopilota) || row.copilota || undefined };
+      });
+    const daySorted = (scope.tripId === MASTER_TRIP_ID || scope.tripId === 'default' ? days : days.filter(day => !this.isTombstoneActiveSync('giorni', day.id)))
+      .sort((a,b) => isoDay(a.date).localeCompare(isoDay(b.date)));
+    // The final timeline has its own stable time/order/id comparator. Keep the
+    // original collection ordering for overview and multi-night accommodation selection.
+    return {
+      days: daySorted,
+      activities: active('attivita', activities).sort((a,b) => a.time && b.time ? a.time.localeCompare(b.time) : a.time ? -1 : b.time ? 1 : (a.title || '').localeCompare(b.title || '')),
+      transports: active('trasporti', transports).sort((a,b) => isoDay(a.date).localeCompare(isoDay(b.date)) || (a.departureTime && b.departureTime ? a.departureTime.localeCompare(b.departureTime) : 0)),
+      tappe: active('tappe', tappe).sort((a,b) => (a.data || a.date || '').localeCompare(b.data || b.date || '') || ((a.orario || (a as any).time) && (b.orario || (b as any).time) ? (a.orario || (a as any).time).localeCompare(b.orario || (b as any).time) : 0) || (a.order !== undefined && b.order !== undefined ? a.order - b.order : 0) || (a.titolo || '').localeCompare(b.titolo || '')),
+      ristoranti: active('ristoranti', ristoranti).sort((a,b) => a.data && b.data ? isoDay(a.data).localeCompare(isoDay(b.data)) : a.data ? -1 : b.data ? 1 : (a.nome || '').localeCompare(b.nome || '')),
+      shopping: active('shopping', shopping).sort((a,b) => a.data && b.data ? isoDay(a.data).localeCompare(isoDay(b.data)) : a.data ? -1 : b.data ? 1 : (a.nome || '').localeCompare(b.nome || '')),
+      accommodations: active('alloggi', accommodations).sort((a,b) => isoDay(a.checkIn).localeCompare(isoDay(b.checkIn))),
+    };
   }
 
   async getTimelineForDate(dateStr: string, source?: Promise<TripScheduleSource>): Promise<import('../types').TimelineItem[]> {
@@ -2374,7 +2403,7 @@ class StorageService {
       const {
         days, activities: allActivities, transports, tappe, ristoranti, shopping: shoppingList, accommodations,
       } = await (source ?? this.readTripScheduleSource());
-      if (!this.isMemoryScopeCurrent(scope)) return [];
+      if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata durante la lettura della giornata.');
       const day = days.find(d => d.date === dateStr);
       
       // 1. Filtra le attività includendo tutti gli elementi che soddisfano:
@@ -2765,6 +2794,7 @@ class StorageService {
       return merged;
     } catch (err) {
       console.error('[StorageService] Errore lettura timeline:', err);
+      if (source) throw err;
       return [];
     }
   }

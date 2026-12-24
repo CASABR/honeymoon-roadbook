@@ -423,10 +423,11 @@ async function runBrowserTests() {
       assert.equal(await page.getByText('Spunto di oggi · facoltativo',{exact:true}).count(),0);
       assert.equal(await page.getByTestId('viaggio-compact-tools').getByTestId('day-quick-tools').count(),0);
       assert.equal(await page.getByTestId('day-quick-tools').count(),1);
-      assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button',{name:'Emergenze e assistenza'}).count(),1);
+      assert.equal(await page.getByTestId('viaggio-compact-tools').getByRole('button',{name:'Emergenze e assistenza'}).count(),0);
+      assert.equal(await page.getByTestId('day-quick-tools').getByRole('button',{name:'Emergenze e assistenza'}).count(),1);
       const deadlineButton=page.getByRole('button',{name:'Visualizza scadenze e promemoria: 1 scadenze'});
       await deadlineButton.waitFor();
-      assert.equal(await deadlineButton.locator('svg.lucide-hourglass').count(),1);
+      assert.equal(await deadlineButton.locator('svg.lucide-list-checks').count(),1);
       assert.equal(await deadlineButton.innerText(),'1','Scadenze retains its count');
       assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Vai alla card di riferimento'}).count(),0);
       assert.equal(await page.locator('#oggi-programma').getByRole('button',{name:'Apri tutte le tappe'}).count(),0);

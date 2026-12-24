@@ -5,7 +5,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, Hourglass } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -125,6 +125,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       const tripConfig = getTripConfig();
   const isMasterTrip = !tripConfig || tripConfig.id === '0000';
   const tripId = tripConfig?.id || '0000';
+  const scheduleScope = storageService.getScheduleScopeKey();
 
   const [copilotPopoverActivity, setCopilotPopoverActivity] = useState<Attivita | null>(null);
   const [copilotPopoverText, setCopilotPopoverText] = useState('');
@@ -241,25 +242,34 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   // Only render results belonging to the selected date and trip. Keeping the last
   // result visible during a same-day refresh is fine; reusing it for another day isn't.
-  const [daySchedule, setDaySchedule] = useState<{
-    tripId: string; date: string; items: TimelineItem[]; collision: TimeCollision | null;
-  } | null>(null);
-  const loadedSchedule = daySchedule?.date === selectedDate && daySchedule.tripId === tripId ? daySchedule : null;
+  type DaySchedule = { tripId: string; scope: string; date: string; items: TimelineItem[]; collision: TimeCollision | null };
+  // Only short-lived, in-memory projections of a complete local read. A cache
+  // hit never substitutes another date, trip or authenticated account.
+  const warmDaysRef = useRef(new Map<string, DaySchedule>());
+  const [daySchedule, setDaySchedule] = useState<DaySchedule | null>(null);
+  const matchesDay = (day?: DaySchedule | null) => day?.date === selectedDate && day.tripId === tripId && day.scope === scheduleScope;
+  const warmDay = warmDaysRef.current.get(selectedDate);
+  const loadedSchedule = matchesDay(daySchedule) ? daySchedule : matchesDay(warmDay) ? warmDay! : null;
   const timeline = loadedSchedule?.items ?? EMPTY_TIMELINE;
   const [slowDay, setSlowDay] = useState(false);
+  const [dayError, setDayError] = useState<{ scope: string; date: string } | null>(null);
+  const hasDayError = dayError?.scope === scheduleScope && dayError.date === selectedDate;
   useEffect(() => {
     setSlowDay(false);
     if (loadedSchedule) return;
     const timer = setTimeout(() => setSlowDay(true), 2000);
     return () => clearTimeout(timer);
-  }, [selectedDate, tripId, Boolean(loadedSchedule)]);
+  }, [selectedDate, scheduleScope, Boolean(loadedSchedule)]);
   const timelineLoadedDate = loadedSchedule?.date ?? null;
   const activeCollision = loadedSchedule?.collision ?? null;
-  const clearActiveCollision = () => setDaySchedule(prev => prev?.date === selectedDate && prev.tripId === tripId && prev.collision
-    ? { ...prev, collision: null } : prev);
+  const clearActiveCollision = () => {
+    const cached = warmDaysRef.current.get(selectedDate);
+    if (matchesDay(cached) && cached?.collision) warmDaysRef.current.set(selectedDate, { ...cached, collision: null });
+    setDaySchedule(prev => matchesDay(prev) && prev?.collision ? { ...prev, collision: null } : prev);
+  };
   const possibleDuplicateGroups = useMemo(() => findPossibleTimelineDuplicates(timeline), [timeline]);
-  const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; date: string; forDate: string; items: TimelineItem[] } | null>(null);
-  const loadedTomorrow = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId
+  const [tomorrowSchedule, setTomorrowSchedule] = useState<{ tripId: string; scope: string; date: string; forDate: string; items: TimelineItem[] } | null>(null);
+  const loadedTomorrow = tomorrowSchedule?.date === selectedDate && tomorrowSchedule.tripId === tripId && tomorrowSchedule.scope === scheduleScope
     ? tomorrowSchedule : null;
   const tomorrowTimeline = loadedTomorrow?.items ?? EMPTY_TIMELINE;
   const [dynamicCountries, setDynamicCountries] = useState<string>(tripConfig?.title || 'Il mio Viaggio');
@@ -528,34 +538,59 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
-  // Recent day switches share one local snapshot. No disk cache is added: edits
-  // and sync discard it immediately, and the short expiry bounds idle reuse.
-  const sourceReadRef = useRef<{ tripId: string; expiresAt: number; promise: Promise<TripScheduleSource> } | null>(null);
+  // Recent day switches share one complete local snapshot. No disk cache is added:
+  // itinerary edits invalidate immediately and the expiry bounds idle reuse.
+  const sourceReadRef = useRef<{ scope: string; expiresAt: number; promise: Promise<TripScheduleSource> } | null>(null);
+  const timelineBusyRef = useRef<number | null>(null);
   const timelineRequestRef = useRef(0);
   const overviewRequestRef = useRef(0);
   const readSchedule = useCallback(() => {
-    const activeTripId = storageService.getCurrentTripId();
+    const scope = storageService.getScheduleScopeKey();
     const cached = sourceReadRef.current;
-    if (cached?.tripId === activeTripId && Date.now() < cached.expiresAt) return cached.promise;
-    const promise = storageService.readTripScheduleSource();
-    const read = { tripId: activeTripId, expiresAt: Date.now() + 30_000, promise };
+    if (cached?.scope === scope && Date.now() < cached.expiresAt) return cached.promise;
+    // Bound a genuinely stuck local read, rather than leaving the loading card forever.
+    let timer: ReturnType<typeof setTimeout>;
+    const promise = Promise.race([
+      storageService.readTripScheduleSource(),
+      new Promise<TripScheduleSource>((_, reject) => { timer = setTimeout(() => reject(new Error('Lettura locale in attesa.')), 6000); }),
+    ]).finally(() => clearTimeout(timer));
+    const read = { scope, expiresAt: Date.now() + 120_000, promise };
     sourceReadRef.current = read;
     void promise.catch(() => { if (sourceReadRef.current === read) sourceReadRef.current = null; });
     return promise;
   }, []);
   const invalidateSchedule = useCallback(() => {
     sourceReadRef.current = null;
-    timelineRequestRef.current++;
-    overviewRequestRef.current++;
+    warmDaysRef.current.clear();
+  }, []);
+
+  const rememberDay = useCallback((day: DaySchedule, source: Promise<TripScheduleSource>) => {
+    if (sourceReadRef.current?.promise !== source || storageService.getScheduleScopeKey() !== day.scope) return;
+    const cache = warmDaysRef.current;
+    cache.delete(day.date);
+    cache.set(day.date, day);
+    while (cache.size > 7) cache.delete(cache.keys().next().value!);
   }, []);
 
   const fetchTimeline = useCallback(async () => {
     const target = selectedDateRef.current;
     const activeTripId = storageService.getCurrentTripId();
+    const scope = storageService.getScheduleScopeKey();
     const request = ++timelineRequestRef.current;
-    const isCurrent = () => request === timelineRequestRef.current && target === selectedDateRef.current && activeTripId === storageService.getCurrentTripId();
+    timelineBusyRef.current = request;
+    const isCurrent = () => request === timelineRequestRef.current && target === selectedDateRef.current && scope === storageService.getScheduleScopeKey();
     const source = readSchedule();
-    const items = await storageService.getTimelineForDate(target, source);
+    setDayError(null);
+    let items: TimelineItem[];
+    try {
+      items = await storageService.getTimelineForDate(target, source);
+    } catch (error) {
+      if (isCurrent()) setDayError({ scope, date: target });
+      console.warn('[OggiView] Lettura programma non disponibile:', error);
+      return;
+    } finally {
+      if (timelineBusyRef.current === request) timelineBusyRef.current = null;
+    }
     if (!isCurrent()) return;
 
     // SOLA LETTURA: aprire o aggiornare la schermata non deve MAI cancellare record.
@@ -621,7 +656,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       console.warn('[OggiView] Collision check error:', collErr);
     }
     
-    const nextSchedule = { tripId: activeTripId, date: target, items: filteredItems, collision: foundCollision };
+    const nextSchedule = { tripId: activeTripId, scope, date: target, items: filteredItems, collision: foundCollision };
+    rememberDay(nextSchedule, source);
     setDaySchedule(nextSchedule);
 
     // Independent secondary panels must not block the selected day's cards.
@@ -637,11 +673,22 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       }),
       (tomorrowStr ? storageService.getTimelineForDate(tomorrowStr, source) : Promise.resolve(EMPTY_TIMELINE)).then(items => {
         if (!isCurrent()) return;
-        const next = { tripId: activeTripId, date: target, forDate: tomorrowStr, items };
+        rememberDay({ tripId: activeTripId, scope, date: tomorrowStr, items, collision: null }, source);
+        const next = { tripId: activeTripId, scope, date: target, forDate: tomorrowStr, items };
         setTomorrowSchedule(next);
       }),
+      // Prefetch the previous day too, after first paint. No disk/network read
+      // is added: both projections share exactly the same resolved snapshot.
+      (async () => {
+        const previous = new Date(`${target}T12:00:00`);
+        previous.setDate(previous.getDate() - 1);
+        const date = getLocalIsoDate(previous);
+        if (warmDaysRef.current.get(date)?.scope === scope) return;
+        const previousItems = await storageService.getTimelineForDate(date, source);
+        if (isCurrent()) rememberDay({ tripId: activeTripId, scope, date, items: previousItems, collision: null }, source);
+      })(),
     ]);
-  }, [readSchedule]);
+  }, [readSchedule, rememberDay]);
 
   const fetchDailyCopilotNote = useCallback(async (dateOverride?: string) => {
     const targetDate = (dateOverride ?? selectedDateRef.current).trim();
@@ -816,7 +863,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   useEffect(() => {
     void fetchTimeline();
-  }, [selectedDate, tripId, fetchTimeline]);
+  }, [selectedDate, scheduleScope, fetchTimeline]);
 
   useEffect(() => {
     void fetchDailyCopilotNote(selectedDate);
@@ -847,30 +894,50 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   useEffect(() => {
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let refreshNote = false;
+    const flush = () => {
+      refreshTimer = undefined;
+      // A stream of sync notifications must not cancel every in-flight read.
+      // The current local snapshot can paint; one fresh read follows it.
+      if (timelineBusyRef.current !== null) {
+        refreshTimer = setTimeout(flush, 80);
+        return;
+      }
+      invalidateSchedule();
+      void fetchTimeline();
+      if (refreshNote) void fetchDailyCopilotNote(selectedDateRef.current);
+      refreshNote = false;
+      void loadData(false);
+    };
     const queueRefresh = (withNote = false) => {
       refreshNote ||= withNote;
       invalidateSchedule();
-      if (refreshTimer !== undefined) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => {
-        refreshTimer = undefined;
-        void fetchTimeline();
-        if (refreshNote) void fetchDailyCopilotNote(selectedDateRef.current);
-        refreshNote = false;
-        void loadData(false);
-      }, 32);
+      // Fixed coalescing deadline: frequent events can't perpetually postpone a read.
+      if (refreshTimer === undefined) refreshTimer = setTimeout(flush, 80);
     };
     const handleDataMutated = (e: Event) => {
-      const detail = (e as CustomEvent<{ entityType?: string }>).detail;
-      // These collections do not define chronological itinerary cards.
-      if (detail?.entityType === 'spese') return;
-      if (detail?.entityType === 'note') {
+      const detail = (e as CustomEvent<{ entityType?: string; data?: { id?: string } }>).detail;
+      const type = detail?.entityType;
+      if (type === 'note') {
         void fetchDailyCopilotNote(selectedDateRef.current);
         return;
       }
-      queueRefresh(!detail?.entityType || detail.entityType === 'all');
+      // Changes to unrelated expenses, documents, bag lists and mission settings
+      // don't change itinerary cards. Routes and cover are refreshed separately.
+      if (type === 'spese' || type === 'documenti' || type === 'bagagli' || type === 'valigie') return;
+      if (type === 'settings' && detail?.data?.id && !detail.data.id.startsWith('tombstone_')) {
+        if (/^(hero_|trip_header_image)/.test(detail.data.id)) void loadData(false);
+        return;
+      }
+      queueRefresh(!type || type === 'all');
     };
     const handleActivityUpdated = () => queueRefresh();
-    const handleCloudSynced = () => queueRefresh(true);
+    const handleCloudSynced = (event: Event) => {
+      const details = (event as CustomEvent<{ pulledCount?: number; deletedCount?: number }>).detail;
+      // A confirmed upload-only sync did not change itinerary records locally.
+      // Live-listener events without counts still force a safe reread.
+      if (details?.pulledCount === 0 && details.deletedCount === 0) return;
+      queueRefresh(true);
+    };
 
     window.addEventListener('roadbook_data_mutated', handleDataMutated);
     window.addEventListener('activity_updated', handleActivityUpdated);
@@ -1720,12 +1787,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
         {/* Calendar tools stay with the heading and scroll away. */}
         <div className="oggi-calendar-tools">
-          <div className="flex items-center justify-between gap-1 mb-0.5" data-testid="viaggio-compact-tools">
-            {/* SOS remains immediately accessible, even while the itinerary is loading. */}
-            {onNavigateTab && <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')}
-              className="flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl border border-rose-200 bg-rose-50 px-1 py-1 text-[10px] font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200" aria-label="Emergenze e assistenza">
-              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" /><span>SOS</span>
-            </button>}
+          <div className="flex items-center justify-end gap-1 mb-0.5" data-testid="viaggio-compact-tools">
             <div className="flex shrink-0 items-center gap-1">
               {/* Reminders share the existing calendar-tool row, not another cover line. */}
               {deadlineSummary.active > 0 && (
@@ -1733,7 +1795,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   className={`relative h-11 w-11 shrink-0 grid place-items-center rounded-full border transition-colors cursor-pointer ${deadlineSummary.reminders > 0 ? 'bg-rose-100 text-rose-700 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800' : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800'}`}
                   aria-label={`Visualizza scadenze e promemoria: ${deadlineSummary.reminders > 0 ? `${deadlineSummary.reminders} da fare` : `${deadlineSummary.active} scadenze`}`}
                   title="Visualizza scadenze e promemoria">
-                  <Hourglass className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  <ListChecks className="h-5 w-5 shrink-0" aria-hidden="true" />
                   <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 min-w-4 rounded-full bg-[#172033] px-1 text-[10px] font-bold leading-4 text-white dark:bg-white dark:text-[#172033]">{Math.min(deadlineSummary.reminders || deadlineSummary.active, 99)}{(deadlineSummary.reminders || deadlineSummary.active) > 99 ? '+' : ''}</span>
                 </button>
               )}
@@ -2012,8 +2074,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         {/* Sequenza Unificata: timeline con sezioni chiare + alloggio fisso in fondo */}
         {!loadedSchedule ? (
           <div className="rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
-            <p role="status">Caricamento giornata…</p>
-            {slowDay && <button type="button" className="mt-1 min-h-11 px-2 font-semibold text-slate-800 dark:text-white underline"
+            <p role="status">{hasDayError ? 'Programma momentaneamente non disponibile.' : 'Caricamento giornata…'}</p>
+            {(slowDay || hasDayError) && <button type="button" className="mt-1 min-h-11 px-2 font-semibold text-slate-800 dark:text-white underline"
               onClick={() => { invalidateSchedule(); void fetchTimeline(); }}>Riprova</button>}
           </div>
         ) : (() => {
@@ -2841,20 +2903,24 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       {/* Everyday tools belong beside the day summary, not above the itinerary. */}
       {(canEdit || onNavigateTab) && (
         <section aria-label="Strumenti di bordo" data-testid="day-quick-tools"
-          className={`grid w-full gap-2 ${canEdit && onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          className={`grid w-full gap-2 ${canEdit && onNavigateTab ? 'grid-cols-[minmax(0,1.15fr)_minmax(0,1.15fr)_minmax(0,.7fr)]' : onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
             aria-label="Nuova Spesa"
-            className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-2 py-2 text-sm font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            className="flex min-h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-1.5 py-2 text-xs sm:text-sm font-bold text-emerald-900 transition-colors hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
             <CreditCard className="h-5 w-5 shrink-0" aria-hidden="true" /><span>Nuova spesa</span>
           </button>}
           {onNavigateTab && <button type="button" onClick={() => onNavigateTab('altro', undefined, 'documenti')} aria-label="Documenti"
-            className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 text-sm font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
+            className="flex min-h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-1.5 py-2 text-xs sm:text-sm font-bold text-[#172033] transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-white">
             <FileText className="h-5 w-5 shrink-0" aria-hidden="true" /><span>Documenti</span>
+          </button>}
+          {onNavigateTab && <button type="button" onClick={() => onNavigateTab('altro', undefined, 'assicurazione')} aria-label="Emergenze e assistenza"
+            className="flex min-h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-1.5 py-2 text-xs sm:text-sm font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+            <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" /><span>SOS</span>
           </button>}
         </section>
       )}
 
-      {canEdit && daySchedule?.tripId === tripId && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
+      {canEdit && (loadedSchedule || daySchedule?.scope === scheduleScope) && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
 
       {loadedSchedule && nextDayMeta && (
         <NextDayPreview
