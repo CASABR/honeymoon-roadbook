@@ -19,7 +19,7 @@ const checks = [
   ['tombstone preservati', /recordTombstone\('note', id\)/.test(storage) && /validateSaveAgainstTombstone\('note'/.test(storage)],
   ['permessi Owner Copilota preservati', /assertCanMutate\('note'\)/.test(storage)],
   ['accesso da Oggi', /'altro', undefined, 'scadenze'/.test(today)],
-  ['scorciatoia scadenze distinta dalle notifiche, numerino preservato', /title="Visualizza scadenze e promemoria">\s*<Hourglass[^>]*aria-hidden="true"[^>]*\/>\s*<span[^>]*>\{Math\.min\(deadlineSummary/.test(today)],
+  ['scorciatoia scadenze distinta dalle notifiche, numerino preservato', /title="Visualizza scadenze e promemoria">\s*<ListChecks[^>]*aria-hidden="true"[^>]*\/>\s*<span[^>]*>\{Math\.min\(deadlineSummary/.test(today)],
   ['accesso da Altro', /activeSubView === 'scadenze'/.test(more)],
   ['nessun RouteBadge nelle scadenze', !view.includes('RouteBadge')],
   ['data non verificata esplicita', /Da verificare/.test(view) && /dateVerified/.test(view)],

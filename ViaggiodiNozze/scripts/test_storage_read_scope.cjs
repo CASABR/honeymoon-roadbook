@@ -7,7 +7,7 @@ const STORES = Object.fromEntries(['GIORNI','ATTIVITA','ALLOGGI','TRASPORTI','DO
 function fixture() {
   let trip = 'fixture-a'; const auth = {currentUser:{uid:'owner-a'}};
   const listeners = new Map(), pending = [], writes = [], values = new Map();
-  const read = (store, scope = trip) => new Promise(resolve=>pending.push({store,scope,resolve}));
+  const read = (store, scope = trip) => new Promise((resolve,reject)=>pending.push({store,scope,resolve,reject}));
   const idb = {STORES,MASTER_TRIP_ID:'0000',getActiveTripId:()=>trip,idbGetAll:read,idbGetForTrip:(scope,store,id)=>read(store,scope).then(rows=>rows.find(r=>r.id===id)),idbGet:(store,id,scope)=>read(store,scope).then(rows=>rows.find(r=>r.id===id)),idbReadCollectionsForTrip:(scope,stores)=>Promise.all(stores.map(store=>read(store,scope))),idbDelete:async (...args)=>writes.push(args)};
   const window = {addEventListener:(name,fn)=>listeners.set(name,fn)};
   const storage = {getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
@@ -45,6 +45,15 @@ const tick=()=>new Promise(r=>setImmediate(r));
   for(const p of budget.pending)p.resolve([row('private-price')]);await assert.rejects(total,/Sessione cambiata/);
   const goal=fixture();const goalPromise=goal.api.getTripBudget();goal.change('fixture-b','owner-b');goal.pending[0].resolve([{id:'__hounigo_trip_budget_goal_v1',recordKind:'budget_goal',amount:12345}]);assert.equal(await goalPromise,null);assert.equal(goal.pending.length,1);
   const timeline=fixture();const schedule=timeline.api.readTripScheduleSource();timeline.change('fixture-b','owner-b');for(const p of timeline.pending)p.resolve([row('private-itinerary')]);await assert.rejects(schedule,/Sessione cambiata/);
+  const incomplete=fixture();const incompleteRead=incomplete.api.readTripScheduleSource();
+  incomplete.pending[0].reject(new Error('IndexedDB temporarily unavailable'));
+  for(const p of incomplete.pending.slice(1))p.resolve([row('known-card')]);
+  await assert.rejects(incompleteRead,/temporarily unavailable/,'a partial itinerary must not become an empty program');
+  const complete=fixture();const completeRead=complete.api.readTripScheduleSource();
+  complete.mutate('settings');complete.mutate('attivita');
+  for(const p of complete.pending)p.resolve([row(p.store)]);
+  const verified=await completeRead;assert.equal(verified.activities.length,1);assert.equal(verified.tappe.length,1);
+  assert.equal(complete.pending.length,7,'one local snapshot survives unrelated invalidations');
   const settings=fixture();const title=settings.api.getSetting('hero_custom_title');settings.change('fixture-b','owner-b');settings.pending[0].resolve([{id:'hero_custom_title',value:'private title'}]);assert.equal(await title,null);
   const route=fixture(), routePromise=route.api.getDayMapsRoutes('2027-01-01');route.change('fixture-b','owner-b');route.pending[0].resolve([]);assert.equal(Object.keys(await routePromise).length,0);assert.equal(route.pending.length,1,'legacy route fallback must not read another trip');
   const unrelated=fixture();const fresh=unrelated.api.getDays();unrelated.mutate('shopping');unrelated.pending[0].resolve([row('day')]);assert.deepEqual(ids(await fresh),['day']);assert.equal(unrelated.pending.length,1);
