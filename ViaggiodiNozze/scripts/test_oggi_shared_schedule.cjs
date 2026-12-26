@@ -100,6 +100,9 @@ async function run() {
       tappa('tomorrow',tomorrow,'Tappa di domani sintetica'),
       {...tappa('tomorrow-view',tomorrow,'Belvedere senza orario'), orario:'', sottocategoria:'Sosta panoramica'},
       {...tappa('tomorrow-logistics',tomorrow,'Sosta tecnica pomeridiana'), orario:'15:00', sottocategoria:'Sosta tecnica'},
+      {...tappa('tomorrow-afternoon',tomorrow,'Passeggiata del pomeriggio'), orario:'16:00'},
+      {...tappa('tomorrow-evening',tomorrow,'Tramonto sul mare'), orario:'18:00'},
+      {...tappa('tomorrow-cancelled',tomorrow,'Tappa annullata da non anticipare'), orario:'09:00', status:'annullata'},
     ], attivita:[],trasporti:[],alloggi:[],ristoranti:[],shopping:[]};
     for (let i=0;i<80;i++) {
       const dt=dates[2+i%8];
@@ -253,16 +256,51 @@ async function run() {
         const rows = nextPreview.getByTestId('next-day-row');
         await nextPreview.getByText('Domani', {exact:true}).waitFor();
         await nextPreview.getByText('Belvedere senza orario', {exact:true}).waitFor();
-        assert.equal(await rows.count(), 2);
+        assert.equal(await rows.count(), 4);
         assert.match(await rows.nth(0).innerText(), /10:30.*Tappa di domani sintetica/s);
-        assert.match(await rows.nth(1).innerText(), /In vista.*Belvedere senza orario/s);
+        assert.match(await rows.nth(1).innerText(), /16:00.*Passeggiata del pomeriggio/s);
+        assert.match(await rows.nth(2).innerText(), /18:00.*Tramonto sul mare/s);
+        assert.match(await rows.nth(3).innerText(), /Orario libero.*Belvedere senza orario/s);
         assert.equal(await nextPreview.getByText('12:00', {exact:true}).count(), 0, 'Never invent a noon appointment');
         assert.equal(await nextPreview.getByText('Sosta tecnica pomeridiana', {exact:true}).count(), 0);
+        assert.equal(await nextPreview.getByText('Tappa annullata da non anticipare', {exact:true}).count(),0);
         for (const width of [320, 393]) {
           await page.setViewportSize({width,height:852});
           const size = await nextPreview.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.clientWidth, content: el.scrollWidth }));
-          assert.ok(size.height < 124 && size.content <= size.width + 1, JSON.stringify({screen:width,...size}));
+          assert.ok(size.height < 132 && size.content <= size.width + 1, JSON.stringify({screen:width,...size}));
+          const track = nextPreview.getByTestId('next-day-rows');
+          assert.ok(await track.evaluate(el=>el.scrollWidth>el.clientWidth), 'Carousel must horizontally overflow, not the page');
+          await track.evaluate(el=>{el.scrollLeft=el.scrollWidth});
+          await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
+          assert.equal(await calendar.locator('[aria-current=date]').innerText().then(s=>s.includes('06')),true,'Scrolling the carousel cannot select tomorrow');
+          await track.evaluate(el=>{el.scrollLeft=0});
         }
+        assert.equal(await page.getByRole('heading',{name:'Programma di Oggi',exact:true}).count(),1);
+        assert.equal(await page.getByRole('heading',{name:'Alloggio per Stanotte',exact:true}).count(),1);
+        assert.equal(await page.getByRole('heading',{name:'Strumenti di bordo',exact:true}).count(),1);
+        const track = nextPreview.getByTestId('next-day-rows');
+        await track.evaluate(el=>{el.scrollLeft=0});
+        await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft<2);
+        await track.evaluate(el=>el.scrollIntoView({block:'center', inline:'nearest',behavior:'instant'}));
+        await page.waitForTimeout(200);
+        const box = await track.boundingBox();
+        const cdp = await context.newCDPSession(page);
+        const y = Math.round(box.y+box.height/2), x = Math.round(box.x+box.width-28);
+        assert.ok(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest('[data-testid=next-day-rows]')),{x,y}), 'Touch test point must be on visible carousel, not fixed navigation');
+        if(process.env.OGGI_CAPTURE) await page.screenshot({path:process.env.OGGI_CAPTURE});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        for (let dx=25;dx<=175;dx+=25) { await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-dx,y}]}); await page.waitForTimeout(25); }
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
+        assert.equal(await calendar.locator('[aria-current=date]').innerText().then(s=>s.includes('06')),true,'Touch swipe must scroll the preview without navigating the day');
+        await page.setViewportSize({width:680,height:852});
+        await track.evaluate(el=>{el.scrollLeft=0});
+        const forward = nextPreview.getByRole('button',{name:'Anteprima successiva'});
+        await forward.click();
+        await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
+        await nextPreview.getByRole('button',{name:'Anteprima precedente'}).click();
+        await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft<2);
+        await page.setViewportSize({width:393,height:852});
         await nextPreview.getByText('Belvedere senza orario', {exact:true}).click();
         await stage(page,'Tappa di domani sintetica').waitFor();
         await nextPreview.getByText('Giorno dopo', {exact:true}).waitFor();
