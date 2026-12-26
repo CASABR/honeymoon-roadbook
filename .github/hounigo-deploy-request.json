@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "05a5759851ac5dfbcfdeae3eea128bfe47ea7bc9",
+  "ref": "37747e05f205590388c3a023bc6f5c2ed2bd2d74",
   "confirm": "CONFERMA",
-  "requestId": "20261226-1777-carousel",
+  "requestId": "1777-release-history-20261226",
   "requestedBy": "CASABR",
-  "note": "HouniGo 1.7.77 — carosello e separazione sezioni Viaggio, 61/61 CI."
+  "note": "Pubblicazione cronologia 1.7.77 con timestamp effettivo."
 }
