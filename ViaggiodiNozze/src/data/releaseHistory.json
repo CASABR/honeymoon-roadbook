@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.78",
+      "publishedAt": "2026-12-26",
+      "sourceCommit": "dc484ddc4f8cab234ddb42f1b637af2d43156481",
+      "changes": [
+        "Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti."
+      ],
+      "publishedAtIso": "2026-12-26T08:00:20.067Z"
+    },
+    {
       "version": "1.7.77",
       "publishedAt": "2026-12-26",
       "sourceCommit": "05a5759851ac5dfbcfdeae3eea128bfe47ea7bc9",
@@ -237,16 +246,6 @@
         "Scrivi e modifica le didascalie anche offline."
       ],
       "publishedAtIso": "2026-11-28T10:59:20Z"
-    },
-    {
-      "version": "1.7.52",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "ba468200a05765a292eeeb96e4a82bec64c6c7a2",
-      "changes": [
-        "Dagli appunti a un giorno di viaggio: controlla l’anteprima e importa tutte le tappe senza ricopiare.",
-        "Aggiorna gli orari senza perdere biglietti, documenti o prenotazioni."
-      ],
-      "publishedAtIso": "2026-11-28T10:39:23Z"
     }
   ]
 }

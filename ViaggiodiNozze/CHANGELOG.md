@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.78 — 2026-12-26
+
+- Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti.
+
 ## 1.7.77 — 2026-12-26
 
 - Viaggio: anteprima orizzontale del giorno successivo, separazione visiva tra programma, alloggio e strumenti di bordo.
@@ -118,8 +122,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Le foto ricordo occupano meno spazio, ma basta un tocco per vederle grandi.
 - Scrivi e modifica le didascalie anche offline.
-
-## 1.7.52 — 2026-11-28
-
-- Dagli appunti a un giorno di viaggio: controlla l’anteprima e importa tutte le tappe senza ricopiare.
-- Aggiorna gli orari senza perdere biglietti, documenti o prenotazioni.
