@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.77",
+      "publishedAt": "2026-12-26",
+      "sourceCommit": "05a5759851ac5dfbcfdeae3eea128bfe47ea7bc9",
+      "changes": [
+        "Viaggio: anteprima orizzontale del giorno successivo, separazione visiva tra programma, alloggio e strumenti di bordo."
+      ],
+      "publishedAtIso": "2026-12-26T07:46:42.040Z"
+    },
+    {
       "version": "1.7.76",
       "publishedAt": "2026-12-25",
       "sourceCommit": "1fe5fe4f737aa1da61e24762e0a043ccf809c7aa",
@@ -238,16 +247,6 @@
         "Aggiorna gli orari senza perdere biglietti, documenti o prenotazioni."
       ],
       "publishedAtIso": "2026-11-28T10:39:23Z"
-    },
-    {
-      "version": "1.7.51",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "8d52492c4ccd780c3d71696d46a6fd8356f29d83",
-      "changes": [
-        "Le foto eliminate dal LIVE non ricompaiono al prossimo aggiornamento.",
-        "Riconosci le foto che arrivano dalle tappe del viaggio."
-      ],
-      "publishedAtIso": "2026-11-28T10:29:49Z"
     }
   ]
 }
