@@ -74,7 +74,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
       setTappe(loadedTappe || []);
       setLegacySpots(activities.filter(isPhotoSpotActivity));
       if (range) setTripDays(range.tripDays);
-      setSelectedDate('tutte');
+      // Keep the user's selected day when a sync or edit reloads the list.
 
       // Calcola i km complessivi salvati in cache in background senza bloccare il rendering della vista
       storageService.getAllRouteCaches().then(routes => {

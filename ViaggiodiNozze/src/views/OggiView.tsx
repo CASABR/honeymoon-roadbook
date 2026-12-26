@@ -1,3 +1,5 @@
+import { DayCalendarChip, DayCalendarDatePicker } from '../components/common/DayCalendarChip';
+import { useCenteredDayChip, useDockedDayStrip } from '../hooks/useDockedDayStrip';
 import NextDayPreview from '../components/common/NextDayPreview';
 import OfflineDayReadiness from '../components/common/OfflineDayReadiness';
 import { computePasseggiataSequences } from '../utils/passeggiataHelper';
@@ -5,7 +7,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks, NotebookPen, CalendarDays, Plus, BedDouble } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks, NotebookPen, Plus, BedDouble } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -395,17 +397,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   };
 
   const oggiRootRef = useRef<HTMLDivElement>(null);
-  const dayStripRef = useRef<HTMLElement>(null);
-  const dayStripAnchorRef = useRef<HTMLDivElement>(null);
-  // One stable portal host, moved between the itinerary and the toolbar slot.
-  // The actual calendar DOM (including horizontal scroll) is never duplicated.
-  const [dayStripHost] = useState(() => {
-    const host = document.createElement('div');
-    host.className = 'oggi-calendar-host';
-    return host;
-  });
-  const calendarContainerRef = useRef<HTMLDivElement>(null);
-  const selectedDayBtnRef = useRef<HTMLDivElement>(null);
+  const { dayStripRef, dayStripAnchorRef, dayStripHost, calendarContainerRef, selectedDayBtnRef } = useDockedDayStrip(oggiRootRef);
   const insertMenuInputRef = useRef<HTMLInputElement>(null);
   const timelineItemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
   const dayMotionSurfaceRef = useRef<HTMLDivElement>(null);
@@ -439,95 +431,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     const pane = oggiRootRef.current?.closest<HTMLElement>('[data-main-scroll-container][data-view-mode="desktop"]');
     (pane ?? window).scrollTo({ top: 0, behavior: 'instant' });
   }, [selectedDate]);
-
-  // Mobile WebKit may calculate different sticky offsets for two elements in
-  // different scroll contexts (notably after the viewport/safe area changes).
-  // Dock the one calendar into the existing sticky header instead: top:100%
-  // follows the header itself and cannot leave a strip floating over a card.
-  useLayoutEffect(() => {
-    const root = oggiRootRef.current;
-    const strip = dayStripRef.current;
-    const anchor = dayStripAnchorRef.current;
-    if (!root || !strip || !anchor) return;
-    const shell = root.closest('[data-main-scroll-container]');
-    const header = shell?.querySelector<HTMLElement>(':scope > .app-mobile-header');
-    const slot = header?.querySelector<HTMLElement>('[data-viaggio-calendar-slot]');
-    anchor.appendChild(dayStripHost);
-    let frame = 0;
-    const setProperty = (el: HTMLElement, name: string, value: string) => {
-      if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
-    };
-    const moveTo = (destination: HTMLElement) => {
-      if (dayStripHost.parentElement === destination) return;
-      const scroller = calendarContainerRef.current;
-      const left = scroller?.scrollLeft ?? 0;
-      const focused = document.activeElement instanceof HTMLElement && dayStripHost.contains(document.activeElement)
-        ? document.activeElement : null;
-      destination.appendChild(dayStripHost);
-      if (scroller) scroller.scrollLeft = left;
-      focused?.focus({ preventScroll: true });
-    };
-    const sync = () => {
-      frame = 0;
-      const headerRect = header?.getBoundingClientRect();
-      const mobile = Boolean(slot && headerRect && headerRect.height > 0);
-      const mode = mobile ? 'header' : 'desktop';
-      if (anchor.dataset.calendarMode !== mode) anchor.dataset.calendarMode = mode;
-      const anchorRect = anchor.getBoundingClientRect();
-      const stripHeight = strip.getBoundingClientRect().height;
-      const headerHeight = mobile ? headerRect!.height : 0;
-      setProperty(root, '--oggi-shell-header-height', `${headerHeight}px`);
-      setProperty(root, '--oggi-day-strip-height', `${stripHeight}px`);
-      // The unsticky placeholder is the threshold, never a floating strip's rect.
-      if (mobile && anchorRect.top <= headerRect!.bottom + 0.5) {
-        setProperty(anchor, 'height', `${stripHeight}px`);
-        setProperty(slot!, 'left', `${anchorRect.left - headerRect!.left}px`);
-        setProperty(slot!, 'width', `${anchorRect.width}px`);
-        moveTo(slot!);
-        // Wrapping/resizing can alter calendar height after docking.
-        const dockHeight = strip.getBoundingClientRect().height;
-        setProperty(anchor, 'height', `${dockHeight}px`);
-        setProperty(root, '--oggi-day-strip-height', `${dockHeight}px`);
-      } else {
-        moveTo(anchor);
-        anchor.style.removeProperty('height');
-        if (slot) {
-          slot.style.removeProperty('left');
-          slot.style.removeProperty('width');
-        }
-      }
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(sync);
-    };
-    sync();
-    const observer = new ResizeObserver(schedule);
-    observer.observe(strip);
-    observer.observe(anchor);
-    observer.observe(root);
-    if (header) observer.observe(header);
-    window.addEventListener('scroll', schedule, { passive: true });
-    shell?.addEventListener('scroll', schedule, { passive: true });
-    window.addEventListener('resize', schedule);
-    window.addEventListener('pageshow', schedule);
-    document.addEventListener('visibilitychange', schedule);
-    window.visualViewport?.addEventListener('resize', schedule);
-    window.visualViewport?.addEventListener('scroll', schedule);
-    return () => {
-      observer.disconnect();
-      if (frame) cancelAnimationFrame(frame);
-      window.removeEventListener('scroll', schedule);
-      shell?.removeEventListener('scroll', schedule);
-      window.removeEventListener('resize', schedule);
-      window.removeEventListener('pageshow', schedule);
-      document.removeEventListener('visibilitychange', schedule);
-      window.visualViewport?.removeEventListener('resize', schedule);
-      window.visualViewport?.removeEventListener('scroll', schedule);
-      dayStripHost.remove();
-      slot?.style.removeProperty('left');
-      slot?.style.removeProperty('width');
-    };
-  }, [dayStripHost]);
 
   const revealTimelineCard = useCallback((target: HTMLElement, behavior: ScrollBehavior = 'smooth') => {
     const root = oggiRootRef.current;
@@ -977,24 +880,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     [tripDays]
   );
 
-  // The chosen date must already be visible when the itinerary first paints,
-  // even late in a long trip. A delayed smooth scroll can be interrupted when
-  // the calendar host moves; it must never move the vertical document.
-  useLayoutEffect(() => {
-    const center = () => {
-      const container = calendarContainerRef.current;
-      const btn = selectedDayBtnRef.current;
-      if (!container || !btn || container.clientWidth === 0) return;
-      const viewport = container.getBoundingClientRect();
-      const chip = btn.getBoundingClientRect();
-      const targetLeft = container.scrollLeft + chip.left - viewport.left - (viewport.width - chip.width) / 2;
-      container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'instant' });
-    };
-    center();
-    // One post-layout pass handles reparenting/initial font metrics on WebKit.
-    const frame = requestAnimationFrame(center);
-    return () => cancelAnimationFrame(frame);
-  }, [selectedDate, tripDaysSignature]);
+  useCenteredDayChip(selectedDate, tripDaysSignature, calendarContainerRef, selectedDayBtnRef);
 
   // Ascolta eventi globali di mutazione dati (roadbook_data_mutated) e aggiornamento attività
   useEffect(() => {
@@ -1689,30 +1575,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     }
   };
 
-  const renderDayDatePicker = (attached: boolean) => (
-    <label
-      title="Scegli data dal calendario"
-      className={`relative min-h-11 w-11 shrink-0 grid place-items-center cursor-pointer overflow-hidden focus-within:ring-2 focus-within:ring-inset focus-within:ring-[#FF6B5F] ${
-        attached
-          ? 'rounded-r-2xl before:absolute before:left-0 before:top-2 before:bottom-2 before:w-px before:bg-white/20 dark:before:bg-slate-200'
-          : 'rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-      }`}
-    >
-      <input
-        type="date"
-        value={selectedDate}
-        min={tripDays[0]?.dateStr}
-        max={tripDays[tripDays.length - 1]?.dateStr}
-        onChange={(e) => {
-          if (e.target.value) selectDateManually(e.target.value);
-        }}
-        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-        aria-label="Scegli data dal calendario"
-      />
-      <CalendarDays className="h-5 w-5 shrink-0 pointer-events-none" aria-hidden="true" />
-    </label>
-  );
-
   return (
     <div
       ref={oggiRootRef}
@@ -1927,38 +1789,20 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             {tripDays.map((item) => {
               const isSelected = item.dateStr === selectedDate;
               return (
-                <div
-                  key={item.dateStr}
-                  ref={isSelected ? selectedDayBtnRef : undefined}
-                  className={`snap-start shrink-0 flex min-h-11 items-stretch rounded-2xl transition-colors duration-200 ${
-                    isSelected
-                      ? 'bg-[#172033] text-white dark:bg-white dark:text-[#172033] font-bold shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/80 dark:hover:bg-slate-800/80'
-                  }`}
-                  data-selected-day-chip={isSelected || undefined}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isSelected && item.dateStr === getLocalIsoDate() && entryTargetId) scrollToTimelineCard(entryTargetId);
-                      else selectDateManually(item.dateStr);
-                    }}
-                    title={isSelected && item.dateStr === getLocalIsoDate() && entryTargetId ? 'Vai all’impegno di oggi' : undefined}
-                    aria-current={isSelected ? 'date' : undefined}
-                    className="shrink-0 flex flex-col items-center justify-center w-14 min-h-[42px] py-1 rounded-2xl cursor-pointer"
-                  >
-                    <span className={`text-[11px] uppercase tracking-tight ${isSelected ? 'text-slate-300 dark:text-slate-600' : 'text-slate-600 dark:text-slate-400'}`}>
-                      {item.dayNameShort}
-                    </span>
-                    <span className="text-base font-extrabold my-0.5 leading-none">
-                      {item.dayOfMonth} <span className="text-[10px] font-medium">{item.monthShort}</span>
-                    </span>
-                  </button>
-                  {isSelected && renderDayDatePicker(true)}
-                </div>
+                <DayCalendarChip key={item.dateStr}
+                  selected={isSelected}
+                  chipRef={isSelected ? selectedDayBtnRef : undefined}
+                  day={item}
+                  onSelect={() => {
+                    if (isSelected && item.dateStr === getLocalIsoDate() && entryTargetId) scrollToTimelineCard(entryTargetId);
+                    else selectDateManually(item.dateStr);
+                  }}
+                  title={isSelected && item.dateStr === getLocalIsoDate() && entryTargetId ? 'Vai all’impegno di oggi' : undefined}
+                  picker={isSelected ? <DayCalendarDatePicker attached date={selectedDate} days={tripDays} onChange={selectDateManually} /> : undefined}
+                />
               );
             })}
-            {!tripDays.some(item => item.dateStr === selectedDate) && renderDayDatePicker(false)}
+            {!tripDays.some(item => item.dateStr === selectedDate) && <DayCalendarDatePicker date={selectedDate} days={tripDays} onChange={selectDateManually} />}
           </div>
       </section>, dayStripHost)}
 

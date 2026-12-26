@@ -1,6 +1,7 @@
 import { countryForRecordedLocation, compareRecordedCountries } from '../../utils/transportGeography';
+import { getLocalIsoDate } from '../../utils/reliableTimeZone';
 import { getTripConfig } from '../../utils/tripConfig';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Shopping } from '../../types';
 import { storageService } from '../../storage/storageService';
 import ShoppingForm from '../../components/forms/ShoppingForm';
@@ -35,6 +36,7 @@ export default function ShoppingView({ onBack }: ShoppingViewProps) {
   const [tripDays, setTripDays] = useState<TripDayItem[]>([]);
   const [shoppingList, setShoppingList] = useState<Shopping[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | 'tutte'>('tutte');
+  const initialDateResolved = useRef(false);
   const [loading, setLoading] = useState(true);
 
   // Modali Form
@@ -57,15 +59,13 @@ export default function ShoppingView({ onBack }: ShoppingViewProps) {
       setShoppingList(loaded);
       setTripDays(range.tripDays);
 
-      // Auto-selezione data intelligente
-      const todayStr = new Date().toISOString().split('T')[0];
-      const isInTrip = range.tripDays.some((d) => d.dateStr === todayStr);
-
-      setSelectedDate((prev) => {
-        if (prev !== 'tutte') return prev;
-        if (isInTrip) return todayStr;
-        return 'tutte';
-      });
+      // Preserve the initial today shortcut, but never override an explicit
+      // "Tutti" or day choice when the list refreshes.
+      if (!initialDateResolved.current) {
+        initialDateResolved.current = true;
+        const todayStr = getLocalIsoDate();
+        if (range.tripDays.some(d => d.dateStr === todayStr)) setSelectedDate(prev => prev === 'tutte' ? todayStr : prev);
+      }
     } catch (err) {
       console.error('Errore nel caricamento dello shopping:', err);
     } finally {
@@ -300,7 +300,7 @@ export default function ShoppingView({ onBack }: ShoppingViewProps) {
       <DayPickerStrip
         days={tripDays}
         selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
+        onSelectDate={date => { initialDateResolved.current = true; setSelectedDate(date); }}
         totalCount={shoppingList.length}
         itemCounts={shoppingList.reduce<Record<string, number>>((acc, s) => {
           if (s.data) {
