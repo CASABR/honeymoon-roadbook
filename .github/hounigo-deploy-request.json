@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "37747e05f205590388c3a023bc6f5c2ed2bd2d74",
+  "ref": "dc484ddc4f8cab234ddb42f1b637af2d43156481",
   "confirm": "CONFERMA",
-  "requestId": "1777-release-history-20261226",
+  "requestId": "20261226-1778-category-calendar",
   "requestedBy": "CASABR",
-  "note": "Pubblicazione cronologia 1.7.77 con timestamp effettivo."
+  "note": "HouniGo 1.7.78 — calendario unico per Viaggio e categorie, CI 61/61."
 }
