@@ -26,19 +26,16 @@ export function getNextDayPreview(items: readonly TimelineItem[]) {
     return true;
   }).sort(compareTimelineItems);
 
-  // A scheduled stop or constraint goes first. Never show a synthetic default time.
-  const primary = planned
-    .filter(item => explicitTime(item) && featureRank(item) < 6)
-    .sort((a, b) => (timelineMinutes(explicitTime(a)) ?? 0) - (timelineMinutes(explicitTime(b)) ?? 0) || compareTimelineItems(a, b))[0]
-    ?? [...planned].sort((a, b) => featureRank(a) - featureRank(b) || compareTimelineItems(a, b))[0];
-  if (!primary) return [];
-
-  const highlight = planned.filter(item => item !== primary && featureRank(item) < 6)
-    .sort((a, b) => featureRank(a) - featureRank(b) || compareTimelineItems(a, b))[0];
-  return [primary, highlight].flatMap(item => item ? [{
+  // Keep the useful itinerary in chronological order, not an arbitrary pair
+  // of highlights. Technical stops are still visible in the full day; include
+  // them here when there is no other program. Never display a synthetic time.
+  const highlights = planned.filter(item => featureRank(item) < 5);
+  const selected = highlights.length ? highlights : planned;
+  return selected.map(item => ({
     id: `${item.type}:${item.id}`,
+    type: item.type,
     title: item.title,
     time: explicitTime(item),
     approximate: item.timeStatus === 'indicativo',
-  }] : []);
+  }));
 }

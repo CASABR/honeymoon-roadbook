@@ -5,7 +5,7 @@ import PushOnboardingBanner from '../components/common/PushOnboardingBanner';
 import React, { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { MapPinPlus } from 'lucide-react';
-import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks, NotebookPen, CalendarDays, Plus } from 'lucide-react';
+import { Handshake, ArrowRight, CreditCard, FileText, ShieldAlert, Pencil, MapPin, ListChecks, NotebookPen, CalendarDays, Plus, BedDouble } from 'lucide-react';
 // GoogleMapsIcon non è nel Focus: Maps e Dettagli rimangono sulla card originale
 import type { SectionTab, CategoriaTab, Alloggio, Giorno, TimelineItem, Attivita, Trasporto, Tappa, Ristorante, Shopping, Scadenza } from '../types';
 import { storageService, type TripScheduleSource } from '../storage/storageService';
@@ -2100,9 +2100,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       )}
 
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
-      <div id="oggi-programma" className="space-y-2">
-        <div className="flex items-center justify-between gap-1 px-1 min-h-11" data-testid="day-program-heading">
-          <span className="min-w-0 text-[11px] sm:text-xs leading-tight font-bold uppercase tracking-wide text-slate-500">
+      <section id="oggi-programma" aria-labelledby="oggi-program-heading" className="space-y-2">
+        <div className="flex items-center justify-between gap-1 border-b border-slate-200 px-1 min-h-11 dark:border-slate-700" data-testid="day-program-heading">
+          <h2 id="oggi-program-heading" className="min-w-0 text-sm leading-tight font-extrabold text-[#172033] dark:text-slate-100">
             {(() => {
               const todayStr = getLocalIsoDate();
               const startDateStr = tripDays[0]?.dateStr || '2026-11-29';
@@ -2111,7 +2111,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               }
               return selectedDate === todayStr ? 'Programma di Oggi' : 'Itinerario del Giorno';
             })()}
-          </span>
+          </h2>
           <div className="oggi-calendar-tools flex shrink-0 items-center gap-0.5 sm:gap-1" data-testid="viaggio-compact-tools">
               {/* One row of day tools, alongside the add control. */}
               {deadlineSummary.active > 0 && (
@@ -2719,13 +2719,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
               )}
 
               {/* SEZIONE SPECIALE: ALLOGGIO PER STANOTTE (Sempre fissa a fine giornata) */}
-              <div className="pt-2">
-                <div className="flex items-center gap-2 px-1 mb-2">
-                  <span className="w-2 h-2 rounded-full bg-purple-500" />
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                    Alloggio per Stanotte
-                  </span>
-                </div>
+              <section aria-labelledby="oggi-lodging-heading" className="pt-2 border-t border-purple-200 dark:border-purple-900/70" data-testid="day-lodging-section">
+                <h3 id="oggi-lodging-heading" className="flex items-center gap-1.5 px-1 mb-2 text-sm font-bold text-purple-800 dark:text-purple-300">
+                  <BedDouble size={17} aria-hidden="true" /> Alloggio per Stanotte
+                </h3>
 
                 {tonightsAccommodation ? (
                   <div
@@ -2764,13 +2761,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     <p className="text-[11px] text-slate-400 mt-0.5">Pernottamento libero, camping van o tratta in volo notturno.</p>
                   </div>
                 )}
-              </div>
+              </section>
               {renderRentals(activeRentalItems.filter(item => !rentalDue(item)))}
             </div>
           );
         })()}
         </div>
-      </div>
+      </section>
 
       <div className="space-y-3">
         {/* ─── LIVELLO 1: HERO PROSSIMA ATTIVITÀ / FOCUS TEMPORALE REALE ─── */}
@@ -3004,8 +3001,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       </div>
 
       {/* Everyday tools belong beside the day summary, not above the itinerary. */}
+      {(canEdit || onNavigateTab) && <section aria-labelledby="oggi-tools-heading" className="space-y-2 border-t border-slate-300 pt-2 dark:border-slate-700" data-testid="day-tools-section">
+        <h2 id="oggi-tools-heading" className="px-1 text-sm font-extrabold text-[#172033] dark:text-slate-100">Strumenti di bordo</h2>
       {(canEdit || onNavigateTab) && (
-        <section aria-label="Strumenti di bordo" data-testid="day-quick-tools"
+        <div aria-label="Azioni rapide" data-testid="day-quick-tools"
           className={`grid w-full gap-2 ${canEdit && onNavigateTab ? 'grid-cols-[minmax(0,1.15fr)_minmax(0,1.15fr)_minmax(0,.7fr)]' : onNavigateTab ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {canEdit && <button type="button" onClick={() => { setQuickExpenseDate(selectedDate); setIsQuickExpenseOpen(true); }}
             aria-label="Nuova Spesa"
@@ -3020,13 +3019,15 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
             className="flex min-h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-1.5 py-2 text-xs sm:text-sm font-bold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
             <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" /><span>SOS</span>
           </button>}
-        </section>
+        </div>
       )}
 
       {canEdit && (loadedSchedule || daySchedule?.scope === scheduleScope) && <DayExpenses key={tripId} tripId={tripId} date={selectedDate} />}
+      </section>}
 
       {loadedSchedule && nextDayMeta && (
         <NextDayPreview
+          key={`${tripId}:${nextDayMeta.dateStr}`}
           date={nextDayMeta.dateStr}
           isTomorrow={selectedDate === getLocalIsoDate()}
           items={loadedTomorrow?.forDate === nextDayMeta.dateStr ? tomorrowTimeline : EMPTY_TIMELINE}
