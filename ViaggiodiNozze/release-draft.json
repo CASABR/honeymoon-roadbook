@@ -1,0 +1,7 @@
+{
+  "version": "1.7.78",
+  "preparedAt": "2026-12-26",
+  "changes": [
+    "Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti."
+  ]
+}

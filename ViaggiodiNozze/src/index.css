@@ -2612,3 +2612,8 @@ html.dark [data-transport-type] .hounigo-ds-action-btn[data-action-color]:is(:ac
   .hounigo-ds-card .hounigo-ds-pnr-quick { display:none !important; }
 }
 :is(.app-native-mobile,.app-forced-mobile,.app-tablet-view) .hounigo-ds-card .hounigo-ds-pnr-quick { display:none !important; }
+
+/* In category lists, country headers stay below the single docked day strip. */
+.app-workspace [data-category-calendar-docked="true"] .app-sticky-subheader {
+  top: var(--category-calendar-top);
+}

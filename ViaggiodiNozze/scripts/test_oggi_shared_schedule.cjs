@@ -19,7 +19,8 @@ function resolvePlaywright() {
   throw new Error('Playwright module not found');
 }
 
-const { chromium } = resolvePlaywright();
+const { chromium, webkit } = resolvePlaywright();
+const useWebKit = process.env.OGGI_BROWSER === 'webkit';
 const projectRoot = path.resolve(__dirname, '..');
 
 async function seedIndexedDB(page, dbName, fixtures) {
@@ -86,7 +87,9 @@ async function run() {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   let browser;
   try {
-    browser = await chromium.launch({...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
+    browser = await (useWebKit ? webkit : chromium).launch(useWebKit
+      ? (process.env.HOUNIGO_TEST_WEBKIT_PATH ? {executablePath:process.env.HOUNIGO_TEST_WEBKIT_PATH} : {})
+      : {...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {}),args:['--no-sandbox']});
     const origin='http://127.0.0.1:'+server.address().port;
     const base=origin+prefix;
 
@@ -108,12 +111,12 @@ async function run() {
       const dt=dates[2+i%8];
       const id='extra-'+i;
       const data={id,date:dt,data:dt,dayId:'day_'+dt,updatedAt:1,createdAt:1,noteCopilota:'Una nota reale di prova. '.repeat(60)};
-      fixtures.tappe.push({...tappa(id+'-t',dt,'Tappa '+i), nota:data.noteCopilota});
+      fixtures.tappe.push({...tappa(id+'-t',dt,'Tappa '+i), nota:data.noteCopilota, orario:String(8+Math.floor(i/8)).padStart(2,'0')+':30'});
       fixtures.attivita.push({...data,id:id+'-a',title:'Attività '+i,category:'Natura'});
-      fixtures.trasporti.push({...data,id:id+'-v',type:'traghetto',carrier:'Tratta '+i,departureTime:'09:15'});
+      fixtures.trasporti.push({...data,id:id+'-v',type:'traghetto',carrier:'Tratta '+i,departureTime:String(8+Math.floor(i/8)).padStart(2,'0')+':15'});
       fixtures.ristoranti.push({...data,id:id+'-r',nome:'Ristorante '+i});
-      fixtures.shopping.push({...data,id:id+'-s',titolo:'Spesa '+i});
-      fixtures.alloggi.push({...data,id:id+'-h',name:'Alloggio '+i,checkIn:dt});
+      fixtures.shopping.push({...data,id:id+'-s',nome:'Spesa '+i});
+      if(i<8) fixtures.alloggi.push({...data,id:id+'-h',name:'Alloggio '+i,checkIn:dt});
     }
     const audit = process.env.OGGI_AUDIT_ONLY === '1';
     const samples = audit ? Number(process.env.OGGI_AUDIT_SAMPLES || 6) : 1;
@@ -169,11 +172,12 @@ async function run() {
       output.push(measurement);
       if(!audit){
         await page.getByRole('button',{name:'Non ora',exact:true}).click({timeout:2000}).catch(()=>{});
+        const calendar = page.locator('#oggi-calendario');
+        if(!useWebKit) {
         assert.equal(await page.getByText('Prima tappa sintetica',{exact:true}).count(),1,'One rendered copy of the active stop');
         const directions = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'}).getByRole('link',{name:/Indicazioni/i});
         const card = page.locator('.hounigo-ds-cat-tappa').filter({hasText:'Prima tappa sintetica'});
         assert.ok(await directions.count() || await card.getByText('Indicazioni',{exact:true}).count(),'Directions stay on the original card');
-        const calendar = page.getByRole('region',{name:'Giorni del viaggio'});
         const cover = page.getByTestId('viaggio-cover');
         const coverPosition = () => cover.evaluate(el=>getComputedStyle(el).backgroundPosition);
         const initialImage = await cover.evaluate(el=>el.style.backgroundImage);
@@ -284,6 +288,7 @@ async function run() {
         await track.evaluate(el=>el.scrollIntoView({block:'center', inline:'nearest',behavior:'instant'}));
         await page.waitForTimeout(200);
         const box = await track.boundingBox();
+        if(!useWebKit) {
         const cdp = await context.newCDPSession(page);
         const y = Math.round(box.y+box.height/2), x = Math.round(box.x+box.width-28);
         assert.ok(await page.evaluate(({x,y})=>Boolean(document.elementFromPoint(x,y)?.closest('[data-testid=next-day-rows]')),{x,y}), 'Touch test point must be on visible carousel, not fixed navigation');
@@ -293,6 +298,7 @@ async function run() {
         await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
         await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
         assert.equal(await calendar.locator('[aria-current=date]').innerText().then(s=>s.includes('06')),true,'Touch swipe must scroll the preview without navigating the day');
+        }
         await page.setViewportSize({width:680,height:852});
         await track.evaluate(el=>{el.scrollLeft=0});
         const forward = nextPreview.getByRole('button',{name:'Anteprima successiva'});
@@ -309,6 +315,73 @@ async function run() {
         await stage(page,'Prima tappa sintetica').waitFor();
         const reads=Object.values(measurement.reads).reduce((a,b)=>a+b,0);
         assert.ok(reads<=14,`At most two canonical reads per table through today and tomorrow: ${JSON.stringify(measurement)}`);
+        }
+        // The six category views have exactly the same date chip and picker
+        // as Viaggio, and retain their all-items filter and count.
+        const dock = page.locator('.app-bottom-nav');
+        const categoryCalendar = page.getByTestId('category-day-calendar');
+        const categoryCases = [['Tappe','Tappa'],['Attività','Attività'],['Ristoranti','Ristorante'],['Alloggi','Alloggio'],['Trasporti','Tratta'],['Shopping','Spesa']];
+        for (const [category, label] of categoryCases) {
+          await dock.getByRole('button',{name:'Aggiungi',exact:true}).click();
+          await page.getByRole('button',{name:category,exact:true}).click();
+          await categoryCalendar.waitFor();
+          console.log('Checking category', category);
+          assert.equal(await categoryCalendar.count(),1);
+          assert.equal(await page.locator('#oggi-calendario').count(),0);
+          await categoryCalendar.getByRole('button',{name:/08 Dic,/}).waitFor();
+          const all = categoryCalendar.getByRole('button',{name:/^Tutti,/});
+          if (await all.getAttribute('aria-pressed') !== 'true') await all.click();
+          const picker = categoryCalendar.getByLabel('Scegli data dal calendario');
+          await picker.waitFor();
+          assert.equal(await picker.count(),1);
+          assert.equal(await categoryCalendar.getByRole('button',{name:/^Tutti,/}).getAttribute('aria-pressed'),'true');
+          assert.equal(await picker.inputValue(),'');
+          await picker.fill(dates[2]);
+          const selected = categoryCalendar.locator('[aria-current=date]');
+          await selected.waitFor();
+          assert.match(await selected.getAttribute('aria-label'), /08 Dic/);
+          assert.equal(await picker.inputValue(),dates[2]);
+          const first = page.getByRole('heading',{name:label+' 0',exact:true,level:3});
+          const second = page.getByRole('heading',{name:label+' 1',exact:true,level:3});
+          await first.waitFor();
+          assert.equal(await second.count(),0,category+' filters to the chosen date');
+          for(const width of [320,393]) {
+            await page.setViewportSize({width,height:852});
+            const geometry = await categoryCalendar.evaluate(el=>{
+              const chip=el.querySelector('[data-selected-day-chip=true]');
+              const btn=chip.querySelector('button').getBoundingClientRect();
+              const input=chip.querySelector('input').getBoundingClientRect();
+              const box=el.getBoundingClientRect();
+              return {height:box.height,width:box.width,trigger:input.width,button:btn.width,btnRight:btn.right,pickerLeft:input.left};
+            });
+            assert.ok(geometry.height<=56 && geometry.width<=width && geometry.trigger>=44 && geometry.button>=56 && geometry.btnRight<=geometry.pickerLeft+1,JSON.stringify({category,width,...geometry}));
+          }
+          await categoryCalendar.getByRole('button',{name:/^Tutti,/}).click();
+          await second.waitFor();
+          await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+          await page.waitForFunction(()=>Boolean(document.querySelector('[data-viaggio-calendar-slot] [data-testid=category-day-calendar]')));
+          assert.equal(await categoryCalendar.count(),1,category+' single sticky calendar');
+          const overlaps=await page.evaluate(()=>{
+            const cal=document.querySelector('[data-testid=category-day-calendar]').getBoundingClientRect();
+            return [...document.querySelectorAll('[data-category-calendar-docked=true] .app-sticky-subheader')].some(el=>{
+              const box=el.getBoundingClientRect(); return box.top>cal.top && box.top<cal.bottom-1 && box.bottom>cal.bottom;
+            });
+          });
+          assert.equal(overlaps,false,category+' country header cannot overlap the calendar');
+          assert.equal(await categoryCalendar.getByRole('button',{name:/^Tutti,/}).getAttribute('aria-pressed'),'true');
+          assert.equal(await picker.inputValue(),'');
+          if(category==='Tappe' || category==='Shopping') {
+            await page.evaluate(()=>window.dispatchEvent(new CustomEvent('roadbook_data_mutated',{detail:{action:'refresh'}})));
+            await page.waitForTimeout(300);
+            assert.equal(await categoryCalendar.getByRole('button',{name:/^Tutti,/}).getAttribute('aria-pressed'),'true',category+' refresh does not reset filter');
+          }
+        }
+        await dock.getByRole('button',{name:'Viaggio',exact:true}).click();
+        await stage(page,'Prima tappa sintetica').waitFor();
+        assert.equal(await categoryCalendar.count(),0,'Category calendar is removed when returning to Viaggio');
+        assert.equal(await calendar.count(),1);
+        console.log('PASS all six category calendars: native date picker, filter, counts, compact chips and single header dock');
+        if(useWebKit) { await context.close(); continue; } // offline service-worker test remains mandatory on Chromium
         await page.evaluate(async()=>{ await navigator.serviceWorker.register('./sw.js'); });
         await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
         // A saved local edit must survive a cold offline opening; do not
@@ -336,7 +409,7 @@ async function run() {
       await context.close();
     }
     console.log(JSON.stringify(output));
-    if(!audit) console.log('PASS: compact Viaggio, original cover preserved and framing survives offline restart, both days, and sticky navigation.');
+    if(!audit) console.log(useWebKit ? 'PASS WebKit: all six category calendars.' : 'PASS: compact Viaggio, original cover preserved and framing survives offline restart, both days, and sticky navigation.');
   }finally{
     await browser?.close();
     server.closeAllConnections?.();
