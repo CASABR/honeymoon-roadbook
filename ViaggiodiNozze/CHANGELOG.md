@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.7.79 — 2026-12-27
+
+- Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili.
+
 ## 1.7.78 — 2026-12-26
 
 - Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti.
@@ -117,8 +121,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Ristoranti e metropolitana finiscono nelle categorie giuste quando importi il tuo itinerario.
 - Se una rotta è incerta, te lo diciamo: niente distanze inventate.
-
-## 1.7.53 — 2026-11-28
-
-- Le foto ricordo occupano meno spazio, ma basta un tocco per vederle grandi.
-- Scrivi e modifica le didascalie anche offline.

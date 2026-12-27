@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.79",
+      "publishedAt": "2026-12-27",
+      "sourceCommit": "d1e6131e6a0ce34fb39723996b35313c35c9a5d0",
+      "changes": [
+        "Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili."
+      ],
+      "publishedAtIso": "2026-12-27T10:37:04.345Z"
+    },
+    {
       "version": "1.7.78",
       "publishedAt": "2026-12-26",
       "sourceCommit": "dc484ddc4f8cab234ddb42f1b637af2d43156481",
@@ -236,16 +245,6 @@
         "Se una rotta è incerta, te lo diciamo: niente distanze inventate."
       ],
       "publishedAtIso": "2026-11-28T11:07:24Z"
-    },
-    {
-      "version": "1.7.53",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "cd7050bfdc27cfed661248fc3ccce64b2924b6cb",
-      "changes": [
-        "Le foto ricordo occupano meno spazio, ma basta un tocco per vederle grandi.",
-        "Scrivi e modifica le didascalie anche offline."
-      ],
-      "publishedAtIso": "2026-11-28T10:59:20Z"
     }
   ]
 }

@@ -1,7 +1,0 @@
-{
-  "version": "1.7.79",
-  "preparedAt": "2026-12-27",
-  "changes": [
-    "Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili."
-  ]
-}
