@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "3d4252391201527011be1faf5b81e8fd8d9044ec",
+  "ref": "d1e6131e6a0ce34fb39723996b35313c35c9a5d0",
   "confirm": "CONFERMA",
-  "requestId": "1778-release-history-20261226",
+  "requestId": "1779-transport-card-20261227",
   "requestedBy": "CASABR",
-  "note": "Pubblicazione cronologia 1.7.78 con timestamp effettivo."
+  "note": "Biglietti verificabili e noleggi leggibili; 61/61 CI e test Chromium/WebKit."
 }
