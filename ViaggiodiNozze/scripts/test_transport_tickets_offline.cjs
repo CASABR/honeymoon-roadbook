@@ -107,7 +107,9 @@ async function run() {
         {id:'test-no-bytes',name:'Riferimento senza file.pdf',type:'pdf',purpose:'document',size:250,createdAt:date,dataUrl:''}
       ],
     };
-    const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
+    const rental = { id:'test-rental',type:'auto',carrier:'Noleggio sintetico — Camper 2 posti (modello di prova)', date:'2026-12-05',data:'2026-12-05',dayId:'day_2026-12-05',departureLocation:'Deposito A indirizzo storico molto lungo e non prioritario',dropoffLocation:'Deposito B — Via Test 123',dropoffDate:date,dropoffTime:'08:15',checkInDone:true,dropoffDone:false,checkinCutoff:'Istruzioni lunghe di riconsegna: verificare accesso al deposito e condizioni prima di partire.',ticketUrl:'data:application/pdf;base64,JVBERg==',attachments:[{id:'empty-voucher',name:'Voucher mancante.pdf',type:'pdf',size:200,createdAt:date,dataUrl:'placeholder'}],status:'prenotato',createdAt:1,updatedAt:1 };
+    const linkOnly = {id:'test-online',type:'taxi',carrier:'Taxi sintetico link',date,data:date,dayId:'day_'+date,departureTime:'08:35',departureLocation:'Deposito B',arrivalLocation:'Aeroporto',ticketUrl:'https://example.test/receipt-only',status:'prenotato',createdAt:1,updatedAt:1};
+    const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport,rental,linkOnly],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
     // CI's production bundle has no Firebase credentials. A local-only demo is
     // the legitimate offline editor in this isolated browser, not a forged
     // owner record for a shared trip. Test both authorized and denied paths.
@@ -175,7 +177,31 @@ async function run() {
       return {context,page};
     }
     const {context,page}=await openFixture('local_synth-offline-ferry');
-    await page.getByRole('button',{name:'Biglietto / QR',exact:true}).click();
+    const rentalCard=page.locator('[data-transport-type="auto"]').filter({hasText:'Noleggio sintetico'});
+    await rentalCard.waitFor();
+    if (process.env.HOUNIGO_RENTAL_SCREENSHOT) await rentalCard.screenshot({path:process.env.HOUNIGO_RENTAL_SCREENSHOT});
+    const missingTicket=rentalCard.getByRole('button',{name:'Voucher',exact:true});
+    assert.equal(await missingTicket.getAttribute('data-ticket-state'),'missing','nonempty placeholder and incomplete PDF are not tickets');
+    assert.equal(await rentalCard.locator('.hounigo-ds-action-btn-highlight').count(),0,'missing voucher has no green highlight');
+    assert.equal(await rentalCard.getByTestId('rental-primary-location').textContent(),'Deposito B — Via Test 123');
+    assert.equal(await rentalCard.getByTestId('rental-operational-note').isVisible(),false,'long note is collapsed by default');
+    assert.equal(await rentalCard.getByRole('button',{name:'Informazioni bagagli'}).count(),0,'no empty bag action on rental');
+    assert.ok(!(await rentalCard.innerText()).includes('IMBARCO ENTRO'),'rentals never say boarding');
+    assert.ok((await rentalCard.innerText()).includes('Da riconsegnare'),'dropoff stays independent from pickup');
+    await rentalCard.getByTestId('rental-details-toggle').click();
+    assert.equal(await rentalCard.getByTestId('rental-operational-note').isVisible(),true);
+    assert.equal(await rentalCard.getByText('Deposito A indirizzo storico molto lungo e non prioritario',{exact:false}).isVisible(),true);
+    await rentalCard.getByTestId('rental-details-toggle').click();
+    await missingTicket.click();
+    assert.equal(await page.getByTestId('transport-empty-tickets').isVisible(),true);
+    await page.getByRole('button',{name:'Chiudi',exact:true}).last().click();
+    const linkCard=page.locator('[data-transport-type="taxi"]').filter({hasText:'Taxi sintetico link'});
+    assert.equal(await linkCard.getByRole('button',{name:'Ricevuta',exact:true}).getAttribute('data-ticket-state'),'online');
+    assert.equal(await linkCard.locator('.hounigo-ds-action-btn-highlight').count(),0);
+    const ferryTicket=page.getByRole('button',{name:'Biglietto / QR',exact:true});
+    assert.equal(await ferryTicket.getAttribute('data-ticket-state'),'offline');
+    console.log('PASS ticket states missing/online/offline, compact rental and expandable original instructions.');
+    await ferryTicket.click();
     assert.equal(await page.getByRole('button',{name:'Codice PNR',exact:true}).count(),0,'No copy shortcut on the mobile front');
     await page.getByRole('button',{name:'Copia codice prenotazione',exact:true}).waitFor();
     await page.getByText('SYNTH-PNR',{exact:true}).waitFor();

@@ -258,6 +258,10 @@ export default function TrasportoTicketsModal({
             </section>
           )}
 
+          {offlineFiles.length === 0 && links.length === 0 && (
+            <p data-testid="transport-empty-tickets" className="text-xs font-semibold text-slate-600 dark:text-slate-300">Nessun biglietto disponibile. Aggiungi un PDF o un’immagine.</p>
+          )}
+
           {/* Lista Biglietti / Allegati con Drag & Drop */}
           {localRows.length === 0 ? (
             <DropZone
