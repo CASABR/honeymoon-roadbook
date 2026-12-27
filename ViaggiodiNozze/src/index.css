@@ -2617,3 +2617,28 @@ html.dark [data-transport-type] .hounigo-ds-action-btn[data-action-color]:is(:ac
 .app-workspace [data-category-calendar-docked="true"] .app-sticky-subheader {
   top: var(--category-calendar-top);
 }
+
+/* Rental front: today's action first, previous/next depot and free-form notes on demand. */
+.rental-front-summary { display:flex; flex-direction:column; gap:0.25rem; min-width:0; }
+.rental-front-status-row { display:flex; align-items:center; justify-content:space-between; gap:0.4rem; flex-wrap:wrap; }
+.rental-front-location { font-size:0.8125rem; font-weight:650; line-height:1.35; color:#334155; overflow-wrap:anywhere; }
+html.dark .rental-front-location { color:#e2e8f0; }
+.rental-front-details { border-top:1px solid #e2e8f0; margin-top:0.15rem; }
+html.dark .rental-front-details { border-color:#334155; }
+.rental-front-details summary { font-size:0.75rem; min-height:2.1rem; padding-inline:0; }
+.rental-front-details-content { font-size:0.75rem; font-weight:500; line-height:1.4; overflow-wrap:anywhere; white-space:pre-wrap; padding:0.15rem 0 0.4rem; }
+.rental-front-details-content p + p { margin-top:0.35rem; }
+.transport-front-notice { width:100%; min-width:0; font-weight:500; overflow-wrap:anywhere; }
+.transport-front-notice summary { display:flex; align-items:center; gap:0.25rem; list-style:none; cursor:pointer; font-weight:650; min-height:1.6rem; }
+.transport-front-notice summary::-webkit-details-marker { display:none; }
+.transport-front-notice summary svg { margin-left:auto; flex:none; }
+.transport-front-notice[open] summary svg { transform:rotate(180deg); }
+/* Only a usable embedded file is green. Links and missing references are distinct. */
+[data-transport-type] .hounigo-ds-action-btn[data-ticket-state="missing"] {
+  --action-ink:#475569; --action-fill:#f1f5f9; --action-line:#cbd5e1; --action-pressed:#e2e8f0;
+  --action-dark-ink:#cbd5e1; --action-dark-fill:#253040; --action-dark-line:#475569; --action-dark-pressed:#334155;
+}
+[data-transport-type] .hounigo-ds-action-btn[data-ticket-state="online"] {
+  --action-ink:#854d0e; --action-fill:#fef9c3; --action-line:#fde68a; --action-pressed:#fef08a;
+  --action-dark-ink:#fde68a; --action-dark-fill:#392e17; --action-dark-line:#674f1b; --action-dark-pressed:#5b4218;
+}
