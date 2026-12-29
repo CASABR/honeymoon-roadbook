@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "185b37e8a7314694eafe2cda0f96b8af9fcc952d",
+  "ref": "a401d854649272ee07cc3229ec4a3ccb25f9c1ee",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "release-183-20261230-itinerary",
-  "note": "HouniGo 1.8.3: CI 61/61 superati, PR #218 autorizzata"
+  "requestId": "183-release-history-20261230",
+  "note": "Pubblicazione cronologia 1.8.3 con timestamp effettivo, nessuna modifica funzionale."
 }
