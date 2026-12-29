@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.1 — 2026-12-29
+
+- Card più riconoscibili grazie a leggere sfumature di categoria.
+- Il programma evidenzia chiaramente la card di riferimento, anche quando è il prossimo impegno.
+
 ## 1.8.0 — 2026-12-29
 
 - Una nuova identità visiva, con caratteri più leggibili, icone di viaggio originali e pulsanti che si distinguono subito.
@@ -116,8 +121,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 - HouniGo si usa comodamente anche su tablet, in verticale e in orizzontale.
 - Meno pulsanti superflui sullo schermo touch.
 - Vedi gli scali e il volo successivo direttamente nella prenotazione.
-
-## 1.7.55 — 2026-11-28
-
-- In LIVE scegli se seguire il programma o la posizione insieme al programma.
-- La tappa imminente si riconosce a colpo d’occhio, senza confonderla con quelle di domani.

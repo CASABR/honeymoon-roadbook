@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.1",
+      "publishedAt": "2026-12-29",
+      "sourceCommit": "a7f2ce6f0649ac8c77e91f11f39731a1e2f4e70c",
+      "changes": [
+        "Card più riconoscibili grazie a leggere sfumature di categoria.",
+        "Il programma evidenzia chiaramente la card di riferimento, anche quando è il prossimo impegno."
+      ],
+      "publishedAtIso": "2026-12-29T04:32:30.911Z"
+    },
+    {
       "version": "1.8.0",
       "publishedAt": "2026-12-29",
       "sourceCommit": "c15e9ff3c736b5932337448fb0fb5964c5976a41",
@@ -235,16 +245,6 @@
         "Vedi gli scali e il volo successivo direttamente nella prenotazione."
       ],
       "publishedAtIso": "2026-11-28T22:07:00Z"
-    },
-    {
-      "version": "1.7.55",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "5370b4f3d0971c14c707bad6468f6ba6b7fbd939",
-      "changes": [
-        "In LIVE scegli se seguire il programma o la posizione insieme al programma.",
-        "La tappa imminente si riconosce a colpo d’occhio, senza confonderla con quelle di domani."
-      ],
-      "publishedAtIso": "2026-11-28T13:43:23Z"
     }
   ]
 }
