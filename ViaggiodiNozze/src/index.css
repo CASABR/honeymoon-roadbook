@@ -2827,3 +2827,74 @@ html.dark {
   .hounigo-elevated-cta { transition: none; }
   .hounigo-elevated-cta:not(:disabled):active { transform: none; }
 }
+
+/* HouniGo 2.0 alpha.4: color-matched soft elevation for Viaggio.
+   Shadows communicate the action hierarchy, not additional information or layout. */
+:root { --journey-cta-shadow: 0 9px 16px -5px rgb(240 105 93 / .42), 0 2px 4px rgb(159 64 54 / .16); }
+.oggi-view .oggi-calendar-tools,
+.oggi-view [data-testid="day-quick-tools"] { isolation: isolate; }
+.oggi-view .oggi-calendar-tools button,
+.oggi-view [data-testid="day-quick-tools"] > button {
+  --journey-action-glow: 93 113 124;
+  box-shadow: 0 9px 16px -6px rgb(var(--journey-action-glow) / .42),
+              0 2px 4px rgb(var(--journey-action-glow) / .15);
+  transition: box-shadow .15s ease, transform .12s ease, background-color .15s ease;
+}
+.oggi-view .oggi-calendar-tools button[aria-label^="Visualizza scadenze"] { --journey-action-glow: 209 141 36; }
+.oggi-view .oggi-calendar-tools button[aria-label="Note Copilota di giornata"] { --journey-action-glow: 130 102 200; }
+.oggi-view .oggi-calendar-tools button[aria-label="Aggiungi alla giornata"] { --journey-action-glow: 240 105 93; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Nuova Spesa"] { --journey-action-glow: 42 150 113; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Documenti"] { --journey-action-glow: 61 113 151; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Emergenze e assistenza"] { --journey-action-glow: 220 86 108; }
+/* Keep all the useful labels, state-color semantics and 44px touch targets. */
+html:not(.dark) .oggi-view .oggi-calendar-tools button[aria-label="Aggiungi alla giornata"] {
+  background: linear-gradient(160deg, #f88d7e, #f37667);
+}
+html:not(.dark) .oggi-view .oggi-calendar-tools button[aria-label="Note Copilota di giornata"] {
+  background: linear-gradient(160deg, #f4edff, #e8def6);
+  color: #583b8b;
+  border-color: #decff5;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Nuova Spesa"] {
+  background: linear-gradient(160deg, #ccebdc, #a5dbc6);
+  color: #164b3c;
+  border-color: #a7d7c3;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Documenti"] {
+  background: linear-gradient(160deg, #e7f1f8, #c6deec);
+  color: #23465b;
+  border-color: #c3d9e8;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Emergenze e assistenza"] {
+  background: linear-gradient(160deg, #fce4e5, #f7c8cd);
+  color: #8d293b;
+  border-color: #edbdc6;
+}
+.oggi-view .oggi-calendar-tools button:active,
+.oggi-view [data-testid="day-quick-tools"] > button:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 5px -2px rgb(var(--journey-action-glow) / .32);
+}
+.oggi-view .oggi-calendar-tools button:focus-visible,
+.oggi-view [data-testid="day-quick-tools"] > button:focus-visible {
+  outline: 2px solid #164c4c;
+  outline-offset: 3px;
+}
+html.dark .oggi-view .oggi-calendar-tools button,
+html.dark .oggi-view [data-testid="day-quick-tools"] > button {
+  box-shadow: 0 8px 13px -6px rgb(var(--journey-action-glow) / .45), 0 2px 4px #0005;
+}
+.oggi-view .viaggio-v2-route button {
+  flex-shrink: 0;
+  box-shadow: 0 4px 9px -4px rgb(54 111 92 / .34);
+}
+.oggi-view .viaggio-v2-route button[title*="auto" i] { color: #245c73; }
+.oggi-view .viaggio-v2-route button[title*="piedi" i] { color: #20694f; }
+html.dark .oggi-view .viaggio-v2-route button[title*="auto" i],
+html.dark .oggi-view .viaggio-v2-route button[title*="piedi" i] { color: #c8dce2; }
+@media (prefers-reduced-motion: reduce) {
+  .oggi-view .oggi-calendar-tools button,
+  .oggi-view [data-testid="day-quick-tools"] > button { transition: none; }
+  .oggi-view .oggi-calendar-tools button:active,
+  .oggi-view [data-testid="day-quick-tools"] > button:active { transform: none; }
+}

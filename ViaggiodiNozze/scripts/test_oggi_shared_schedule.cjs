@@ -244,6 +244,18 @@ async function run() {
         assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-calendario').compareDocumentPosition(document.getElementById('oggi-programma')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
         assert.equal(await page.getByRole('button',{name:'Scegli giorno',exact:true}).count(),0,'Calendar is visible, not behind a shortcut');
         assert.equal(await page.locator('.oggi-calendar-tools').getByRole('button',{name:'Note Copilota di giornata'}).isVisible(),true);
+        for (const [label, expectedGlow] of [
+          ['Aggiungi alla giornata','240 105 93'],
+          ['Note Copilota di giornata','130 102 200'],
+          ['Nuova Spesa','42 150 113'],
+          ['Documenti','61 113 151'],
+          ['Emergenze e assistenza','220 86 108'],
+        ]) {
+          const action = page.locator('.oggi-view').getByRole('button',{name:label,exact:true});
+          assert.equal(await action.count(),1,label+' remains available');
+          assert.ok(await action.evaluate((el, expected)=>getComputedStyle(el).getPropertyValue('--journey-action-glow').trim()===expected && getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44,expectedGlow),label+' has colored elevation and touch target');
+        }
+
         assert.equal(await calendar.getByRole('button',{name:'Note Copilota di giornata'}).count(),0,'Only day buttons are pinned');
         const beforeSelecting = await page.evaluate(()=>window.scrollY);
         await calendar.locator('button').filter({hasText:/07/}).click();
