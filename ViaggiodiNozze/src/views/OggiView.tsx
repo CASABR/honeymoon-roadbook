@@ -1667,6 +1667,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         <div
           ref={heroBannerRef}
           data-testid="viaggio-cover"
+          data-cover-photo={Boolean(heroBgImage)}
           className={`relative overflow-hidden rounded-2xl border transition-colors ${
             heroBgImage
               ? 'text-white border-white/10 shadow-md'
@@ -1945,7 +1946,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
       {/* 2.5 SEQUENZA DELLA GIORNATA E TAPPA FINALE NOTTURNA */}
       <section id="oggi-programma" aria-labelledby="oggi-program-heading" className="space-y-2">
-        <div className="flex items-center justify-between gap-1 border-b border-slate-200 px-1 min-h-11 dark:border-slate-700" data-testid="day-program-heading">
+        <div className="flex items-center justify-between gap-1 border-b border-slate-200 px-1 min-h-11 dark:border-slate-700" data-testid="day-program-heading" data-design-v2-heading="true">
           <h2 id="oggi-program-heading" className="min-w-0 text-sm leading-tight font-extrabold text-[#172033] dark:text-slate-100">
             {(() => {
               const todayStr = getLocalIsoDate();
@@ -2007,6 +2008,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
           key={`${tripId}:${selectedDate}`}
           date={selectedDate}
           routes={dayMapsRoutes}
+          className="viaggio-v2-route"
           canEdit={canEdit}
           onSaveRoutes={async (newRoutes) => {
             await storageService.saveDayMapsRoutes(selectedDate, newRoutes);

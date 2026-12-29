@@ -2642,3 +2642,121 @@ html.dark .rental-front-details { border-color:#334155; }
   --action-ink:#854d0e; --action-fill:#fef9c3; --action-line:#fde68a; --action-pressed:#fef08a;
   --action-dark-ink:#fde68a; --action-dark-fill:#392e17; --action-dark-line:#674f1b; --action-dark-pressed:#5b4218;
 }
+
+/* HouniGo 2.0 alpha.2 — editorial Viaggio, no changes to interaction or card data.
+   Scope: real itinerary and its single portalled calendar, not category views or LIVE. */
+html:not(.dark) .oggi-view {
+  --journey-ink: #173a3e;
+  --journey-line: #dedfd6;
+  --journey-paper: #f5f2e9;
+  --journey-mint: #e1eee5;
+}
+html:not(.dark) .oggi-view [data-testid="viaggio-cover"][data-cover-photo="false"] {
+  background: var(--journey-paper);
+  border-color: var(--journey-line);
+  box-shadow: none;
+}
+html:not(.dark) .oggi-view [data-testid="viaggio-cover"][data-cover-photo="false"] h1,
+html:not(.dark) .oggi-view #oggi-program-heading,
+html:not(.dark) .oggi-view #oggi-tools-heading {
+  color: var(--journey-ink);
+}
+.oggi-view [data-testid="viaggio-cover"] h1 {
+  font-weight: 850;
+  letter-spacing: -.035em;
+}
+.oggi-view [data-design-v2-heading] {
+  border-bottom-width: 1px;
+  padding-inline: .25rem;
+}
+.oggi-view #oggi-program-heading {
+  font-size: .99rem;
+  font-weight: 800;
+  letter-spacing: -.025em;
+}
+html:not(.dark) #oggi-calendario {
+  background: #f8f7f3;
+  border-bottom-color: #dedfd6;
+}
+html:not(.dark) #oggi-calendario [data-selected-day-chip="true"] {
+  background-color: #164c4c;
+  box-shadow: inset 0 -3px 0 #e4b85e;
+}
+html:not(.dark) .oggi-view .viaggio-v2-route {
+  background: #dcebe2;
+  border-color: #c3d9cd;
+  box-shadow: none;
+}
+.oggi-view .hounigo-ds-card {
+  border-radius: .95rem;
+  border-left-width: 2px;
+}
+html:not(.dark) .oggi-view .hounigo-ds-card {
+  border-color: #dfdfd6;
+  border-left-color: var(--cat-accent);
+  box-shadow: 0 2px 6px #173a3e0a;
+}
+.oggi-view .hounigo-ds-card-header {
+  padding-block: .28rem;
+}
+.oggi-view .hounigo-ds-header-cat {
+  letter-spacing: .035em;
+  font-weight: 750;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-alloggio {
+  background: #f6e8d9;
+  color: #69402e;
+  border-bottom-color: #ead4bf;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-tappa {
+  background: #e2eee5;
+  color: #205a51;
+  border-bottom-color: #c8dcd0;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-attivita {
+  background: #e5ecf2;
+  color: #244b64;
+  border-bottom-color: #d0dce5;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-ristorante {
+  background: #f8ead0;
+  color: #734a16;
+  border-bottom-color: #ebd7ad;
+}
+/* Vignettes replace only decorative emoji, never category text, payment or action controls.
+   Keep the subtype symbols on transport and activities, where they carry useful specificity. */
+.oggi-view .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.oggi-view .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.oggi-view .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  display: inline-block;
+  flex: 0 0 1.375rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  font-size: 0;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.oggi-view .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/stay.svg");
+}
+.oggi-view .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/spot.svg");
+}
+.oggi-view .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/food.svg");
+}
+html:not(.dark) .oggi-view [data-testid="day-tools-section"] {
+  border-top-color: #d4d8cf;
+}
+.oggi-view [data-testid="day-quick-tools"] > button {
+  border-radius: .85rem;
+}
+html:not(.dark) .oggi-view [data-testid="next-day-preview"] {
+  background: #f5eddb;
+  border-color: #e3d6b8;
+}
+.oggi-view [data-testid="next-day-preview"] strong {
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
