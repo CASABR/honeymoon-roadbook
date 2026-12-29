@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.2 — 2026-12-29
+
+- Itinerario più moderno: evidenza discreta degli impegni, orari leggibili e sfumature più leggere.
+
 ## 1.8.1 — 2026-12-29
 
 - Card più riconoscibili grazie a leggere sfumature di categoria.
@@ -115,9 +119,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 - Primo viaggio? La guida iniziale ti aiuta a partire, senza un manuale da leggere.
 - Tocca un importo per confermare il pagamento, tienilo premuto per annullarlo. Gli importi annullati senza addebito non pesano sul budget.
 - Crea cartoline da condividere con le tue foto. Il LIVE si adatta a telefono, tablet e computer.
-
-## 1.7.56 — 2026-11-28
-
-- HouniGo si usa comodamente anche su tablet, in verticale e in orizzontale.
-- Meno pulsanti superflui sullo schermo touch.
-- Vedi gli scali e il volo successivo direttamente nella prenotazione.

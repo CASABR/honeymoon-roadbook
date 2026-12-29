@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.2",
+      "publishedAt": "2026-12-29",
+      "sourceCommit": "d0e551c584339441fb3fd2b9cfafe5742462b04f",
+      "changes": [
+        "Itinerario più moderno: evidenza discreta degli impegni, orari leggibili e sfumature più leggere."
+      ],
+      "publishedAtIso": "2026-12-29T06:53:00.707Z"
+    },
+    {
       "version": "1.8.1",
       "publishedAt": "2026-12-29",
       "sourceCommit": "a7f2ce6f0649ac8c77e91f11f39731a1e2f4e70c",
@@ -234,17 +243,6 @@
         "Crea cartoline da condividere con le tue foto. Il LIVE si adatta a telefono, tablet e computer."
       ],
       "publishedAtIso": "2026-12-22T23:47:27Z"
-    },
-    {
-      "version": "1.7.56",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "af43c2683518e0abf388acd17873b4f408b63b09",
-      "changes": [
-        "HouniGo si usa comodamente anche su tablet, in verticale e in orizzontale.",
-        "Meno pulsanti superflui sullo schermo touch.",
-        "Vedi gli scali e il volo successivo direttamente nella prenotazione."
-      ],
-      "publishedAtIso": "2026-11-28T22:07:00Z"
     }
   ]
 }
