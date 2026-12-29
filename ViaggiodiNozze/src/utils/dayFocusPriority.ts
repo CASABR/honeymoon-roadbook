@@ -57,7 +57,8 @@ export interface DayFocalResult {
 export function computeDayFocalEvent(
   timeline: TimelineItem[],
   selectedDate: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options?: ActiveTimelineFocusOptions
 ): DayFocalResult {
   if (!timeline || timeline.length === 0) {
     return { focalItem: null, tier: null, isConcluded: false, allCompleted: false };
@@ -68,7 +69,7 @@ export function computeDayFocalEvent(
     !item.informational &&
     item.type !== 'alloggio' &&
     !(item.type === 'attivita' && (item.originalData as { cancellation?: unknown } | undefined)?.cancellation) &&
-    !item.id.endsWith('_state')
+    !item.id.endsWith('_state') && !item.id.endsWith('_arrival')
   );
 
   if (candidateItems.length === 0) {
@@ -83,8 +84,9 @@ export function computeDayFocalEvent(
     const activeCandidates = candidateItems.filter(item => {
       if (item.completed) return false;
       const tMin = timelineMinutes(item.time);
-      if (tMin === null) return true;
-      return tMin >= currentMinutes - 15;
+      if (tMin === null || item.timeIsDefault) return true;
+      const absolute = options ? itemEventStartMs(item, selectedDate, options) : null;
+      return absolute !== null ? absolute >= now.getTime() - 15 * 60_000 : tMin >= currentMinutes - 15;
     });
 
     if (activeCandidates.length === 0) {

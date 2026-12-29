@@ -1,0 +1,7 @@
+{
+  "version": "1.8.3",
+  "preparedAt": "2026-12-30",
+  "changes": [
+    "Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile."
+  ]
+}
