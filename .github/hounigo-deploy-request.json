@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d0e551c584339441fb3fd2b9cfafe5742462b04f",
+  "ref": "79cd517bc08a2553bd5c8283806ccb3b701394ec",
   "confirm": "CONFERMA",
-  "requestId": "182-editorial-refinement-20261229",
+  "requestId": "182-release-history-20261229",
   "requestedBy": "CASABR",
-  "note": "Rifinitura estetica 1.8.2, CI 52464850121 61/61 verde."
+  "note": "Pubblicazione cronologia 1.8.2 con timestamp effettivo, nessuna modifica funzionale."
 }
