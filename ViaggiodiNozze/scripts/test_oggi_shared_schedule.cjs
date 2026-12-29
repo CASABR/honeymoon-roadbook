@@ -244,6 +244,18 @@ async function run() {
         assert.equal(await page.evaluate(()=>Boolean(document.getElementById('oggi-calendario').compareDocumentPosition(document.getElementById('oggi-programma')) & Node.DOCUMENT_POSITION_FOLLOWING)),true);
         assert.equal(await page.getByRole('button',{name:'Scegli giorno',exact:true}).count(),0,'Calendar is visible, not behind a shortcut');
         assert.equal(await page.locator('.oggi-calendar-tools').getByRole('button',{name:'Note Copilota di giornata'}).isVisible(),true);
+        for (const [label, expectedGlow] of [
+          ['Aggiungi alla giornata','240 105 93'],
+          ['Note Copilota di giornata','130 102 200'],
+          ['Nuova Spesa','42 150 113'],
+          ['Documenti','61 113 151'],
+          ['Emergenze e assistenza','220 86 108'],
+        ]) {
+          const action = page.locator('.oggi-view').getByRole('button',{name:label,exact:true});
+          assert.equal(await action.count(),1,label+' remains available');
+          assert.ok(await action.evaluate((el, expected)=>getComputedStyle(el).getPropertyValue('--journey-action-glow').trim()===expected && getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44,expectedGlow),label+' has colored elevation and touch target');
+        }
+
         assert.equal(await calendar.getByRole('button',{name:'Note Copilota di giornata'}).count(),0,'Only day buttons are pinned');
         const beforeSelecting = await page.evaluate(()=>window.scrollY);
         await calendar.locator('button').filter({hasText:/07/}).click();
@@ -299,9 +311,37 @@ async function run() {
         await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
         assert.equal(await calendar.locator('[aria-current=date]').innerText().then(s=>s.includes('06')),true,'Touch swipe must scroll the preview without navigating the day');
         }
+        // Native touch scrolling may still have momentum when resizing from a
+        // phone to a tablet. Wait for the real track to settle, then use its
+        // own previous control to get to the beginning if the resize retained
+        // the end of the carousel. Do not assign scrollLeft over an active fling.
+        const waitForTrackIdle = () => track.evaluate(el=>new Promise((resolve,reject)=>{
+          let lastLeft=el.scrollLeft, lastWidth=el.clientWidth;
+          let stableSince=performance.now();
+          const started=stableSince;
+          const frame=()=>{
+            const now=performance.now();
+            if(Math.abs(el.scrollLeft-lastLeft)>.25 || el.clientWidth!==lastWidth) {
+              lastLeft=el.scrollLeft; lastWidth=el.clientWidth; stableSince=now;
+            }
+            if(now-stableSince>=250) return resolve();
+            if(now-started>4000) return reject(new Error('Carousel never settled'));
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }));
+        await waitForTrackIdle();
         await page.setViewportSize({width:680,height:852});
-        await track.evaluate(el=>{el.scrollLeft=0});
+        await waitForTrackIdle();
+        const backward = nextPreview.getByRole('button',{name:'Anteprima precedente'});
+        if(await track.evaluate(el=>el.scrollLeft>=2)) {
+          await backward.click();
+          await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft<2);
+          await waitForTrackIdle();
+        }
+        assert.ok(await track.evaluate(el=>el.scrollLeft<2),'At the start after resizing or navigating back');
         const forward = nextPreview.getByRole('button',{name:'Anteprima successiva'});
+        assert.equal(await forward.isEnabled(),true,'Forward is enabled at the start of an overflowing track');
         await forward.click();
         await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
         await nextPreview.getByRole('button',{name:'Anteprima precedente'}).click();
@@ -326,6 +366,14 @@ async function run() {
           await page.getByRole('button',{name:category,exact:true}).click();
           await categoryCalendar.waitFor();
           console.log('Checking category', category);
+          const categoryHeader = page.locator('.hounigo-category-header');
+          const mark = categoryHeader.locator('img.hounigo-category-mark');
+          assert.equal(await mark.count(),1,category+' has one decorative category mark');
+          assert.equal(await mark.getAttribute('alt'),'');
+          const cta = categoryHeader.locator('button.hounigo-elevated-cta');
+          assert.equal(await cta.count(),1);
+          assert.ok(await cta.evaluate(el=>getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44),category+' CTA has elevation and a usable touch area');
+
           assert.equal(await categoryCalendar.count(),1);
           assert.equal(await page.locator('#oggi-calendario').count(),0);
           await categoryCalendar.getByRole('button',{name:/08 Dic,/}).waitFor();
@@ -396,6 +444,9 @@ async function run() {
         await offline.goto(base);
         assert.equal(await offline.evaluate(()=>navigator.onLine),false);
         await stage(offline,'Prima tappa modificata offline').waitFor();
+        await offline.evaluate(()=>document.fonts.ready);
+        assert.ok(await offline.evaluate(()=>[...document.fonts].some(font=>font.family.includes('DM Sans') && font.status==='loaded')),'Bundled font renders after offline restart');
+
         await offline.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="viaggio-cover"]')).backgroundPosition==='50% 100%');
         await offline.getByRole('button',{name:/Apri programma/}).click();
         await stage(offline,'Tappa di domani sintetica').waitFor();

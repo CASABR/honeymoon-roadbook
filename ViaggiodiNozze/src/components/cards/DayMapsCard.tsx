@@ -1,3 +1,4 @@
+import { CarFront, Footprints, Pencil } from 'lucide-react';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import { createPortal } from 'react-dom';
 import { useState } from 'react';
@@ -115,7 +116,7 @@ export default function DayMapsCard({
             title={`Apri percorso Auto${drivingRoute.isComplete ? ' (Limite tappe raggiunto)' : ''}`}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 transition active:scale-95 cursor-pointer"
           >
-            <span className="text-xs">🚗</span>
+            <CarFront size={14} strokeWidth={2} aria-hidden="true" />
             <span className="text-[10px] font-bold">Auto</span>
             {drivingRoute.isComplete && <span className="text-[10px]" title="Limite tappe">⚠️</span>}
           </button>
@@ -123,10 +124,10 @@ export default function DayMapsCard({
           <button
             type="button"
             onClick={handleOpenModal}
-            title="Aggiungi percorso in auto"
+            title="Aggiungi percorso in auto" aria-label="Aggiungi percorso in auto"
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-400 dark:text-slate-500 hover:text-sky-600 dark:hover:text-sky-400 bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 transition active:scale-95 cursor-pointer"
           >
-            <span className="text-xs opacity-60">🚗</span>
+            <CarFront size={14} strokeWidth={2} aria-hidden="true" />
             <span className="text-[10px]">+</span>
           </button>
         ) : null}
@@ -139,7 +140,7 @@ export default function DayMapsCard({
             title={`Apri percorso A piedi${walkingRoute.isComplete ? ' (Limite tappe raggiunto)' : ''}`}
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800 transition active:scale-95 cursor-pointer"
           >
-            <span className="text-xs">🚶</span>
+            <Footprints size={14} strokeWidth={2} aria-hidden="true" />
             <span className="text-[10px] font-bold">Piedi</span>
             {walkingRoute.isComplete && <span className="text-[10px]" title="Limite tappe">⚠️</span>}
           </button>
@@ -147,10 +148,10 @@ export default function DayMapsCard({
           <button
             type="button"
             onClick={handleOpenModal}
-            title="Aggiungi percorso a piedi"
+            title="Aggiungi percorso a piedi" aria-label="Aggiungi percorso a piedi"
             className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-400 dark:text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700 transition active:scale-95 cursor-pointer"
           >
-            <span className="text-xs opacity-60">🚶</span>
+            <Footprints size={14} strokeWidth={2} aria-hidden="true" />
             <span className="text-[10px]">+</span>
           </button>
         ) : null}
@@ -161,9 +162,9 @@ export default function DayMapsCard({
             type="button"
             onClick={handleOpenModal}
             className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition active:scale-95 text-xs cursor-pointer"
-            title="Modifica percorsi Auto e A piedi"
+            title="Modifica percorsi Auto e A piedi" aria-label="Modifica percorsi Auto e A piedi"
           >
-            ✏️
+            <Pencil size={14} strokeWidth={2} aria-hidden="true" />
           </button>
         )}
       </div>

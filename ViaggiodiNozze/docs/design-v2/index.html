@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>HouniGo — Passaporto visivo</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="route" viewBox="0 0 24 24"><path d="M5 5h10a4 4 0 0 1 0 8H9a3 3 0 0 0 0 6h9"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="19" r="2"/></symbol>
+<symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/></symbol>
+<symbol id="map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-3v16l-6 2-6-3-6 3zM9 3v15M15 6v15"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3.2 6.6 7.3 1-5.3 5.2 1.3 7.2-6.5-3.4-6.5 3.4 1.3-7.2-5.3-5.2 7.3-1z"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="m9 3-.8 2.8-2.8.8L3 10l2 2-2 2 2.4 3.4 2.8.8L9 21h6l.8-2.8 2.8-.8L21 14l-2-2 2-2-2.4-3.4-2.8-.8L15 3z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="m11 2 2.4 7.6L21 12l-7.6 2.4L11 22l-2.4-7.6L1 12l7.6-2.4zM20 2v5m-2.5-2.5h5"/></symbol>
+<symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="heart" viewBox="0 0 24 24"><path d="M20 5c-3-3-7-1-8 2-1-3-5-5-8-2-5 5 4 13 8 15 4-2 13-10 8-15z"/></symbol>
+<symbol id="message" viewBox="0 0 24 24"><path d="M20 11c0 5-4 8-9 8l-6 2 1-4c-2-2-3-4-3-6C3 6 7 3 12 3s8 3 8 8z"/></symbol>
+<symbol id="share" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="doc" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM15 3v5h4M8 12h8m-8 4h6"/></symbol>
+<symbol id="wallet" viewBox="0 0 24 24"><path d="M20 7H5a2 2 0 0 0-2 2v9h17zM3 9V5l14-2v4m0 7h3"/></symbol>
+</defs></svg>
+<div class="prototype"><nav class="demo" aria-label="Schermate prototipo"><button data-go="onboarding">Inizio</button><button data-go="viaggio">Viaggio</button><button data-go="live">LIVE</button><button data-go="studio">Studio</button></nav>
+<main id="screen"></main></div>
+<template id="onboarding">
+<section class="onboarding">
+<header class="plain-header"><img src="logo.png" alt="HouniGo"><span class="label">PRONTI A PARTIRE?</span></header>
+<div class="poster"><img src="passport.svg" alt="Illustrazione di una valigia, biglietti e percorso verso il sole"><span class="poster-tag">Il mondo, a modo tuo.</span></div>
+<div class="intro"><span class="eyebrow"><i></i> Meno caos. Più viaggio.</span><h1>Parti leggero.<br><em>Viaggia davvero.</em></h1><p>Prenotazioni, itinerario, spese e ricordi. Tutto insieme, anche quando il piano cambia.</p></div>
+<button class="primary" data-go="viaggio"><span class="google">G</span> Continua con Google <span class="arr">→</span></button>
+<button class="secondary" data-go="viaggio">Esplora un viaggio di esempio</button>
+<small class="fineprint">Il viaggio è tuo. Decidi tu cosa condividere.</small>
+</section>
+</template>
+<template id="viaggio">
+<header class="appheader"><img src="logo.png" alt="HouniGo"><div class="headright"><button class="circle golden" data-toast="Passaporto: 40 punti"><svg><use href="#star"/></svg></button><button class="circle" data-toast="Impostazioni del viaggio"><svg><use href="#gear"/></svg></button><button class="avatar" data-toast="Profilo demo">A</button></div></header>
+<div class="scroll">
+<div class="triphead"><span class="eyebrow"><i></i> PORTOGALLO · 4 GIORNI</span><h1>Porto, senza fretta.</h1><div class="meta">18–21 settembre <span>·</span> Giorno <b id="daycount">2</b> di 4</div></div>
+<div class="datebar"><button class="date" data-day="1"><span>VEN</span><strong>18</strong></button><button class="date selected" data-day="2"><span>SAB</span><strong>19</strong><i></i></button><button class="date" data-day="3"><span>DOM</span><strong>20</strong></button><button class="date" data-day="4"><span>LUN</span><strong>21</strong></button><button class="date calendar" data-toast="Calendario del viaggio"><svg><use href="#calendar"/></svg></button></div>
+<div class="routebar"><span class="route-icon"><svg><use href="#route"/></svg></span><div><b id="route-name">Ribeira → Gaia</b><small>3,2 km · a piedi</small></div><button data-go="studio">Rotta <svg><use href="#chevron"/></svg></button></div>
+<div class="section-title"><div><span class="eyebrow">ITINERARIO</span><h2 id="program">Oggi, 19 settembre</h2></div><button class="roundplus" data-toast="Nuova tappa"><svg><use href="#plus"/></svg></button></div>
+<div class="timeline" id="timeline">
+<article class="event" data-cat="stay"><div class="time">08:00</div><div class="eventcard"><img src="stay.svg" alt=""><div><span class="cat">ALLOGGIO</span><h3>Colazione in centro</h3><span class="details">Check-out ore 11:00</span></div><span class="price ok">€ 68</span></div></article>
+<article class="event" data-cat="spot"><div class="time">09:30</div><div class="eventcard"><img src="spot.svg" alt=""><div><span class="cat">TAPPA</span><h3>Ponte Dom Luís I</h3><span class="details">Vista sul Douro · 30 min</span></div><span class="price free">Gratis</span></div></article>
+<article class="event" data-cat="activity"><div class="time">11:00</div><div class="eventcard"><img src="activity.svg" alt=""><div><span class="cat">ATTIVITÀ</span><h3>Crociera sul Douro</h3><span class="details">50 min · biglietto pronto</span></div><button class="price due" data-price>€ 32</button></div></article>
+<article class="event" data-cat="food"><div class="time">13:00</div><div class="eventcard"><img src="food.svg" alt=""><div><span class="cat">RISTORANTE</span><h3>Pranzo alla Ribeira</h3><span class="details">Ora da confermare</span></div><button class="price due" data-price>€ 24</button></div></article>
+</div>
+<div class="tools"><button data-toast="Spese del giorno"><svg><use href="#wallet"/></svg> Spese</button><button data-toast="Documenti del viaggio"><svg><use href="#doc"/></svg> Documenti</button><button data-toast="Informazioni SOS">SOS</button></div>
+</div>
+<nav class="bottom"><button class="current" data-go="viaggio"><svg><use href="#route"/></svg>Viaggio</button><button data-toast="Aggiungi alla giornata"><svg><use href="#plus"/></svg>Aggiungi</button><button data-toast="HouniAI, idee di viaggio"><svg><use href="#spark"/></svg>HouniAI</button><button data-go="studio"><svg><use href="#map"/></svg>Mappa</button><button data-go="live"><svg><use href="#gear"/></svg>Altro</button></nav>
+</template>
+<template id="live">
+<header class="appheader"><img src="logo.png" alt="HouniGo"><span class="live-pill"><i></i> LIVE</span><button class="circle" data-go="viaggio" aria-label="Torna al viaggio"><svg><use href="#close"/></svg></button></header>
+<div class="scroll live-scroll"><div class="live-cover"><img src="porto.svg" alt="Illustrazione sul fiume Douro con le case di Porto"><div class="covercopy"><span>PORTOGALLO · GIORNO 2 DI 4</span><h1>Cartoline<br>da Porto.</h1></div><span class="coverstamp">19<br>SET</span></div>
+<div class="live-intro"><h2>Il viaggio, da vicino.</h2><p>Un weekend sul Douro, tra strade colorate e un piano che cambia ogni ora.</p><div class="live-tabs"><button class="active" data-live-tab="Diario">Diario</button><button data-live-tab="Foto">Foto</button><button data-live-tab="Mappa">Mappa</button></div></div>
+<div class="feed" id="feed"><div class="feedtop"><span class="miniavatar">A</span><div><b>Alex e Sam</b><small>Oggi · 10:28</small></div><button aria-label="Condividi" class="circle" data-go="studio"><svg><use href="#share"/></svg></button></div><img class="feedimage" src="porto.svg" alt="Rive del Douro"><div class="feedtext"><b>Il momento in cui Porto ci ha conquistati.</b><div class="actions"><button aria-label="Mi piace" data-like><svg><use href="#heart"/></svg><sup>7</sup></button><button aria-label="Messaggi" data-toast="Messaggi del diario"><svg><use href="#message"/></svg><sup>2</sup></button></div></div></div>
+<div class="invite"><div><b>Il tuo prossimo viaggio?</b><small>Da qui potrebbe iniziare.</small></div><button data-go="onboarding">Prova HouniGo →</button></div></div>
+</template>
+<template id="studio">
+<header class="appheader"><img src="logo.png" alt="HouniGo"><button class="circle" data-go="viaggio" aria-label="Torna al viaggio"><svg><use href="#close"/></svg></button></header>
+<div class="scroll studio"><span class="eyebrow"><i></i> HOUNIGO STUDIO · CONCEPT</span><h1>Il viaggio<br>diventa un film.</h1><p>Una piccola animazione della tua rotta. Scegli come portarla con te.</p><div class="studio-preview"><img src="map-preview.svg" alt="Anteprima illustrata della rotta di esempio"><button class="play" data-play aria-label="Simula anteprima">▶</button><span>ANTEPRIMA · 360p</span></div><h2>Esporta il ricordo</h2><button class="download" data-toast="Concept: esportazione 720p"><div><b>Leggera</b><small>720p · perfetta da condividere</small></div><span>↓</span></button><button class="download" data-toast="Concept: esportazione 1080p"><div><b>Qualità alta</b><small>1080p · per conservare i dettagli</small></div><span>↓</span></button><small class="fineprint">Prototipo grafico — nessun video viene generato.</small></div>
+</template>
+<script src="app.js"></script></body></html>

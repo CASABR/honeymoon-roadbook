@@ -1,8 +1,9 @@
+@import "./assets/fonts/dm-sans.css";
 @import "tailwindcss";
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: "Manrope", system-ui, sans-serif;
+  --font-sans: "DM Sans Variable", "Manrope", system-ui, sans-serif;
   --color-hounigo-navy: #172033;
   --color-hounigo-coral: #FF6B5F;
   --color-hounigo-cloud: #F8F7F3;
@@ -10,7 +11,7 @@
 
 /* ============================================================================
    DESIGN SYSTEM HOUNIGO — TOKEN SEMANTICI CENTRALIZZATI
-   Palette: Navy #172033 | Coral #FF6B5F | Cloud #F8F7F3 | Font: Manrope
+   Palette: Navy #172033 | Coral #FF6B5F | Cloud #F8F7F3 | Font: DM Sans (Manrope legacy fallback)
    ============================================================================ */
 
 :root {
@@ -103,7 +104,7 @@ html, body, #root {
   min-height: 100%;
   margin: 0;
   padding: 0;
-  font-family: "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "DM Sans Variable", "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   background-color: var(--bg-app);
   color: var(--text-main);
   -webkit-font-smoothing: antialiased;
@@ -1076,17 +1077,17 @@ html.dark .modal-sheet-container legend {
 
 /* ============================================================================
    HOUNIGO BRAND SYSTEM UTILITIES (Instagram @hounigo alignment)
-   Navy #172033 | Coral #FF6B5F | Cloud #F8F7F3 | Font: Manrope
+   Navy #172033 | Coral #FF6B5F | Cloud #F8F7F3 | Font: DM Sans (Manrope legacy fallback)
    ============================================================================ */
 
 .font-brand-title {
-  font-family: "Manrope", system-ui, sans-serif !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.025em !important;
+  font-family: "DM Sans Variable", "Manrope", system-ui, sans-serif !important;
+  font-weight: 720 !important;
+  letter-spacing: -0.032em !important;
 }
 
 .font-brand-body {
-  font-family: "Manrope", system-ui, sans-serif !important;
+  font-family: "DM Sans Variable", "Manrope", system-ui, sans-serif !important;
   font-weight: 500 !important;
 }
 
@@ -1124,7 +1125,7 @@ html.dark .modal-sheet-container legend {
 .hounigo-btn-coral {
   background-color: #FF6B5F;
   color: #ffffff;
-  font-family: "Manrope", sans-serif;
+  font-family: "DM Sans Variable", "Manrope", sans-serif;
   font-weight: 800;
   border-radius: 1rem;
   transition: all 0.2s ease;
@@ -1136,7 +1137,7 @@ html.dark .modal-sheet-container legend {
 .hounigo-btn-navy {
   background-color: #172033;
   color: #ffffff;
-  font-family: "Manrope", sans-serif;
+  font-family: "DM Sans Variable", "Manrope", sans-serif;
   font-weight: 800;
   border-radius: 1rem;
   transition: all 0.2s ease;
@@ -2641,4 +2642,259 @@ html.dark .rental-front-details { border-color:#334155; }
 [data-transport-type] .hounigo-ds-action-btn[data-ticket-state="online"] {
   --action-ink:#854d0e; --action-fill:#fef9c3; --action-line:#fde68a; --action-pressed:#fef08a;
   --action-dark-ink:#fde68a; --action-dark-fill:#392e17; --action-dark-line:#674f1b; --action-dark-pressed:#5b4218;
+}
+
+/* HouniGo 2.0 alpha.2 — editorial Viaggio, no changes to interaction or card data.
+   Scope: real itinerary and its single portalled calendar, not category views or LIVE. */
+html:not(.dark) .oggi-view {
+  --journey-ink: #173a3e;
+  --journey-line: #dedfd6;
+  --journey-paper: #f5f2e9;
+  --journey-mint: #e1eee5;
+}
+html:not(.dark) .oggi-view [data-testid="viaggio-cover"][data-cover-photo="false"] {
+  background: var(--journey-paper);
+  border-color: var(--journey-line);
+  box-shadow: none;
+}
+html:not(.dark) .oggi-view [data-testid="viaggio-cover"][data-cover-photo="false"] h1,
+html:not(.dark) .oggi-view #oggi-program-heading,
+html:not(.dark) .oggi-view #oggi-tools-heading {
+  color: var(--journey-ink);
+}
+.oggi-view [data-testid="viaggio-cover"] h1 {
+  font-weight: 850;
+  letter-spacing: -.035em;
+}
+.oggi-view [data-design-v2-heading] {
+  border-bottom-width: 1px;
+  padding-inline: .25rem;
+}
+.oggi-view #oggi-program-heading {
+  font-size: .99rem;
+  font-weight: 800;
+  letter-spacing: -.025em;
+}
+html:not(.dark) #oggi-calendario {
+  background: #f8f7f3;
+  border-bottom-color: #dedfd6;
+}
+html:not(.dark) #oggi-calendario [data-selected-day-chip="true"] {
+  background-color: #164c4c;
+  box-shadow: inset 0 -3px 0 #e4b85e;
+}
+html:not(.dark) .oggi-view .viaggio-v2-route {
+  background: #dcebe2;
+  border-color: #c3d9cd;
+  box-shadow: none;
+}
+.oggi-view .hounigo-ds-card {
+  border-radius: .95rem;
+  border-left-width: 2px;
+}
+html:not(.dark) .oggi-view .hounigo-ds-card {
+  border-color: #dfdfd6;
+  border-left-color: var(--cat-accent);
+  box-shadow: 0 2px 6px #173a3e0a;
+}
+.oggi-view .hounigo-ds-card-header {
+  padding-block: .28rem;
+}
+.oggi-view .hounigo-ds-header-cat {
+  letter-spacing: .035em;
+  font-weight: 750;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-alloggio {
+  background: #f6e8d9;
+  color: #69402e;
+  border-bottom-color: #ead4bf;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-tappa {
+  background: #e2eee5;
+  color: #205a51;
+  border-bottom-color: #c8dcd0;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-attivita {
+  background: #e5ecf2;
+  color: #244b64;
+  border-bottom-color: #d0dce5;
+}
+html:not(.dark) .oggi-view .hounigo-ds-header-ristorante {
+  background: #f8ead0;
+  color: #734a16;
+  border-bottom-color: #ebd7ad;
+}
+/* Vignettes replace only decorative emoji, never category text, payment or action controls.
+   Keep the subtype symbols on transport and activities, where they carry useful specificity. */
+.oggi-view .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.oggi-view .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.oggi-view .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  display: inline-block;
+  flex: 0 0 1.375rem;
+  width: 1.375rem;
+  height: 1.375rem;
+  font-size: 0;
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+.oggi-view .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/stay.svg");
+}
+.oggi-view .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/spot.svg");
+}
+.oggi-view .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  background-image: url("./assets/travel-v2/food.svg");
+}
+html:not(.dark) .oggi-view [data-testid="day-tools-section"] {
+  border-top-color: #d4d8cf;
+}
+.oggi-view [data-testid="day-quick-tools"] > button {
+  border-radius: .85rem;
+}
+html:not(.dark) .oggi-view [data-testid="next-day-preview"] {
+  background: #f5eddb;
+  border-color: #e3d6b8;
+}
+.oggi-view [data-testid="next-day-preview"] strong {
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+
+/* HouniGo 2.0 alpha.3 — restrained elevation and a compact travel icon language. */
+:root {
+  --journey-cta: #f37667;
+  --journey-cta-ink: #321b16;
+  --journey-cta-shadow: 0 7px 14px -5px #dc6d644f, 0 2px 3px #8f3d3520;
+}
+html.dark {
+  --journey-cta: #f78d79;
+  --journey-cta-ink: #321b16;
+  --journey-cta-shadow: 0 7px 14px -5px #12090985, 0 2px 3px #05050560;
+}
+.hounigo-elevated-cta {
+  min-height: 44px;
+  max-width: 100%;
+  flex-shrink: 0;
+  justify-content: center;
+  font-weight: 650;
+  text-align: center;
+  line-height: 1.15;
+  background: var(--journey-cta);
+  color: var(--journey-cta-ink);
+  box-shadow: var(--journey-cta-shadow);
+  transition: background-color .15s, box-shadow .15s, transform .12s;
+}
+.hounigo-elevated-cta svg { flex-shrink: 0; }
+.hounigo-elevated-cta:not(:disabled):hover { background-color: #fa8a7e; }
+.hounigo-elevated-cta:not(:disabled):active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 5px -2px #dc6d6450;
+}
+.hounigo-elevated-cta:focus-visible { outline: 2px solid #164c4c; outline-offset: 3px; }
+.hounigo-button-primary, .hounigo-btn-coral { box-shadow: var(--journey-cta-shadow); }
+.hounigo-button-primary:active, .hounigo-btn-coral:active { box-shadow: 0 2px 6px -2px #dc6d6450; }
+.hounigo-btn-navy { box-shadow: 0 7px 14px -5px #17203355; }
+.oggi-view .oggi-calendar-tools [aria-label="Aggiungi alla giornata"] {
+  background: var(--journey-cta);
+  color: var(--journey-cta-ink);
+  border-color: transparent;
+  box-shadow: var(--journey-cta-shadow);
+}
+.oggi-view [data-testid="day-quick-tools"] > button { box-shadow: 0 4px 8px -4px #17203335; }
+.oggi-view [data-testid="day-quick-tools"] > button:active { box-shadow: none; }
+.hounigo-category-header { gap: .65rem; margin-bottom: .85rem; }
+.hounigo-category-header > div:first-child { min-width: 0; }
+.hounigo-category-title {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: 1.24rem;
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: -.025em;
+  color: var(--text-main);
+}
+.hounigo-category-mark { width: 28px; height: 28px; flex-shrink: 0; object-fit: contain; }
+.hounigo-category-mark-large { width: 56px; height: 56px; }
+.hounigo-category-header > .hounigo-elevated-cta { max-width: min(45%, 11rem); }
+.hounigo-empty-state { min-height: 0; padding: 1.5rem 1rem; }
+.hounigo-empty-state h3 { font-weight: 700; letter-spacing: -.025em; }
+.hounigo-empty-state > p { margin-bottom: 1.25rem; }
+.hounigo-empty-state .hounigo-elevated-cta { min-height: 44px; height: auto; padding-block: .7rem; }
+@media (prefers-reduced-motion: reduce) {
+  .hounigo-elevated-cta { transition: none; }
+  .hounigo-elevated-cta:not(:disabled):active { transform: none; }
+}
+
+/* HouniGo 2.0 alpha.4: color-matched soft elevation for Viaggio.
+   Shadows communicate the action hierarchy, not additional information or layout. */
+:root { --journey-cta-shadow: 0 9px 16px -5px rgb(240 105 93 / .42), 0 2px 4px rgb(159 64 54 / .16); }
+.oggi-view .oggi-calendar-tools,
+.oggi-view [data-testid="day-quick-tools"] { isolation: isolate; }
+.oggi-view .oggi-calendar-tools button,
+.oggi-view [data-testid="day-quick-tools"] > button {
+  --journey-action-glow: 93 113 124;
+  box-shadow: 0 9px 16px -6px rgb(var(--journey-action-glow) / .42),
+              0 2px 4px rgb(var(--journey-action-glow) / .15);
+  transition: box-shadow .15s ease, transform .12s ease, background-color .15s ease;
+}
+.oggi-view .oggi-calendar-tools button[aria-label^="Visualizza scadenze"] { --journey-action-glow: 209 141 36; }
+.oggi-view .oggi-calendar-tools button[aria-label="Note Copilota di giornata"] { --journey-action-glow: 130 102 200; }
+.oggi-view .oggi-calendar-tools button[aria-label="Aggiungi alla giornata"] { --journey-action-glow: 240 105 93; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Nuova Spesa"] { --journey-action-glow: 42 150 113; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Documenti"] { --journey-action-glow: 61 113 151; }
+.oggi-view [data-testid="day-quick-tools"] > button[aria-label="Emergenze e assistenza"] { --journey-action-glow: 220 86 108; }
+/* Keep all the useful labels, state-color semantics and 44px touch targets. */
+html:not(.dark) .oggi-view .oggi-calendar-tools button[aria-label="Aggiungi alla giornata"] {
+  background: linear-gradient(160deg, #f88d7e, #f37667);
+}
+html:not(.dark) .oggi-view .oggi-calendar-tools button[aria-label="Note Copilota di giornata"] {
+  background: linear-gradient(160deg, #f4edff, #e8def6);
+  color: #583b8b;
+  border-color: #decff5;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Nuova Spesa"] {
+  background: linear-gradient(160deg, #ccebdc, #a5dbc6);
+  color: #164b3c;
+  border-color: #a7d7c3;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Documenti"] {
+  background: linear-gradient(160deg, #e7f1f8, #c6deec);
+  color: #23465b;
+  border-color: #c3d9e8;
+}
+html:not(.dark) .oggi-view [data-testid="day-quick-tools"] > button[aria-label="Emergenze e assistenza"] {
+  background: linear-gradient(160deg, #fce4e5, #f7c8cd);
+  color: #8d293b;
+  border-color: #edbdc6;
+}
+.oggi-view .oggi-calendar-tools button:active,
+.oggi-view [data-testid="day-quick-tools"] > button:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 5px -2px rgb(var(--journey-action-glow) / .32);
+}
+.oggi-view .oggi-calendar-tools button:focus-visible,
+.oggi-view [data-testid="day-quick-tools"] > button:focus-visible {
+  outline: 2px solid #164c4c;
+  outline-offset: 3px;
+}
+html.dark .oggi-view .oggi-calendar-tools button,
+html.dark .oggi-view [data-testid="day-quick-tools"] > button {
+  box-shadow: 0 8px 13px -6px rgb(var(--journey-action-glow) / .45), 0 2px 4px #0005;
+}
+.oggi-view .viaggio-v2-route button {
+  flex-shrink: 0;
+  box-shadow: 0 4px 9px -4px rgb(54 111 92 / .34);
+}
+.oggi-view .viaggio-v2-route button[title*="auto" i] { color: #245c73; }
+.oggi-view .viaggio-v2-route button[title*="piedi" i] { color: #20694f; }
+html.dark .oggi-view .viaggio-v2-route button[title*="auto" i],
+html.dark .oggi-view .viaggio-v2-route button[title*="piedi" i] { color: #c8dce2; }
+@media (prefers-reduced-motion: reduce) {
+  .oggi-view .oggi-calendar-tools button,
+  .oggi-view [data-testid="day-quick-tools"] > button { transition: none; }
+  .oggi-view .oggi-calendar-tools button:active,
+  .oggi-view [data-testid="day-quick-tools"] > button:active { transform: none; }
 }

@@ -1,10 +1,12 @@
 import React from 'react';
+import CategoryMark, { type CategoryMarkName } from './common/CategoryMark';
 
 interface EmptyStateProps {
   title: string;
   description: string;
   actionLabel?: string;
   icon: React.ReactNode;
+  categoryMark?: CategoryMarkName;
   onAction?: () => void;
   accentVariant?: 'amber' | 'purple' | 'sky' | 'rose' | 'emerald' | 'blue';
 }
@@ -14,6 +16,7 @@ export default function EmptyState({
   description,
   actionLabel = 'Aggiungi',
   icon,
+  categoryMark,
   onAction,
   accentVariant = 'amber'
 }: EmptyStateProps) {
@@ -45,10 +48,10 @@ export default function EmptyState({
   }[accentVariant];
 
   return (
-    <div className="flex flex-col items-center justify-center p-8 text-center rounded-3xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-sm my-auto min-h-[280px]">
-      <div className={"w-16 h-16 rounded-2xl flex items-center justify-center mb-5 border " + accentClasses.icon}>
+    <div className="hounigo-empty-state flex flex-col items-center justify-center p-8 text-center rounded-3xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-sm my-auto min-h-[280px]">
+      {categoryMark ? <div className="mb-4"><CategoryMark category={categoryMark} large /></div> : <div className={"w-16 h-16 rounded-2xl flex items-center justify-center mb-5 border " + accentClasses.icon}>
         {icon}
-      </div>
+      </div>}
       <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-2 tracking-tight">
         {title}
       </h3>
@@ -59,12 +62,12 @@ export default function EmptyState({
         <button 
           type="button"
           onClick={onAction}
-          className={"inline-flex items-center justify-center gap-2 h-11 px-6 font-semibold text-sm rounded-xl transition-all shadow-lg active:scale-95 cursor-pointer " + accentClasses.btn}
+          className={(categoryMark ? "hounigo-elevated-cta " : "") + "inline-flex items-center justify-center gap-2 h-11 px-6 font-semibold text-sm rounded-xl transition-all shadow-lg active:scale-95 cursor-pointer " + accentClasses.btn}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
           </svg>
-          <span>{actionLabel}</span>
+          <span>{actionLabel.replace(/^\+\s*/, '')}</span>
         </button>
       )}
     </div>
