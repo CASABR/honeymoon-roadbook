@@ -169,7 +169,6 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
   }, [accommodation.checkIn, accommodation.checkOut, (accommodation as any).totalNights]);
 
   const hasOperationalDetails = Boolean(
-    accommodation.arrivalTime ||
     (canSeePrivateInfo && (accommodation as any).pinCode) ||
     (canSeePrivateInfo && accommodation.bookingCode) ||
     accommodation.cancellazioneGratuitaEntro
@@ -237,13 +236,6 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
 
         {hasOperationalDetails && (
           <div className="hounigo-ds-spec-grid">
-            {accommodation.arrivalTime && (
-              <div className="hounigo-ds-spec-cell">
-                <span className="hounigo-ds-spec-label">Arrivo previsto</span>
-                <span className="hounigo-ds-spec-value font-mono">ore {accommodation.arrivalTime}</span>
-              </div>
-            )}
-
             {canSeePrivateInfo && (accommodation as any).pinCode && (
               <button
                 type="button"

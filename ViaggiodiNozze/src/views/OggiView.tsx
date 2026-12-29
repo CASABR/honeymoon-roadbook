@@ -58,6 +58,7 @@ import { buildDayLocationsMap } from '../utils/pushReminders';
 import { getLocalIsoDate } from '../utils/reliableTimeZone';
 import { getEffectiveDeadlineStatus, isDeadlineReminderActive } from '../utils/deadlines';
 import TimePickerInput from '../components/common/TimePickerInput';
+import { getSequentialRouteEndpoints } from '../utils/sequentialRouteEndpoints';
 import { lookupKnownCoordinate } from '../utils/geoCoordinatesHelper';
 import { buildDailyCopilotSavePayload, resolveDailyCopilotNoteForDate } from '../utils/dailyCopilot';
 
@@ -1363,8 +1364,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   // ─── LIVELLO 1: Calcolo deterministico evento focale della giornata (FASE 1) ───
   const focalResult = useMemo(() => {
-    return computeDayFocalEvent(timeline, selectedDate, new Date(nowTickMs));
-  }, [timeline, selectedDate, nowTickMs]);
+    return computeDayFocalEvent(timeline, selectedDate, new Date(nowTickMs), {
+      tripStartDate: tripDateBounds.startDate, tripEndDate: tripDateBounds.endDate, dayLocation: currentDayData?.location, dayLocationsByDate,
+    });
+  }, [timeline, selectedDate, nowTickMs, tripDateBounds.startDate, tripDateBounds.endDate, currentDayData?.location, dayLocationsByDate]);
 
   const activeTimelineFocus = useMemo(() => {
     return resolveTripActiveCard(timeline, selectedDate, {
@@ -2272,10 +2275,11 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     const nextItem = isPhysicalTimelineItem(item as TimelineItem)
                       ? visibleCards.slice(idx + 1).find(candidate => isPhysicalTimelineItem(candidate as TimelineItem))
                       : undefined;
-                    const fromLoc = item.arrivalPoint || item.location;
-                    const toLoc = nextItem ? (nextItem.departurePoint || nextItem.location) : '';
-                    const fromCoord = item.coordinate;
-                    const toCoord = nextItem ? nextItem.coordinate : undefined;
+                    const sequential = nextItem ? getSequentialRouteEndpoints(item, nextItem) : undefined;
+                    const fromLoc = sequential?.from.label || '';
+                    const toLoc = sequential?.to.label || '';
+                    const fromCoord = sequential?.from.coordinate;
+                    const toCoord = sequential?.to.coordinate;
                     const isCheckinCallout = item.type === 'checkin_callout';
                     const isTransport = item.type === 'trasporto';
                     const isTappa = item.type === 'tappa';
@@ -2288,7 +2292,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     // The card chosen on entry must always look like the reference card,
                     // including the gap between two appointments and the distant fallback.
                     const hasNextFrame = !hasActiveFrame && entryTargetId === item.id;
-                    const focusLabel = isNextFocus ? (selectedDate === todayStr ? 'Prossimo impegno' : 'Prima tappa') : isActiveNow ? 'Tra poco' : null;
+                    const focusLabel = isActiveNow ? 'Tra poco' : (hasNextFrame || isNextFocus) ? (selectedDate === todayStr ? 'Prossimo impegno' : 'Prima tappa') : null;
 
                     return (
                       <div
@@ -2552,7 +2556,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                         )}
 
                         {/* ROUTEBADGE SEQUENZIALE CON SFONDO/PERCORSO TRATTEGGIATO */}
-                        {isPhysicalTimelineItem(item as TimelineItem) && nextItem && fromLoc && toLoc && fromLoc.trim().toLowerCase() !== toLoc.trim().toLowerCase() && (
+                        {isPhysicalTimelineItem(item as TimelineItem) && nextItem && fromLoc && toLoc && !sequential?.samePlace && (
                           <div className="flex flex-col items-center justify-center my-0.5 relative">
                             {/* Tratto tratteggiato superiore */}
                             <div className="w-0.5 h-3 border-l-2 border-dashed border-slate-300 dark:border-slate-700" />
@@ -2564,7 +2568,6 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                                 to={toLoc}
                                 fromCoord={fromCoord}
                                 toCoord={toCoord}
-                                isFlight={(item.type === 'trasporto' && (item.originalData as Trasporto)?.type === 'volo') || (nextItem.type === 'trasporto' && (nextItem.originalData as Trasporto)?.type === 'volo')}
                                 canEdit={canEdit}
                                 className="shadow-xs sm:mx-2"
                               />

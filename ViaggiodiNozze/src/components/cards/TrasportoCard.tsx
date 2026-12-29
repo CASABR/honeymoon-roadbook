@@ -16,6 +16,7 @@ import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { findFlightContinuation, type FlightContinuation } from '../../utils/flightContinuation';
 import { formatFlightDuration, getFlightCardTiming } from '../../utils/flightCardTiming';
+import { hasScheduledDepartureElapsed, scheduledDepartureEpoch } from '../../utils/transportDepartureStatus';
 import { attachmentAvailability } from '../../utils/fileAttachment';
 
 export interface TrasportoCardProps {
@@ -30,7 +31,7 @@ export interface TrasportoCardProps {
   onUpdate?: (updated: Trasporto) => void;
 }
 
-export type CheckinStatus = 'open' | 'closing_soon' | 'closed' | 'scheduled' | 'unknown';
+export type CheckinStatus = 'open' | 'closing_soon' | 'closed' | 'scheduled' | 'unknown' | 'elapsed';
 
 export interface CheckinDisplayInfo {
   cutoffTime?: string;
@@ -44,7 +45,7 @@ export interface CheckinDisplayInfo {
   };
 }
 
-export function getCheckinDisplayInfo(transport: Trasporto): CheckinDisplayInfo {
+export function getCheckinDisplayInfo(transport: Trasporto, now = Date.now()): CheckinDisplayInfo {
   const isFlight = transport.type === 'volo';
   const isFerry = transport.type === 'traghetto';
 
@@ -60,6 +61,8 @@ export function getCheckinDisplayInfo(transport: Trasporto): CheckinDisplayInfo 
       }
     };
   }
+
+  if (hasScheduledDepartureElapsed(transport, now)) return { status: 'elapsed', notice: 'Orario di partenza trascorso' };
 
   if (transport.checkinCutoff && transport.checkinCutoff.trim()) {
     const raw = transport.checkinCutoff.trim();
@@ -110,35 +113,16 @@ export function getCheckinDisplayInfo(transport: Trasporto): CheckinDisplayInfo 
       icon: '⏱️'
     };
 
-    if (typeof window !== 'undefined' && transport.date) {
-      try {
-        const todayStr = new Date().toISOString().split('T')[0];
-        if (transport.date === todayStr) {
-          const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
-          if (nowMin >= cutoffMin && nowMin < depTotalMin) {
-            status = 'closed';
-            statusBadge = {
-              label: 'Check-in chiuso',
-              tone: 'text-rose-800 dark:text-rose-300 bg-rose-500/10 border-rose-500/20',
-              icon: '🔒'
-            };
-          } else if (nowMin < cutoffMin && cutoffMin - nowMin <= 120) {
-            status = 'closing_soon';
-            statusBadge = {
-              label: 'Chiude a breve',
-              tone: 'text-amber-900 dark:text-amber-200 bg-amber-500/15 border-amber-500/30',
-              icon: '⚠️'
-            };
-          } else if (nowMin < cutoffMin) {
-            status = 'open';
-            statusBadge = {
-              label: 'Check-in aperto',
-              tone: 'text-emerald-800 dark:text-emerald-200 bg-emerald-500/10 border-emerald-500/20',
-              icon: '✓'
-            };
-          }
-        }
-      } catch {}
+    const departure = scheduledDepartureEpoch(transport);
+    if (departure !== null && now < departure) {
+      const remainingMinutes = (departure - now) / 60_000;
+      if (remainingMinutes <= 60) {
+        status = 'closed';
+        statusBadge = { label: 'Check-in stimato chiuso', tone: statusBadge.tone, icon: '🔒' };
+      } else if (remainingMinutes <= 180) {
+        status = 'closing_soon';
+        statusBadge = { label: 'Chiusura stimata a breve', tone: statusBadge.tone, icon: '⚠️' };
+      }
     }
 
     return {
@@ -270,11 +254,12 @@ export default function TrasportoCard({
 
   const supportsCheckIn = ['volo', 'traghetto', 'treno', 'auto', 'camper', 'transfer'].includes(transport.type);
   const isCheckedIn = isRental && isDropoffDay ? Boolean(transport.dropoffDone) : Boolean(transport.checkInDone);
+  const departureElapsed = !isRental && hasScheduledDepartureElapsed(transport);
   const checkInBadgeLabel = isRental
     ? isDropoffDay
       ? (isCheckedIn ? 'Riconsegnato' : 'Da riconsegnare')
       : (isCheckedIn ? 'Ritirato' : 'Da ritirare')
-    : (isCheckedIn ? 'Check-in fatto' : 'Check-in da fare');
+    : (isCheckedIn ? 'Check-in fatto' : departureElapsed ? 'Partenza trascorsa' : 'Check-in da fare');
 
   const handleToggleCheckIn = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -406,7 +391,7 @@ export default function TrasportoCard({
     : '';
   const headerTimeSummary = resolvedTimeSummary || formatDateIT(displayDateStr);
 
-  const hasHeaderNotice = Boolean((!isRental && checkinInfo.cutoffTime) || (transport.type === 'volo' && (transport.layover || continuation)));
+  const hasHeaderNotice = Boolean((!isRental && !departureElapsed && !isCheckedIn && checkinInfo.cutoffTime) || (transport.type === 'volo' && (transport.layover || continuation)));
   const hasSpecCells = Boolean(
     (!isRental && transport.terminalGate) ||
     transport.posti ||
@@ -440,7 +425,7 @@ export default function TrasportoCard({
           ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-700'
           : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
       } ${canEdit ? 'cursor-pointer active:scale-95' : 'cursor-default opacity-80'}`}
-      title={canEdit ? 'Tocca per aggiornare lo stato di check-in / ritiro' : 'Stato check-in'}
+      title={canEdit ? (departureElapsed && !isCheckedIn ? 'Orario previsto trascorso. Tocca per registrare un check-in realmente effettuato.' : 'Tocca per aggiornare lo stato di check-in / ritiro') : 'Stato check-in'}
       aria-label={`Stato check-in: ${checkInBadgeLabel}`}
     >
       {isCheckedIn ? (
@@ -485,7 +470,7 @@ export default function TrasportoCard({
 
           {hasHeaderNotice && (
             <div className="hounigo-ds-header-subrow flex items-center justify-between gap-3">
-              {!isRental && checkinInfo.cutoffTime && (isFlight ? (
+              {!isRental && !departureElapsed && !isCheckedIn && checkinInfo.cutoffTime && (isFlight ? (
                 <div className="flight-front-notice">
                   <CalendarClock aria-hidden="true" className="flight-front-notice-icon" />
                   <div className="flight-front-notice-content">

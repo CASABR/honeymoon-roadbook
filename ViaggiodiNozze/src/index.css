@@ -3019,3 +3019,43 @@ html:not(.dark) .oggi-view .viaggio-checkin-callout {
   border-color: #e6e1f1;
   border-left-color: #a192c6;
 }
+
+/* 1.8.3: editorial scan hierarchy. Only presentation; keep entire addresses,
+   interactive times, action buttons and payment semantics. */
+:is(.app-native-mobile, .app-forced-mobile):has(> .app-workspace .oggi-view) > .app-mobile-header {
+  padding-top: calc(var(--app-safe-top) + .25rem);
+  padding-bottom: .25rem;
+}
+.oggi-view .hounigo-ds-card:not([data-transport-type]) .hounigo-ds-route-stop:has(> .hounigo-ds-route-kicker:first-child) {
+  gap: .25rem;
+}
+.oggi-view .hounigo-ds-card:not([data-transport-type]) .hounigo-ds-route-stop > .hounigo-ds-route-kicker:first-child {
+  min-width: 0;
+}
+.oggi-view .hounigo-ds-card:not([data-transport-type]) .hounigo-ds-route-stop > .hounigo-ds-route-kicker:first-child + span {
+  font-size: .77rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+html:not(.dark) .oggi-view .hounigo-ds-card {
+  border-left-color: color-mix(in srgb, var(--cat-accent) 38%, #dfdfd6);
+}
+html:not(.dark) .oggi-view :is(.hounigo-ds-header-alloggio,.hounigo-ds-header-tappa,.hounigo-ds-header-attivita,.hounigo-ds-header-ristorante,.hounigo-ds-header-trasporto) {
+  background-color: color-mix(in srgb, var(--cat-header-bg) 50%, #fcfcfa);
+  border-bottom-color: #e4e5e1;
+}
+.oggi-view :is(.hounigo-card-active-now,.hounigo-card-focus-next) {
+  --reference-ink: #195c54;
+  --reference-line: #57978b;
+}
+html.dark .oggi-view :is(.hounigo-card-active-now,.hounigo-card-focus-next) {
+  --reference-ink: #9fd7cb;
+  --reference-line: #79b3a6;
+}
+.oggi-view :is(.hounigo-card-active-now,.hounigo-card-focus-next) > .hounigo-ds-card {
+  box-shadow: 0 3px 13px -5px rgb(28 104 89 / .22) !important;
+}
+
+.oggi-view .hounigo-card-active-now { --reference-ink: #195c54; --reference-line: #45877c; }
+.oggi-view .hounigo-card-focus-next { --reference-ink: #53687f; --reference-line: #96aab9; }
+html.dark .oggi-view .hounigo-card-focus-next { --reference-ink: #b2c8dc; --reference-line: #8ba8bd; }

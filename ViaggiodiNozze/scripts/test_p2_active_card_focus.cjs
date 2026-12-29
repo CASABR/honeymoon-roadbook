@@ -59,6 +59,27 @@ function runUnitTests() {
   let passed = 0;
   const check = (name, fn) => { fn(); passed += 1; console.log(`[PASS ${passed}] ${name}`); };
 
+  check('Elapsed departure uses scheduled origin timezone, not browser clock; unknown is neutral', () => {
+    const status = loadTsGraph('src/utils/transportDepartureStatus.ts');
+    const flight = {type:'volo',date:'2026-12-29',departureTime:'08:50',departureLocation:'Ninoy Aquino (NAIA Terminal 3)',departureIata:'MNL',checkInDone:false};
+    const snapshot = JSON.stringify(flight);
+    assert.equal(status.hasScheduledDepartureElapsed(flight,Date.parse('2026-12-29T08:49:59+08:00')),false);
+    assert.equal(status.hasScheduledDepartureElapsed(flight,Date.parse('2026-12-29T17:11:00+08:00')),true);
+    assert.equal(status.hasScheduledDepartureElapsed({...flight, departureLocation:'Unknown',departureIata:undefined},Date.parse('2026-12-30T00:00:00Z')),false);
+    assert.equal(status.hasScheduledDepartureElapsed({...flight,type:'auto'},Date.parse('2026-12-30T00:00:00Z')),false);
+    assert.equal(JSON.stringify(flight), snapshot);
+  });
+  check('Sequential routes: same terminal variants suppressed; distinct terminals and real legs retained', () => {
+    const {getSequentialRouteEndpoints: route} = loadTsGraph('src/utils/sequentialRouteEndpoints.ts');
+    const walk={id:'walk',type:'tappa',location:'Da Hotel (150 Newport Blvd, Pasay, Metro Manila) a NAIA Terminal 3 via Runway Manila',coordinate:{lat:14.8,lng:121},originalData:{}};
+    const flight={id:'flight',type:'trasporto',location:'Ninoy Aquino (NAIA Terminal 3)',departurePoint:'Ninoy Aquino (NAIA Terminal 3)',arrivalPoint:'Caticlan Airport',coordinate:{lat:14.5,lng:121},originalData:{type:'volo',departureIata:'MNL',arrivalIata:'MPH',coordinate:{lat:14.5,lng:121}}};
+    assert.equal(route(walk,flight).samePlace,true);
+    assert.equal(route(walk,{...flight, departurePoint:'Ninoy Aquino (NAIA Terminal 2)'}).samePlace,false);
+    assert.equal(route({...walk,location:'Hotel near Manila'},flight).samePlace,false);
+    assert.equal(route(flight,{...walk,location:'Boracay hotel'}).samePlace,false);
+    assert.notDeepEqual(route(flight,{...walk,location:'Boracay hotel'}).from.coordinate,flight.coordinate);
+    assert.equal(route({...walk, location:'Da Hotel a NAIA Terminal 3'}, {...flight,departurePoint:'MNL T3'}).samePlace,true);
+  });
   check('LIVE: scheduled flight is highlighted only within 60 minutes, across midnight and time zones', () => {
     const { findImminentFlight } = loadTsGraph('src/utils/liveFlightHighlight.ts');
     const departure = Date.parse('2026-12-01T01:00:00+08:00');
@@ -771,6 +792,40 @@ async function runBrowserTests() {
       console.log('[PASS E2E B] Durante il viaggio: giorno locale corretto, evidenziazione discreta, scroll singolo non invasivo.');
     }
 
+    // Reproduce the screenshot on a synthetic itinerary without touching a real trip.
+    {
+      const ctx = await browser.newContext({viewport:{width:393,height:852},isMobile:true,hasTouch:true,timezoneId:'Asia/Manila',serviceWorkers:'block'});
+      await ctx.clock.install({time:new Date('2026-12-03T17:11:00+08:00')});
+      await ctx.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
+      await ctx.addInitScript(initAppStorage,{tripId:TRIP_ID});
+      const page=await ctx.newPage();
+      await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/manifest.webmanifest',{waitUntil:'domcontentloaded'});
+      const date='2026-12-03', base={createdAt:1,updatedAt:1,date};
+      await seedIndexedDB(page,DB_NAME,{...FIXTURES,
+        giorni:[{...base,id:'test-day',title:'Synthetic day',location:'Manila'}],
+        tappe:[{...base,id:'terminal-walk',data:date,titolo:'Passeggiata verso aeroporto',orario:'06:45',timeStatus:'confermato',indirizzo:'Da Hotel a NAIA Terminal 3 via Runway Manila'}],
+        attivita:[{...base,id:'afternoon-test',dayId:'day_2026-12-03',title:'Visita serale',time:'17:15',timeStatus:'confermato',location:'Manila',category:'visita',status:'prenotato'}],
+        trasporti:[{...base,id:'flight-elapsed',type:'volo',departureLocation:'Ninoy Aquino (NAIA Terminal 3)',departureIata:'MNL',departureTime:'08:50',arrivalLocation:'Caticlan Airport',arrivalIata:'MPH',arrivalTime:'10:00',arrivalDate:date,carrier:'Synthetic Airlines',checkinCutoff:'08:05',status:'prenotato',checkInDone:false}],
+        alloggi:[{id:'hotel-test',name:'Synthetic Hotel',checkIn:date,checkOut:'2026-12-04',arrivalTime:'12:00',address:'Manila',createdAt:1,updatedAt:1}]
+      });
+      await page.goto('http://127.0.0.1:5202/honeymoon-roadbook/',{waitUntil:'domcontentloaded'});
+      const flight=page.locator('[data-transport-type="volo"]').first();
+      await flight.waitFor({timeout:10000});
+      assert.equal(await flight.getByText('Partenza trascorsa',{exact:true}).count(),1);
+      assert.equal(await flight.getByText('Check-in da fare',{exact:true}).count(),0);
+      assert.equal(await flight.getByText('Chiusura check-in',{exact:true}).count(),0);
+      await page.locator('#timeline-card-afternoon-test[data-reference-card="true"]').waitFor({timeout:10000});
+      const walk=page.locator('#timeline-card-terminal-walk');
+      await walk.waitFor({timeout:10000});
+      assert.equal(await walk.getByText('Apri rotta',{exact:true}).count(),0);
+      const hotel=page.locator('[data-testid="day-lodging-section"]');
+      await hotel.getByText('Synthetic Hotel',{exact:true}).waitFor();
+      assert.equal(await hotel.getByText('Arrivo previsto',{exact:true}).count(),0);
+      assert.equal(await hotel.getByText('Arrivo ore 12:00',{exact:true}).count(),1);
+      await ctx.close();
+      console.log('[PASS E2E itinerary] Late flight neutral, real reference, no phantom terminal route or duplicated arrival.');
+    }
+
     // The desktop itinerary scrolls inside its own main pane instead of the document.
     {
       const ctxDesktop = await browser.newContext({ viewport: {width:1280,height:720}, timezoneId:'Pacific/Auckland', serviceWorkers:'block' });
@@ -814,9 +869,9 @@ async function runBrowserTests() {
 
 (async () => {
   const killer = setTimeout(() => {
-    console.error('TIMEOUT: test_p2_active_card_focus exceeded 60s');
+    console.error('TIMEOUT: test_p2_active_card_focus exceeded 100s');
     process.exit(2);
-  }, 60000);
+  }, 100000);
   killer.unref();
 
   const unitCount = runUnitTests();
