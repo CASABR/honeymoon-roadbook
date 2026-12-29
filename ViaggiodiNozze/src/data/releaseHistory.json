@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.3",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "185b37e8a7314694eafe2cda0f96b8af9fcc952d",
+      "changes": [
+        "Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile."
+      ],
+      "publishedAtIso": "2026-12-29T22:31:31.648Z"
+    },
+    {
       "version": "1.8.2",
       "publishedAt": "2026-12-29",
       "sourceCommit": "d0e551c584339441fb3fd2b9cfafe5742462b04f",
@@ -232,17 +241,6 @@
         "Dal LIVE al tuo prossimo viaggio: prova HouniGo, segui la guida e segnala eventuali intoppi in privato. Trovi le novità e la versione anche offline."
       ],
       "publishedAtIso": "2026-12-23T03:37:11.556Z"
-    },
-    {
-      "version": "1.7.58",
-      "publishedAt": "2026-12-22",
-      "sourceCommit": "89c6ee57836e8307ddb85fc3d0f4737c3b62e5a8",
-      "changes": [
-        "Primo viaggio? La guida iniziale ti aiuta a partire, senza un manuale da leggere.",
-        "Tocca un importo per confermare il pagamento, tienilo premuto per annullarlo. Gli importi annullati senza addebito non pesano sul budget.",
-        "Crea cartoline da condividere con le tue foto. Il LIVE si adatta a telefono, tablet e computer."
-      ],
-      "publishedAtIso": "2026-12-22T23:47:27Z"
     }
   ]
 }
