@@ -451,6 +451,23 @@ async function runBrowserTests() {
       assert.ok(nextGeometry.top >= nextGeometry.safeTop - 3, JSON.stringify(nextGeometry));
       assert.ok(nextGeometry.top <= nextGeometry.safeTop + 70, 'The selected card starts below the pinned calendar, not at the bottom of the screen');
       assert.ok(nextGeometry.gradient.includes('linear-gradient'), 'Editorial category tint is visible in the body');
+      const quietFocus = await ongoing.evaluate(card => {
+        const wrap = card.querySelector('.hounigo-card-focus-next');
+        const body = wrap.querySelector('.hounigo-ds-card');
+        const time = body.querySelector('.hounigo-ds-time-stamp');
+        return {
+          background: getComputedStyle(wrap).backgroundColor,
+          padding: getComputedStyle(wrap).paddingTop,
+          border: getComputedStyle(body).borderLeftWidth,
+          timeFont: getComputedStyle(time).fontFamily,
+          bodyFont: getComputedStyle(body).fontFamily,
+        };
+      });
+      assert.equal(quietFocus.background, 'rgba(0, 0, 0, 0)', 'No saturated outer reference shell');
+      assert.equal(quietFocus.padding, '0px', 'No additional frame thickness');
+      assert.equal(quietFocus.border, '1px', 'Reference uses one fine border');
+      assert.equal(quietFocus.timeFont, quietFocus.bodyFont, 'Time uses the card typography');
+
 
       await page.clock.setSystemTime(new Date('2026-12-03T14:18:00+13:00'));
       await page.reload({ waitUntil: 'domcontentloaded' });
