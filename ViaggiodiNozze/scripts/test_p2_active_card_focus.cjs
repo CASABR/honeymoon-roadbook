@@ -193,6 +193,17 @@ function runUnitTests() {
     assert.equal(near.reason, 'upcoming');
   });
 
+  check('7. Scheduled transport stays active until arrival, next stop is the only focus afterward', () => {
+    const date = '2026-12-29';
+    const options = {tripStartDate:date,tripEndDate:'2026-12-30',activeTimeZone:'Asia/Manila',dayLocation:'Boracay'};
+    const transfer = {id:'transfer',type:'trasporto',time:'10:30',categoryOrType:'transfer',originalData:{type:'transfer',status:'prenotato',departureTimeZone:'Asia/Manila',arrivalTime:'12:00',arrivalLocation:'Boracay'}};
+    const stop = {id:'next',type:'tappa',time:'12:30',timeStatus:'confermato',location:'Boracay',categoryOrType:'passeggiata'};
+    const at = time => focus.resolveTripActiveCard([transfer,stop],date,{...options,now:new Date(date+'T'+time+':00+08:00')});
+    assert.equal(at('11:55').activeItemId,'transfer');
+    assert.equal(at('12:02').scrollItemId,'next');
+    assert.equal(at('12:02').reason,'upcoming');
+    assert.equal(at('12:30').reason,'ongoing_or_imminent');
+  });
   return passed;
 }
 
@@ -429,6 +440,17 @@ async function runBrowserTests() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('.hounigo-card-upcoming-label').getByText('Tra poco', {exact:true}).waitFor();
       assert.equal(await page.locator('.hounigo-card-active-now').count(), 0);
+      assert.equal(await page.locator('.hounigo-card-focus-next').count(), 1, 'The upcoming reference alone has a distinct frame');
+      assert.equal(await ongoing.getAttribute('data-reference-card'), 'true');
+      await page.waitForTimeout(350);
+      const nextGeometry = await ongoing.evaluate(card => {
+        const header = document.querySelector('.app-mobile-header')?.getBoundingClientRect();
+        const calendar = document.querySelector('#oggi-calendario')?.getBoundingClientRect();
+        return {top:card.getBoundingClientRect().top, safeTop:Math.max(header?.bottom || 0,calendar?.bottom || 0), gradient:getComputedStyle(card.querySelector('.hounigo-ds-card-body')).backgroundImage};
+      });
+      assert.ok(nextGeometry.top >= nextGeometry.safeTop - 3, JSON.stringify(nextGeometry));
+      assert.ok(nextGeometry.top <= nextGeometry.safeTop + 70, 'The selected card starts below the pinned calendar, not at the bottom of the screen');
+      assert.ok(nextGeometry.gradient.includes('linear-gradient'), 'Editorial category tint is visible in the body');
 
       await page.clock.setSystemTime(new Date('2026-12-03T14:18:00+13:00'));
       await page.reload({ waitUntil: 'domcontentloaded' });

@@ -439,11 +439,23 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     const styles = root && getComputedStyle(root);
     const topInset = (Number.parseFloat(styles?.getPropertyValue('--oggi-shell-header-height') || '') || 0)
       + (Number.parseFloat(styles?.getPropertyValue('--oggi-day-strip-height') || '') || 0);
+    if (behavior === 'instant') {
+      // Align to the usable viewport, not beneath the sticky mobile header/calendar.
+      // Use the current dock height even before the calendar is re-parented on scroll.
+      const shell = root?.closest<HTMLElement>('[data-main-scroll-container]');
+      const headerRect = shell?.querySelector<HTMLElement>(':scope > .app-mobile-header')?.getBoundingClientRect();
+      const paneTop = scrollPane?.getBoundingClientRect().top ?? 0;
+      const headerBottom = headerRect && headerRect.height > 0 ? Math.max(paneTop, headerRect.bottom) : paneTop;
+      const stripHeight = dayStripRef.current?.getBoundingClientRect().height ?? 0;
+      const safeTop = Math.max(paneTop + topInset, headerBottom + stripHeight) + 8;
+      (scrollPane ?? window).scrollBy({ top: target.getBoundingClientRect().top - safeTop, behavior: 'instant' });
+      return;
+    }
     target.scrollIntoView({
       behavior,
-      block: behavior === 'instant' || target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
+      block: target.getBoundingClientRect().height > viewportHeight - topInset - 32 ? 'start' : 'center',
     });
-  }, []);
+  }, [dayStripRef]);
 
   // Evidenziazione e scorrimento automatico diretto alla card originale nella timeline
   const [highlightedCardId, setHighlightedCardId] = useState<string | null>(null);
@@ -2273,6 +2285,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                     const isActiveNow = activeTimelineFocus.activeItemId === item.id;
                     const isNextFocus = !isActiveNow && focalInTimeline && !focalResult.allCompleted && nextEventItem?.id === item.id;
                     const hasActiveFrame = isActiveNow && activeTimelineFocus.reason === 'ongoing_or_imminent';
+                    // The card chosen on entry must always look like the reference card,
+                    // including the gap between two appointments and the distant fallback.
+                    const hasNextFrame = !hasActiveFrame && entryTargetId === item.id;
                     const focusLabel = isNextFocus ? (selectedDate === todayStr ? 'Prossimo impegno' : 'Prima tappa') : isActiveNow ? 'Tra poco' : null;
 
                     return (
@@ -2281,9 +2296,10 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                         id={`timeline-card-${item.id}`}
                         ref={(el) => { timelineItemRefs.current[item.id] = el; }}
                         data-active-card={isActiveNow ? 'true' : undefined}
+                        data-reference-card={entryTargetId === item.id ? 'true' : undefined}
                         className={`hounigo-timeline-item transition-colors duration-200 ${(isCheckinCallout || (isTransport && item.id.endsWith('_arrival'))) ? 'hounigo-ipad-landscape-span-full' : ''} ${highlightedCardId === item.id ? 'hounigo-card-highlighted' : ''}`}
                       >
-                        <div className={hasActiveFrame ? 'hounigo-card-active-now' : undefined}>
+                        <div className={hasActiveFrame ? 'hounigo-card-active-now' : hasNextFrame ? 'hounigo-card-focus-next' : undefined}>
                         {hasActiveFrame ? (
                           <div className="hounigo-card-active-label">
                             <span className="h-2 w-2 rounded-full bg-[#44201c]" aria-hidden="true" />
