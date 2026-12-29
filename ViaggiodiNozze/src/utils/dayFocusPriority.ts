@@ -4,6 +4,7 @@ import {
   getLocalIsoDate,
   isValidIanaTimeZone,
   resolveUnambiguousPlaceTimeZone,
+  resolveReliableIataTimeZone,
   zonedDateTimeToEpochMs,
 } from './reliableTimeZone';
 import { timelineMinutes } from './timelineOrdering';
@@ -229,6 +230,27 @@ function itemEventStartMs(
   return new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]), hour, minute, 0, 0).getTime();
 }
 
+/** Prefer a real scheduled arrival to the generic 45-minute transport window.
+ * Do not apply the rental's multi-day return time to its pickup or guess a layover's end. */
+function itemEventEndMs(item: TimelineItem, selectedDate: string, startMs: number, options: ActiveTimelineFocusOptions): number {
+  const raw = (item.originalData || {}) as Record<string, unknown>;
+  if (item.type === 'trasporto' && !['auto', 'camper'].includes(String(raw.type || item.categoryOrType)) &&
+      !raw.layover && !item.id.endsWith('_dropoff') && !item.id.endsWith('_pickup')) {
+    const arrivalDate = typeof raw.arrivalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.arrivalDate)
+      ? raw.arrivalDate : selectedDate;
+    const arrivalTime = typeof raw.arrivalTime === 'string' ? raw.arrivalTime : '';
+    const arrivalZone = resolveReliableIataTimeZone(raw.arrivalIata)
+      || resolveUnambiguousPlaceTimeZone(raw.arrivalLocation)
+      || (['transfer', 'treno', 'bus'].includes(String(raw.type || item.categoryOrType)) && arrivalDate === selectedDate
+        ? resolveUnambiguousPlaceTimeZone(options.dayLocation) : null);
+    if (arrivalTime && arrivalZone) {
+      const arrivalMs = zonedDateTimeToEpochMs(arrivalDate, arrivalTime, arrivalZone);
+      if (arrivalMs !== null && arrivalMs > startMs) return arrivalMs;
+    }
+  }
+  return startMs + parseItemDurationMinutes(item) * 60_000;
+}
+
 export function resolveTripActiveCard(
   timeline: TimelineItem[],
   selectedDate: string,
@@ -303,11 +325,10 @@ export function resolveTripActiveCard(
     .map(item => {
       const startMs = itemEventStartMs(item, selectedDate, options);
       if (startMs === null) return null;
-      const durationMin = parseItemDurationMinutes(item);
       return {
         item,
         startMs,
-        endMs: startMs + durationMin * 60_000,
+        endMs: itemEventEndMs(item, selectedDate, startMs, options),
         confirmed: isConfirmedTimelineTime(item),
       };
     })
@@ -328,7 +349,7 @@ export function resolveTripActiveCard(
   }
 
   const activeNow = actionable
-    .filter(entry => entry.startMs - 15 * 60_000 <= nowMs && nowMs <= entry.endMs)
+    .filter(entry => entry.startMs - 15 * 60_000 <= nowMs && nowMs < entry.endMs)
     .sort((a, b) => {
       if (a.confirmed !== b.confirmed) return a.confirmed ? -1 : 1;
       const aStarted = a.startMs <= nowMs;
