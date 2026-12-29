@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "79cd517bc08a2553bd5c8283806ccb3b701394ec",
+  "ref": "185b37e8a7314694eafe2cda0f96b8af9fcc952d",
   "confirm": "CONFERMA",
-  "requestId": "182-release-history-20261229",
   "requestedBy": "CASABR",
-  "note": "Pubblicazione cronologia 1.8.2 con timestamp effettivo, nessuna modifica funzionale."
+  "requestId": "release-183-20261230-itinerary",
+  "note": "HouniGo 1.8.3: CI 61/61 superati, PR #218 autorizzata"
 }
