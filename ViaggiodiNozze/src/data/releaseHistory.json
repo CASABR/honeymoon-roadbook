@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.0",
+      "publishedAt": "2026-12-29",
+      "sourceCommit": "c15e9ff3c736b5932337448fb0fb5964c5976a41",
+      "changes": [
+        "Una nuova identità visiva, con caratteri più leggibili, icone di viaggio originali e pulsanti che si distinguono subito.",
+        "Il programma, le spese, i documenti e le funzioni del viaggio restano disponibili come prima, anche offline."
+      ],
+      "publishedAtIso": "2026-12-29T03:46:59.296Z"
+    },
+    {
       "version": "1.7.79",
       "publishedAt": "2026-12-27",
       "sourceCommit": "d1e6131e6a0ce34fb39723996b35313c35c9a5d0",
@@ -235,16 +245,6 @@
         "La tappa imminente si riconosce a colpo d’occhio, senza confonderla con quelle di domani."
       ],
       "publishedAtIso": "2026-11-28T13:43:23Z"
-    },
-    {
-      "version": "1.7.54",
-      "publishedAt": "2026-11-28",
-      "sourceCommit": "317e0237c910be0d1553b94e0438a85e90c6a4f3",
-      "changes": [
-        "Ristoranti e metropolitana finiscono nelle categorie giuste quando importi il tuo itinerario.",
-        "Se una rotta è incerta, te lo diciamo: niente distanze inventate."
-      ],
-      "publishedAtIso": "2026-11-28T11:07:24Z"
     }
   ]
 }

@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.0 — 2026-12-29
+
+- Una nuova identità visiva, con caratteri più leggibili, icone di viaggio originali e pulsanti che si distinguono subito.
+- Il programma, le spese, i documenti e le funzioni del viaggio restano disponibili come prima, anche offline.
+
 ## 1.7.79 — 2026-12-27
 
 - Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili.
@@ -116,8 +121,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - In LIVE scegli se seguire il programma o la posizione insieme al programma.
 - La tappa imminente si riconosce a colpo d’occhio, senza confonderla con quelle di domani.
-
-## 1.7.54 — 2026-11-28
-
-- Ristoranti e metropolitana finiscono nelle categorie giuste quando importi il tuo itinerario.
-- Se una rotta è incerta, te lo diciamo: niente distanze inventate.
