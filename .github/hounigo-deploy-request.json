@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "10632ee30a052d8e3ac66a7df1bfdd2cdd7bbd73",
+  "ref": "a7f2ce6f0649ac8c77e91f11f39731a1e2f4e70c",
   "confirm": "CONFERMA",
-  "requestId": "180-release-history-20261229",
+  "requestId": "181-card-focus-20261229",
   "requestedBy": "CASABR",
-  "note": "Pubblicazione cronologia 1.8.0 con timestamp effettivo, nessuna modifica funzionale."
+  "note": "HouniGo 1.8.1: card sfumate e focus del programma; CI 52446187330 completata con successo (61 step)."
 }
