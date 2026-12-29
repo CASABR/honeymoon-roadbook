@@ -2319,7 +2319,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                                 revealTimelineCard(targetEl);
                               }
                             }}
-                            className="bg-[#F4F1FE] dark:bg-purple-950/35 border border-[#DFD6FC] dark:border-purple-800/60 border-l-4 border-l-[#6842EF] rounded-lg px-3 py-2 flex items-center justify-between gap-3 hover:bg-[#EBE5FD] transition-all cursor-pointer"
+                            className="viaggio-checkin-callout bg-[#F4F1FE] dark:bg-purple-950/35 border border-[#DFD6FC] dark:border-purple-800/60 border-l-4 border-l-[#6842EF] rounded-lg px-3 py-2 flex items-center justify-between gap-3 hover:bg-[#EBE5FD] transition-all cursor-pointer"
                           >
                             <div className="min-w-0">
                               <span className="block text-[11px] font-extrabold uppercase tracking-wide text-[#321B75] dark:text-purple-200 truncate">
