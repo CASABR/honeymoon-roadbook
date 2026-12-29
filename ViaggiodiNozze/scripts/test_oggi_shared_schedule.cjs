@@ -311,9 +311,37 @@ async function run() {
         await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
         assert.equal(await calendar.locator('[aria-current=date]').innerText().then(s=>s.includes('06')),true,'Touch swipe must scroll the preview without navigating the day');
         }
+        // Native touch scrolling may still have momentum when resizing from a
+        // phone to a tablet. Wait for the real track to settle, then use its
+        // own previous control to get to the beginning if the resize retained
+        // the end of the carousel. Do not assign scrollLeft over an active fling.
+        const waitForTrackIdle = () => track.evaluate(el=>new Promise((resolve,reject)=>{
+          let lastLeft=el.scrollLeft, lastWidth=el.clientWidth;
+          let stableSince=performance.now();
+          const started=stableSince;
+          const frame=()=>{
+            const now=performance.now();
+            if(Math.abs(el.scrollLeft-lastLeft)>.25 || el.clientWidth!==lastWidth) {
+              lastLeft=el.scrollLeft; lastWidth=el.clientWidth; stableSince=now;
+            }
+            if(now-stableSince>=250) return resolve();
+            if(now-started>4000) return reject(new Error('Carousel never settled'));
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }));
+        await waitForTrackIdle();
         await page.setViewportSize({width:680,height:852});
-        await track.evaluate(el=>{el.scrollLeft=0});
+        await waitForTrackIdle();
+        const backward = nextPreview.getByRole('button',{name:'Anteprima precedente'});
+        if(await track.evaluate(el=>el.scrollLeft>=2)) {
+          await backward.click();
+          await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft<2);
+          await waitForTrackIdle();
+        }
+        assert.ok(await track.evaluate(el=>el.scrollLeft<2),'At the start after resizing or navigating back');
         const forward = nextPreview.getByRole('button',{name:'Anteprima successiva'});
+        assert.equal(await forward.isEnabled(),true,'Forward is enabled at the start of an overflowing track');
         await forward.click();
         await page.waitForFunction(()=>document.querySelector('[data-testid=next-day-rows]').scrollLeft>0);
         await nextPreview.getByRole('button',{name:'Anteprima precedente'}).click();
