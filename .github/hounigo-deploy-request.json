@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "cccfb65ce070cac9e64bef2c379b46a709735fa0",
+  "ref": "c15e9ff3c736b5932337448fb0fb5964c5976a41",
   "confirm": "CONFERMA",
-  "requestId": "1779-release-history-20261227",
+  "requestId": "180-visual-20261229-0339",
   "requestedBy": "CASABR",
-  "note": "Pubblicazione cronologia 1.7.79 con timestamp effettivo."
+  "note": "HouniGo 1.8.0: identità visiva, parità funzionale; CI 52441061130 completata con successo."
 }
