@@ -326,6 +326,14 @@ async function run() {
           await page.getByRole('button',{name:category,exact:true}).click();
           await categoryCalendar.waitFor();
           console.log('Checking category', category);
+          const categoryHeader = page.locator('.hounigo-category-header');
+          const mark = categoryHeader.locator('img.hounigo-category-mark');
+          assert.equal(await mark.count(),1,category+' has one decorative category mark');
+          assert.equal(await mark.getAttribute('alt'),'');
+          const cta = categoryHeader.locator('button.hounigo-elevated-cta');
+          assert.equal(await cta.count(),1);
+          assert.ok(await cta.evaluate(el=>getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44),category+' CTA has elevation and a usable touch area');
+
           assert.equal(await categoryCalendar.count(),1);
           assert.equal(await page.locator('#oggi-calendario').count(),0);
           await categoryCalendar.getByRole('button',{name:/08 Dic,/}).waitFor();
@@ -396,6 +404,9 @@ async function run() {
         await offline.goto(base);
         assert.equal(await offline.evaluate(()=>navigator.onLine),false);
         await stage(offline,'Prima tappa modificata offline').waitFor();
+        await offline.evaluate(()=>document.fonts.ready);
+        assert.ok(await offline.evaluate(()=>[...document.fonts].some(font=>font.family.includes('DM Sans') && font.status==='loaded')),'Bundled font renders after offline restart');
+
         await offline.waitForFunction(()=>getComputedStyle(document.querySelector('[data-testid="viaggio-cover"]')).backgroundPosition==='50% 100%');
         await offline.getByRole('button',{name:/Apri programma/}).click();
         await stage(offline,'Tappa di domani sintetica').waitFor();

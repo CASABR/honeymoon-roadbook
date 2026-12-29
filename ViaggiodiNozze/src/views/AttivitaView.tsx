@@ -8,6 +8,7 @@ import AttivitaForm from '../components/forms/AttivitaForm';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
+import CategoryMark from '../components/common/CategoryMark';
 import RouteBadge from '../components/common/RouteBadge';
 import DayPickerStrip from '../components/common/DayPickerStrip';
 import SwipeToDelete from '../components/common/SwipeToDelete';
@@ -306,10 +307,10 @@ export default function AttivitaView() {
   return (
     <section className="flex flex-col flex-1 pb-10">
       {/* Header Sezione */}
-      <header className="flex items-center justify-between mb-5">
+      <header className="hounigo-category-header flex items-center justify-between mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Attività
+          <h1 className="hounigo-category-title text-2xl font-bold text-slate-900 tracking-tight">
+            <CategoryMark category="attivita" /> Attività
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {activities.length} attività in programma
@@ -321,7 +322,7 @@ export default function AttivitaView() {
             <button
               type="button"
               onClick={() => handleOpenAddActivity()}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-sm rounded-2xl shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
+              className="hounigo-elevated-cta inline-flex items-center gap-1.5 min-h-[40px] px-4 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-sm rounded-2xl shadow-lg shadow-amber-500/20 transition-all cursor-pointer"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v16m8-8H4" />
@@ -393,6 +394,7 @@ export default function AttivitaView() {
       {activities.length === 0 ? (
         <div className="flex flex-col gap-4">
           <EmptyState
+            categoryMark="attivita"
             title="Nessuna attività inserita"
             description="Inizia ad aggiungere le attività che farai durante il viaggio (musei, escursioni, cene)."
             actionLabel="Aggiungi Attività"
@@ -421,7 +423,7 @@ export default function AttivitaView() {
               <button
                 type="button"
                 onClick={() => handleOpenAddActivity(selectedDate !== 'tutte' ? selectedDate : undefined)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs rounded-xl shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+                className="hounigo-elevated-cta inline-flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs rounded-xl shadow-md shadow-amber-500/20 transition-all cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />

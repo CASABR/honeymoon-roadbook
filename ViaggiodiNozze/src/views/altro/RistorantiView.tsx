@@ -7,6 +7,7 @@ import RistoranteForm from '../../components/forms/RistoranteForm';
 import Modal from '../../components/common/Modal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EmptyState from '../../components/EmptyState';
+import CategoryMark from '../../components/common/CategoryMark';
 import DayPickerStrip from '../../components/common/DayPickerStrip';
 import SwipeToDelete from '../../components/common/SwipeToDelete';
 import RistoranteCard from '../../components/cards/RistoranteCard';
@@ -242,7 +243,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
   return (
     <div className="flex flex-col min-h-full animate-fade-in pb-10">
       {/* Header */}
-      <header className="flex items-center justify-between mb-5 px-1">
+      <header className="hounigo-category-header flex items-center justify-between mb-5 px-1">
         <div className="flex items-center gap-3">
           {onBack && (
             <button
@@ -255,9 +256,9 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
             </button>
           )}
           <div>
-            <h1 className="text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-              <span>🍽️</span> Ristoranti
-            </h1>
+            <h1 className="hounigo-category-title text-xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+            <CategoryMark category="ristoranti" /> Ristoranti
+          </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Luoghi dove mangiare, cucine tipiche e prenotazioni
             </p>
@@ -268,12 +269,12 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 bg-[#FF6B5F] hover:bg-[#FFF0ED]0 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-rose-500/20 transition-all cursor-pointer"
+            className="hounigo-elevated-cta inline-flex items-center gap-1.5 min-h-[40px] px-3.5 bg-[#FF6B5F] hover:bg-[#FFF0ED]0 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-rose-500/20 transition-all cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
             </svg>
-            <span>+ Nuovo Ristorante</span>
+            <span>Nuovo Ristorante</span>
           </button>
         )}
       </header>
@@ -303,7 +304,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
       ) : filteredRistoranti.length === 0 ? (
         selectedDate !== 'tutte' ? (
           <div className="p-8 rounded-3xl bg-white border border-slate-200/80 text-center shadow-sm flex flex-col items-center justify-center gap-3">
-            <span className="text-3xl">🍽️</span>
+            <CategoryMark category="ristoranti" large />
             <div>
               <h3 className="text-sm font-bold text-slate-900">
                 Nessun elemento programmato per questo giorno
@@ -316,20 +317,21 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
               <button
                 type="button"
                 onClick={handleOpenAdd}
-                className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-[#FF6B5F] hover:bg-[#FFF0ED]0 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md shadow-rose-500/20 transition-all cursor-pointer"
+                className="hounigo-elevated-cta mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-[#FF6B5F] hover:bg-[#FFF0ED]0 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md shadow-rose-500/20 transition-all cursor-pointer"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
                 </svg>
-                <span>+ Nuovo Ristorante per questa data</span>
+                <span>Nuovo Ristorante per questa data</span>
               </button>
             )}
           </div>
         ) : (
           <EmptyState
+            categoryMark="ristoranti"
             title="Nessun ristorante registrato"
             description="Aggiungi locali consigliati, pub, ristoranti tipici o prenotazioni per il viaggio."
-            actionLabel={canEdit ? "+ Nuovo Ristorante" : undefined}
+            actionLabel={canEdit ? "Nuovo Ristorante" : undefined}
             accentVariant="emerald"
             onAction={canEdit ? handleOpenAdd : undefined}
             icon={

@@ -8,6 +8,7 @@ import TrasportoForm from '../components/forms/TrasportoForm';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
+import CategoryMark from '../components/common/CategoryMark';
 import SwipeToDelete from '../components/common/SwipeToDelete';
 import { useDeviceRole } from '../utils/useDeviceRole';
 import { useHorizontalScrollCue } from '../hooks/useHorizontalScrollCue';
@@ -340,10 +341,10 @@ export default function TrasportiView() {
   return (
     <section className="flex flex-col flex-1 pb-10">
       {/* Header Mobile-First */}
-      <header className="flex items-center justify-between mb-3.5 flex-wrap gap-2.5">
+      <header className="hounigo-category-header flex items-center justify-between mb-3.5 flex-wrap gap-2.5">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            Trasporti
+          <h1 className="hounigo-category-title text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            <CategoryMark category="trasporti" /> Trasporti
           </h1>
           <p className="text-[11px] text-slate-500 mt-0.5">
             {transports.length === 0
@@ -357,7 +358,7 @@ export default function TrasportiView() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="inline-flex items-center gap-1 min-h-[36px] px-3 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition-all cursor-pointer"
+              className="hounigo-elevated-cta inline-flex items-center gap-1 min-h-[36px] px-3 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition-all cursor-pointer"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
@@ -450,6 +451,7 @@ export default function TrasportiView() {
       {/* Empty State */}
       {transports.length === 0 ? (
         <EmptyState
+            categoryMark="trasporti"
           title="Nessun trasporto inserito"
           description="Aggiungi voli, traghetti, camper e transfer per il tuo viaggio."
           actionLabel="Aggiungi Trasporto"

@@ -19,3 +19,7 @@ Checklist minima Viaggio (non esaustiva):
 - Non nascondere una funzione essenziale per ottenere una schermata più elegante: usare gerarchia, raggruppamento e disclosure soltanto quando il controllo rimane raggiungibile come prima.
 
 Gate: nessun merge o deploy finché la matrice di parità non è completa, la suite esistente passa e i percorsi interattivi reali (non il solo mock) sono testati. La 1.7.79 resta la baseline di riferimento.
+
+## Alpha.3 — tipografia, pulsanti e categorie reali
+DM Sans Variable (SIL OFL, tre subset locali: ~61 KB) sostituisce il font remoto. Le risorse restano nel precache PWA; nessun servizio esterno necessario. I titoli di categoria usano piccole vignette SVG originali, le stesse negli empty state; icone funzionali e label restano invariate. Pulsanti primari corallo con ombra colorata e feedback di pressione, senza aggiungere ombre alle icone secondarie; conservati tutti i gestori esistenti. Eliminato il doppio simbolo + nelle CTA delle categorie.
+Verificato: build, lint senza errori, privacy bundle, versionamento, Chromium touch e calendario di sei categorie, dimensioni 320/393 px, ripristino offline con font locale, startup con font in sospeso e recupero; empty Ristoranti e apertura di entrambe le CTA a 320/393/768 px. Nessun deploy di produzione, nessun accesso al database reale.

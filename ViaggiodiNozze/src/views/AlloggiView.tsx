@@ -7,6 +7,7 @@ import AlloggioForm from '../components/forms/AlloggioForm';
 import Modal from '../components/common/Modal';
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
+import CategoryMark from '../components/common/CategoryMark';
 import DayPickerStrip from '../components/common/DayPickerStrip';
 import SwipeToDelete from '../components/common/SwipeToDelete';
 import AlloggioCard from '../components/cards/AlloggioCard';
@@ -204,10 +205,10 @@ export default function AlloggiView() {
   return (
     <section className="flex flex-col flex-1 pb-10">
       {/* Header */}
-      <header className="flex items-center justify-between mb-5">
+      <header className="hounigo-category-header flex items-center justify-between mb-5">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Alloggi
+          <h1 className="hounigo-category-title text-2xl font-bold text-slate-900 tracking-tight">
+            <CategoryMark category="alloggi" /> Alloggi
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {accommodations.length === 0
@@ -220,7 +221,7 @@ export default function AlloggiView() {
           <button
             type="button"
             onClick={handleOpenAdd}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
+            className="hounigo-elevated-cta inline-flex items-center gap-1.5 min-h-[40px] px-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-lg shadow-indigo-600/20 transition-all cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
@@ -325,6 +326,7 @@ export default function AlloggiView() {
       {/* Empty State Globale */}
       {accommodations.length === 0 ? (
         <EmptyState
+            categoryMark="alloggi"
           title="Nessun alloggio inserito"
           description="Aggiungi hotel, ryokan, appartamenti o strutture del tuo viaggio."
           actionLabel={canEdit ? "Aggiungi Primo Alloggio" : undefined}
@@ -362,7 +364,7 @@ export default function AlloggiView() {
                 <button
                   type="button"
                   onClick={handleOpenAdd}
-                  className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
+                  className="hounigo-elevated-cta mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />

@@ -94,7 +94,7 @@ async function readTripFixture(page) {
 
       await retry.waitFor();
       assert.equal(blockedEntries,2,'A persistent failure gets only one automatic retry');
-      assert.equal(sawFont,true);
+      assert.equal(sawFont,false,'No external font request in the startup path');
       assert.equal(await page.locator('#root').getAttribute('inert'),'');
       assert.deepEqual(await readTripFixture(page),{preference:'resta',draft:'bozza sintetica',storedFile:'PDF sintetico'});
       releaseFonts();
@@ -108,10 +108,13 @@ async function readTripFixture(page) {
 
     const transient=await browser.newContext({...devices['iPhone 15'], serviceWorkers:'block'});
     try {
-      let entryRequests=0;
+      let entryRequests=0, sawLocalFont=false;
+      let releaseLocalFont;
+      const localFontWait=new Promise(resolve=>{releaseLocalFont=resolve;});
       await transient.route('**/*',route=>{
         const url=new URL(route.request().url());
         if (url.origin!==origin) return route.abort();
+        if (/dm-sans.*\.woff2$/.test(url.pathname)) { sawLocalFont=true; return localFontWait.then(()=>route.continue()); }
         if (/\/assets\/index-[^/]+\.js$/.test(url.pathname) && ++entryRequests===1) return route.abort();
         return route.continue();
       });
@@ -121,6 +124,9 @@ async function readTripFixture(page) {
       await page.goto(link,{waitUntil:'commit'});
       await page.getByRole('button',{name:/Crea il tuo viaggio/}).waitFor();
       assert.equal(entryRequests,2,'A transient entry failure repaired itself without a tap');
+      // A stalled local font must not prevent the application from being usable.
+      assert.equal(sawLocalFont,true,'The bundled font was requested');
+      releaseLocalFont();
       assert.equal(await page.locator('#hounigo-startup-retry').isVisible(),false);
       assert.equal(page.url(),link);
     } finally {await transient.close();}
