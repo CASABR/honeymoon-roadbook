@@ -6,13 +6,16 @@ import LightboxCarousel from '../common/LightboxCarousel';
 import DropZone from '../common/DropZone';
 import { processFileForAttachment, openAttachmentInNewTab } from '../../utils/fileAttachment';
 import AttachmentListRow from '../common/AttachmentListRow';
+import { storageService, type TicketAttachmentEntity, type TicketAttachmentScope } from '../../storage/storageService';
+import { getActiveTripId } from '../../storage/indexedDB';
 
 interface UniversalAttachmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
   attachments: TransportAttachment[];
-  onSave: (newAttachments: TransportAttachment[]) => Promise<void>;
+  entity: TicketAttachmentEntity;
+  onSave: (newAttachments: TransportAttachment[], edit: TicketAttachmentScope) => Promise<void>;
   canEdit?: boolean;
   allowCoverPhoto?: boolean;
 }
@@ -22,6 +25,7 @@ export default function UniversalAttachmentModal({
   onClose,
   title = "Pass / Biglietti",
   attachments,
+  entity,
   onSave,
   canEdit = true,
   allowCoverPhoto = false
@@ -31,26 +35,36 @@ export default function UniversalAttachmentModal({
   const [errorMessage, setErrorMessage] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
   const [zoomedIndex, setZoomedIndex] = useState<number | null>(null);
+  const tripId = getActiveTripId();
+  const startEdit = () => {
+    if (!isOpen || !canEdit || getActiveTripId() !== tripId) throw new Error('Sessione o autorizzazione cambiata. Riapri la card.');
+    const edit = storageService.captureTicketAttachmentScope(entity);
+    if (edit.tripId !== tripId) { edit.dispose(); throw new Error('Sessione cambiata. Riapri la card.'); }
+    return edit;
+  };
 
   const handleFilesBatch = async (filesArray: File[]) => {
-    if (!filesArray || filesArray.length === 0) return;
+    if (!isOpen || !canEdit || isUploading || !filesArray || filesArray.length === 0) return;
 
     setErrorMessage('');
     setIsUploading(true);
     setUploadProgressText(`Elaborazione di ${filesArray.length} ${filesArray.length === 1 ? 'file' : 'file'}...`);
 
+    let edit: TicketAttachmentScope | undefined;
     try {
+      edit = startEdit();
       const newAttachments = [...attachments];
       for (let i = 0; i < filesArray.length; i++) {
         setUploadProgressText(`Elaborazione file ${i + 1} di ${filesArray.length}...`);
         const processed = await processFileForAttachment(filesArray[i]);
         newAttachments.push(processed);
       }
-      await onSave(newAttachments);
+      await onSave(newAttachments,edit);
     } catch (err: any) {
       console.error('Errore:', err);
       setErrorMessage(err.message || 'Errore imprevisto durante il caricamento.');
     } finally {
+      edit?.dispose();
       setIsUploading(false);
       setUploadProgressText('');
     }
@@ -61,27 +75,32 @@ export default function UniversalAttachmentModal({
     setErrorMessage('');
     setIsUploading(true);
     setUploadProgressText('Preparazione copertina leggera…');
+    let edit: TicketAttachmentScope | undefined;
     try {
+      edit = startEdit();
       const photo = await processFileForAttachment(file, { stripExif: true, coverThumbnail: true });
       if (photo.type !== 'image' || !/^data:image\/(jpeg|png|webp);base64,/i.test(photo.dataUrl)) {
         throw new Error('Scegli una fotografia JPG, PNG o WebP.');
       }
-      await onSave([...attachments, { ...photo, purpose: 'photo' }]);
+      await onSave([...attachments, { ...photo, purpose: 'photo' }],edit);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Foto non salvata. Riprova.');
     } finally {
+      edit?.dispose();
       setIsUploading(false);
       setUploadProgressText('');
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Vuoi eliminare questo allegato?')) return;
+    if (!isOpen || !canEdit || isUploading || !confirm('Vuoi eliminare questo allegato?')) return;
+    let edit: TicketAttachmentScope | undefined;
     try {
-      await onSave(attachments.filter(a => a.id !== id));
+      edit = startEdit();
+      await onSave(attachments.filter(a => a.id !== id),edit);
     } catch (err) {
-      setErrorMessage("Errore durante l'eliminazione.");
-    }
+      setErrorMessage(err instanceof Error ? err.message : "Errore durante l'eliminazione.");
+    } finally { edit?.dispose(); }
   };
 
   const handleOpenPdf = (dataUrl: string, fileName: string) => {
@@ -95,16 +114,17 @@ export default function UniversalAttachmentModal({
     if (!effectiveDataUrl && (att as any).isChunked) {
       setIsUploading(true);
       setUploadProgressText(`Ricomposizione di ${att.name}...`);
+      let edit: TicketAttachmentScope | undefined;
       try {
-        const { getTripConfig } = await import('../../utils/tripConfig');
-        const config = getTripConfig();
-        const tripId = config?.id || '0000';
+        edit = startEdit();
         const { downloadAttachmentFromChunks } = await import('../../storage/attachmentChunkService');
-        const reconstructed = await downloadAttachmentFromChunks(tripId, att as any);
+        if (!edit.isCurrent()) throw new Error('Sessione cambiata. Riapri la card.');
+        const reconstructed = await downloadAttachmentFromChunks(edit.tripId, att as any);
         if (reconstructed && reconstructed.dataUrl) {
           effectiveDataUrl = reconstructed.dataUrl;
           const nextAttachments = attachments.map(a => a.id === att.id ? { ...a, dataUrl: effectiveDataUrl } : a);
-          await onSave(nextAttachments).catch(() => {});
+          await onSave(nextAttachments,edit);
+          if (!edit.isCurrent()) throw new Error('Sessione cambiata. Riapri la card.');
         } else {
           setErrorMessage(`Impossibile scaricare "${att.name}": file protetto o sessione non autorizzata.`);
           return;
@@ -113,6 +133,7 @@ export default function UniversalAttachmentModal({
         setErrorMessage(err.message || `Errore durante il download di "${att.name}".`);
         return;
       } finally {
+        edit?.dispose();
         setIsUploading(false);
         setUploadProgressText('');
       }

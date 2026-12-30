@@ -460,15 +460,15 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
         onClose={() => setIsAttachmentOpen(false)}
         title={`Voucher / Allegati - ${accommodation.name}`}
         attachments={accommodation.attachments || []}
+        entity="alloggi"
         canEdit={canEdit}
         allowCoverPhoto
-        onSave={async (newAttachments) => {
+        onSave={async (newAttachments, edit) => {
           if (attachmentTripId !== getActiveTripId() || attachmentUid !== auth?.currentUser?.uid) {
             throw new Error('Sessione cambiata. Riapri la card.');
           }
-          const updated = await storageService.updateAccommodationAttachments(accommodation, newAttachments);
-          if (typeof onUpdate === 'function') onUpdate(updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
+          const updated = await storageService.updateTicketAttachments('alloggi', accommodation, newAttachments, edit);
+          if (edit.isCurrent() && typeof onUpdate === 'function') onUpdate(updated);
         }}
       />
     </div>

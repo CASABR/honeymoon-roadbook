@@ -10,7 +10,7 @@ import { getActiveTripId } from '../../storage/indexedDB';
 import { readOfflineDayFiles } from '../../storage/offlineDayFilesCache';
 import { getAuthorizedLocalEditorRole, useAuthIdentity } from '../../utils/useAuthIdentity';
 import { collectOfflineDayFiles } from '../../utils/offlineDayFiles';
-import { storageService } from '../../storage/storageService';
+import { storageService, type TicketAttachmentScope } from '../../storage/storageService';
 
 interface TrasportoTicketsModalProps {
   isOpen: boolean;
@@ -50,6 +50,10 @@ export default function TrasportoTicketsModal({
 
   const { currentUid, cloudRole } = useAuthIdentity();
   const tripId = getActiveTripId();
+  const displayedKey = JSON.stringify([tripId,currentUid,transport?.id,isOpen,showPrivateTicketUrl]);
+  const displayedKeyRef = useRef(displayedKey);
+  displayedKeyRef.current = displayedKey;
+  useEffect(() => { displayedKeyRef.current = displayedKey; return () => { displayedKeyRef.current = ''; }; }, [displayedKey]);
   const sourcesMissingOffline = useMemo(() => isOpen && showPrivateTicketUrl && transport
     ? collectOfflineDayFiles([{ type: 'trasporto', title: transport.carrier || '', originalData: transport }], [])
       .filter(source => attachmentAvailability(source.attachment?.dataUrl) !== 'offline')
@@ -111,13 +115,16 @@ export default function TrasportoTicketsModal({
 
 
   const handleFilesBatch = async (filesArray: File[]) => {
-    if (!filesArray || filesArray.length === 0) return;
+    if (isUploading || !isOpen || !showPrivateTicketUrl || !filesArray || filesArray.length === 0) return;
 
     setErrorMessage('');
     setIsUploading(true);
     setUploadProgressText(`Elaborazione di ${filesArray.length} ${filesArray.length === 1 ? 'file' : 'file'}...`);
 
+    let edit: TicketAttachmentScope | undefined;
     try {
+      edit = storageService.captureTicketAttachmentScope('trasporti');
+      if (edit.tripId !== tripId) throw new Error('Sessione cambiata. Riapri la card.');
       const newAttachments: TransportAttachment[] = [...attachments];
 
       for (let i = 0; i < filesArray.length; i++) {
@@ -127,22 +134,14 @@ export default function TrasportoTicketsModal({
         newAttachments.push(processed);
       }
 
-      const updatedTransport: Trasporto = {
-        ...transport,
-        attachments: newAttachments,
-        updatedAt: Date.now()
-      };
-
-      await storageService.saveTransport(updatedTransport);
-      onUpdateTransport(updatedTransport);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { 
-        detail: { action: 'update', entityType: 'trasporti', data: updatedTransport } 
-      }));
+      const updatedTransport = await storageService.updateTicketAttachments('trasporti',transport,newAttachments,edit);
+      if (displayedKeyRef.current === displayedKey && edit.isCurrent()) onUpdateTransport(updatedTransport);
     } catch (err: unknown) {
       console.error('Errore durante il caricamento del file:', err);
       const msg = err instanceof Error ? err.message : 'Errore imprevisto durante il caricamento del file.';
       setErrorMessage(msg);
     } finally {
+      edit?.dispose();
       setIsUploading(false);
       setUploadProgressText('');
       if (fileInputRef.current) {
@@ -158,25 +157,16 @@ export default function TrasportoTicketsModal({
   };
 
   const handleDeleteAttachment = async (attachmentId: string) => {
-    if (!confirm('Vuoi eliminare questo biglietto / allegato?')) return;
-
-    const newAttachments = attachments.filter((att) => att.id !== attachmentId);
-    const updatedTransport: Trasporto = {
-      ...transport,
-      attachments: newAttachments,
-      updatedAt: Date.now()
-    };
-
+    if (isUploading || !isOpen || !showPrivateTicketUrl || !confirm('Vuoi eliminare questo biglietto / allegato?')) return;
+    let edit: TicketAttachmentScope | undefined;
     try {
-      await storageService.saveTransport(updatedTransport);
-      onUpdateTransport(updatedTransport);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { 
-        detail: { action: 'update', entityType: 'trasporti', data: updatedTransport } 
-      }));
+      edit = storageService.captureTicketAttachmentScope('trasporti');
+      if (edit.tripId !== tripId) throw new Error('Sessione cambiata. Riapri la card.');
+      const updatedTransport = await storageService.updateTicketAttachments('trasporti',transport,attachments.filter(att => att.id !== attachmentId),edit);
+      if (displayedKeyRef.current === displayedKey && edit.isCurrent()) onUpdateTransport(updatedTransport);
     } catch (err) {
-      console.error('Errore durante l\'eliminazione:', err);
-      setErrorMessage('Errore durante l\'eliminazione del file.');
-    }
+      setErrorMessage(err instanceof Error ? err.message : 'Errore durante l’eliminazione del file.');
+    } finally { edit?.dispose(); }
   };
 
   const handleOpenPdf = (dataUrl: string, fileName: string) => {

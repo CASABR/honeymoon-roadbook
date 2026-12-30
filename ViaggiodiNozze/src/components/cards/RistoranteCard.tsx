@@ -270,15 +270,11 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
         onClose={() => setIsAttachmentOpen(false)}
         title={`Voucher / Ricevute - ${ristorante.nome}`}
         attachments={ristorante.attachments || []}
-        onSave={async (newAttachments) => {
-          const updated: Ristorante = {
-            ...ristorante,
-            attachments: newAttachments,
-            updatedAt: Date.now()
-          };
-          await storageService.saveRistorante(updated);
-          if (typeof onUpdate === 'function') onUpdate(updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'ristoranti', data: updated } }));
+        entity="ristoranti"
+        canEdit={canEdit}
+        onSave={async (newAttachments, edit) => {
+          const updated = await storageService.updateTicketAttachments('ristoranti',ristorante,newAttachments,edit);
+          if (edit.isCurrent() && typeof onUpdate === 'function') onUpdate(updated);
         }}
       />
     </div>

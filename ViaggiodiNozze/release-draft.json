@@ -1,0 +1,7 @@
+{
+  "version": "1.8.14",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card."
+  ]
+}

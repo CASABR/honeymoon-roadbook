@@ -47,6 +47,14 @@ export interface TripScheduleSource {
   accommodations: Alloggio[];
 }
 
+export type TicketAttachmentEntity = 'trasporti' | 'attivita' | 'alloggi' | 'ristoranti' | 'shopping';
+export interface TicketAttachmentScope {
+  readonly entity: TicketAttachmentEntity;
+  readonly tripId: string;
+  isCurrent: () => boolean;
+  dispose: () => void;
+}
+
 export interface TripBudgetGoal { amount: number; updatedAt: number; originalCurrency?: string; originalCost?: number; exchangeRate?: number; exchangeRateDate?: string; exchangeRateSource?: string; conversionType?: 'definitiva' | 'stimata'; syncScope?: 'device' | 'private' }
 const PRIVATE_TRIP_BUDGET_ID = '__hounigo_trip_budget_goal_v1';
 interface PrivateTripBudgetRecord extends Omit<TripBudgetGoal, 'amount' | 'syncScope'> {
@@ -1129,6 +1137,46 @@ class StorageService {
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione trasporti:', err);
     }
+  }
+
+  /** A ticket upload may await FileReader/compression BEFORE any save call.
+   * Pin the initiating trip/account and invalidate on a switch, even A→B→A. */
+  captureTicketAttachmentScope(entity: TicketAttachmentEntity): TicketAttachmentScope {
+    const scope = this.getMemoryScope();
+    this.assertWriteScope(scope, entity);
+    let active = true;
+    const isCurrent = () => active && this.canContinueWrite(scope, entity);
+    const check = () => { if (!isCurrent()) active = false; };
+    const events = ['trip_config_changed', 'houni_cloud_role_changed'];
+    for (const event of events) window.addEventListener(event, check);
+    const stopAuth = auth?.onAuthStateChanged?.(check);
+    return { entity, tripId: scope.tripId, isCurrent, dispose: () => {
+      active = false;
+      for (const event of events) window.removeEventListener(event, check);
+      stopAuth?.();
+    } };
+  }
+
+  /** Patch only attachments on the original existing card, not the stale full
+   * transport/activity after file processing. A concurrent attachment change
+   * needs a retry; unrelated edits (price, cancellation, timing) survive. */
+  async updateTicketAttachments<T extends Trasporto | Attivita | Alloggio | Ristorante | Shopping>(entity: TicketAttachmentEntity,
+    displayed: T, attachments: TransportAttachment[], edit: TicketAttachmentScope): Promise<T> {
+    const mayContinue = () => edit.entity === entity && edit.isCurrent()
+      && getActiveTripId() === edit.tripId && !this.isTombstoneActiveSync(entity, displayed.id);
+    if (!mayContinue()) throw new Error('Sessione o autorizzazione cambiata. Riapri la card.');
+    const store = {trasporti:STORES.TRASPORTI,attivita:STORES.ATTIVITA,alloggi:STORES.ALLOGGI,ristoranti:STORES.RISTORANTI,shopping:STORES.SHOPPING}[entity];
+    const updated = await idbPatchExisting<T>(edit.tripId, store, displayed.id, current => {
+      if (current.createdAt !== displayed.createdAt ||
+          JSON.stringify(current.attachments || []) !== JSON.stringify(displayed.attachments || [])) {
+        throw new Error('Gli allegati sono cambiati. Chiudi e riapri la card.');
+      }
+      return { ...current, attachments, ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.clearMemoryCache(store);
+    notifyDataChanged(entity, 'save', updated);
+    return updated;
   }
 
   async deleteTransport(id: string): Promise<void> {
