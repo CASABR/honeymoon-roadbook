@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "566dfbe0ebbedc6b7b29db346bdcd6005262f9cb",
+  "ref": "7e08ec8de23f0c3f6e908e53a90f3344f81ff3ad",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1817-import-safe-20261231",
-  "note": "Import HouniAI isolato, tratte distinte, conferma dei record esistenti e retry sicuro."
+  "requestId": "1817-release-history-20261231",
+  "note": "Cronologia 1.8.17 con timestamp effettivo; nessuna modifica funzionale."
 }
