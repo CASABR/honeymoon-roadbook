@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.21",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "bbbe46c191d7725a24c84f5e3768b55ea869508b",
+      "changes": [
+        "Protegge le schede del viaggio e delle categorie al cambio viaggio: le richieste tardive non possono più salvare nel viaggio sbagliato."
+      ],
+      "publishedAtIso": "2026-12-30T21:49:26.000Z"
+    },
+    {
       "version": "1.8.20",
       "publishedAt": "2026-12-31",
       "sourceCommit": "fec5f8b65481e8ad0863eebbda3dba9cdc307c56",
@@ -218,15 +227,6 @@
         "Viaggio: anteprima orizzontale del giorno successivo, separazione visiva tra programma, alloggio e strumenti di bordo."
       ],
       "publishedAtIso": "2026-12-26T07:46:42.040Z"
-    },
-    {
-      "version": "1.7.76",
-      "publishedAt": "2026-12-25",
-      "sourceCommit": "1fe5fe4f737aa1da61e24762e0a043ccf809c7aa",
-      "changes": [
-        "Microanimazioni leggere su cambio giorno, selezione, pulsanti e apertura dei popup; nessun ritardo artificiale e rispetto di Riduci movimento."
-      ],
-      "publishedAtIso": "2026-12-24T21:51:17.178Z"
     }
   ]
 }
