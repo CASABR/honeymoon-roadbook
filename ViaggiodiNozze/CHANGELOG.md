@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.20 — 2026-12-31
+
+- Prenotazioni desktop complete: metro, shopping e camper salvati, note e valute conservate, importi non verificati distinti dal totale.
+
 ## 1.8.19 — 2026-12-31
 
 - Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive.
@@ -99,7 +103,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.76 — 2026-12-25
 
 - Microanimazioni leggere su cambio giorno, selezione, pulsanti e apertura dei popup; nessun ritardo artificiale e rispetto di Riduci movimento.
-
-## 1.7.75 — 2026-12-25
-
-- Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida.

@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.20",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "fec5f8b65481e8ad0863eebbda3dba9cdc307c56",
+      "changes": [
+        "Prenotazioni desktop complete: metro, shopping e camper salvati, note e valute conservate, importi non verificati distinti dal totale."
+      ],
+      "publishedAtIso": "2026-12-30T21:18:53.000Z"
+    },
+    {
       "version": "1.8.19",
       "publishedAt": "2026-12-31",
       "sourceCommit": "dbf4d7b64c2be3c29c6ec7ab173e9c3815588286",
@@ -218,15 +227,6 @@
         "Microanimazioni leggere su cambio giorno, selezione, pulsanti e apertura dei popup; nessun ritardo artificiale e rispetto di Riduci movimento."
       ],
       "publishedAtIso": "2026-12-24T21:51:17.178Z"
-    },
-    {
-      "version": "1.7.75",
-      "publishedAt": "2026-12-25",
-      "sourceCommit": "3c54b5ddc16d4bf3a4e97b7dfce94b5326921a8b",
-      "changes": [
-        "Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida."
-      ],
-      "publishedAtIso": "2026-12-24T20:54:23.185Z"
     }
   ]
 }
