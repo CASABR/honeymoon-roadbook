@@ -120,6 +120,22 @@ createRoot(document.getElementById('root')!).render(<Fixture/>);
     await close();
     holdReads=true;await open();await panel.getByText('Ultimi punti salvati · in aggiornamento',{exact:true}).waitFor();
     await tab('Livelli');assert.equal(await ranks.locator('[aria-current="step"]').count(),1);await close();holdReads=false;fixture.partial=false;
+    // Tasks can be dated or even carry imported coordinates, but they are
+    // never destinations; a cancelled transport is not new planning evidence.
+    trips.set('tasks-only',{daily:{},challenges:{},notes:[],stops:[
+      {title:'Check-in',sottocategoria:'Task',data:'2026-12-19',orario:'08:00',coordinate:{lat:1,lng:1}},
+      {title:'Voucher',sottocategoria:'Task',data:'2026-12-19',orario:'09:00',coordinate:{lat:1,lng:2}},
+      {title:'Promemoria',sottocategoria:'Task',data:'2026-12-20',orario:'10:00',coordinate:{lat:1,lng:3}}
+    ],transports:[{date:'2026-12-20',departureLocation:'A',arrivalLocation:'B',departureTime:'08:00',arrivalTime:'09:00',status:'prenotato',cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}]});
+    await p.goto(url+'?trip=tasks-only');await open();
+    await auto.getByText('0/8 ottenuti',{exact:true}).waitFor();
+    await panel.getByText(/Il viaggio prende forma/).click();
+    await auto.getByRole('article').filter({hasText:'Il piano batte la chat'}).getByText('0/2',{exact:true}).waitFor();
+    await auto.getByRole('article').filter({hasText:'Dove hai detto che andiamo?'}).getByText('0/3',{exact:true}).waitFor();
+    await auto.getByRole('article').filter({hasText:'Non era alle otto?'}).getByText('0/2',{exact:true}).waitFor();
+    await auto.getByRole('article').filter({hasText:'Partiti. E poi?'}).getByText('0/1',{exact:true}).waitFor();
+    assert.equal(awardWrites,8,'No new points for task-only trip');
+    await close();
     // Another trip cannot inherit the first trip's evidence or historic score.
     await p.goto(url+'?trip=other');await open();await panel.getByText('5 punti del viaggio',{exact:true}).waitFor();
     await auto.getByText('0/8 ottenuti',{exact:true}).waitFor();await close();

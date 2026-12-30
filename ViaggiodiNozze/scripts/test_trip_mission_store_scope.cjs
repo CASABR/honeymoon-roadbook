@@ -2,7 +2,7 @@ const fs=require('node:fs');const ts=require('typescript');const vm=require('nod
 const source=fs.readFileSync('src/services/tripMissionStore.ts','utf8');
 const transpile=s=>ts.transpileModule(s,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 const utility=(file,deps={})=>{const exports={};vm.runInNewContext(transpile(fs.readFileSync(file,'utf8')),{exports,require:k=>deps[k]||{},Date});return exports;};
-const missions=utility('src/utils/tripMissions.ts');const progress=utility('src/utils/tripMissionProgress.ts',{'./tripMissions':missions});
+const missions=utility('src/utils/tripMissions.ts');const progress=utility('src/utils/tripMissionProgress.ts',{'./tripMissions':missions,'./taskTappa':utility('src/utils/taskTappa.ts')});
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return {promise,resolve,reject};};
 function fixture(){
  let trip='A',role='owner',revoked=false,observer,requests=[];const authObservers=new Set();const window=new EventTarget();
@@ -27,6 +27,15 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,0));const call=(f,cb)=>f.
  f=fixture();seen=[];pending=call(f,p=>seen.push(p));f.change('B');f.change('A');f.snapshots.get('note').resolve(f.snapshot([{recordKind:'nota',content:'Other scope'}]));await assert.rejects(pending,/Sessione cambiata/);assert.equal(seen.length,0);assert.equal(f.authObservers.size,0);
  f=fixture();seen=[];pending=call(f,p=>seen.push(p));f.roleChange('viewer');f.roleChange('owner');f.snapshots.get('members').resolve(f.snapshot());await assert.rejects(pending,/Sessione cambiata/);assert.equal(seen.length,0);
  f=fixture();let calls=0;let confirmed=true;const stop=f.api.subscribe('A','alice',(_,c)=>{calls++;confirmed=c},()=>{});f.deliver(f.snapshot());assert.equal(calls,1);assert.equal(confirmed,true);f.deliver(f.snapshot([{pending:true}]));assert.equal(confirmed,false,'history with a pending write must not replace a confirmed score');f.change('B');f.change('A');f.deliver(f.snapshot());assert.equal(calls,2,'old history listener cannot publish after switch away and back');stop();assert.equal(f.authObservers.size,0);
+ // Even confirmed operational records are not valid travel planning evidence.
+ f=fixture();const invalidEvidence=f.api.loadAutomatic('A','alice','2026-12-19','2026-12-22',undefined,{award:true});
+ f.snapshots.get('tappe').resolve(f.snapshot([
+   {titolo:'Check-in',sottocategoria:'Task',date:'2026-12-19',orario:'09:00',coordinate:{lat:1,lng:1}},
+   {titolo:'Voucher',sottocategoria:'Task',date:'2026-12-19',orario:'10:00',coordinate:{lat:2,lng:2}},
+   {titolo:'Promemoria',sottocategoria:'Task',date:'2026-12-20',orario:'09:00',coordinate:{lat:3,lng:3}}]));
+ f.snapshots.get('trasporti').resolve(f.snapshot([{date:'2026-12-20',departureLocation:'A',arrivalLocation:'B',departureTime:'08:00',arrivalTime:'10:00',status:'prenotato',cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}]));
+ f.snapshots.get('members').resolve(f.snapshot());f.snapshots.get('note').resolve(f.snapshot());
+ const invalidResult=await invalidEvidence;assert.equal(invalidResult.planner,0);assert.equal(invalidResult.pins,0);assert.equal(invalidResult.timedDay,0);assert.equal(invalidResult.transfer,0);assert.equal(f.writes(),0,'No automatic awards for tasks or cancelled transport');
  // Mock serializable transaction queue: two concurrent reconciliation attempts, one award per ID.
  f=fixture();const awardCall=()=>f.api.loadAutomatic('A','alice','2026-12-19','2026-12-22',undefined,{award:true});
  const a=awardCall(),b=awardCall();

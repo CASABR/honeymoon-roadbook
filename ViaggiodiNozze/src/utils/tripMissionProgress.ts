@@ -1,4 +1,5 @@
 import { isRealMissionDay, isMissionWithinTrip } from './tripMissions';
+import { isTaskTappa } from './taskTappa';
 
 // v1 award weights: 100 points across all eight stamps. With the existing
 // 50 calendar points, a long trip can reach 150 without legacy claims.
@@ -38,7 +39,7 @@ export function eligibleAutoAwards(progress:AutoProgress,start:string,end:string
 }
 
 export const emptyAutoProgress: AutoProgress = {note:null,journal:null,chronicle:null,planner:null,pins:null,copilot:null,timedDay:null,transfer:null};
-const isActive = (row:Record<string,unknown>)=>!row.deleted && !row.deletedAt && !['annullato','annullata','cancelled','canceled'].includes(String(row.status));
+const isActive = (row:Record<string,unknown>)=>!row.deleted && !row.deletedAt && !row.cancellation && !['annullato','annullata','cancelled','canceled'].includes(String(row.status));
 const timeFormat = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export function stopProgress(rows: readonly Record<string,unknown>[], start:string, end:string) {
@@ -47,13 +48,13 @@ export function stopProgress(rows: readonly Record<string,unknown>[], start:stri
   const timesByDay = new Map<string,Set<string>>();
   if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return {planner:0,pins:0,timedDay:0};
   for (const row of rows) {
-    if (!isActive(row)) continue;
+    if (!isActive(row) || isTaskTappa({sottocategoria:typeof row.sottocategoria==='string'?row.sottocategoria:undefined})) continue;
     if (![row.titolo,row.title,row.nome].some(value=>typeof value==='string' && value.trim())) continue;
     const date = typeof row.data==='string' && isRealMissionDay(row.data) ? row.data : row.date;
     if (typeof date !== 'string' || !isMissionWithinTrip(date,start,end)) continue;
     dates.add(date);
     const time = row.orario || row.time;
-    if (typeof time==='string' && timeFormat.test(time)) {
+    if (row.timeStatus!=='non_specificato' && typeof time==='string' && timeFormat.test(time)) {
       let times=timesByDay.get(date);
       if (!times) {times=new Set();timesByDay.set(date,times);}
       times.add(time);
@@ -71,7 +72,7 @@ export function stopProgress(rows: readonly Record<string,unknown>[], start:stri
 export function transferProgress(rows:readonly Record<string,unknown>[],start:string,end:string) {
   if (!isRealMissionDay(start) || !isRealMissionDay(end) || start>end) return 0;
   return rows.some(row=>{
-    if (!isActive(row)) return false;
+    if (!isActive(row) || row.timeStatus==='non_specificato') return false;
     const date=row.date || row.data;
     const from=row.departureLocation || row.departureIata, to=row.arrivalLocation || row.arrivalIata;
     return typeof date==='string' && isMissionWithinTrip(date,start,end) &&
