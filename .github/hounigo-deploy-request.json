@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "97d2dfaeede994f372937d5c447c64b7e8360708",
+  "ref": "30a6e35e4a9b6a28c3fa15a28cb9565eabe96045",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "184-mobile-audit-20261230",
-  "note": "CI 61/61: pubblica correzioni audit mobile 1.8.4."
+  "requestId": "184-release-history-20261230",
+  "note": "Pubblicazione cronologia 1.8.4 con timestamp effettivo, nessuna modifica funzionale."
 }
