@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import type { Attivita, TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import LocalQrCode from '../common/LocalQrCode';
@@ -7,7 +7,9 @@ import QRCodeModal from './QRCodeModal';
 import DropZone from '../common/DropZone';
 import AttachmentListRow from '../common/AttachmentListRow';
 import { processFileForAttachment, openAttachmentInNewTab, attachmentAvailability } from '../../utils/fileAttachment';
-import { storageService } from '../../storage/storageService';
+import { storageService, type TicketAttachmentScope } from '../../storage/storageService';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { auth } from '../../firebase';
 
 interface AttivitaTicketsModalProps {
   isOpen: boolean;
@@ -41,6 +43,11 @@ export default function AttivitaTicketsModal({
   const [isQRDragOver, setIsQRDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const tripId = getActiveTripId();
+  const displayedKey = JSON.stringify([tripId,auth?.currentUser?.uid,activity?.id,isOpen,readOnly,Boolean(draft)]);
+  const displayedKeyRef = useRef(displayedKey);
+  displayedKeyRef.current = displayedKey;
+  useEffect(() => { displayedKeyRef.current = displayedKey; return () => { displayedKeyRef.current = ''; }; }, [displayedKey]);
   if (!activity) return null;
 
   const attachments = activity.attachments || [];
@@ -48,14 +55,17 @@ export default function AttivitaTicketsModal({
   const offlineCount = attachments.filter(item => attachmentAvailability(item.dataUrl) === 'offline').length;
 
   const handleFilesBatch = async (filesArray: File[]) => {
-    if (readOnly || uploading || !filesArray || filesArray.length === 0) return;
+    if (!isOpen || readOnly || uploading || !filesArray || filesArray.length === 0) return;
     if (draft) return draft.onAddFiles(filesArray);
 
     setErrorMessage('');
     setIsUploading(true);
     setUploadProgressText(`Elaborazione di ${filesArray.length} ${filesArray.length === 1 ? 'file' : 'file'}...`);
 
+    let edit: TicketAttachmentScope | undefined;
     try {
+      edit = storageService.captureTicketAttachmentScope('attivita');
+      if (edit.tripId !== tripId) throw new Error('Sessione cambiata. Riapri la card.');
       const newAttachments: TransportAttachment[] = [...attachments];
 
       for (let i = 0; i < filesArray.length; i++) {
@@ -65,24 +75,14 @@ export default function AttivitaTicketsModal({
         newAttachments.push(processed);
       }
 
-      const updatedActivity: Attivita = {
-        ...activity,
-        attachments: newAttachments,
-        updatedAt: Date.now()
-      };
-
-      await storageService.saveActivity(updatedActivity);
-      if (onUpdateActivity) {
-        onUpdateActivity(updatedActivity);
-      }
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { 
-        detail: { action: 'update', entityType: 'attivita', data: updatedActivity } 
-      }));
+      const updatedActivity = await storageService.updateTicketAttachments('attivita',activity,newAttachments,edit);
+      if (displayedKeyRef.current === displayedKey && edit.isCurrent()) onUpdateActivity?.(updatedActivity);
     } catch (err: unknown) {
       console.error('Errore durante il caricamento del file per attività:', err);
       const msg = err instanceof Error ? err.message : 'Errore imprevisto durante il caricamento del file.';
       setErrorMessage(msg);
     } finally {
+      edit?.dispose();
       setIsUploading(false);
       setUploadProgressText('');
       if (fileInputRef.current) {
@@ -98,29 +98,18 @@ export default function AttivitaTicketsModal({
   };
 
   const handleDeleteAttachment = async (attachmentId: string) => {
-    if (readOnly || uploading) return;
+    if (!isOpen || readOnly || uploading) return;
     if (draft) return draft.onRemoveFile(attachmentId);
     if (!confirm('Vuoi eliminare questo biglietto / allegato?')) return;
-
-    const newAttachments = attachments.filter((att) => att.id !== attachmentId);
-    const updatedActivity: Attivita = {
-      ...activity,
-      attachments: newAttachments,
-      updatedAt: Date.now()
-    };
-
+    let edit: TicketAttachmentScope | undefined;
     try {
-      await storageService.saveActivity(updatedActivity);
-      if (onUpdateActivity) {
-        onUpdateActivity(updatedActivity);
-      }
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { 
-        detail: { action: 'update', entityType: 'attivita', data: updatedActivity } 
-      }));
+      edit = storageService.captureTicketAttachmentScope('attivita');
+      if (edit.tripId !== tripId) throw new Error('Sessione cambiata. Riapri la card.');
+      const updatedActivity = await storageService.updateTicketAttachments('attivita',activity,attachments.filter(att => att.id !== attachmentId),edit);
+      if (displayedKeyRef.current === displayedKey && edit.isCurrent()) onUpdateActivity?.(updatedActivity);
     } catch (err) {
-      console.error("Errore durante l'eliminazione:", err);
-      setErrorMessage("Errore durante l'eliminazione del file.");
-    }
+      setErrorMessage(err instanceof Error ? err.message : 'Errore durante l’eliminazione.');
+    } finally { edit?.dispose(); }
   };
 
   const handleOpenPdf = (dataUrl: string, fileName: string) => {

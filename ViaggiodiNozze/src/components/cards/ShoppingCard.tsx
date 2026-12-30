@@ -246,16 +246,11 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
         onClose={() => setIsAttachmentOpen(false)}
         title={`Ricevute / Scontrini - ${shopping.nome}`}
         attachments={shopping.attachments || []}
-        onSave={async (newAttachments) => {
-          const updated: Shopping = {
-            ...shopping,
-            attachments: newAttachments,
-            updatedAt: Date.now()
-          };
-          await storageService.updateShopping(shopping.id, updated);
-          if (typeof onUpdate === 'function') onUpdate(updated);
-          notifyDataChanged('shopping', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'shopping', data: updated } }));
+        entity="shopping"
+        canEdit={canEdit}
+        onSave={async (newAttachments, edit) => {
+          const updated = await storageService.updateTicketAttachments('shopping',shopping,newAttachments,edit);
+          if (edit.isCurrent() && typeof onUpdate === 'function') onUpdate(updated);
         }}
       />
     </div>
