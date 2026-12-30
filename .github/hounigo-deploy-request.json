@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "74f954a79076393df5b997068be463fd21ffcd83",
+  "ref": "bbc1692370bd1e1b35c9e74fcbe64d85a90c7f75",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1815-release-history-20261231",
-  "note": "Cronologia 1.8.15 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "night-1.8.16-1798656932093",
+  "note": "Biglietti offline e file integri; CI 62/62"
 }
