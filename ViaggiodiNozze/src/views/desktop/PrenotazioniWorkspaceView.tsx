@@ -1,11 +1,13 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import {
   getAllUnifiedBookings,
   BOOKING_CATEGORY_META,
   type UnifiedBookingItem,
   type BookingCategory
 } from '../../services/unifiedBookingService';
-import { useDeviceRole } from '../../utils/useDeviceRole';
+import { useDocumentWorkspaceKey } from '../../utils/useDocumentWorkspaceKey';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { auth } from '../../firebase';
 import UnifiedBookingModal from '../../components/modals/UnifiedBookingModal';
 import UnifiedBookingDetailModal from '../../components/modals/UnifiedBookingDetailModal';
 import SmartInsertModal from '../../components/modals/SmartInsertModal';
@@ -28,11 +30,41 @@ interface PrenotazioniWorkspaceViewProps {
   onNavigateToTab?: (tab: string, categoria?: string) => void;
 }
 
-export default function PrenotazioniWorkspaceView({
+export default function PrenotazioniWorkspaceView(props: PrenotazioniWorkspaceViewProps) {
+  // The private list, edit draft, search and modal are scoped to the same trip
+  // and authority. A→B→A also invalidates the previous editor.
+  const scope = useDocumentWorkspaceKey();
+  if (!scope.canSeePrivateInfo) return <p className="py-12 text-center text-sm text-slate-500">Prenotazioni disponibili agli utenti autorizzati del viaggio.</p>;
+  return <ScopedBookingWorkspace key={scope.key} {...props} scope={scope} />;
+}
+
+function ScopedBookingWorkspace({
   onOpenSmartInsert,
-  onNavigateToTab: _onNavigateToTab
-}: PrenotazioniWorkspaceViewProps) {
-  const { canEdit } = useDeviceRole();
+  onNavigateToTab: _onNavigateToTab,
+  scope
+}: PrenotazioniWorkspaceViewProps & {scope:ReturnType<typeof useDocumentWorkspaceKey>}) {
+  const { canEdit, currentUid } = scope;
+  const tripId = getActiveTripId();
+  const writeScope = useRef<ReturnType<typeof storageService.captureTripWriteScope> | null>(null);
+  const mounted = useRef(false);
+  const duplicateDraft = useRef(false);
+  const editGeneration = useRef(0);
+  const editSession = editGeneration.current;
+  const isDuplicate = duplicateDraft.current;
+  useLayoutEffect(()=>{
+    mounted.current=true;
+    let captured: ReturnType<typeof storageService.captureTripWriteScope> | null = null;
+    if(canEdit) {try {captured=storageService.captureTripWriteScope('bookings');}catch {}}
+    writeScope.current=captured;
+    return ()=>{mounted.current=false;captured?.dispose();if(writeScope.current===captured)writeScope.current=null;};
+  },[canEdit,tripId,currentUid]);
+  const canRead = useCallback(() => mounted.current && getActiveTripId() === tripId && (auth.currentUser?.uid || null) === currentUid,[tripId,currentUid]);
+  const canWrite = () => canRead() && canEdit && !!writeScope.current?.isCurrent();
+  const requireWrite = () => {if(!canWrite())throw new Error('Viaggio o autorizzazione cambiati. Riapri la prenotazione.');};
+  const canEditSession = () => canWrite() && editGeneration.current===editSession;
+  const requireEdit = () => {requireWrite();if(!canEditSession())throw new Error('La scheda è stata chiusa. Riapri la prenotazione.');};
+  const closeEditor = (setter: (value: null)=>void) => {if(editGeneration.current===editSession){editGeneration.current++;setter(null);}};
+
 
   const [bookings, setBookings] = useState<UnifiedBookingItem[]>([]);
   const [tappe, setTappe] = useState<Tappa[]>([]);
@@ -69,7 +101,9 @@ export default function PrenotazioniWorkspaceView({
   const [editingDocumentItem, setEditingDocumentItem] = useState<TravelDocument | null>(null);
   const [editingTappaItem, setEditingTappaItem] = useState<Tappa | null>(null);
 
-  const handleOpenEditBooking = useCallback((booking: UnifiedBookingItem) => {
+  const handleOpenEditBooking = (booking: UnifiedBookingItem) => {
+    if(!canWrite())return;
+    editGeneration.current++;duplicateDraft.current=false;
     setSelectedBookingForDetail(null);
     switch (booking.rawType) {
       case 'trasporto':
@@ -94,9 +128,11 @@ export default function PrenotazioniWorkspaceView({
         setEditingTappaItem(booking.rawItem as Tappa);
         break;
     }
-  }, []);
+  };
 
-  const handleDuplicateBooking = useCallback((booking: UnifiedBookingItem) => {
+  const handleDuplicateBooking = (booking: UnifiedBookingItem) => {
+    if(!canWrite())return;
+    editGeneration.current++;duplicateDraft.current=true;
     setSelectedBookingForDetail(null);
     if (booking.rawType === 'documento') return;
     try {
@@ -119,143 +155,176 @@ export default function PrenotazioniWorkspaceView({
     } catch (e) {
       console.error('Errore duplicazione prenotazione desktop:', e);
     }
-  }, []);
+  };
 
   const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     const transportToSave: Trasporto = {
+      ...editingTransportItem,
       ...data,
       id: data.id || editingTransportItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'trans_' + Date.now()),
       createdAt: editingTransportItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveTransport(transportToSave);
+    await storageService.saveTransport(transportToSave, isDuplicate ? undefined : editingTransportItem || undefined);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingTransportItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingTransportItem);
     await loadBookings();
   };
 
   const handleDeleteTransport = async () => {
+    requireEdit();
     if (!editingTransportItem) return;
     await storageService.deleteTransport(editingTransportItem.id);
-    setEditingTransportItem(null);
+    closeEditor(setEditingTransportItem);
     await loadBookings();
   };
 
   const handleSaveAccommodation = async (data: Omit<Alloggio, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     const alloggioToSave: Alloggio = {
+      ...editingAccommodationItem,
       ...data,
       id: data.id || editingAccommodationItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'acc_' + Date.now()),
       createdAt: editingAccommodationItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveAccommodation(alloggioToSave, Boolean(data.id));
+    await storageService.saveAccommodation(alloggioToSave, Boolean(editingAccommodationItem && !isDuplicate), isDuplicate ? undefined : editingAccommodationItem || undefined);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingAccommodationItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingAccommodationItem);
     await loadBookings();
   };
 
   const handleDeleteAccommodation = async () => {
+    requireEdit();
     if (!editingAccommodationItem) return;
     await storageService.deleteAccommodation(editingAccommodationItem.id);
-    setEditingAccommodationItem(null);
+    closeEditor(setEditingAccommodationItem);
     await loadBookings();
   };
 
   const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     const activityToSave: Attivita = {
+      ...editingActivityItem,
       ...data,
       id: data.id || editingActivityItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
       createdAt: editingActivityItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(data.id));
+    await storageService.saveActivity(activityToSave, Boolean(editingActivityItem && !isDuplicate), isDuplicate ? undefined : editingActivityItem || undefined);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingActivityItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingActivityItem);
     await loadBookings();
   };
 
   const handleDeleteActivity = async () => {
+    requireEdit();
     if (!editingActivityItem) return;
     await storageService.deleteActivity(editingActivityItem.id);
-    setEditingActivityItem(null);
+    closeEditor(setEditingActivityItem);
     await loadBookings();
   };
 
   const handleSaveRestaurant = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     const ristoranteToSave: Ristorante = {
+      ...editingRestaurantItem,
       ...data,
       id: data.id || editingRestaurantItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'rist_' + Date.now()),
       createdAt: editingRestaurantItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveRistorante(ristoranteToSave);
+    if (editingRestaurantItem && !isDuplicate) await storageService.updateRistorante(editingRestaurantItem.id, ristoranteToSave, editingRestaurantItem);
+    else await storageService.saveRistorante(ristoranteToSave);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingRestaurantItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingRestaurantItem);
     await loadBookings();
   };
 
   const handleDeleteRestaurant = async () => {
+    requireEdit();
     if (!editingRestaurantItem) return;
     await storageService.deleteRistorante(editingRestaurantItem.id);
-    setEditingRestaurantItem(null);
+    closeEditor(setEditingRestaurantItem);
     await loadBookings();
   };
 
   const handleSaveShopping = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     const shoppingToSave: Shopping = {
+      ...editingShoppingItem,
       ...data,
       id: data.id || editingShoppingItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'shop_' + Date.now()),
       createdAt: editingShoppingItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveShopping(shoppingToSave, Boolean(editingShoppingItem));
+    await storageService.saveShopping(shoppingToSave, Boolean(editingShoppingItem && !isDuplicate), isDuplicate ? undefined : editingShoppingItem || undefined);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingShoppingItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingShoppingItem);
     await loadBookings();
   };
 
   const handleDeleteShopping = async () => {
+    requireEdit();
     if (!editingShoppingItem) return;
     await storageService.deleteShopping(editingShoppingItem.id);
-    setEditingShoppingItem(null);
+    closeEditor(setEditingShoppingItem);
     await loadBookings();
   };
 
   const handleSaveDocument = async (updated: TravelDocument) => {
+    requireEdit();
     if (!editingDocumentItem) throw new Error('Documento non disponibile.');
     await storageService.updateDocumentFromDraft(editingDocumentItem, updated);
-    setEditingDocumentItem(null);
+    closeEditor(setEditingDocumentItem);
     await loadBookings();
   };
 
   const handleSaveTappa = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+    requireEdit();
     if (!editingTappaItem) return;
-    await storageService.saveTappa({
+    const updated = {
       ...editingTappaItem,
       ...data,
       id: editingTappaItem.id,
       createdAt: editingTappaItem.createdAt,
       updatedAt: Date.now()
-    });
+    };
+    if (isDuplicate) await storageService.saveTappa(updated);
+    else await storageService.updateTappa(editingTappaItem.id,updated,editingTappaItem);
+    if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
-    setEditingTappaItem(null);
+    if (!canEditSession()) return;
+    closeEditor(setEditingTappaItem);
     await loadBookings();
   };
 
   const handleDeleteTappa = async () => {
+    requireEdit();
     if (!editingTappaItem) return;
     await storageService.deleteTappa(editingTappaItem.id);
-    setEditingTappaItem(null);
+    closeEditor(setEditingTappaItem);
     await loadBookings();
   };
 
   const loadBookings = useCallback(async (isInitial = false) => {
-    if (isFetchingRef.current) return;
+    if (!canRead() || isFetchingRef.current) return;
     isFetchingRef.current = true;
 
     if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
     slowTimerRef.current = setTimeout(() => {
-      setIsSlowLoading(true);
+      if(canRead())setIsSlowLoading(true);
     }, 6000);
 
     try {
@@ -266,19 +335,20 @@ export default function PrenotazioniWorkspaceView({
         getAllUnifiedBookings(),
         storageService.getTappe().catch(() => [] as Tappa[])
       ]);
+      if(!canRead())return;
       setBookings(data);
       setTappe(allTappe);
       setLoadError(null);
     } catch (err: any) {
       console.error('Errore caricamento prenotazioni:', err);
+      if(!canRead())return;
       setLoadError(err?.message || 'Si è verificato un errore durante il caricamento delle prenotazioni.');
     } finally {
       if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
-      setIsSlowLoading(false);
-      setLoading(false);
+      if(canRead()){setIsSlowLoading(false);setLoading(false);}
       isFetchingRef.current = false;
     }
-  }, []);
+  }, [canRead]);
 
   useEffect(() => {
     loadBookings(true);
@@ -415,6 +485,7 @@ export default function PrenotazioniWorkspaceView({
   const bookedTappaIds = useMemo(() => new Set(bookings.filter((booking) => booking.rawType === 'tappa').map((booking) => booking.id)), [bookings]);
 
   const handleOpenAddWithCategory = (cat: BookingCategory) => {
+    if(!canWrite())return;
     setAddModalInitialCategory(cat);
     setIsAddModalOpen(true);
   };
@@ -851,7 +922,7 @@ export default function PrenotazioniWorkspaceView({
                         {bookedTappaIds.has(tappa.id) && <span className="absolute right-3 top-3 z-10 rounded-full bg-emerald-100 px-2 py-1 text-[9px] font-extrabold uppercase text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Prenotazione collegata</span>}
                         <TappaCard
                           tappa={tappa}
-                          onEdit={() => { if (canEdit) setEditingTappaItem(tappa); }}
+                          onEdit={() => { if (canWrite()) {editGeneration.current++;duplicateDraft.current=false;setEditingTappaItem(tappa);} }}
                           onDuplicate={canEdit ? () => handleDuplicateBooking({
                             id: tappa.id,
                             title: tappa.titolo,
@@ -873,12 +944,12 @@ export default function PrenotazioniWorkspaceView({
       )}
 
       {/* Modale Creazione Manuale */}
-      <UnifiedBookingModal
+      {isAddModalOpen && <UnifiedBookingModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onSaved={loadBookings}
         initialCategory={addModalInitialCategory}
-      />
+      />}
 
       {/* Modale Dettaglio & Gestione File */}
       <UnifiedBookingDetailModal
@@ -909,14 +980,14 @@ export default function PrenotazioniWorkspaceView({
       {/* 1. Modifica Trasporto */}
       <Modal
         isOpen={Boolean(editingTransportItem)}
-        onClose={() => setEditingTransportItem(null)}
+        onClose={() => closeEditor(setEditingTransportItem)}
         title="Modifica Trasporto"
         accentVariant="sky"
       >
         <TrasportoForm
           initialData={editingTransportItem}
           onSave={handleSaveTransport}
-          onCancel={() => setEditingTransportItem(null)}
+          onCancel={() => closeEditor(setEditingTransportItem)}
           onDelete={handleDeleteTransport}
         />
       </Modal>
@@ -924,14 +995,14 @@ export default function PrenotazioniWorkspaceView({
       {/* 2. Modifica Alloggio */}
       <Modal
         isOpen={Boolean(editingAccommodationItem)}
-        onClose={() => setEditingAccommodationItem(null)}
+        onClose={() => closeEditor(setEditingAccommodationItem)}
         title="Modifica Alloggio"
         accentVariant="purple"
       >
         <AlloggioForm
           initialData={editingAccommodationItem}
           onSave={handleSaveAccommodation}
-          onCancel={() => setEditingAccommodationItem(null)}
+          onCancel={() => closeEditor(setEditingAccommodationItem)}
           onDelete={handleDeleteAccommodation}
         />
       </Modal>
@@ -939,7 +1010,7 @@ export default function PrenotazioniWorkspaceView({
       {/* 3. Modifica Attività */}
       <Modal
         isOpen={Boolean(editingActivityItem)}
-        onClose={() => setEditingActivityItem(null)}
+        onClose={() => closeEditor(setEditingActivityItem)}
         title="Modifica Attività"
         accentVariant="amber"
       >
@@ -947,7 +1018,7 @@ export default function PrenotazioniWorkspaceView({
           selectedDayId={editingActivityItem?.dayId}
           initialData={editingActivityItem}
           onSave={handleSaveActivity}
-          onCancel={() => setEditingActivityItem(null)}
+          onCancel={() => closeEditor(setEditingActivityItem)}
           onDelete={handleDeleteActivity}
         />
       </Modal>
@@ -955,14 +1026,14 @@ export default function PrenotazioniWorkspaceView({
       {/* 4. Modifica Ristorante */}
       <Modal
         isOpen={Boolean(editingRestaurantItem)}
-        onClose={() => setEditingRestaurantItem(null)}
+        onClose={() => closeEditor(setEditingRestaurantItem)}
         title="Modifica Ristorante"
         accentVariant="emerald"
       >
         <RistoranteForm
           initialData={editingRestaurantItem}
           onSave={handleSaveRestaurant}
-          onCancel={() => setEditingRestaurantItem(null)}
+          onCancel={() => closeEditor(setEditingRestaurantItem)}
           onDelete={handleDeleteRestaurant}
         />
       </Modal>
@@ -970,14 +1041,14 @@ export default function PrenotazioniWorkspaceView({
       {/* 5. Modifica Shopping */}
       <Modal
         isOpen={Boolean(editingShoppingItem)}
-        onClose={() => setEditingShoppingItem(null)}
+        onClose={() => closeEditor(setEditingShoppingItem)}
         title="Modifica Shopping"
         accentVariant="rose"
       >
         <ShoppingForm
           initialData={editingShoppingItem}
           onSave={handleSaveShopping}
-          onCancel={() => setEditingShoppingItem(null)}
+          onCancel={() => closeEditor(setEditingShoppingItem)}
           onDelete={handleDeleteShopping}
         />
       </Modal>
@@ -985,21 +1056,21 @@ export default function PrenotazioniWorkspaceView({
       {/* 6. Modifica Documento / Voucher */}
       <DocumentValidityModal
         isOpen={Boolean(editingDocumentItem)}
-        onClose={() => setEditingDocumentItem(null)}
+        onClose={() => closeEditor(setEditingDocumentItem)}
         document={editingDocumentItem}
         onSave={handleSaveDocument}
       />
 
       <Modal
         isOpen={Boolean(editingTappaItem)}
-        onClose={() => setEditingTappaItem(null)}
+        onClose={() => closeEditor(setEditingTappaItem)}
         title="Modifica Tappa prenotata"
         accentVariant="amber"
       >
         <TappaForm
           initialData={editingTappaItem}
           onSave={handleSaveTappa}
-          onCancel={() => setEditingTappaItem(null)}
+          onCancel={() => closeEditor(setEditingTappaItem)}
           onDelete={handleDeleteTappa}
         />
       </Modal>
