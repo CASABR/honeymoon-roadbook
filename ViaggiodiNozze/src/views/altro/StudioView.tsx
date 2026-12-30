@@ -128,7 +128,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const missing=rows.filter(r=>!r.coordinate||!Number.isFinite(r.coordinate.lat)||!Number.isFinite(r.coordinate.lng)).length;
   if(!permitted)return null;
   return <section className="max-w-lg mx-auto pb-28 space-y-3">
-    <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">HouniGo Studio</h1><p className="text-xs text-slate-500">Il viaggio diventa un video · Beta</p></div></header>
+    <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">HouniGo Studio</h1><p className="text-xs text-slate-500">Il viaggio diventa un video</p></div></header>
     <div className="rounded-3xl p-4 bg-[#172033] text-white overflow-hidden relative">
       <div className="flex gap-3 items-center"><span className="rounded-2xl p-3 bg-[#ffbc64] text-[#172033]"><Film size={23}/></span><div><h2 className="font-extrabold text-lg">Dalla mappa alla storia.</h2><p className="text-xs text-slate-300">Un video verticale da portare con voi.</p></div></div>
       <p className="text-xs text-slate-300 mt-3">Mappa geografica vettoriale e tragitto indicativo. Verifica le soste visibili prima di condividere: nessun invio automatico.</p>

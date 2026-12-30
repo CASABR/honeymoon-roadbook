@@ -285,7 +285,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
       {/* ───────────────────────────────────────────────────────────── */}
       {currentTripConfig?.id && canMutateLocally(currentTripConfig.id) && <button type="button" data-studio-entry onClick={() => setActiveSubView('studio')} className="hounigo-touch-feedback w-full flex items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#172033] p-3 text-left shadow-xs">
         <span className="bg-[#f4d6a5] text-[#172033] rounded-xl p-2.5 shrink-0"><Film size={21}/></span>
-        <span className="flex-1 min-w-0"><strong className="block text-sm font-brand-title">HouniGo Studio <span className="text-[10px] text-slate-500">Beta</span></strong><span className="block text-xs text-slate-500">Crea il video del tuo viaggio</span></span><ChevronRight size={18} className="text-slate-400"/>
+        <span className="flex-1 min-w-0"><strong className="block text-sm font-brand-title">HouniGo Studio <span className="text-[10px] text-slate-500">Nuovo</span></strong><span className="block text-xs text-slate-500">Crea il video del tuo viaggio</span></span><ChevronRight size={18} className="text-slate-400"/>
       </button>}
       {/* 2. STRUMENTI DI VIAGGIO — Griglia compatta 2x2               */}
       {/* ───────────────────────────────────────────────────────────── */}
