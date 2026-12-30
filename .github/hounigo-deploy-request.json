@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "72ddeca2cd7b43c2bf34464af242039ccd908278",
+  "ref": "3f21bca011e2cf6d9c9dd109bc6c5c75804e5ba8",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "188-studio-coordinates-20261230",
-  "note": "Studio: coordinate, filtri e località. CI 62/62 superati."
+  "requestId": "188-release-history-20261230",
+  "note": "Cronologia 1.8.8 con timestamp effettivo, nessuna modifica funzionale."
 }
