@@ -162,6 +162,18 @@ async function run() {
     flow.length=0;
     assert.equal(await executeLiveFormSave(data,save,{...intent,ready:false},fieldsOf,e=>errors.push(e)),false);
     assert.deepEqual(flow,[]);
+    // Guard stale form before save and before any publication after commit;
+    // normal close after a committed save must still return success.
+    let current=true;
+    flow.length=0;
+    assert.equal(await executeLiveFormSave(data,save,intent,fieldsOf,e=>errors.push(e),()=>false),false);
+    assert.deepEqual(flow,[]);
+    assert.equal(await executeLiveFormSave(data,async(x,gate)=>{flow.push('save');current=false;assert.equal(await gate(),false);},intent,fieldsOf,e=>errors.push(e),()=>current),false);
+    assert.deepEqual(flow,['save']);flow.length=0;current=true;
+    assert.equal(await executeLiveFormSave(data,async(x,gate)=>{flow.push('save');assert.equal(await gate(),true);current=false;flow.push('close');},intent,fieldsOf,e=>errors.push(e),()=>current,()=>true),true);
+    assert.deepEqual(flow,['save','publish','close']);current=true;flow.length=0;
+    assert.equal(await executeLiveFormSave(data,async()=>{flow.push('save');current=false;flow.push('close');},null,fieldsOf,e=>errors.push(e),()=>current),true);
+    assert.deepEqual(flow,['save','close']);
     const footer=fs.readFileSync(path.join(root,'src/components/forms/FormActionButtons.tsx'),'utf8');
     assert.match(footer,/<ShareItineraryCard/);
     assert.doesNotMatch(footer,/onFormIntent|requestSubmit|liveBlocked/);

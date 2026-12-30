@@ -372,7 +372,22 @@ async function run() {
           assert.equal(await mark.getAttribute('alt'),'');
           const cta = categoryHeader.locator('button.hounigo-elevated-cta');
           assert.equal(await cta.count(),1);
-          assert.ok(await cta.evaluate(el=>getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44),category+' CTA has elevation and a usable touch area');
+          // The resting rectangle is measured after finite entrance
+          // animations settle; translating a parent during animation can
+          // introduce fractional floating-point noise (44.000015px).
+          // The pressed-size assertion below stays equally strict.
+          await cta.evaluate(async el=>{
+            const finite=[];
+            for(let node=el;node;node=node.parentElement){
+              for(const animation of node.getAnimations()){
+                if(animation.playState==='running'&&Number.isFinite(animation.effect?.getComputedTiming().endTime))finite.push(animation.finished);
+              }
+            }
+            await Promise.allSettled(finite);
+          });
+          const resting = await cta.evaluate(el=>({shadow:getComputedStyle(el).boxShadow,height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,layoutHeight:el.offsetHeight,scale:getComputedStyle(el).scale,animations:el.parentElement.parentElement.getAnimations().map(a=>({currentTime:a.currentTime,playState:a.playState}))}));
+          console.log(category+' resting CTA '+JSON.stringify(resting));
+          assert.ok(resting.shadow!=='none' && resting.height>=44 && resting.width>=44 && resting.layoutHeight>=44,category+' CTA has elevation and a usable touch area: '+JSON.stringify(resting));
           if(!useWebKit){
             await cta.scrollIntoViewIfNeeded();
             const box=await cta.boundingBox();

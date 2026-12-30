@@ -6,9 +6,7 @@ import { useDeviceRole } from './useDeviceRole';
 
 /** Remount transient private document UI on any workspace or authority change.
  * The generation also covers A→B→A changes that React batches together. */
-export function useDocumentWorkspaceKey() {
-  const { currentUid, tripId } = useAuthIdentity();
-  const { canEdit, canSeePrivateInfo } = useDeviceRole();
+export function useWorkspaceBoundaryGeneration() {
   const [generation, setGeneration] = useState(0);
   useLayoutEffect(() => {
     let lastTrip = getActiveTripId();
@@ -32,6 +30,13 @@ export function useDocumentWorkspaceKey() {
       window.removeEventListener('houni_simulated_role_changed', onRole);
     };
   }, []);
+  return generation;
+}
+
+export function useDocumentWorkspaceKey() {
+  const { currentUid, tripId } = useAuthIdentity();
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
+  const generation = useWorkspaceBoundaryGeneration();
   const key = JSON.stringify([getActiveTripId(), tripId, currentUid, canEdit, canSeePrivateInfo, generation]);
   return { key, currentUid, tripId, canEdit, canSeePrivateInfo };
 }

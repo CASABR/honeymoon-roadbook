@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, Suspense, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { useState, useEffect, useRef, useLayoutEffect, Suspense, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import type { SectionTab, CategoriaTab } from './types';
 import NavBar from './components/NavBar';
 import CategorieBar from './components/CategorieBar';
@@ -25,7 +25,9 @@ import { getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig
 import { getPersistedSession, registerDeviceOnFirestore } from './utils/deviceSession';
 import { withTimeout } from './utils/withTimeout';
 import { storageService } from './storage/storageService';
-import { canOpenTripWorkspace, useAuthIdentity } from './utils/useAuthIdentity';
+import { canOpenTripWorkspace, canMutateLocally, useAuthIdentity } from './utils/useAuthIdentity';
+import { useWorkspaceBoundaryGeneration } from './utils/useDocumentWorkspaceKey';
+import { getActiveTripId } from './storage/indexedDB';
 import { useLiveGpsContinuity } from './services/liveGpsContinuity';
 import { useLiveNextTransportPublisher } from './hooks/useLiveNextTransportPublisher';
 import { useLiveDayPlanPublisher } from './hooks/useLiveDayPlan';
@@ -127,6 +129,8 @@ export default function App() {
   const [tripConfig, setTripConfig] = useState<TripConfig | null>(getInitialTripConfig);
   const { cloudRole, currentUid, isSimulated, simulatedRole, setSimulatedRole } = useAuthIdentity();
   const workspaceAllowed = Boolean(tripConfig?.id && canOpenTripWorkspace(tripConfig.id));
+  const workspaceGeneration=useWorkspaceBoundaryGeneration();
+  const workspaceKey=JSON.stringify([getActiveTripId(),tripConfig?.id,currentUid,workspaceAllowed,canMutateLocally(),workspaceGeneration]);
   useLiveGpsContinuity({
     enabled: Boolean(
       isAuthenticated &&
@@ -622,6 +626,14 @@ export default function App() {
   }, []);
   useEffect(() => { setEarlyBirdOpen(false); }, [currentUid, tripConfig?.id]);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const previousWorkspaceKey=useRef(workspaceKey);
+  useLayoutEffect(()=>{
+    if(previousWorkspaceKey.current===workspaceKey)return;
+    previousWorkspaceKey.current=workspaceKey;
+    // Clear only transient private overlays; ordinary navigation/date changes
+    // and equivalent offline authorization keep their state.
+    setIsGlobalSearchOpen(false);setIsSmartInsertOpen(false);setRoadbookDraftText('');setMissionOpen(false);
+  },[workspaceKey]);
 
   useEffect(() => {
     const handleOpenSearch = () => setIsGlobalSearchOpen(true);
@@ -1071,6 +1083,7 @@ export default function App() {
 
         {/* Workspace Body */}
         <main
+          key={workspaceKey}
           className={`app-workspace flex-1 px-3 sm:px-6 md:px-6 xl:px-8 py-3 md:py-4 xl:py-6 ${isForcedMobileView ? 'max-w-md w-full px-4 py-3' : isTabletView ? 'app-tablet-workspace w-full mx-auto' : isCompactShell ? 'w-full mx-auto pb-24' : 'max-w-7xl w-full mx-auto pb-24 md:pb-10 xl:pb-12'}`}
           onTouchStart={handleMainSwipeStart}
           onTouchEnd={handleMainSwipeEnd}
