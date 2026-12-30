@@ -1,0 +1,7 @@
+{
+  "version": "1.8.11",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura."
+  ]
+}

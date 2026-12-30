@@ -186,9 +186,8 @@ function ScopedLiveView({ onBack, isStandaloneExternal = false, guestFooter, gue
     upcomingTransports: Array<PublicNextTransportFeedProjection | string> | null;
     currentCity: string | null;
   }>({ nextTransport: null, upcomingTransports: null, currentCity: null });
-  const [guestMessages, setGuestMessages] = useState<LiveGuestMessage[]>([]);
   const guestHistoryScope = JSON.stringify([activeTripId, cloudRole, isStandaloneExternal]);
-  const [guestMessageScope, setGuestMessageScope] = useState('');
+  const [guestMessagePage, setGuestMessagePage] = useState<{ scope: string; messages: LiveGuestMessage[] }>({ scope: '', messages: [] });
   const [guestArchive, setGuestArchive] = useState<{ scope: string; pages: number; retry: number; state: 'loading' | 'ready' | 'error'; hasMore: boolean } | null>(null);
   const guestPageCount = guestArchive?.scope === guestHistoryScope ? guestArchive.pages : 1;
   const guestRetry = guestArchive?.scope === guestHistoryScope ? guestArchive.retry : 0;
@@ -239,7 +238,7 @@ function ScopedLiveView({ onBack, isStandaloneExternal = false, guestFooter, gue
       try { localStorage.setItem('hounigo_local_reactions', JSON.stringify(newReactions)); } catch {}
       if (result?.reactionCounts) {
         if (target === 'message' || /^d1_[a-f0-9]{32}$/.test(updateId)) {
-          setGuestMessages(prev => prev.map(m => m.id === updateId ? {...m,reactionCounts:result.reactionCounts} : m));
+          setGuestMessagePage(prev => prev.scope === guestHistoryScope ? {...prev, messages: prev.messages.map(m => m.id === updateId ? {...m,reactionCounts:result.reactionCounts} : m)} : prev);
           window.dispatchEvent(new Event('hounigo-guest-message-saved'));
         }
         if (target !== 'message' && !liveUpdates.some(u => u.id === updateId)) setOlderReactionCounts(prev => ({ ...prev, [updateId]: result.reactionCounts }));
@@ -438,9 +437,12 @@ function ScopedLiveView({ onBack, isStandaloneExternal = false, guestFooter, gue
     let active = true;
     const unsubGuest = liveService.subscribeToGuestMessages(activeTripId, isPrivileged, (msgs, history) => {
       if (!active) return;
-      setGuestMessageScope(guestHistoryScope);
-      setGuestMessages(msgs);
-      setGuestArchive({ scope: guestHistoryScope, pages: guestPageCount, retry: guestRetry, state: 'ready', hasMore: Boolean(history?.hasMore) });
+      // Keep the last complete page during a retry in the same trip/role.
+      // New subscriptions can emit a partial legacy snapshot before D1.
+      // Scope and rows change atomically; another trip cannot reuse them.
+      setGuestMessagePage(previous => previous.scope === guestHistoryScope && (history?.loading || history?.error) && previous.messages.length
+        ? previous : { scope: guestHistoryScope, messages: msgs });
+      setGuestArchive({ scope: guestHistoryScope, pages: guestPageCount, retry: guestRetry, state: history?.error ? 'error' : history?.loading ? 'loading' : 'ready', hasMore: Boolean(history?.hasMore || history?.error) });
     }, guestPageCount, () => {
       if (active) setGuestArchive({ scope: guestHistoryScope, pages: guestPageCount, retry: guestRetry, state: 'error', hasMore: true });
     });
@@ -2472,7 +2474,7 @@ function ScopedLiveView({ onBack, isStandaloneExternal = false, guestFooter, gue
         return text;
       } : undefined}
       onDeleteUpdate={hasPrivateGalleryAccess ? handleDeleteLiveUpdate : undefined}
-      guestMessages={guestMessageScope === guestHistoryScope ? guestMessages : undefined}
+      guestMessages={guestMessagePage.scope === guestHistoryScope ? guestMessagePage.messages : undefined}
       guestHistoryHasMore={guestHasMore}
       guestHistoryStatus={guestArchive?.scope === guestHistoryScope ? guestHistoryState : 'loading'}
       onLoadOlderGuestMessages={loadOlderGuestMessages}
