@@ -907,6 +907,17 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
     props.guestHistoryStatus !== 'loading');
   const advanceMessages = () => {
     if (!showMessageMore || !canLoadMessages) return;
+    if (props.guestHistoryStatus === 'error') {
+      // Retry the actual failed page. On the first load retain the
+      // regular page size; an archive retry can reveal further threads.
+      if (isOnline) {
+        if (messageThreadLimit > MESSAGE_THREADS_PER_PAGE) setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+        props.onLoadOlderGuestMessages?.();
+      } else if (messageThreads.length > messageThreadLimit) {
+        setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
+      }
+      return;
+    }
     setMessageThreadLimit(n => n + MESSAGE_THREADS_PER_PAGE);
     if (messageThreads.length <= messageThreadLimit) props.onLoadOlderGuestMessages?.();
   };
@@ -2499,7 +2510,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="live-interactions-title" className="text-xl sm:text-2xl font-black tracking-tight text-[#172033] dark:text-white">Messaggi</h2>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500">{visibleGuestMessages.length}{props.guestHistoryHasMore ? '+' : ''} messaggi</span>
+              <span className="text-xs text-slate-500">{visibleGuestMessages.length || (!props.guestHistoryStatus || props.guestHistoryStatus === 'ready' ? 0 : '—')}{visibleGuestMessages.length > 0 && props.guestHistoryHasMore ? '+' : ''} messaggi</span>
               <button type="button" aria-label="Inverti ordine cronologico dei messaggi" className="min-h-11 rounded-lg px-1.5 text-xs font-bold text-[#C83E31] dark:text-[#FF8C82]"
                 onClick={() => setMessagesNewestFirst(value => !value)}>
                 {messagesNewestFirst ? 'Più recenti ↓' : 'Più vecchi ↑'}
@@ -2566,7 +2577,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             {/* Lista messaggi ospiti */}
             {messageThreads.length > 0 || showMessageMore ? (
               <div className="space-y-2">
-                {!messageThreads.length && <p className="text-xs text-slate-500">Ci sono ancora messaggi da cercare nello storico.</p>}
+                {props.guestHistoryStatus === 'error' && <p role="status" className="text-xs text-slate-500">Caricamento non riuscito. Riprova quando torna la connessione.</p>}
+                {!messageThreads.length && props.guestHistoryStatus !== 'error' && <p className="text-xs text-slate-500">Ci sono ancora messaggi da cercare nello storico.</p>}
                 {messageThreads.slice(0, messageThreadLimit).map(thread => {
                   const rootId = thread[0].item.id;
                   const expanded = expandedMessageReplies.has(rootId) || thread.some(row => row.item.id === replyingToGuestMsg?.id);
@@ -2669,7 +2681,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                   <p role="status" className="text-xs text-slate-500">Torna online per leggere i precedenti.</p>}
               </div>
             ) : (
-              <p className="text-xs text-slate-500">Nessun messaggio dagli ospiti per ora.</p>
+              <p role="status" className="text-xs text-slate-500">{props.guestHistoryStatus === 'loading' ? (isOnline ? 'Caricamento dei messaggi…' : 'Torna online per caricare i messaggi.') : 'Nessun messaggio dagli ospiti per ora.'}</p>
             )}
           </div>
         </section>

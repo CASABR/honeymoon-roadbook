@@ -92,6 +92,7 @@ export interface LiveGuestMessage {
 export interface LiveInteractionHistory {
   hasMore: boolean;
   error?: boolean;
+  loading?: boolean;
 }
 const LIVE_INTERACTION_PAGE_SIZE = 50;
 type InteractionRow = { id: string; createdAt: number };
@@ -1108,6 +1109,7 @@ export const liveService = {
     const pageLimit = Math.max(1, pages) * LIVE_INTERACTION_PAGE_SIZE;
     let legacyMore = false, remoteMore = false;
     let legacyReady = false, remoteReady = false;
+    let remoteFailed = false;
     let refreshAgain = false;
     let legacyReactionCounts: Record<string,Record<string,number>> = {};
 
@@ -1116,7 +1118,14 @@ export const liveService = {
       const combined = [...new Map([...firestoreMessages.map(item => legacyReactionCounts[item.id] ? {...item,reactionCounts:legacyReactionCounts[item.id]} : item), ...d1Messages].map(item => [item.id, item])).values()]
         .filter(item => !item.deleted && (includeHidden || !item.hidden))
         .sort(newestInteractionFirst);
-      callback(combined.slice(0, pageLimit), { hasMore: legacyMore || remoteMore || combined.length > pageLimit });
+      // A successful legacy snapshot does not mean the public registry has
+      // loaded. Keep known rows visible, but never present a failed first
+      // request as a definitive empty guestbook.
+      callback(combined.slice(0, pageLimit), {
+        hasMore: remoteFailed || legacyMore || remoteMore || combined.length > pageLimit,
+        loading: !remoteReady && !remoteFailed,
+        error: remoteFailed,
+      });
     };
 
     // The historical Firestore feed remains readable and unchanged.
@@ -1166,7 +1175,7 @@ export const liveService = {
       d1Loading = true;
       try {
         const { LIVE_PHOTO_ORIGIN } = await import('./liveStorageService');
-        if (!LIVE_PHOTO_ORIGIN) { remoteReady = true; publishCombined(); return; }
+        if (!LIVE_PHOTO_ORIGIN) { remoteReady = true; remoteFailed = false; publishCombined(); return; }
         const user = auth?.currentUser;
         const privateView = includeHidden && user && !user.isAnonymous;
         const token = privateView ? await user.getIdToken() : '';
@@ -1174,6 +1183,7 @@ export const liveService = {
         const page = await readInteractionPages(url, 'messages', pages, token, () => !disposed);
         if (disposed) return;
         remoteReady = true;
+        remoteFailed = false;
         remoteMore = page.hasMore;
         const result = page.metadata;
         legacyReactionCounts = token && result.legacyReactionCounts && typeof result.legacyReactionCounts === 'object'
@@ -1200,7 +1210,14 @@ export const liveService = {
         publishCombined();
       } catch (err) {
         console.warn('[LiveService] Lettura guestbook D1 temporaneamente non disponibile:', err);
-        if (!disposed && pages > 1) onHistoryError?.();
+        if (!disposed) {
+          remoteFailed = true;
+          // A failed archive expansion keeps the previous complete page.
+          // A head failure keeps any locally known legacy or D1 rows and
+          // offers an immediate retry, rather than reporting zero messages.
+          if (pages > 1 && (!legacyReady || !remoteReady)) onHistoryError?.();
+          else publishCombined();
+        }
       } finally {
         d1Loading = false;
         if (refreshAgain) { refreshAgain = false; void refreshD1(); }

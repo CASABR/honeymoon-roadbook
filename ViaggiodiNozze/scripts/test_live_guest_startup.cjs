@@ -304,7 +304,7 @@ async function isolatedContext(browser, origin, storageState) {
     const firstReply = {...older[0], id:'d1_'+ '3'.repeat(32), replyToId:row.id, message:'Prima risposta visibile'};
     const secondReply = {...older[0], id:'d1_'+ '4'.repeat(32), createdAt:older[0].createdAt + 1, replyToId:row.id, message:'Seconda risposta da espandere'};
     const messages = [row,firstReply,secondReply,...older];
-    let beforeReads=0, failOlderOnce=true;
+    let beforeReads=0, failOlderOnce=true, failHead=true, headReads=0;
 
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
     await interactions.route(workerOrigin + '/**', async route => {
@@ -316,6 +316,10 @@ async function isolatedContext(browser, origin, storageState) {
       if (url.pathname === base + '/guest-messages' && method === 'GET') {
         const before = url.searchParams.get('before');
         const cursorId = url.searchParams.get('beforeId');
+        if (!before) {
+          headReads++;
+          if (failHead) return route.fulfill({ status:503, json:{}, headers });
+        }
         if (before) {
           beforeReads++;
           assert.ok(cursorId);
@@ -357,7 +361,26 @@ async function isolatedContext(browser, origin, storageState) {
     assert.equal(await interactiveGuest.getByText('Bozza da non mostrare').count(), 0);
     assert.equal(await interactiveGuest.getByTestId('live-open-gallery-btn').count(), 0, 'Private draft cannot populate the gallery');
     await interactiveGuest.getByTestId('live-tab-messaggi').click();
+    // A failed initial registry request is not an empty guestbook.
+    const initialRetry=interactiveGuest.getByRole('button',{name:'Riprova a caricare'});
+    await initialRetry.waitFor({timeout:8000});
+    assert.ok(headReads>0);
+    assert.equal(await interactiveGuest.getByText('Nessun messaggio dagli ospiti per ora.',{exact:true}).count(),0);
+    assert.equal(await interactiveGuest.getByText('0 messaggi',{exact:true}).count(),0);
+    failHead=false;
+    await initialRetry.click();
     await interactiveGuest.getByText(row.message).waitFor();
+    // A temporary failure after a successful head must not remove loaded rows.
+    failHead=true;
+    await interactiveGuest.evaluate(()=>window.dispatchEvent(new Event('hounigo-guest-message-saved')));
+    await initialRetry.waitFor({timeout:8000});
+    assert.equal(await interactiveGuest.getByText(row.message,{exact:true}).count(),1);
+    assert.equal(await interactiveGuest.getByTestId('live-message-thread').count(),6);
+    failHead=false;
+    await initialRetry.click();
+    await initialRetry.waitFor({state:'hidden'});
+    await interactiveGuest.getByText(row.message).waitFor();
+    assert.equal(await interactiveGuest.getByTestId('live-message-thread').count(),6);
     await interactiveGuest.locator('#live-guest-name').fill('Visitatore sintetico');
     await interactiveGuest.locator('#live-guest-message').fill('Messaggio di collaudo');
     await interactiveGuest.getByRole('button',{name:'Invia',exact:true}).click();
