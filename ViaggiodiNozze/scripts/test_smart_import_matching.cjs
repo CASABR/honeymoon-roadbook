@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript'),vm=require('node:vm'),path=require('node:path');
+const ex={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/utils/smartImportMatching.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:ex});
+const {matchingImportRecords,importEntityDedupKey,hasImportIdentity}=ex;
+const a={type:'trasporto',tipoTrasporto:'volo',bookingCode:'PNR',date:'2027-01-01',departureLocation:'Roma',arrivalLocation:'Dubai',departureTime:'09:30'};
+const b={...a,departureLocation:'Dubai',arrivalLocation:'Manila',departureTime:'17:15'};
+const c={...a,date:'2027-01-10',departureLocation:'Manila',arrivalLocation:'Roma'};
+const d={...a,departureTime:'12:30'};
+const rows=[a,b,c,d].map((r,i)=>({...r,id:String(i),type:'volo'}));
+assert.equal(new Set([a,b,c,d].map(importEntityDedupKey)).size,4);
+for(const [i,entity] of [a,b,c,d].entries())assert.equal(matchingImportRecords(entity,rows).map(r=>r.id).join(','),String(i));
+assert.equal(matchingImportRecords({...a,departureTime:''},rows).length,2,'Ambiguous same route requires review');
+assert.equal(matchingImportRecords({...a,bookingCode:'OTHER'},rows).length,0);
+assert.equal(hasImportIdentity({...a,arrivalLocation:''}),false);
+assert.equal(hasImportIdentity({...a,date:'2027-02-31'}),false);
+assert.equal(hasImportIdentity({...a,date:'2027-01-01'}),true);
+assert.equal(matchingImportRecords({type:'alloggio',name:'Hotel A',checkIn:'2027-01-01'},[{name:'Hotel AB',checkIn:'2027-01-01'}]).length,0);
+assert.equal(matchingImportRecords({type:'attivita',title:'Tour',date:'2027-01-01',bookingCode:'ABC'},[{title:'Tour',date:'2027-01-01',qrCode:'data:image/png;base64,AAAA'}]).length,1);
+console.log('PASS same-booking segment identity, ambiguity, date validity, exact names, QR non-identifiers');

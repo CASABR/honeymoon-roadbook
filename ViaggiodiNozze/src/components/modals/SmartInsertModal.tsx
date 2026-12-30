@@ -1,12 +1,14 @@
 import BookingPlatformInput from '../common/BookingPlatformInput';
 import { verifySingleTappa, parseTappaSequence, parseRawMultiLineTappe, parseMixedTappaAndActivity } from '../../services/tappaVerificationService';
 import { createPortal } from 'react-dom';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import { extractFromText, extractFromAttachment, type ExtractedEntity, type ExtractedTappa } from '../../services/aiExtractor';
-import { storageService, notifyDataChanged } from '../../storage/storageService';
+import { storageService, type TripWriteScope } from '../../storage/storageService';
 import { IMAGE_OR_PDF_FILE_ACCEPT, processFileForAttachment, formatFileSize, openAttachmentInNewTab } from '../../utils/fileAttachment';
 import type { TransportAttachment } from '../../types';
 
+import { getActiveTripId } from '../../storage/indexedDB';
+import { importEntityDedupKey, hasImportIdentity, matchingImportRecords } from '../../utils/smartImportMatching';
 import { getTripConfig } from '../../utils/tripConfig';
 import { auth } from '../../firebase';
 import { GoogleAuthProvider } from 'firebase/auth';
@@ -140,6 +142,44 @@ function defaultSuggestionDate(): string {
 
 // ─── Modal principale ─────────────────────────────────────────────────────────
 export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'manual', initialDraftText = '' }: SmartInsertModalProps) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const scopeRef = useRef<TripWriteScope | null>(null);
+  const [openScope, setOpenScope] = useState<TripWriteScope | null>(null);
+  const closeSmart = () => {
+    scopeRef.current?.dispose();
+    scopeRef.current = null;
+    setOpenScope(null);
+    closeRef.current();
+  };
+  useLayoutEffect(() => {
+    if (!isOpen) { setOpenScope(null); return; }
+    let captured: TripWriteScope;
+    try { captured = storageService.captureTripWriteScope('smart-import'); }
+    catch { setOpenScope(null); return; }
+    scopeRef.current = captured;
+    setOpenScope(captured);
+    const check = () => {
+      if (scopeRef.current === captured && !captured.isCurrent()) {
+        setOpenScope(null);
+        closeRef.current();
+      }
+    };
+    const events = ['trip_config_changed','houni_cloud_role_changed','houni_simulated_role_changed'];
+    for (const event of events) window.addEventListener(event,check);
+    const stopAuth = auth?.onAuthStateChanged?.(check);
+    return () => {
+      for (const event of events) window.removeEventListener(event,check);
+      stopAuth?.();
+      captured.dispose();
+      if (scopeRef.current === captured) scopeRef.current = null;
+    };
+  }, [isOpen, mode, initialDraftText]);
+  const canContinue = () => !!openScope && scopeRef.current === openScope &&
+    openScope.isCurrent() && openScope.tripId === getActiveTripId();
+  const ensureOpen = () => {
+    if (!canContinue()) throw new Error('Viaggio o autorizzazione cambiata. Riapri HouniAI.');
+  };
   const viewportBox = useVisualViewportBox(isOpen);
   const [step, setStep] = useState<Step>('input');
   const [text, setText] = useState('');
@@ -161,6 +201,9 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
   const [isBulkSaving, setIsBulkSaving] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const saveInFlightRef = useRef(false);
+  const extractInFlightRef = useRef(false);
+  const fileInFlightRef = useRef(false);
+  const [reviewConflict, setReviewConflict] = useState(false);
   const [pendingSuggestion, setPendingSuggestion] = useState<any>(null);
   const [pickerDate, setPickerDate] = useState(defaultSuggestionDate());
   const [pickerTime, setPickerTime] = useState('');
@@ -201,6 +244,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
   }, []);
 
   const handleGmailImport = async () => {
+    if (!canContinue()) return;
     if (!EXTERNAL_AI_ENABLED) {
       setStep('input');
             return;
@@ -217,9 +261,11 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       // facendo perdere al dispositivo il ruolo di owner o copilota nel viaggio!
       if (auth.currentUser) {
         const { linkWithPopup, reauthenticateWithPopup } = await import('firebase/auth');
+        ensureOpen();
         if (auth.currentUser.isAnonymous) {
           try {
             const linkResult = await linkWithPopup(auth.currentUser, provider);
+            ensureOpen();
             const cred = GoogleAuthProvider.credentialFromResult(linkResult);
             token = cred?.accessToken;
           } catch (linkErr: any) {
@@ -233,12 +279,15 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         } else {
           try {
             const reauthResult = await reauthenticateWithPopup(auth.currentUser, provider);
+            ensureOpen();
             const cred = GoogleAuthProvider.credentialFromResult(reauthResult);
             token = cred?.accessToken;
           } catch (reauthErr: any) {
+            ensureOpen();
             // Se l'utente non ha ancora collegato Google al profilo attuale, prova il collegamento senza cambiare UID
             try {
               const linkResult = await linkWithPopup(auth.currentUser, provider);
+            ensureOpen();
               const cred = GoogleAuthProvider.credentialFromResult(linkResult);
               token = cred?.accessToken;
             } catch (linkErr: any) {
@@ -257,6 +306,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         throw new Error('Nessuna sessione di autenticazione attiva. Ricarica la pagina e riprova.');
       }
       
+      ensureOpen();
       if (!token) throw new Error('Token di autorizzazione Google non disponibile.');
 
       const config = getTripConfig();
@@ -273,17 +323,20 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       });
       if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'gmail/not-authorized' : 'gmail/unavailable');
       const data = await res.json();
+      ensureOpen();
       if (!data.messages || data.messages.length === 0) {
         throw new Error('Nessuna email di viaggio trovata con le parole chiave di prenotazione.');
       }
 
       let combinedText = '';
       for (const msg of data.messages) {
+        ensureOpen();
         const msgRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msg.id}?format=full`, {
            headers: { Authorization: `Bearer ${token}` }
         });
         if (!msgRes.ok) throw new Error(msgRes.status === 401 || msgRes.status === 403 ? 'gmail/not-authorized' : 'gmail/unavailable');
         const msgData = await msgRes.json();
+        ensureOpen();
         let emailText = '';
 
         const headers = msgData?.payload?.headers || [];
@@ -316,9 +369,11 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         throw new Error('Nessun testo leggibile estratto dalle email trovate.');
       }
 
+      ensureOpen();
       setText(combinedText);
             setStep('input');
     } catch (err: any) {
+      if (!canContinue()) return;
       setErrorMsg(getFriendlyGmailMessage(err));
       setStep('input');
       setTimeout(() => textAreaRef.current?.focus(), 100);
@@ -326,7 +381,9 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
   };
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && openScope && canContinue()) {
+      setChatMessages([]);setExistingData(null);setDuplicateConfirmed(false);setPendingSuggestion(null);setShowCloudflareConsent(false);setSuccessMsg('');setReviewConflict(false);
+      setIsBulkSaving(false);setIsProcessingFile(false);saveInFlightRef.current=false;extractInFlightRef.current=false;fileInFlightRef.current=false;
       if (mode === 'gmail' && EXTERNAL_AI_ENABLED) {
         setStep('gmailLoading');
         setText('');
@@ -348,14 +405,15 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         setTimeout(() => textAreaRef.current?.focus(), 100);
       }
     }
-  }, [isOpen, mode, initialDraftText]);
+  }, [isOpen, mode, initialDraftText, openScope]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !openScope) return null;
 
   // Caricamento allegato/i utente (PDF, Immagine o Email .eml, anche multipli)
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
-    if (selectedFiles.length === 0) return;
+    if (!canContinue() || fileInFlightRef.current || selectedFiles.length === 0) return;
+    fileInFlightRef.current = true;
 
     setIsProcessingFile(true);
     setErrorMsg('');
@@ -364,9 +422,11 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       const emlChunks: string[] = [];
 
       for (const file of selectedFiles) {
+        ensureOpen();
         const isEml = file.name.toLowerCase().endsWith('.eml') || file.type === 'message/rfc822';
         if (isEml) {
           const rawText = await file.text();
+          ensureOpen();
           const parsed = parseEmlContent(rawText);
           if (!parsed.trim()) {
             throw new Error(`Il file "${file.name}" non contiene testo leggibile.`);
@@ -374,10 +434,12 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
           emlChunks.push(parsed);
         } else {
           const processed = await processFileForAttachment(file);
+          ensureOpen();
           newAttachments.push(processed);
         }
       }
 
+      ensureOpen();
       if (emlChunks.length > 0) {
         const combinedEml = emlChunks.join('\n\n');
         setText(prev => (prev.trim() ? `${prev}\n\n${combinedEml}` : combinedEml));
@@ -394,88 +456,37 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         });
       }
     } catch (err: any) {
+      if (!canContinue()) return;
       console.error('Errore elaborazione file:', err);
       setErrorMsg(err.message || 'Impossibile elaborare il file selezionato.');
     } finally {
-      setIsProcessingFile(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (canContinue()) {fileInFlightRef.current = false;setIsProcessingFile(false);}
+      if (canContinue() && fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   // Chiave deterministica di deduplicazione per evitare doppioni nello stesso batch multi-file
-  const getEntityDedupKey = (entity: ExtractedEntity): string => {
-    const d: any = entity;
-    const cat = String(entity.type || '').toLowerCase();
-    const code = String(d.bookingCode || '').trim().toLowerCase();
-    const title = String(d.name || d.title || d.titolo || d.nome || `${d.departureLocation || ''}->${d.arrivalLocation || ''}`).trim().toLowerCase();
-    const date = String(d.checkIn || d.date || d.data || '').trim();
-    const time = String(d.time || d.orario || d.departureTime || d.checkInTime || '').trim();
-    if (code) return `${cat}_code_${code}_${date}`;
-    return `${cat}_${title}_${date}_${time}`;
-  };
-
-  // Ricerca di record già presenti nell'itinerario per evitare duplicazioni
-  const findExistingForEntity = async (entity: ExtractedEntity): Promise<any | null> => {
-    const d: any = entity;
-    const cat = entity.type;
-    if (cat === 'alloggio') {
-      const title = (d.name || '').trim().toLowerCase();
-      const code = (d.bookingCode || '').trim().toLowerCase();
-      const dateStart = d.checkIn || '';
-      const all = await storageService.getAccommodations();
-      return all.find(a => (
-        (code && a.bookingCode && a.bookingCode.trim().toLowerCase() === code) ||
-        (title && a.name.toLowerCase().includes(title) && a.checkIn === dateStart)
-      )) || null;
-    }
-    if (cat === 'attivita') {
-      const title = (d.title || '').trim().toLowerCase();
-      const code = (d.bookingCode || '').trim().toLowerCase();
-      const dateStart = d.date || '';
-      const all = await storageService.getActivities();
-      return all.find(a => (
-        (code && a.qrCode && a.qrCode.trim().toLowerCase() === code) ||
-        (title && a.title.toLowerCase().includes(title) && a.date === dateStart)
-      )) || null;
-    }
-    if (cat === 'ristorante') {
-      const title = (d.name || '').trim().toLowerCase();
-      const dateStart = d.date || '';
-      const all = await storageService.getRistoranti();
-      return all.find(a => title && a.nome.toLowerCase().includes(title) && (a.data === dateStart || a.date === dateStart)) || null;
-    }
-    if (cat === 'tappa') {
-      const title = (d.titolo || '').trim().toLowerCase();
-      const dateStart = d.data || '';
-      const all = await storageService.getTappe();
-      return all.find(a => title && a.titolo.toLowerCase().includes(title) && (a.data === dateStart || a.date === dateStart)) || null;
-    }
-    if (cat === 'trasporto') {
-      const code = (d.bookingCode || '').trim().toLowerCase();
-      const dateStart = d.date || '';
-      const depLoc = (d.departureLocation || '').trim().toLowerCase();
-      const all = await storageService.getTransports();
-      return all.find(a => (
-        (code && a.bookingCode && a.bookingCode.trim().toLowerCase() === code) ||
-        (dateStart && depLoc && a.date === dateStart && a.departureLocation?.toLowerCase() === depLoc)
-      )) || null;
-    }
-    if (cat === 'shopping') {
-      const title = (d.nome || '').trim().toLowerCase();
-      const dateStart = d.data || '';
-      const all = await storageService.getShopping();
-      return all.find(s => title && s.nome.toLowerCase().includes(title) && (s.data === dateStart || s.date === dateStart)) || null;
-    }
-    return null;
+  const getEntityDedupKey = importEntityDedupKey;
+  const findExistingForEntity = async (entity: ExtractedEntity): Promise<any[]> => {
+    ensureOpen();
+    if (!openScope) return [];
+    if (!hasImportIdentity(entity)) return [];
+    const all = await storageService.getSmartImportCandidates(entity.type,openScope);
+    ensureOpen();
+    return matchingImportRecords(entity, all as any[]);
   };
 
   // Prepara la scheda di revisione per una data entità estratta
   const prepareReviewForEntity = async (entity: ExtractedEntity, currentAttachment?: TransportAttachment | null, queueId?: string) => {
+    if (!canContinue()) return;
+    setErrorMsg('');
     const d: any = entity;
     const cat = entity.type;
     const initial: any = { category: cat };
 
-    let existingItem: any = null;
+    const matches = await findExistingForEntity(entity);
+    ensureOpen();
+    const existingItem = matches.length === 1 ? matches[0] : null;
     if (cat === 'alloggio') {
       initial.title = d.name || '';
       initial.location = d.location || '';
@@ -486,11 +497,6 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.cost = d.cost || '';
       initial.bookingCode = d.bookingCode || '';
       initial.notes = d.notes || '';
-      const all = await storageService.getAccommodations();
-      existingItem = all.find(a => (
-        (initial.bookingCode && a.bookingCode && a.bookingCode.trim().toLowerCase() === initial.bookingCode.trim().toLowerCase()) ||
-        (a.name.toLowerCase().includes(initial.title.toLowerCase()) && a.checkIn === initial.dateStart)
-      ));
     } else if (cat === 'attivita') {
       initial.title = d.title || '';
       initial.location = d.location || '';
@@ -504,11 +510,6 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.cost = d.cost || '';
       initial.bookingCode = d.bookingCode || '';
       initial.notes = d.notes || '';
-      const all = await storageService.getActivities();
-      existingItem = all.find(a => (
-        (initial.bookingCode && a.qrCode && a.qrCode.trim().toLowerCase() === initial.bookingCode.trim().toLowerCase()) ||
-        (a.title.toLowerCase().includes(initial.title.toLowerCase()) && a.date === initial.dateStart)
-      ));
     } else if (cat === 'ristorante') {
       initial.title = d.name || '';
       initial.location = d.location || '';
@@ -516,8 +517,6 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.time = d.time || '';
       initial.cost = d.cost || '';
       initial.notes = d.notes || '';
-      const all = await storageService.getRistoranti();
-      existingItem = all.find(a => a.nome.toLowerCase().includes(initial.title.toLowerCase()) && (a.data === initial.dateStart || a.date === initial.dateStart));
     } else if (cat === 'tappa') {
       initial.title = d.titolo || '';
       initial.dateStart = d.data || '';
@@ -525,8 +524,6 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.location = d.indirizzo || d.mapsUrl || '';
       initial.sottocategoria = d.sottocategoria || 'Tappa';
       initial.notes = d.nota || '';
-      const all = await storageService.getTappe();
-      existingItem = all.find(a => a.titolo.toLowerCase().includes(initial.title.toLowerCase()) && (a.data === initial.dateStart || a.date === initial.dateStart));
     } else if (cat === 'trasporto') {
       initial.title = `${d.departureLocation || ''} -> ${d.arrivalLocation || ''}`;
       initial.tipoTrasporto = d.tipoTrasporto || 'volo';
@@ -539,11 +536,6 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.bookingCode = d.bookingCode || '';
       initial.notes = d.notes || '';
       initial.layover = d.layover || null;
-      const all = await storageService.getTransports();
-      existingItem = all.find(a => (
-        (initial.bookingCode && a.bookingCode && a.bookingCode.trim().toLowerCase() === initial.bookingCode.trim().toLowerCase()) ||
-        (a.date === initial.dateStart && a.departureLocation?.toLowerCase() === d.departureLocation?.toLowerCase())
-      ));
     } else if (cat === 'shopping') {
       initial.title = d.nome || '';
       initial.location = d.indirizzo || '';
@@ -552,27 +544,30 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       initial.cost = d.budget || '';
       initial.sottocategoria = d.sottocategoria || 'Altro';
       initial.notes = d.nota || '';
-      const all = await storageService.getShopping();
-      existingItem = all.find(s => (
-        s.nome.toLowerCase().includes(initial.title.toLowerCase()) && (s.data === initial.dateStart || s.date === initial.dateStart)
-      ));
     }
 
     if (currentAttachment) {
       initial.attachmentToSave = currentAttachment;
     }
 
+    ensureOpen();
+    setReviewConflict(matches.length > 1);
     setExistingData(existingItem || null);
     setDuplicateConfirmed(false);
     setActiveQueueId(queueId || null);
     if (existingItem) {
       initial.id = existingItem.id;
+      const recordedCost = cat === 'ristorante' || cat === 'shopping' ? (existingItem.budget ?? existingItem.cost) : existingItem.cost;
+      if (recordedCost !== undefined && recordedCost !== null && String(recordedCost).trim()) initial.cost = recordedCost;
+      const recordedNotes = existingItem.notes || existingItem.nota;
+      if (recordedNotes) initial.notes = recordedNotes;
     }
     setEditData(initial);
     setStep('review');
   };
 
   const handleExtract = async () => {
+    if (!canContinue() || extractInFlightRef.current || fileInFlightRef.current) return;
     if (!EXTERNAL_AI_ENABLED) {
       setErrorMsg(PRIVATE_AI_DISABLED_MESSAGE);
       setStep('error');
@@ -585,7 +580,11 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
     // Verifica se c'è testo oppure un allegato caricato
     if (!text.trim() && !attachedFile) return;
 
+    extractInFlightRef.current = true;
+    if (inputMode === 'import') setStep('extracting');
     const currentUserText = text.trim();
+    try {
+    ensureOpen();
 
     // Riconoscimento intelligente deterministico tappe prima dell'AI (garantisce categoria 'tappa' e non 'attivita')
     if (currentUserText && !attachedFile) {
@@ -593,6 +592,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       const mixed = parseMixedTappaAndActivity(currentUserText);
       if (mixed && mixed.tappa && mixed.attivita) {
         const vTappa = await verifySingleTappa(mixed.tappa.titolo, { data: mixed.tappa.data });
+        ensureOpen();
         const items: ExtractedEntity[] = [
           {
             ...mixed.tappa,
@@ -620,6 +620,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       if (seqTappe && seqTappe.length >= 2) {
         const verifiedItems = await Promise.all(seqTappe.map(async (t) => {
           const v = await verifySingleTappa(t.titolo, { data: t.data, orario: t.orario });
+          ensureOpen();
           return {
             entity: {
               ...t,
@@ -631,6 +632,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             verificationDetails: v.verificationDetails
           };
         }));
+        ensureOpen();
         setImportQueue(verifiedItems.map((vi, idx) => ({
           id: `queue_${Date.now()}_${idx}`,
           entity: vi.entity,
@@ -649,6 +651,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       if (rawLines && rawLines.length >= 2) {
         const verifiedItems = await Promise.all(rawLines.map(async (t) => {
           const v = await verifySingleTappa(t.titolo, { data: t.data, orario: t.orario });
+          ensureOpen();
           return {
             entity: {
               ...t,
@@ -660,6 +663,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             verificationDetails: v.verificationDetails
           };
         }));
+        ensureOpen();
         setImportQueue(verifiedItems.map((vi, idx) => ({
           id: `queue_${Date.now()}_${idx}`,
           entity: vi.entity,
@@ -699,7 +703,9 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       let lastFileError = '';
 
       for (const att of attachedFiles) {
+        ensureOpen();
         const fileRes = await extractFromAttachment(att, contextStr);
+        ensureOpen();
         if (fileRes.success) {
           const candidates = (fileRes.multipleItems && fileRes.multipleItems.length > 0)
             ? fileRes.multipleItems
@@ -717,7 +723,9 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       }
 
       if (currentUserText) {
+        ensureOpen();
         const textRes = await extractFromText(currentUserText, contextStr, 'import');
+        ensureOpen();
         if (textRes.success) {
           const textCandidates = (textRes.multipleItems && textRes.multipleItems.length > 0)
             ? textRes.multipleItems
@@ -757,6 +765,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       res = await extractFromText(currentUserText, contextStr, inputMode);
     }
 
+    ensureOpen();
     if (res.success && (res.data || res.multipleItems?.length)) {
       if (inputMode === 'chat' || res.entityType === 'info') {
         const d: any = res.data;
@@ -813,10 +822,25 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
     } else {
       setStep('error');
     }
+    } catch (err) {
+      if (!canContinue()) return;
+      setErrorMsg(err instanceof Error ? err.message : 'Estrazione non completata.');
+      setStep(inputMode === 'chat' ? 'input' : 'error');
+    } finally {
+      if (canContinue()) extractInFlightRef.current = false;
+    }
   };
 
   const handleSave = async () => {
-    if (saveInFlightRef.current || (existingData && !duplicateConfirmed)) return;
+    if (!canContinue() || reviewConflict || saveInFlightRef.current || (existingData && !duplicateConfirmed)) return;
+    const parts = String(editData.title || '').split('->').map(s=>s.trim());
+    const reviewIdentity = {type:editData.category,name:editData.title,title:editData.title,titolo:editData.title,nome:editData.title,
+      date:editData.dateStart,data:editData.dateStart,checkIn:editData.dateStart,
+      departureLocation:parts[0],arrivalLocation:parts[1]};
+    if (!hasImportIdentity(reviewIdentity)) {
+      setErrorMsg(editData.category === 'trasporto' ? 'Inserisci partenza -> arrivo e una data valida.' : 'Inserisci un titolo e una data validi.');
+      return;
+    }
     saveInFlightRef.current = true;
     setStep('saving');
     try {
@@ -824,6 +848,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       const cat = editData.category;
       const att = editData.attachmentToSave as TransportAttachment | undefined;
       
+      ensureOpen();
       if (existingData) {
         // UPDATE (Unione intelligente con preservazione allegati e campi)
         if (cat === 'alloggio') {
@@ -843,9 +868,8 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             attachments: updatedAtts,
             updatedAt: now
           };
-          await storageService.saveAccommodation(updated);
-          notifyDataChanged('alloggi', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
+          await storageService.saveAccommodation(updated, true, existingData);
+
         } else if (cat === 'tappa') {
           await storageService.updateTappa(existingData.id, {
             titolo: editData.title,
@@ -856,10 +880,10 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             indirizzo: editData.location || undefined,
             mapsUrl: editData.location || undefined,
             sottocategoria: editData.sottocategoria || existingData.sottocategoria,
-            nota: editData.notes
-          });
-          notifyDataChanged('tappe', 'save', { id: existingData.id, titolo: editData.title });
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'tappe', data: { id: existingData.id } } }));
+            nota: editData.notes,
+            ...(att ? {attachments:[...(existingData.attachments || []).filter((a: TransportAttachment)=>a.id !== att.id),att]} : {})
+          }, existingData);
+
         } else if (cat === 'trasporto') {
           const parts = editData.title.split('->').map((s: string) => s.trim());
           const existingAtts = existingData.attachments || [];
@@ -873,14 +897,15 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             arrivalDate: editData.dateEnd || existingData.arrivalDate,
             cost: editData.cost || existingData.cost,
             departureTime: editData.time || existingData.departureTime,
+            arrivalTime: editData.arrivalTime || existingData.arrivalTime,
+            layover: editData.layover ? { ...existingData.layover, ...editData.layover } : existingData.layover,
             bookingCode: editData.bookingCode || existingData.bookingCode,
             notes: editData.notes || existingData.notes,
             attachments: updatedAtts,
             updatedAt: now
           };
-          await storageService.saveTransport(updated);
-          notifyDataChanged('trasporti', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
+          await storageService.saveTransport(updated, existingData);
+
         } else if (cat === 'attivita') {
           const existingAtts = existingData.attachments || [];
           const updatedAtts = att ? [...existingAtts.filter((a: any) => a.id !== att.id), att] : existingAtts;
@@ -902,9 +927,8 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             attachments: updatedAtts,
             updatedAt: now
           };
-          await storageService.saveActivity(updated);
-          notifyDataChanged('attivita', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'attivita', data: updated } }));
+          await storageService.saveActivity(updated, true, existingData);
+
         } else if (cat === 'ristorante') {
           const existingAtts = existingData.attachments || [];
           const updatedAtts = att ? [...existingAtts.filter((a: any) => a.id !== att.id), att] : existingAtts;
@@ -919,9 +943,8 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             attachments: updatedAtts,
             updatedAt: now
           };
-          await storageService.updateRistorante(existingData.id, updated);
-          notifyDataChanged('ristoranti', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'ristoranti', data: updated } }));
+          await storageService.updateRistorante(existingData.id, updated, existingData);
+
         } else if (cat === 'shopping') {
           const existingAtts = existingData.attachments || [];
           const updatedAtts = att ? [...existingAtts.filter((a: any) => a.id !== att.id), att] : existingAtts;
@@ -940,9 +963,8 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             attachments: updatedAtts,
             updatedAt: now
           };
-          await storageService.saveShopping(updated);
-          notifyDataChanged('shopping', 'save', updated);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'shopping', data: updated } }));
+          await storageService.saveShopping(updated, true, existingData);
+
         } else {
           throw new Error(`Tipologia '${cat}' non supportata per l'aggiornamento.`);
         }
@@ -966,8 +988,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             updatedAt: now
           };
           await storageService.saveAccommodation(newAlloggio as any);
-          notifyDataChanged('alloggi', 'save', newAlloggio);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'alloggi', data: newAlloggio } }));
+
         } else if (cat === 'tappa') {
           const newTappa = {
             titolo: editData.title,
@@ -979,11 +1000,11 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             indirizzo: editData.location || undefined,
             mapsUrl: editData.location || undefined,
             sottocategoria: editData.sottocategoria || 'Tappa',
-            nota: editData.notes
+            nota: editData.notes,
+            attachments: att ? [att] : [],
           };
           await storageService.addTappa(newTappa);
-          notifyDataChanged('tappe', 'save', newTappa);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'tappe', data: newTappa } }));
+
         } else if (cat === 'trasporto') {
           const parts = editData.title.split('->').map((s: string) => s.trim());
           const newTr = {
@@ -997,6 +1018,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             cost: editData.cost || '',
             departureTime: editData.time || '',
             arrivalTime: editData.arrivalTime || '',
+            layover: editData.layover || undefined,
             bookingCode: editData.bookingCode || '',
             notes: editData.notes || '',
             status: 'prenotato',
@@ -1005,8 +1027,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             updatedAt: now
           };
           await storageService.saveTransport(newTr as any);
-          notifyDataChanged('trasporti', 'save', newTr);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'trasporti', data: newTr } }));
+
         } else if (cat === 'attivita') {
           const actDate = editData.dateStart || '';
           const newAct = {
@@ -1031,8 +1052,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             updatedAt: now
           };
           await storageService.saveActivity(newAct as any);
-          notifyDataChanged('attivita', 'save', newAct);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'attivita', data: newAct } }));
+
         } else if (cat === 'ristorante') {
           const newRist = {
             id: generateId('rist'),
@@ -1049,8 +1069,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             updatedAt: now
           };
           await storageService.saveRistorante(newRist as any);
-          notifyDataChanged('ristoranti', 'save', newRist);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'ristoranti', data: newRist } }));
+
         } else if (cat === 'shopping') {
           const newShop = {
             id: generateId('shop'),
@@ -1069,13 +1088,13 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
             updatedAt: now
           };
           await storageService.saveShopping(newShop as any);
-          notifyDataChanged('shopping', 'save', newShop);
-          window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'shopping', data: newShop } }));
+
         } else {
           throw new Error(`Tipologia '${cat}' non supportata per la creazione.`);
         }
       }
       
+      ensureOpen();
       onSaved?.(cat as any);
       if (activeQueueId) {
         setImportQueue(queue => queue.map(item => item.id === activeQueueId ? { ...item, status: 'approved' } : item));
@@ -1085,214 +1104,139 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
         setStep('queue');
       } else {
         setStep('done');
-        setTimeout(() => onClose(), 1800);
+        setTimeout(() => { if (canContinue()) closeSmart(); }, 1800);
       }
     } catch (err) {
+      if (!canContinue()) return;
       console.error('Errore salvataggio:', err);
       setErrorMsg(err instanceof Error ? err.message : 'Errore salvataggio.');
-      setStep('error');
+      setStep('review');
     } finally {
-      saveInFlightRef.current = false;
+      if (canContinue()) saveInFlightRef.current = false;
     }
   };
 
-  const saveEntityDirectly = async (entity: ExtractedEntity, att?: TransportAttachment | null) => {
-    const cat = entity.type;
+  // Direct approval is deliberately create-only. Any candidate match must go
+  // through the explicit single-record review instead of a blind batch merge.
+  const saveEntityDirectly = async (entity: ExtractedEntity, att?: TransportAttachment | null): Promise<boolean> => {
+    ensureOpen();
+    if (!hasImportIdentity(entity)) return false;
+    const matches = await findExistingForEntity(entity);
+    ensureOpen();
+    if (matches.length) return false;
     const now = Date.now();
-    const existingItem = await findExistingForEntity(entity);
-    const mergeAtts = (existingAtts: any[] = []) => {
-      if (!att) return existingAtts;
-      const filtered = existingAtts.filter((a: any) => a.id !== att.id && !(a.name === att.name && a.size === att.size));
-      return [...filtered, att];
-    };
-
-    if (cat === 'tappa') {
-      const t = entity as ExtractedTappa;
-      const dateStart = t.data;
-      const orario = t.orario || t.time;
-      if (existingItem) {
-        await storageService.updateTappa(existingItem.id, {
-          titolo: t.titolo || existingItem.titolo,
-          data: dateStart || existingItem.data,
-          date: dateStart || existingItem.date,
-          orario: orario || existingItem.orario,
-          time: orario || existingItem.time,
-          indirizzo: t.indirizzo || existingItem.indirizzo,
-          mapsUrl: t.mapsUrl || existingItem.mapsUrl,
-          sottocategoria: t.sottocategoria || existingItem.sottocategoria || 'Tappa',
-          nota: t.nota || existingItem.nota
+    const attachments = att ? [att] : [];
+    const common = { createdAt:now,updatedAt:now,attachments };
+    switch (entity.type) {
+      case 'tappa': {
+        const t = entity as ExtractedTappa;
+        const time = t.orario || t.time;
+        await storageService.addTappa({
+          titolo:t.titolo,data:t.data,date:t.data,dayId:`day_${t.data}`,orario:time || undefined,time:time || undefined,
+          timeStatus:time?'confermato':'non_specificato',indirizzo:t.indirizzo || undefined,
+          mapsUrl:t.mapsUrl || (t.indirizzo?.startsWith('http')?t.indirizzo:undefined),
+          sottocategoria:t.sottocategoria || 'Tappa',nota:t.nota,attachments,
         });
-        notifyDataChanged('tappe', 'save', { id: existingItem.id, titolo: t.titolo || existingItem.titolo });
-        window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'tappe', data: { id: existingItem.id } } }));
-        return;
+        break;
       }
-      const newTappa = {
-        titolo: t.titolo || 'Tappa',
-        data: dateStart,
-        date: dateStart,
-        dayId: dateStart ? `day_${dateStart}` : undefined,
-        orario: orario || undefined,
-        time: orario || undefined,
-        timeStatus: orario ? 'confermato' : 'non_specificato',
-        indirizzo: t.indirizzo || undefined,
-        mapsUrl: t.mapsUrl || (t.indirizzo?.startsWith('http') ? t.indirizzo : undefined),
-        sottocategoria: t.sottocategoria || 'Tappa',
-        nota: t.nota
-      };
-      await storageService.addTappa(newTappa as any);
-      notifyDataChanged('tappe', 'save', newTappa);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'create', entityType: 'tappe', data: newTappa } }));
-    } else if (cat === 'attivita') {
-      const act = entity as any;
-      const actDate = act.date || existingItem?.date || '';
-      const updatedOrNewAct = {
-        ...(existingItem || {}),
-        id: existingItem?.id || generateId('attivita'),
-        dayId: actDate ? `day_${actDate}` : (existingItem?.dayId || 'day_1'),
-        date: actDate,
-        title: act.title || existingItem?.title,
-        location: act.location || existingItem?.location || '',
-        cost: act.cost || existingItem?.cost || '',
-        time: act.time || existingItem?.time || '',
-        orarioRitrovo: (act.orarioRitrovo || '').trim() || existingItem?.orarioRitrovo,
-        platform: (act.platform || '').trim() || existingItem?.platform,
-        openingHours: (act.openingTime || act.closingTime)
-          ? buildOpeningHoursFromTimes(act.openingTime || '', act.closingTime || '', existingItem?.openingHours, actDate, 'verified')
-          : existingItem?.openingHours,
-        timeStatus: (act.time || existingItem?.time) ? 'confermato' : 'non_specificato',
-        qrCode: act.bookingCode || existingItem?.qrCode || '',
-        category: existingItem?.category || 'visita',
-        status: existingItem?.status || 'prenotato',
-        notes: act.notes || existingItem?.notes || '',
-        attachments: mergeAtts(existingItem?.attachments),
-        createdAt: existingItem?.createdAt || now,
-        updatedAt: now
-      };
-      await storageService.saveActivity(updatedOrNewAct as any);
-      notifyDataChanged('attivita', 'save', updatedOrNewAct);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: existingItem ? 'update' : 'create', entityType: 'attivita', data: updatedOrNewAct } }));
-    } else if (cat === 'alloggio') {
-      const a = entity as any;
-      const updatedOrNewAlloggio = {
-        ...(existingItem || {}),
-        id: existingItem?.id || generateId('alloggio'),
-        name: a.name || existingItem?.name,
-        location: a.location || existingItem?.location || '',
-        checkIn: a.checkIn || existingItem?.checkIn || '',
-        checkOut: a.checkOut || existingItem?.checkOut || a.checkIn || '',
-        checkInTime: a.checkInTime || existingItem?.checkInTime || '',
-        address: a.address || a.location || existingItem?.address || '',
-        cost: a.cost || existingItem?.cost || '',
-        bookingCode: a.bookingCode || existingItem?.bookingCode || '',
-        notes: a.notes || existingItem?.notes || '',
-        status: existingItem?.status || 'prenotato',
-        attachments: mergeAtts(existingItem?.attachments),
-        createdAt: existingItem?.createdAt || now,
-        updatedAt: now
-      };
-      await storageService.saveAccommodation(updatedOrNewAlloggio as any);
-      notifyDataChanged('alloggi', 'save', updatedOrNewAlloggio);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: existingItem ? 'update' : 'create', entityType: 'alloggi', data: updatedOrNewAlloggio } }));
-    } else if (cat === 'ristorante') {
-      const r = entity as any;
-      const rDate = r.date || existingItem?.date || existingItem?.data || '';
-      const updatedOrNewRist = {
-        ...(existingItem || {}),
-        id: existingItem?.id || generateId('rist'),
-        nome: r.name || existingItem?.nome,
-        data: rDate,
-        date: rDate,
-        dayId: rDate ? `day_${rDate}` : (existingItem?.dayId || 'day_1'),
-        indirizzo: r.location || existingItem?.indirizzo || '',
-        budget: r.cost || existingItem?.budget || '',
-        orario: r.time || existingItem?.orario || '',
-        timeStatus: (r.time || existingItem?.orario) ? 'confermato' : 'non_specificato',
-        nota: r.notes || existingItem?.nota || '',
-        attachments: mergeAtts(existingItem?.attachments),
-        createdAt: existingItem?.createdAt || now,
-        updatedAt: now
-      };
-      if (existingItem) {
-        await storageService.updateRistorante(existingItem.id, updatedOrNewRist as any);
-      } else {
-        await storageService.saveRistorante(updatedOrNewRist as any);
+      case 'attivita': {
+        const act = entity;
+        await storageService.saveActivity({
+          ...common,id:generateId('attivita'),dayId:`day_${act.date}`,date:act.date,title:act.title,
+          location:act.location || '',cost:act.cost || '',time:act.time || '',
+          orarioRitrovo:(act.orarioRitrovo || '').trim() || undefined,platform:(act.platform || '').trim() || undefined,
+          openingHours:(act.openingTime || act.closingTime)?buildOpeningHoursFromTimes(act.openingTime || '',act.closingTime || '',undefined,act.date,'verified'):undefined,
+          timeStatus:act.time?'confermato':'non_specificato',qrCode:act.bookingCode || '',category:'visita',
+          status:'prenotato',notes:act.notes || ''
+        } as any);
+        break;
       }
-      notifyDataChanged('ristoranti', 'save', updatedOrNewRist);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: existingItem ? 'update' : 'create', entityType: 'ristoranti', data: updatedOrNewRist } }));
-    } else if (cat === 'trasporto') {
-      const tr = entity as any;
-      const trDate = tr.date || existingItem?.date || '';
-      const updatedOrNewTr = {
-        ...(existingItem || {}),
-        id: existingItem?.id || generateId('trasporto'),
-        type: (tr.tipoTrasporto || existingItem?.type || 'volo') as any,
-        carrier: tr.carrier || existingItem?.carrier || '',
-        date: trDate,
-        arrivalDate: tr.arrivalDate || existingItem?.arrivalDate || trDate,
-        departureLocation: tr.departureLocation || existingItem?.departureLocation || '',
-        arrivalLocation: tr.arrivalLocation || existingItem?.arrivalLocation || '',
-        cost: tr.cost || existingItem?.cost || '',
-        departureTime: tr.departureTime || existingItem?.departureTime || '',
-        arrivalTime: tr.arrivalTime || existingItem?.arrivalTime || '',
-        bookingCode: tr.bookingCode || existingItem?.bookingCode || '',
-        notes: tr.notes || existingItem?.notes || '',
-        status: existingItem?.status || 'prenotato',
-        attachments: mergeAtts(existingItem?.attachments),
-        createdAt: existingItem?.createdAt || now,
-        updatedAt: now
-      };
-      await storageService.saveTransport(updatedOrNewTr as any);
-      notifyDataChanged('trasporti', 'save', updatedOrNewTr);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: existingItem ? 'update' : 'create', entityType: 'trasporti', data: updatedOrNewTr } }));
-    } else if (cat === 'shopping') {
-      const s = entity as any;
-      const sDate = s.data || existingItem?.data || existingItem?.date || '';
-      const updatedOrNewShop = {
-        ...(existingItem || {}),
-        id: existingItem?.id || generateId('shop'),
-        nome: s.nome || existingItem?.nome,
-        data: sDate,
-        date: sDate,
-        dayId: sDate ? `day_${sDate}` : (existingItem?.dayId || 'day_1'),
-        indirizzo: s.indirizzo || existingItem?.indirizzo || '',
-        budget: s.budget || existingItem?.budget || '',
-        cost: s.budget || existingItem?.cost || '',
-        orario: s.orario || existingItem?.orario || '',
-        sottocategoria: s.sottocategoria || existingItem?.sottocategoria || 'Altro',
-        nota: s.nota || existingItem?.nota || '',
-        attachments: mergeAtts(existingItem?.attachments),
-        createdAt: existingItem?.createdAt || now,
-        updatedAt: now
-      };
-      await storageService.saveShopping(updatedOrNewShop as any);
-      notifyDataChanged('shopping', 'save', updatedOrNewShop);
-      window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: existingItem ? 'update' : 'create', entityType: 'shopping', data: updatedOrNewShop } }));
+      case 'alloggio': {
+        const a = entity;
+        await storageService.saveAccommodation({
+          ...common,id:generateId('alloggio'),name:a.name,location:a.location || '',checkIn:a.checkIn,
+          checkOut:a.checkOut || a.checkIn,checkInTime:a.checkInTime || '',address:a.address || a.location || '',
+          cost:a.cost || '',bookingCode:a.bookingCode || '',notes:a.notes || '',status:'prenotato'
+        } as any);
+        break;
+      }
+      case 'ristorante': {
+        const r = entity;
+        await storageService.saveRistorante({
+          ...common,id:generateId('rist'),nome:r.name,data:r.date,date:r.date,dayId:`day_${r.date}`,
+          indirizzo:r.location || '',budget:r.cost || '',orario:r.time || '',timeStatus:r.time?'confermato':'non_specificato',
+          nota:r.notes || ''
+        } as any);
+        break;
+      }
+      case 'trasporto': {
+        const tr = entity;
+        await storageService.saveTransport({
+          ...common,id:generateId('trasporto'),type:tr.tipoTrasporto || 'volo',carrier:tr.carrier || '',
+          date:tr.date,arrivalDate:tr.arrivalDate || tr.date,departureLocation:tr.departureLocation,
+          arrivalLocation:tr.arrivalLocation,cost:tr.cost || '',departureTime:tr.departureTime || '',
+          arrivalTime:tr.arrivalTime || '',layover:tr.layover || undefined,bookingCode:tr.bookingCode || '',
+          notes:tr.notes || '',status:'prenotato'
+        } as any);
+        break;
+      }
+      case 'shopping': {
+        const item = entity;
+        await storageService.saveShopping({
+          ...common,id:generateId('shop'),nome:item.nome,data:item.data,date:item.data,dayId:`day_${item.data}`,
+          indirizzo:item.indirizzo || '',budget:item.budget || '',cost:item.budget || '',orario:item.orario || '',
+          sottocategoria:item.sottocategoria || 'Altro',nota:item.nota || ''
+        } as any);
+        break;
+      }
+      default: throw new Error('Tipologia non supportata.');
     }
+    ensureOpen();
+    return true;
   };
 
+  const handleReviewQueueItem = async (item: ImportQueueItem) => {
+    if (!canContinue() || saveInFlightRef.current || item.status !== 'pending') return;
+    saveInFlightRef.current = true;setIsBulkSaving(true);setErrorMsg('');
+    try { await prepareReviewForEntity(item.entity,item.attachment,item.id); }
+    catch (err) { if (canContinue()) setErrorMsg(err instanceof Error ? err.message : 'Revisione non disponibile.'); }
+    finally { if (canContinue()) {saveInFlightRef.current=false;setIsBulkSaving(false);} }
+  };
   const handleApproveSingle = async (queueItem: ImportQueueItem) => {
+    if (!canContinue() || saveInFlightRef.current || queueItem.status !== 'pending') return;
+    saveInFlightRef.current = true;setIsBulkSaving(true);setErrorMsg('');setSuccessMsg('');
     try {
-      await saveEntityDirectly(queueItem.entity, queueItem.attachment);
-      setImportQueue(queue => queue.map(i => i.id === queueItem.id ? { ...i, status: 'approved' } : i));
+      const saved = await saveEntityDirectly(queueItem.entity, queueItem.attachment);
+      ensureOpen();
+      if (saved) setImportQueue(queue => queue.map(i => i.id === queueItem.id ? { ...i, status: 'approved' } : i));
+      else await prepareReviewForEntity(queueItem.entity, queueItem.attachment, queueItem.id);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Errore durante il salvataggio.');
+      if (canContinue()) setErrorMsg(err?.message || 'Errore durante il salvataggio.');
+    } finally {
+      if (canContinue()) { saveInFlightRef.current = false;setIsBulkSaving(false); }
     }
   };
 
   const handleApproveAllPending = async () => {
-    setIsBulkSaving(true);
-    setErrorMsg('');
+    if (!canContinue() || saveInFlightRef.current) return;
+    saveInFlightRef.current = true;setIsBulkSaving(true);setErrorMsg('');setSuccessMsg('');
+    let count = 0;let review = 0;
     try {
       const pending = importQueue.filter(i => i.status === 'pending');
       for (const item of pending) {
-        await saveEntityDirectly(item.entity, item.attachment);
+        ensureOpen();
+        const saved = await saveEntityDirectly(item.entity, item.attachment);
+        ensureOpen();
+        if (saved) {
+          count++;
+          setImportQueue(queue => queue.map(i => i.id === item.id ? { ...i,status:'approved' } : i));
+        } else review++;
       }
-      setImportQueue(queue => queue.map(i => ({ ...i, status: 'approved' })));
-      setSuccessMsg(`Tutte le ${pending.length} voci sono state salvate con successo nell'itinerario!`);
+      setSuccessMsg(`${count} ${count===1?'voce salvata':'voci salvate'}. ${review ? review + ' da verificare singolarmente (possibile duplicato o dati mancanti).' : 'Le voci saltate restano escluse.'}`);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Errore durante il salvataggio multiplo.');
+      if (canContinue()) setErrorMsg(`${count} voci salvate. ${err?.message || 'Salvataggio interrotto.'} Riprova per le voci ancora in attesa.`);
     } finally {
-      setIsBulkSaving(false);
+      if (canContinue()) { saveInFlightRef.current = false;setIsBulkSaving(false); }
     }
   };
 
@@ -1329,7 +1273,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
       {/* Backdrop */}
       <div
         className="fixed inset-0 z-[80] bg-slate-900/40 backdrop-blur-xs"
-        onClick={step === 'extracting' || step === 'saving' ? undefined : onClose}
+        onClick={step === 'extracting' || step === 'saving' || isBulkSaving ? undefined : closeSmart}
       />
 
       {/* Sheet Light */}
@@ -1353,10 +1297,10 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                 <p className="text-slate-500 text-xs mt-0.5 truncate break-words font-brand-body [@media(max-height:520px)]:hidden">L'assistente di viaggio per il tuo itinerario</p>
               </div>
             </div>
-            {step !== 'extracting' && step !== 'saving' && (
+            {step !== 'extracting' && step !== 'saving' && !isBulkSaving && (
               <button
                 type="button"
-                onClick={onClose}
+                onClick={closeSmart}
                 aria-label="Chiudi HouniAI"
                 className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 hover:text-[#172033] transition-colors cursor-pointer shrink-0"
               >
@@ -1581,7 +1525,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                 {inputMode === 'chat' && (
                   <button
                     onClick={handleExtract}
-                    disabled={!EXTERNAL_AI_ENABLED || (!text.trim() && !attachedFile)}
+                    disabled={!EXTERNAL_AI_ENABLED || isProcessingFile || step==='extracting' || (!text.trim() && !attachedFile)}
                     className="absolute right-3 top-3 bottom-3 w-10 h-10 rounded-xl bg-[#FF6B5F] text-white flex items-center justify-center hover:bg-[#e85c50] disabled:opacity-50 transition cursor-pointer shadow-md"
                     title="Invia messaggio"
                   >
@@ -1611,7 +1555,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                   <button
                     type="button"
                     onClick={handleExtract}
-                    disabled={!EXTERNAL_AI_ENABLED || (!text.trim() && attachedFiles.length === 0)}
+                    disabled={!EXTERNAL_AI_ENABLED || isProcessingFile || (!text.trim() && attachedFiles.length === 0)}
                     className="flex-1 py-3 [@media(max-height:640px)]:py-2 px-4 rounded-xl font-bold bg-[#FF6B5F] text-white shadow-md shadow-rose-500/20 hover:bg-[#e85c50] active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-sm"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1623,7 +1567,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                 {!EXTERNAL_AI_ENABLED && (
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={closeSmart}
                     className="flex-1 rounded-xl border border-slate-300 px-4 py-3 [@media(max-height:640px)]:py-2 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
                   >
                     Inserisci manualmente
@@ -1663,7 +1607,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                       Trovate {importQueue.length} voci distinte
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                      Puoi approvare ciascuna voce singolarmente, modificarla o approvarle tutte con un solo tocco.
+                      Salva le nuove voci insieme. Le prenotazioni già presenti richiedono una conferma singola.
                     </p>
                   </div>
                   {importQueue.some(i => i.status === 'pending') && (
@@ -1673,12 +1617,13 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                       onClick={handleApproveAllPending}
                       className="px-3 py-1.5 rounded-lg bg-[#FF6B5F] hover:bg-[#e85c50] text-white text-xs font-bold transition shadow-xs cursor-pointer disabled:opacity-50"
                     >
-                      {isBulkSaving ? 'Salvataggio...' : `✓ Approva tutte (${importQueue.filter(i => i.status === 'pending').length})`}
+                      {isBulkSaving ? 'Salvataggio...' : `✓ Salva nuove (${importQueue.filter(i => i.status === 'pending').length})`}
                     </button>
                   )}
                 </div>
               </div>
 
+              {errorMsg && <p role="alert" className="text-xs text-rose-700 font-semibold">{errorMsg}</p>}
               {successMsg && (
                 <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-bold text-emerald-800 dark:text-emerald-200">
                   {successMsg}
@@ -1721,6 +1666,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                         <>
                           <button
                             type="button"
+                            disabled={isBulkSaving || queueItem.status !== 'pending'}
                             onClick={() => handleApproveSingle(queueItem)}
                             className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white transition cursor-pointer"
                             title="Approva e salva questa voce"
@@ -1729,13 +1675,15 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                           </button>
                           <button
                             type="button"
-                            onClick={() => prepareReviewForEntity(queueItem.entity, queueItem.attachment, queueItem.id)}
+                            disabled={isBulkSaving || queueItem.status !== 'pending'}
+                            onClick={() => void handleReviewQueueItem(queueItem)}
                             className="rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 px-2 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer"
                           >
                             Modifica
                           </button>
                           <button
                             type="button"
+                            disabled={isBulkSaving}
                             onClick={() => setImportQueue(queue => queue.map(item => item.id === queueItem.id ? { ...item, status: item.status === 'skipped' ? 'pending' : 'skipped' } : item))}
                             className="rounded-lg border border-slate-200 dark:border-slate-800 px-2 py-1.5 text-[11px] font-bold text-slate-400 hover:text-slate-600"
                           >
@@ -1764,7 +1712,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                 {importQueue.every(i => i.status === 'approved') && (
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={closeSmart}
                     className="py-2 px-4 rounded-xl text-xs font-bold bg-[#172033] dark:bg-white dark:text-[#172033] text-white transition cursor-pointer"
                   >
                     Fatto, chiudi ➔
@@ -1777,14 +1725,15 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
           {/* ─── Step: REVIEW (Scheda di riepilogo modificabile) ─── */}
           {step === 'review' && editData && editData.category !== 'info' && (
             <div className="space-y-4">
-              {existingData ? (
+              {errorMsg && <p role="alert" className="text-xs text-rose-700 font-semibold">{errorMsg}</p>}
+              {reviewConflict ? <p role="alert" className="text-xs font-semibold text-amber-800">Più record corrispondono: per non sovrascrivere una prenotazione, modifica quella corretta nell’itinerario.</p> : existingData ? (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl mb-2">
                    <div className="flex items-start gap-2 text-amber-800">
                      <span className="text-lg">⚠️</span>
                      <div>
                        <p className="font-bold text-sm">Prenotazione già presente!</p>
                        <p className="text-xs mt-0.5 text-amber-700">
-                         Trovato "{existingData.title || existingData.nome || existingData.name || existingData.titolo}" in questa data / codice. Puoi integrare i dati mancanti e allegare il documento senza duplicare.
+                         Trovato "{existingData.title || existingData.nome || existingData.name || existingData.titolo || [existingData.departureLocation,existingData.arrivalLocation].filter(Boolean).join(" → ")}" in questa data / codice. Puoi integrare i dati mancanti e allegare il documento senza duplicare.
                        </p>
                        <label className="mt-2 flex cursor-pointer items-start gap-2 text-xs font-semibold text-amber-900">
                          <input
@@ -1981,12 +1930,12 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
 
                     {editData.category !== 'tappa' && (
                       <div>
-                        <label className="text-xs font-semibold text-slate-600 mb-1 block">Prezzo (€)</label>
+                        <label className="text-xs font-semibold text-slate-600 mb-1 block">Prezzo (valuta indicata)</label>
                         <input 
                           type="text" 
                           value={editData.cost || ''} 
                           onChange={(e) => setEditData({...editData, cost: e.target.value})}
-                          placeholder="es. 150.00"
+                          placeholder="es. 150 EUR o 200 AUD"
                           className="w-full bg-[#F8F7F3] text-[#172033] border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-[#FF6B5F]"
                         />
                       </div>
@@ -2046,7 +1995,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                 <button
                   type="button"
                   onClick={handleSave}
-                  disabled={Boolean(existingData && !duplicateConfirmed)}
+                  disabled={reviewConflict || Boolean(existingData && !duplicateConfirmed)}
                   className="flex-[2] py-3 px-6 rounded-xl text-sm font-semibold bg-[#FF6B5F] text-white shadow-md shadow-rose-500/20 hover:opacity-95 active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {existingData ? '✅ Approva aggiornamento' : '✅ Approva e salva'}
@@ -2159,6 +2108,8 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
               <button
                 onClick={() => {
                   setExistingData(null);
+                  setReviewConflict(false);
+                  setDuplicateConfirmed(false);
                   setAttachedFile(null);
                   setEditData({
                     category: pendingSuggestion.category || (pendingSuggestion.name ? 'ristorante' : 'attivita'),

@@ -58,7 +58,7 @@ jobs:
 
       - name: Test - Importazione sicura delle card
         working-directory: ViaggiodiNozze
-        run: node scripts/test_typed_day_plan.cjs
+        run: node scripts/test_typed_day_plan.cjs && node scripts/test_smart_import_matching.cjs
 
       - name: Test - Versionamento & Release Consistency
         working-directory: ViaggiodiNozze
@@ -126,7 +126,7 @@ jobs:
 
       - name: Test - Letture isolate, uscita protetta e galleria senza perdita
         working-directory: ViaggiodiNozze
-        run: node scripts/test_storage_read_scope.cjs && node scripts/test_trip_date_range_scope.cjs && node scripts/test_trip_logout_safety.cjs && node scripts/test_photo_gallery_no_loss.cjs && node scripts/test_storage_read_scope_browser.cjs && node scripts/test_tombstone_scope_browser.cjs && node scripts/test_sync_trip_pinning.cjs && node scripts/test_remote_tombstone_safety.cjs && node scripts/test_storage_mutation_scope.cjs && node scripts/test_storage_mutation_scope_browser.cjs && node scripts/test_ticket_attachment_scope_browser.cjs && node scripts/test_document_scope_browser.cjs && node scripts/test_private_workspace_public_route.cjs && node scripts/test_live_gps_scope_browser.cjs && node scripts/test_backup_recovery_browser.cjs && node scripts/test_queued_delete_revision.cjs && node scripts/test_local_delete_atomic_browser.cjs
+        run: node scripts/test_storage_read_scope.cjs && node scripts/test_trip_date_range_scope.cjs && node scripts/test_trip_logout_safety.cjs && node scripts/test_photo_gallery_no_loss.cjs && node scripts/test_storage_read_scope_browser.cjs && node scripts/test_tombstone_scope_browser.cjs && node scripts/test_sync_trip_pinning.cjs && node scripts/test_remote_tombstone_safety.cjs && node scripts/test_storage_mutation_scope.cjs && node scripts/test_storage_mutation_scope_browser.cjs && node scripts/test_ticket_attachment_scope_browser.cjs && node scripts/test_document_scope_browser.cjs && node scripts/test_smart_import_scope_browser.cjs && node scripts/test_private_workspace_public_route.cjs && node scripts/test_live_gps_scope_browser.cjs && node scripts/test_backup_recovery_browser.cjs && node scripts/test_queued_delete_revision.cjs && node scripts/test_local_delete_atomic_browser.cjs
 
       - name: Test - Ripristino offline della configurazione del viaggio
         working-directory: ViaggiodiNozze

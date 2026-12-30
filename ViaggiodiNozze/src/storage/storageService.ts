@@ -48,11 +48,20 @@ export interface TripScheduleSource {
 }
 
 export type TicketAttachmentEntity = 'trasporti' | 'attivita' | 'alloggi' | 'ristoranti' | 'shopping';
-export interface TicketAttachmentScope {
-  readonly entity: TicketAttachmentEntity | 'documenti';
+export interface TripWriteScope<E extends string = string> {
+  readonly entity: E;
   readonly tripId: string;
   isCurrent: () => boolean;
   dispose: () => void;
+}
+
+export type TicketAttachmentScope = TripWriteScope<TicketAttachmentEntity | 'documenti'>;
+export type ImportReviewRevision = {id:string;createdAt?:number|string;updatedAt?:number|string};
+function assertImportRevision(expected: ImportReviewRevision | undefined, current: ImportReviewRevision | undefined): void {
+  if (expected && (!current || current.id !== expected.id ||
+      current.createdAt !== expected.createdAt || current.updatedAt !== expected.updatedAt)) {
+    throw new Error('La card è stata modificata o rimossa. Riapri la revisione prima di salvare.');
+  }
 }
 
 export interface TripBudgetGoal { amount: number; updatedAt: number; originalCurrency?: string; originalCost?: number; exchangeRate?: number; exchangeRateDate?: string; exchangeRateSource?: string; conversionType?: 'definitiva' | 'stimata'; syncScope?: 'device' | 'private' }
@@ -672,7 +681,8 @@ class StorageService {
     }
   }
 
-  async saveActivity(activity: Attivita, editExisting = false): Promise<void> {
+  async saveActivity(activity: Attivita, editExisting = false, expectedReview?: ImportReviewRevision): Promise<void> {
+    if (expectedReview) editExisting = true;
     const scope = this.getMemoryScope();
     assertCanMutate('attivita');
     const tripId = getActiveTripId();
@@ -682,6 +692,7 @@ class StorageService {
       try { assertCanMutate('attivita'); return true; } catch { return false; }
     };
     const previous = editExisting ? await idbGetForTrip<Attivita>(tripId, STORES.ATTIVITA, activity.id) : undefined;
+    assertImportRevision(expectedReview, previous);
     if (editExisting) {
       if (!previous || !mayContinue()) throw new Error('Attività non disponibile o sessione cambiata. Nessun dato modificato.');
       activity = { ...previous, ...activity, id: previous.id, createdAt: previous.createdAt, updatedAt: previous.updatedAt };
@@ -938,7 +949,8 @@ class StorageService {
     return this.getAccommodations();
   }
 
-  async saveAccommodation(acc: Alloggio, editExisting = false): Promise<void> {
+  async saveAccommodation(acc: Alloggio, editExisting = false, expectedReview?: ImportReviewRevision): Promise<void> {
+    if (expectedReview) editExisting = true;
     const scope = this.getMemoryScope();
     assertCanMutate('alloggi');
     const priceTripId = getActiveTripId();
@@ -953,6 +965,7 @@ class StorageService {
       try { assertCanMutate('alloggi'); return true; } catch { return false; }
     };
     const previous = editExisting ? await idbGetForTrip<Alloggio>(tripId, STORES.ALLOGGI, acc.id) : undefined;
+    assertImportRevision(expectedReview, previous);
     if (editExisting) {
       if (!previous || !mayContinue()) throw new Error('Alloggio non disponibile o sessione cambiata. Nessun dato modificato.');
       // The form sends only editable fields. Keep every omitted field from the
@@ -1088,13 +1101,15 @@ class StorageService {
     }
   }
 
-  async saveTransport(transport: Trasporto): Promise<void> {
+  async saveTransport(transport: Trasporto, expectedReview?: ImportReviewRevision): Promise<void> {
     const scope = this.getMemoryScope();
     assertCanMutate('trasporti');
     const priceTripId = getActiveTripId();
     const priceUid = auth.currentUser?.uid;
     const pricePrevious = await idbGetForTrip<Trasporto>(priceTripId, STORES.TRASPORTI, transport.id);
     if (!this.isMemoryScopeCurrent(scope) || getActiveTripId() !== priceTripId || auth.currentUser?.uid !== priceUid) throw new Error('Sessione cambiata. Riprova.');
+    assertImportRevision(expectedReview, pricePrevious);
+    if (expectedReview && pricePrevious) transport = {...transport,createdAt:pricePrevious.createdAt,updatedAt:pricePrevious.updatedAt};
     if (pricePrevious && Object.hasOwn(pricePrevious, 'cancellation')) transport = { ...transport, cancellation: pricePrevious.cancellation };
     const now = Date.now();
     const cleanCopilot = (transport.noteCopilota || '').trim() || undefined;
@@ -1117,11 +1132,13 @@ class StorageService {
     item = preserveCancelledPrice('trasporti', pricePrevious, item);
     this.assertWriteScope(scope, 'trasporti');
     if (!await this.validateSaveAgainstTombstone('trasporti', item.id, item.createdAt)) {
+      if (expectedReview) throw new Error('La card è stata rimossa. Riapri la revisione.');
       return;
     }
     this.clearMemoryCache(STORES.TRASPORTI);
     if (pricePrevious) {
       item = await idbPatchExisting<Trasporto>(priceTripId, STORES.TRASPORTI, item.id, current => {
+        assertImportRevision(expectedReview, current);
         if (JSON.stringify(current.cancellation ?? null) !== JSON.stringify(pricePrevious.cancellation ?? null)) throw new Error('Il prezzo è cambiato. Riapri la card.');
         return preserveCancelledPrice('trasporti', current, item);
       }, () => {
@@ -1131,6 +1148,7 @@ class StorageService {
     } else await idbPut(STORES.TRASPORTI, item, scope.tripId, () => this.canContinueWrite(scope, 'trasporti'));
     this.assertWriteScope(scope, 'trasporti');
     notifyDataChanged('trasporti', 'save', item);
+    if (expectedReview) return;
     try {
       if (!this.canContinueWrite(scope, 'trasporti')) return;
       await this.removeTombstoneIfRecreated('trasporti', item.id, item.createdAt);
@@ -1142,6 +1160,10 @@ class StorageService {
   /** A ticket upload may await FileReader/compression BEFORE any save call.
    * Pin the initiating trip/account and invalidate on a switch, even A→B→A. */
   captureTicketAttachmentScope(entity: TicketAttachmentEntity | 'documenti'): TicketAttachmentScope {
+    return this.captureTripWriteScope(entity);
+  }
+
+  captureTripWriteScope<E extends string>(entity: E): TripWriteScope<E> {
     const scope = this.getMemoryScope();
     this.assertWriteScope(scope, entity);
     let active = true;
@@ -1155,6 +1177,16 @@ class StorageService {
       for (const event of events) window.removeEventListener(event, check);
       stopAuth?.();
     } };
+  }
+
+  async getSmartImportCandidates(category: string, edit: TripWriteScope): Promise<any[]> {
+    const stores: Record<string, StoreName> = {alloggio:STORES.ALLOGGI,attivita:STORES.ATTIVITA,tappa:STORES.TAPPE,
+      trasporto:STORES.TRASPORTI,ristorante:STORES.RISTORANTI,shopping:STORES.SHOPPING};
+    const store = stores[category];
+    if (!store || edit.entity !== 'smart-import' || !edit.isCurrent()) throw new Error('Viaggio o categoria non disponibili.');
+    const rows = await idbGetAll<any>(store,edit.tripId);
+    if (!edit.isCurrent() || getActiveTripId() !== edit.tripId) throw new Error('Sessione cambiata.');
+    return rows.filter(r=>r?.id && !this.isTombstoneActiveSync(store,r.id));
   }
 
   /** Patch only attachments on the original existing card, not the stale full
@@ -1476,12 +1508,13 @@ class StorageService {
     return newTappa;
   }
 
-  async updateTappa(id: string, partial: Partial<Tappa>): Promise<void> {
+  async updateTappa(id: string, partial: Partial<Tappa>, expectedReview?: ImportReviewRevision): Promise<void> {
     const scope = this.getMemoryScope();
     assertCanMutate('tappe');
     try {
       const existing = await idbGet<Tappa>(STORES.TAPPE, id, scope.tripId);
       if (!existing) throw new Error(`Tappa con id ${id} non trovata`);
+      assertImportRevision(expectedReview, existing);
       const cleanDate = partial.data !== undefined ? partial.data : (partial.date !== undefined ? partial.date : existing.data);
       const dayId = partial.dayId || (cleanDate ? `day_${cleanDate}` : existing.dayId);
       const rawTime = partial.orario !== undefined 
@@ -1506,10 +1539,12 @@ class StorageService {
         nota: cleanNotes,
         notes: cleanNotes,
         copilota: Boolean(cleanCopilot) || partial.copilota || existing.copilota || undefined,
-        updatedAt: Date.now()
+        ...(expectedReview ? computeMonotonicUpdatedAt(existing) : {updatedAt:Date.now()})
       };
       this.clearMemoryCache(STORES.TAPPE);
-      await idbPut(STORES.TAPPE, updated, scope.tripId, () => this.canContinueWrite(scope, 'tappe'));
+      if (expectedReview) await idbPutExistingAtRevision(scope.tripId, STORES.TAPPE,existing,updated,
+        () => this.canContinueWrite(scope,'tappe') && !this.isTombstoneActiveSync('tappe',id));
+      else await idbPut(STORES.TAPPE, updated, scope.tripId, () => this.canContinueWrite(scope, 'tappe'));
       this.assertWriteScope(scope, 'tappe');
       notifyDataChanged('tappe', 'save', updated);
     } catch (err) {
@@ -1711,12 +1746,13 @@ class StorageService {
     return newRistorante;
   }
 
-  async updateRistorante(id: string, partial: Partial<Ristorante>): Promise<void> {
+  async updateRistorante(id: string, partial: Partial<Ristorante>, expectedReview?: ImportReviewRevision): Promise<void> {
     const scope = this.getMemoryScope();
     assertCanMutate('ristoranti');
     try {
       const existing = await idbGet<Ristorante>(STORES.RISTORANTI, id, scope.tripId);
       if (!existing) throw new Error(`Ristorante con id ${id} non trovato`);
+      assertImportRevision(expectedReview, existing);
       const cleanDate = partial.data !== undefined ? partial.data : (partial.date !== undefined ? partial.date : existing.data);
       const dayId = partial.dayId || (cleanDate ? `day_${cleanDate}` : existing.dayId);
       const rawTime = partial.orario !== undefined
@@ -1738,11 +1774,13 @@ class StorageService {
         nota: cleanNotes,
         notes: cleanNotes,
         copilota: Boolean(cleanCopilot) || partial.copilota || existing.copilota || undefined,
-        updatedAt: Date.now()
+        ...(expectedReview ? computeMonotonicUpdatedAt(existing) : {updatedAt:Date.now()})
       } as any;
       this.clearMemoryCache(STORES.RISTORANTI);
       updated = preserveCancelledPrice('ristoranti', existing, updated);
-      await idbPut(STORES.RISTORANTI, updated, scope.tripId, () => this.canContinueWrite(scope, 'ristoranti'));
+      if (expectedReview) await idbPutExistingAtRevision(scope.tripId, STORES.RISTORANTI,existing,updated,
+        () => this.canContinueWrite(scope,'ristoranti') && !this.isTombstoneActiveSync('ristoranti',id));
+      else await idbPut(STORES.RISTORANTI, updated, scope.tripId, () => this.canContinueWrite(scope, 'ristoranti'));
       this.assertWriteScope(scope, 'ristoranti');
       notifyDataChanged('ristoranti', 'save', updated);
     } catch (err) {
@@ -1961,7 +1999,8 @@ class StorageService {
     }
   }
 
-  async saveShopping(s: Shopping, editExisting = false): Promise<void> {
+  async saveShopping(s: Shopping, editExisting = false, expectedReview?: ImportReviewRevision): Promise<void> {
+    if (expectedReview) editExisting = true;
     const scope = this.getMemoryScope();
     assertCanMutate('shopping');
     const priceTripId = getActiveTripId();
@@ -1977,6 +2016,7 @@ class StorageService {
       try { assertCanMutate('shopping'); return true; } catch { return false; }
     };
     const previous = editExisting ? await idbGetForTrip<Shopping>(tripId, STORES.SHOPPING, s.id) : undefined;
+    assertImportRevision(expectedReview, previous);
     if (editExisting) {
       if (!previous || !mayContinue()) throw new Error('Card non disponibile o sessione cambiata. Nessun dato modificato.');
       // The form has no controls for attachments or legacy metadata. Keep the
