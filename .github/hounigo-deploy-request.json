@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "07bdaba998dade847d4e97031ead928701963608",
+  "ref": "7d22b2aba06dd8e5f88fd5dbb7f52ee33113a3fa",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1811-release-history-20261231",
-  "note": "Cronologia 1.8.11 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1812-studio-country-20261231",
+  "note": "Studio, coordinate coerenti con Paese e fuso; CI 62/62."
 }
