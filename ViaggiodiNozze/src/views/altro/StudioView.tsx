@@ -6,8 +6,10 @@ import { getActiveTripId } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { onAuthStateChanged } from 'firebase/auth';
 import { canMutateLocally } from '../../utils/useAuthIdentity';
-import { deriveStudioStops, modes, readyStops, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
+import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
+import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
+import { studioSafeLabel } from '../../features/studio/studioPlaces';
 import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
 
 const field='w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 dark:bg-slate-800 bg-white px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
@@ -28,6 +30,14 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState('');
   const [editing,setEditing]=useState<string|null>(null);
+  const [showAll,setShowAll]=useState(false);
+  const [query,setQuery]=useState('');
+  const [suggestions,setSuggestions]=useState<PlaceSuggestion[]>([]);
+  const [searching,setSearching]=useState(false);
+  const [searched,setSearched]=useState(false);
+  const searchAbort=useRef<AbortController|null>(null);
+  function cancelSearch(){searchAbort.current?.abort();searchAbort.current=null;setSearching(false);setSuggestions([]);setSearched(false)}
+  function editRow(r:StudioStop|null){cancelSearch();setEditing(r?.id||null);setQuery(r&&r.label!=='Pernottamento'?studioSafeLabel(r.label):'')}
   const [short,setShort]=useState(true);
   const [scene,setScene]=useState<{map:StudioMap;timeline:Timeline}|null>(null);
   const [isPlaying,setPlaying]=useState(false);
@@ -47,7 +57,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   function cancelWork(){abort.current?.abort();abort.current=null}
   function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null)}
   function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);previewTime.current=0;setProgress(0)}
-  function resetRows(){source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
+  function resetRows(){cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
   useEffect(()=>{
     active.current=true;
     const check=()=>{if(!scope()){stale.current=true;cancelWork();setRows([]);setScene(null);clearResult();onBack()}};
@@ -55,7 +65,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     window.addEventListener('trip_config_changed',check);
     window.addEventListener('houni_cloud_role_changed',check);
     window.addEventListener('device_role_changed',check);
-    return ()=>{unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
+    return ()=>{searchAbort.current?.abort();unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
   // The trip is frozen for the lifetime of this view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
@@ -78,19 +88,25 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     resetPreview();setError('');setLoading(true);
     const request=++source.current;
     try{
-      const [alloggi,transports,tappe]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),includeWaypoints?storageService.getTappe():Promise.resolve([])]);
+      const [alloggi,transports,tappe]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe()]);
       if(!mayApply()||request!==source.current)return;
-      setRows(deriveStudioStops(alloggi,transports,start,end,tappe));setLoaded(true);
+      cancelSearch();setEditing(null);setShowAll(false);setRows(deriveStudioStops(alloggi,transports,start,end,includeWaypoints?tappe:[],tappe));setLoaded(true);
     }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
     finally{if(mayApply()&&request===source.current)setLoading(false)}
   }
-  function changeRow(id:string,patch:Partial<StudioStop>){resetPreview();setRows(old=>old.map(r=>r.id===id?{...r,...patch}:r));setError('')}
+  function changeRow(id:string,patch:Partial<StudioStop>){resetPreview();setRows(old=>old.map(r=>r.id===id?{...r,...patch,...(patch.coordinate&& !patch.coordinateSource?{coordinateSource:undefined}:{})}:r));setError('')}
   function addRow(){
     if(rows.length>=180)return;
     resetPreview();
     const id='manual:'+crypto.randomUUID();
     setRows(old=>[...old,{id,date:end,time:'20:00',label:'',named:true,coordinate:null,mode:'altro'}]);
-    setEditing(id);
+    setShowAll(false);cancelSearch();setQuery('');setEditing(id);
+  }
+  async function searchLocation(){
+    if(!editing||query.trim().length<3||!mayApply())return;
+    cancelSearch();const controller=new AbortController();searchAbort.current=controller;setSearching(true);
+    try{const found=await searchPhotonPlaces(query.trim(),5,controller.signal);if(mayApply()&&!controller.signal.aborted){setSuggestions(found.filter(x=>validStudioCoordinate(x.coordinate)));setSearched(true)}}
+    finally{if(mayApply()&&!controller.signal.aborted)setSearching(false)}
   }
   async function preview(){
     if(!permitted||!readyStops(rows))return;
@@ -125,7 +141,9 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     if(navigator.share && navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){if((e as Error).name!=='AbortError')setError('Condivisione non riuscita. Usa Scarica.')}}else setError('Condivisione diretta non disponibile. Scarica il file.');
   }
   const busy=quality!==null||loading;
-  const missing=rows.filter(r=>!r.coordinate||!Number.isFinite(r.coordinate.lat)||!Number.isFinite(r.coordinate.lng)).length;
+  const missingRows=rows.filter(r=>!validStudioCoordinate(r.coordinate));
+  const missing=missingRows.length;
+  const visibleRows=showAll?rows:rows.filter(r=>!validStudioCoordinate(r.coordinate)||r.id===editing);
   if(!permitted)return null;
   return <section className="max-w-lg mx-auto pb-28 space-y-3">
     <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">HouniGo Studio</h1><p className="text-xs text-slate-500">Il viaggio diventa un video</p></div></header>
@@ -142,24 +160,28 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     {loaded&&<div className={card}>
       <h2 className="font-bold text-sm">2 · Tappe e mezzi</h2>
       <p className="text-xs text-slate-500 mt-1">Dai un nome solo alle soste che vuoi mostrare. Modifiche valide soltanto per questo video.</p>
-      {!!missing&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{missing} punti senza coordinate: completali o rimuovili.</p>}
+      <div className="mt-2 flex items-center justify-between gap-2"><p role="status" className={'text-xs font-semibold '+(missing?'text-amber-700 dark:text-amber-300':'text-teal-700 dark:text-teal-300')}>{missing?missing+' '+(missing===1?'tappa senza coordinate':'tappe senza coordinate'):rows.length+' tappe pronte'} · {rows.length-missing}/{rows.length}</p><button type="button" disabled={busy} className={secondary+' shrink-0'} aria-pressed={showAll} onClick={()=>{setShowAll(!showAll);editRow(null)}}>{showAll?'Solo da correggere':'Mostra tutte'}</button></div>
+      {!!missing&&<p className="text-xs text-slate-500 mt-1">Correggi solo queste tappe. Le altre restano nel video.</p>}
+      {!missing&&!showAll&&rows.length>0&&<p className="text-xs text-slate-500 mt-2">Puoi già vedere l’anteprima o aprire tutte le tappe per cambiare nomi e mezzi.</p>}
       {rows.length===0&&<p className="text-sm my-3">Nessun pernottamento o trasporto nel periodo. Aggiungi manualmente le tappe.</p>}
       <ul className="divide-y divide-slate-100 dark:divide-slate-700 max-h-[45vh] overflow-y-auto mt-2">
-        {rows.map(r=><li key={r.id} className="py-2">
-          <div className="flex items-center gap-2"><MapPin size={16} className={r.coordinate?'text-teal-600':'text-amber-600'}/><button type="button" disabled={busy} className="min-w-0 flex-1 text-left py-2" onClick={()=>setEditing(editing===r.id?null:r.id)}><span className="block font-bold text-xs truncate">{r.label||'Nuova tappa'}</span><span className="block text-[11px] text-slate-500">{r.date.slice(5)} · {r.named?'Nome visibile':'Passaggio'} · {modes[r.mode]}</span></button><button type="button" disabled={busy} aria-label={'Modifica '+r.label} className="p-2" onClick={()=>setEditing(editing===r.id?null:r.id)}><Pencil size={15}/></button><button type="button" disabled={busy} className="p-2 text-rose-600" aria-label={'Rimuovi '+r.label} onClick={()=>{resetPreview();setRows(old=>old.filter(x=>x.id!==r.id))}}><Trash2 size={15}/></button></div>
-          {editing===r.id&&<div className="space-y-2 bg-slate-50 dark:bg-slate-900 rounded-xl p-2"><label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
+        {visibleRows.map(r=><li key={r.id} className="py-2">
+          <div className="flex items-center gap-2"><MapPin size={16} className={validStudioCoordinate(r.coordinate)?'text-teal-600':'text-amber-600'}/><button type="button" disabled={busy} className="min-w-0 flex-1 text-left py-2" onClick={()=>editRow(editing===r.id?null:r)}><span className="block font-bold text-xs truncate">{r.label==='Pernottamento'&&r.place?r.place:r.label||'Nuova tappa'}</span><span className="block text-[11px] text-slate-500">{r.date.split('-').reverse().slice(0,2).join('/')} · {r.named?'Nome visibile':'Passaggio'} · {modes[r.mode]}{!validStudioCoordinate(r.coordinate)?' · Da localizzare':r.coordinateSource==='zona'?' · Zona indicativa':''}</span></button><button type="button" disabled={busy} aria-label={'Modifica '+r.label} className="p-2" onClick={()=>editRow(editing===r.id?null:r)}><Pencil size={15}/></button><button type="button" disabled={busy} className="p-2 text-rose-600" aria-label={'Rimuovi '+r.label} onClick={()=>{if(editing===r.id)editRow(null);resetPreview();setRows(old=>old.filter(x=>x.id!==r.id))}}><Trash2 size={15}/></button></div>
+          {editing===r.id&&<div className="space-y-2 bg-slate-50 dark:bg-slate-900 rounded-xl p-2">
+            {r.place&&r.place!==r.label&&<p className="text-[11px] text-slate-500 break-words">Dall’itinerario: {r.place}</p>}
+            {!validStudioCoordinate(r.coordinate)&&<div className="rounded-xl border border-amber-200 p-2 space-y-2"><label className="text-xs font-semibold">Cerca una località<input className={field} value={query} placeholder="Es. città, aeroporto e Paese" onChange={e=>{cancelSearch();setQuery(e.target.value)}} disabled={busy}/></label><button type="button" className={secondary+' w-full'} disabled={busy||searching||query.trim().length<3} onClick={()=>void searchLocation()}>{searching?'Ricerca…':'Cerca coordinate'}</button><p className="text-[10px] text-slate-500">Invia solo il testo che scegli a Photon / OpenStreetMap. Non inviamo itinerario o GPS.</p>{searched&&!suggestions.length&&<p className="text-xs">Nessun risultato. Aggiungi il Paese o inserisci le coordinate.</p>}{suggestions.map(s=><button type="button" className={secondary+' w-full text-left'} key={s.id} onClick={()=>{if(validStudioCoordinate(s.coordinate)){changeRow(r.id,{coordinate:s.coordinate,coordinateSource:'ricerca',...(r.id.startsWith('night:')?{label:studioSafeLabel(s.city)||studioSafeLabel(s.title)||r.label,named:true}:{})});editRow(null)}}}><span className="block text-xs font-bold">{s.title}</span><span className="block text-[11px] text-slate-500">{s.subtitle}</span></button>)}</div>}<label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
             <label className="flex gap-2 items-center text-xs min-h-9"><input type="checkbox" checked={r.named} disabled={busy} onChange={e=>changeRow(r.id,{named:e.target.checked})}/>Mostra il nome all'arrivo</label>
             <div className="grid grid-cols-2 gap-2"><label className="text-xs">Data<input type="date" className={field} value={r.date} disabled={busy} onChange={e=>changeRow(r.id,{date:e.target.value})}/></label><label className="text-xs">Ora<input type="time" className={field} value={r.time} disabled={busy} onChange={e=>changeRow(r.id,{time:e.target.value})}/></label></div>
             <label className="text-xs">Mezzo all'arrivo<select className={field} value={r.mode} disabled={busy} onChange={e=>changeRow(r.id,{mode:e.target.value as StudioMode})}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-2"><label className="text-xs">Latitudine<input type="number" step="any" min="-85" max="85" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lat)?r.coordinate?.lat:''} onChange={e=>changeRow(r.id,{coordinate:{lat:e.target.value===''?NaN:Number(e.target.value),lng:r.coordinate?.lng??NaN}})}/></label><label className="text-xs">Longitudine<input type="number" step="any" min="-180" max="180" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lng)?r.coordinate?.lng:''} onChange={e=>changeRow(r.id,{coordinate:{lat:r.coordinate?.lat??NaN,lng:e.target.value===''?NaN:Number(e.target.value)}})}/></label></div>
-            <button type="button" className={secondary+' w-full'} onClick={()=>setEditing(null)}>Chiudi modifica</button>
+            <button type="button" className={secondary+' w-full'} onClick={()=>editRow(null)}>Chiudi modifica</button>
           </div>}
         </li>)}
       </ul>
       <button type="button" disabled={busy||rows.length>=180} className={secondary+' w-full mt-2 flex gap-2 justify-center items-center'} onClick={addRow}><Plus size={16}/> Aggiungi tappa</button>
       <div className="flex gap-2 mt-3">{[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={short===flag} disabled={busy} className={(short===flag?primary:secondary)+' flex-1'} onClick={()=>{setShort(flag);resetPreview()}}>{flag?'Rapido':'Normale'}</button>)}</div>
       <button type="button" className={primary+' w-full mt-2 flex justify-center items-center gap-2'} disabled={busy||!readyStops(rows)} onClick={()=>void preview()}><Play size={16}/> Anteprima 360p</button>
-      {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">Servono almeno 2 punti validi (massimo 180).</p>}
+      {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">{missing?'Completa le posizioni mancanti per vedere l’anteprima.':'Servono almeno 2 punti validi (massimo 180).'}</p>}
     </div>}
     {scene&&<div ref={previewRegion} className={card+' scroll-mt-24'} data-studio-preview><h2 className="font-bold text-sm mb-2">3 · Anteprima e download</h2>
       <canvas ref={canvas} width="360" height="640" className="block w-full max-w-[270px] mx-auto rounded-2xl bg-[#172033]" aria-label="Anteprima video verticale del percorso indicativo"/>
@@ -169,6 +191,6 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       {result&&<div className="mt-3 space-y-2"><video controls playsInline src={result.url} className="w-full max-w-[270px] mx-auto rounded-xl"/><p className="text-xs text-slate-500">{result.width}p · {(result.blob.size/1024/1024).toFixed(1)} MB · {result.blob.type.includes('mp4')?'MP4':'WebM'}</p><a className={primary+' flex items-center justify-center gap-2'} href={result.url} download={'hounigo-viaggio-'+result.width+'p.'+(result.blob.type.includes('mp4')?'mp4':'webm')}><Download size={16}/> Scarica video</a><button type="button" className={secondary+' w-full'} onClick={()=>void share()}>Condividi…</button></div>}
     </div>}
     {!!error&&<p role="alert" className="rounded-xl p-3 text-sm text-rose-700 bg-rose-50">{error}</p>}
-    <p className="text-[11px] text-slate-500 text-center">Cartografia Natural Earth · Percorso stimato, non traccia GPS.</p>
+    <p className="text-[11px] text-slate-500 text-center">Cartografia Natural Earth · Località GeoNames / OurAirports / © OpenStreetMap · Percorso stimato, non traccia GPS.</p>
   </section>;
 }

@@ -139,8 +139,9 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   text(ctx,modes[mode],24,597,13,'#e2e8de');
   box(ctx,24,611,312,4,2,'#ffffff33');box(ctx,24,611,312*t/duration,4,2,'#ffbc64');
   if(t>duration-1050){
-    box(ctx,18,520,324,58,12,'#162939e8');
-    text(ctx,'HouniGo · Il vostro viaggio',30,544,13,'#fff7e6',700);
-    text(ctx,'Natural Earth · Percorso indicativo',30,563,10,'#cbd5dc',500);
+    box(ctx,18,503,324,76,12,'#162939e8');
+    text(ctx,'HouniGo · Il vostro viaggio',30,527,13,'#fff7e6',700);
+    text(ctx,'Natural Earth · Percorso indicativo',30,546,10,'#cbd5dc',500);
+    text(ctx,'GeoNames · OurAirports · © OpenStreetMap',30,563,9,'#cbd5dc',500);
   }
 }
