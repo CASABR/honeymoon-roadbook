@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.17",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "566dfbe0ebbedc6b7b29db346bdcd6005262f9cb",
+      "changes": [
+        "Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista."
+      ],
+      "publishedAtIso": "2026-12-30T19:35:11.000Z"
+    },
+    {
       "version": "1.8.16",
       "publishedAt": "2026-12-31",
       "sourceCommit": "bbc1692370bd1e1b35c9e74fcbe64d85a90c7f75",
@@ -219,16 +228,6 @@
         "La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati."
       ],
       "publishedAtIso": "2026-12-24T20:00:37.537Z"
-    },
-    {
-      "version": "1.7.72",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "4d11a09b6572d91f031231a9ba0e8801217b0a24",
-      "changes": [
-        "Passa da una giornata all’altra senza ricaricare continuamente tutto il viaggio: le giornate vicine sono già pronte e la sincronizzazione non interrompe la lettura.",
-        "SOS torna accanto a Nuova spesa e Documenti; le scadenze hanno una nuova icona a lista di impegni."
-      ],
-      "publishedAtIso": "2026-12-24T12:16:43.223Z"
     }
   ]
 }
