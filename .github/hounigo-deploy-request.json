@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9cc794f77badfe0c495432cf70f2e66ff41b6809",
+  "ref": "6352810d60217e05e2b0e30d6f83bac2accb662d",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "186-release-history-20261230",
-  "note": "Cronologia 1.8.6 con timestamp effettivo, nessuna modifica funzionale."
+  "requestId": "187-studio-video-20261230",
+  "note": "HouniGo Studio: anteprima 360p, export 720p e 1080p. CI 62/62 superata."
 }
