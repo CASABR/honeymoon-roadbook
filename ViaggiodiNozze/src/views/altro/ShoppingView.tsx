@@ -168,7 +168,7 @@ export default function ShoppingView({ onBack }: ShoppingViewProps) {
 
   const handleSave = async (data: Omit<Shopping, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (data.id) {
-      await storageService.updateShopping(data.id, data);
+      await storageService.saveShopping({...editingShopping,...data,id:data.id,createdAt:editingShopping?.createdAt || Date.now(),updatedAt:Date.now()}, true, editingShopping || undefined);
     } else {
       await storageService.addShopping(data);
     }

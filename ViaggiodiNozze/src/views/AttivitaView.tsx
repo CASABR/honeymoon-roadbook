@@ -204,7 +204,7 @@ export default function AttivitaView() {
       createdAt: editingActivity?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(data.id));
+    await storageService.saveActivity(activityToSave, Boolean(editingActivity), editingActivity || undefined);
     if (afterSave && !await afterSave()) return;
     setIsActivityModalOpen(false);
     setEditingActivity(null);

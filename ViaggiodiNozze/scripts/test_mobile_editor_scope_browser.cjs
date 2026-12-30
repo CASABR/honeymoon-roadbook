@@ -125,7 +125,8 @@ async function run() {
       attachments:[{id:'synthetic-voucher',name:'test.pdf',type:'pdf',purpose:'document',dataUrl:'data:application/pdf;base64,JVBERi0xLjQK',size:9,createdAt:'2026-12-01T00:00:00Z'}],
       legacyMetadata:{keep:'synthetic'},createdAt:1,updatedAt:2
     };
-    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[original],trasporti:[]};
+    const stop={id:'synth-stop',titolo:'Tappa sintetica',data:'2026-12-01',orario:'10:30',sottocategoria:'Tappa',indirizzo:'Roma',coordinate:{lat:41.9,lng:12.5},createdAt:1,updatedAt:2};
+    const FIXTURES={giorni:[{id:'day_2026-12-01',date:'2026-12-01',title:'Giorno 1',location:'Roma',createdAt:1,updatedAt:1}],attivita:[],tappe:[stop],ristoranti:[],shopping:[],alloggi:[original],trasporti:[]};
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
     await ctx.addInitScript(({ tripId }) => {
       sessionStorage.setItem('hounigo_motion_splash_seen_v1', '1');
@@ -197,12 +198,55 @@ async function run() {
     await form.getByTestId('itinerary-form-save').click();await form.waitFor({state:'hidden',timeout:20000});
     const valid=await aRow();assert.equal(valid.name,'Valid A hotel');assert.equal(valid.bookingCode,original.bookingCode);assert.deepEqual(valid.attachments,original.attachments);
     assert.equal((await bRow()).name,'B fixture hotel');assert.equal((await bRow()).cost,'300 EUR');
+    // Simulate a same-trip sync arriving while the old form is open.
+    await hotel('Valid A hotel').click();await form.waitFor();
+    await form.getByPlaceholder('es. Grand Hotel, Hilton, Airbnb...').fill('Old form rename');
+    const concurrent={...valid,cost:'155 EUR',updatedAt:valid.updatedAt+1};
+    await seedIndexedDB(page,DB_NAME,{alloggi:[concurrent]});
+    await page.evaluate(()=>window.dispatchEvent(new Event('roadbook_cloud_synced')));
+    await form.getByTestId('itinerary-form-save').click();
+    await form.getByText(/card è stata modificata o rimossa/i).waitFor({timeout:10000});
+    const afterConcurrent=await aRow();console.log('Same trip concurrent save:',{name:afterConcurrent.name,cost:afterConcurrent.cost,formVisible:await form.isVisible()});
+    assert.equal(afterConcurrent.cost,'155 EUR');
+    assert.equal(afterConcurrent.name,'Valid A hotel');
+    assert.equal(await form.isVisible(),true);
+    await page.keyboard.press('Escape');await form.waitFor({state:'hidden'});
     // The same boundary protects category views without altering their filters.
     const dock=page.locator('.app-bottom-nav');await dock.getByRole('button',{name:'Aggiungi',exact:true}).click();await page.getByRole('button',{name:'Alloggi',exact:true}).click();
     await hotel('Valid A hotel').click();await form.waitFor();
     await switchTrip(B_ID);await form.waitFor({state:'hidden'});await hotel('B fixture hotel').waitFor();
     assert.equal(await hotel('Valid A hotel').count(),0);
-    console.log('PASS mobile Oggi and Alloggi boundaries, roundtrip, delayed save, close/reopen, unchanged authority and valid save');
+    // Same-trip conflict also requires reopening the category editor; keep sync data.
+    await hotel('B fixture hotel').click();await form.waitFor();
+    const currentB=await bRow();
+    const newAttachment={...original.attachments[0],id:'concurrent-document'};
+    await seedIndexedDB(page,`ViaggiodiNozzeDB_${encodeURIComponent(B_ID)}`,{alloggi:[{...currentB,attachments:[newAttachment],updatedAt:currentB.updatedAt+1}]});
+    await page.evaluate(()=>window.dispatchEvent(new Event('roadbook_cloud_synced')));
+    await form.getByPlaceholder('es. Grand Hotel, Hilton, Airbnb...').fill('Stale B category');
+    await form.getByTestId('itinerary-form-save').click();
+    await form.getByText(/card è stata modificata o rimossa/i).waitFor({timeout:10000});
+    assert.equal((await bRow()).name,'B fixture hotel');
+    assert.deepEqual((await bRow()).attachments,[newAttachment]);
+    await page.keyboard.press('Escape');await form.waitFor({state:'hidden'});
+
+    // The desktop category duplicate must create a new record, not check the original revision.
+    await page.setViewportSize({width:1280,height:900});
+    await page.locator('.app-desktop-navigation [data-guide-target=tappe]').click();
+    await page.getByRole('heading',{name:stop.titolo,exact:true}).waitFor();
+    await page.getByRole('button',{name:'Duplica questa tappa',exact:true}).click();
+    const stopForm=page.getByTestId('tappa-back-layout');await stopForm.waitFor();
+    await stopForm.getByTestId('itinerary-form-save').click();
+    await stopForm.waitFor({state:'hidden',timeout:20000});
+    const stops=await page.evaluate(dbName=>new Promise((resolve,reject)=>{
+      const req=indexedDB.open(dbName,8);req.onsuccess=()=>{
+        const db=req.result;const r=db.transaction('tappe','readonly').objectStore('tappe').getAll();
+        r.onsuccess=()=>{db.close();resolve(r.result)};r.onerror=()=>reject(r.error);
+      };req.onerror=()=>reject(req.error);
+    }),`ViaggiodiNozzeDB_${encodeURIComponent(B_ID)}`);
+    const originalStop=stops.find(x=>x.id===stop.id),duplicateStop=stops.find(x=>x.id!==stop.id);
+    assert.equal(originalStop.titolo,stop.titolo);assert.equal(originalStop.updatedAt,stop.updatedAt);
+    assert.equal(duplicateStop?.titolo,'Copia di '+stop.titolo);assert.notEqual(duplicateStop?.id,stop.id);
+    console.log('PASS mobile Oggi and Alloggi boundaries, concurrent price and attachment conflicts, valid saves and independent Tappa duplicate');
   } finally {if(browser)await browser.close();await server.close();}
 }
 run().catch(err=>{console.error(err);process.exit(1)});

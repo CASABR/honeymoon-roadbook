@@ -166,7 +166,7 @@ export default function RistorantiView({ onBack }: RistorantiViewProps) {
 
   const handleSave = async (data: Omit<Ristorante, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     if (data.id) {
-      await storageService.updateRistorante(data.id, data);
+      await storageService.updateRistorante(data.id, data, editingRistorante || undefined);
     } else {
       await storageService.addRistorante(data);
     }
