@@ -3059,3 +3059,34 @@ html.dark .oggi-view :is(.hounigo-card-active-now,.hounigo-card-focus-next) {
 .oggi-view .hounigo-card-active-now { --reference-ink: #195c54; --reference-line: #45877c; }
 .oggi-view .hounigo-card-focus-next { --reference-ink: #53687f; --reference-line: #96aab9; }
 html.dark .oggi-view .hounigo-card-focus-next { --reference-ink: #b2c8dc; --reference-line: #8ba8bd; }
+
+/* More consistent categories and quiet, compact controls in the private workspace. */
+.app-workspace .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"],
+.app-workspace .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  display: inline-block; flex: 0 0 1.25rem; width: 1.25rem; height: 1.25rem;
+  font-size: 0; background-size: contain; background-repeat: no-repeat; background-position: center;
+}
+.app-workspace .hounigo-ds-header-alloggio .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] { background-image: url("./assets/travel-v2/stay.svg"); }
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-header-tappa .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] { background-image: url("./assets/travel-v2/spot.svg"); }
+.app-workspace .hounigo-ds-header-ristorante .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] { background-image: url("./assets/travel-v2/food.svg"); }
+.app-workspace [data-task-card] .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] { background: none; display:flex; align-items:center; }
+.app-workspace [data-task-card] .hounigo-ds-card-body { padding-block: .4rem; gap:.3rem; }
+.app-workspace [data-task-card] .hounigo-ds-card-footer { padding-block:.2rem; }
+.app-workspace [data-task-card] .hounigo-ds-card-footer:not(:has(button,a)) { display:none; }
+.app-workspace [data-task-card] h3 { font-size:.88rem; font-weight:700; line-height:1.28; }
+.hounigo-more-view .hounigo-route-group::before { display:none; }
+.hounigo-more-view .hounigo-route-item { padding-block:.6rem; min-height:44px; }
+.hounigo-more-view .hounigo-route-item h4 { font-weight:700; }
+.hounigo-more-view .hounigo-route-item h4 + span { white-space:normal; line-height:1.2; }
+.hounigo-more-view .hounigo-route-item p { white-space:normal; overflow-wrap:anywhere; }
+.hounigo-more-view [data-square-tool-card] { min-height:82px; padding:.6rem; }
+.hounigo-more-view [data-square-tool-card] h4 { font-weight:700; }
+.hounigo-more-view [data-preactivation-diagnostic-card] > div { min-width:0; flex:1; }
+.hounigo-interactive-map .leaflet-control-attribution { font-size:9px; max-width:100%; white-space:normal; }
+.hounigo-pin-group span { display:grid; place-items:center; width:36px; height:36px; border:2px solid white; border-radius:50%; background:#195c54; color:white; font:700 13px/1 system-ui,sans-serif; box-shadow:0 2px 6px #17203355; }
+html:not(.dark) .app-workspace .hounigo-ds-card:not([data-transport-type]) { border-left-width:2px; border-left-color:color-mix(in srgb,var(--cat-accent) 38%,#dfdfd6); }
+html:not(.dark) .app-workspace .hounigo-ds-header-tappa { background-color:#f0f5f0; border-bottom-color:#e4e5e1; color:#205a51; }
+html:not(.dark) .app-workspace .hounigo-ds-header-alloggio { background-color:#f8f2e7; border-bottom-color:#e4e5e1; color:#69402e; }
+html:not(.dark) .app-workspace .hounigo-ds-header-attivita { background-color:#eff4f7; border-bottom-color:#e4e5e1; color:#244b64; }
+html:not(.dark) .app-workspace .hounigo-ds-header-ristorante { background-color:#faf5eb; border-bottom-color:#e4e5e1; color:#734a16; }

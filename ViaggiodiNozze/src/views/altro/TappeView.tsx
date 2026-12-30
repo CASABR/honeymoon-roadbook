@@ -1,8 +1,10 @@
 import { countryForRecordedLocation, compareRecordedCountries } from '../../utils/transportGeography';
 import { getTripConfig } from '../../utils/tripConfig';
 import { isTaskTappa } from '../../utils/taskTappa';
+import { routeDistanceSummary, routeSegmentKey } from '../../utils/routeDistanceSummary';
+import { CarFront } from 'lucide-react';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import type { Attivita, Tappa } from '../../types';
+import type { Attivita, Tappa, RouteInfo } from '../../types';
 import { storageService } from '../../storage/storageService';
 import TappaForm from '../../components/forms/TappaForm';
 import AttivitaForm from '../../components/forms/AttivitaForm';
@@ -42,7 +44,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
   const [tappe, setTappe] = useState<Tappa[]>([]);
   const [legacySpots, setLegacySpots] = useState<Attivita[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | 'tutte'>('tutte');
-  const [totalKm, setTotalKm] = useState<number>(0);
+  const [resolvedRoutes, setResolvedRoutes] = useState<Record<string, RouteInfo | null>>({});
   const [loading, setLoading] = useState(true);
 
   // Modali Form
@@ -77,11 +79,6 @@ export default function TappeView({ onBack }: TappeViewProps) {
       if (range) setTripDays(range.tripDays);
       // Keep the user's selected day when a sync or edit reloads the list.
 
-      // Calcola i km complessivi salvati in cache in background senza bloccare il rendering della vista
-      storageService.getAllRouteCaches().then(routes => {
-        const kmSum = (routes || []).reduce((sum, r) => sum + (r.route?.distanceKm || 0), 0);
-        setTotalKm(Math.round(kmSum * 10) / 10);
-      }).catch(() => {});
     } catch (err) {
       console.error('Errore nel caricamento delle tappe:', err);
     } finally {
@@ -278,10 +275,20 @@ export default function TappeView({ onBack }: TappeViewProps) {
       });
       return {
         country,
-        dates: sortedDates.map(date => ({ date, items: datesObj[date] }))
+        dates: sortedDates.map(date => ({ date, items: [...datesObj[date]].sort((a,b) => (a.orario || '99:99').localeCompare(b.orario || '99:99')) }))
       };
     });
   }, [filteredTappe, legacyCountryGrouping]);
+
+  const visibleRouteKeys = useMemo(() => groupedTappeByCountry.flatMap(({ dates }) => dates.flatMap(({ date, items }) => {
+    if (date === 'Senza Data') return [];
+    const physical = items.filter(t => !isTaskTappa(t));
+    return physical.slice(0, -1).flatMap((t, i) => {
+      const next = physical[i + 1];
+      return t.titolo.trim().toLowerCase() === next.titolo.trim().toLowerCase() ? [] : [routeSegmentKey(t, next)];
+    });
+  })), [groupedTappeByCountry]);
+  const distanceSummary = useMemo(() => routeDistanceSummary(visibleRouteKeys, resolvedRoutes), [visibleRouteKeys, resolvedRoutes]);
 
   return (
     <div className="flex flex-col min-h-full animate-fade-in pb-10">
@@ -336,16 +343,15 @@ export default function TappeView({ onBack }: TappeViewProps) {
         }, {})}
       />
 
-      {/* Totale km di guida previsti */}
-      {totalKm > 0 && (
-        <div className="mt-3 mb-2 px-3.5 py-2 rounded-2xl bg-rose-50 border border-rose-200/80 flex items-center justify-between text-xs text-slate-700">
-          <div className="flex items-center gap-2">
-            <span className="p-1 rounded-lg bg-rose-600 text-white font-bold text-xs shadow-xs">🚗</span>
-            <span className="font-medium text-slate-800">
-              Totale stimato tappe: <strong className="font-bold text-rose-700">~{totalKm.toFixed(1)} km</strong>
-            </span>
+      {/* Only the current, actually resolved route segments; never sum the historical cache. */}
+      {!loading && distanceSummary.total > 0 && (
+        <div data-testid="tappe-distance-summary" className="mt-2 mb-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+          <CarFront size={17} className="shrink-0 text-slate-500" aria-hidden="true" />
+          <div className="min-w-0">
+            <span className="font-semibold">Distanza stimata tappe: </span>
+            <strong>~{distanceSummary.total.toLocaleString('it-IT', { maximumFractionDigits: 1 })} km</strong>
+            <span className="ml-1.5 text-slate-500 dark:text-slate-400">({distanceSummary.resolved}/{distanceSummary.expected} tratte)</span>
           </div>
-          <span className="text-[10px] text-slate-400 font-mono">OpenRoute / HeiGIT</span>
         </div>
       )}
 
@@ -420,7 +426,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
                     <div className="space-y-2.5">
                       {tappeGroup.map((tappa, idx) => {
                         const legacy = legacySpotByViewId.get(tappa.id);
-                        const nextTappa = isTaskTappa(tappa) ? undefined : tappeGroup.slice(idx + 1).find(t => !isTaskTappa(t));
+                        const nextTappa = isTaskTappa(tappa) || date === 'Senza Data' ? undefined : tappeGroup.slice(idx + 1).find(t => !isTaskTappa(t));
 
                         return (
                           <React.Fragment key={tappa.id}>
@@ -449,7 +455,13 @@ export default function TappeView({ onBack }: TappeViewProps) {
                                 <div className="flex items-center justify-center w-full px-4">
                                   <div className="flex-1 border-t border-dashed border-slate-200 dark:border-slate-800 hidden sm:block" />
                                   <RouteBadge
+                                    key={routeSegmentKey(tappa, nextTappa)}
                                     routeId={`tappa_${tappa.id}_${nextTappa.id}`}
+                                    canEdit={canEdit}
+                                    onRouteResolved={info => {
+                                      const key = routeSegmentKey(tappa, nextTappa);
+                                      setResolvedRoutes(prev => prev[key] === info ? prev : { ...prev, [key]: info });
+                                    }}
                                     from={tappa.titolo}
                                     to={nextTappa.titolo}
                                     fromCoord={tappa.coordinate}

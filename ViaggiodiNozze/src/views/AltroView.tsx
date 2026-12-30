@@ -31,7 +31,7 @@ import {
 } from '../components/icons/TrailIcons';
 import PdfExportModal from '../components/modals/PdfExportModal';
 import { useGlobalAdminAccess } from '../hooks/useGlobalAdminAccess';
-import { CalendarClock } from 'lucide-react';
+import { CalendarClock, RefreshCw, UserRound } from 'lucide-react';
 
 const LiveView = lazyWithRetry(() => import('./altro/LiveView'), 'LiveView');
 const SpeseBudgetView = lazyWithRetry(() => import('./altro/SpeseBudgetView'), 'SpeseBudgetView');
@@ -62,13 +62,13 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
   const [showDiagnosticModal, setShowDiagnosticModal] = useState(false);
   const [openDriveOnDocumenti, setOpenDriveOnDocumenti] = useState(false);
   const [syncSummary, setSyncSummary] = useState<{
-    status: UserFriendlySyncStatus;
+    status: UserFriendlySyncStatus | null;
     pendingCount: number;
     conflictsCount: number;
     lastSyncAt: number | null;
     hasActiveErrors: boolean;
   }>({
-    status: 'In attesa di attivazione',
+    status: null,
     pendingCount: 0,
     conflictsCount: 0,
     lastSyncAt: null,
@@ -79,21 +79,23 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
     // The menu status is not shown in a subview; avoid repeatedly scanning IndexedDB during LIVE.
     if (activeSubView !== null) return;
     let current = true;
+    let sequence = 0;
     const refreshSyncSummary = () => {
       const cfg = getTripConfig();
+      const request = ++sequence;
       setCurrentTripConfig(cfg);
       getPreActivationSyncReport(cfg?.id || '0000')
         .then((rep) => {
-          if (!current) return;
+          if (!current || sequence !== request) return;
           setSyncSummary({
-            status: rep.userFriendlyStatus || 'In attesa di attivazione',
+            status: rep.userFriendlyStatus || null,
             pendingCount: rep.pendingCount,
             conflictsCount: rep.conflictsCount,
             lastSyncAt: rep.lastSyncAt ?? null,
             hasActiveErrors: Boolean(rep.hasActiveErrors)
           });
         })
-        .catch(() => {});
+        .catch(() => { if (current && sequence === request) setSyncSummary(previous => ({ ...previous, status: null })); });
     };
     refreshSyncSummary();
     window.addEventListener('trip_config_changed', refreshSyncSummary);
@@ -211,7 +213,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
   if (activeSubView === 'gestione') return <GestioneViaggioView onBack={handleBack} />;
 
   return (
-    <div className="space-y-4 pt-1 animate-fade-in pb-12 max-w-lg mx-auto">
+    <div className="hounigo-more-view space-y-3 pt-1 animate-fade-in pb-12 max-w-lg mx-auto">
       {/* Intestazione Sezione & Chip Viaggio Corrente */}
       <div className="flex items-center justify-between px-1 mb-1">
         <div className="flex items-center gap-2.5">
@@ -221,7 +223,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
               Altro
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-              Risorse, sicurezza e gestione del roadbook
+              Strumenti e impostazioni
             </p>
           </div>
         </div>
@@ -266,7 +268,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
               </span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 truncate font-brand-body">
-              Posizione LIVE, programma previsto e cartoline
+              Condividi viaggio, posizione e ricordi
             </p>
           </div>
         </div>
@@ -542,7 +544,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="hounigo-route-icon w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shrink-0">
-                <span className="text-base">👤</span>
+                <span className="text-base"><UserRound size={17} aria-hidden="true" /></span>
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
@@ -613,7 +615,7 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="hounigo-route-icon w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 border border-indigo-100 dark:border-indigo-900/50">
-                <span className="text-base">🛡️</span>
+                <span className="text-base"><RefreshCw size={17} aria-hidden="true" /></span>
               </div>
               <div className="min-w-0">
                 {(() => {
@@ -629,12 +631,22 @@ export default function AltroView({ initialSubView = null, livePushOpenCount = 0
                     subtitle = syncSummary.pendingCount > 0
                       ? `${syncSummary.pendingCount} modifiche salvate sul telefono, pronte all'invio`
                       : 'Dispositivo offline. I tuoi dati restano al sicuro sul telefono';
-                  } else if (syncSummary.conflictsCount > 0 || syncSummary.hasActiveErrors || syncSummary.status === 'In attesa di attivazione') {
-                    label = 'Serve il tuo intervento';
+                  } else if (syncSummary.status === null) {
+                    label = 'Da verificare';
+                    badgeClass = 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+                    subtitle = 'Verifica dello stato della sincronizzazione';
+                  } else if (syncSummary.status === 'Conflitto da verificare' || syncSummary.conflictsCount > 0) {
+                    label = 'Conflitti da verificare';
                     badgeClass = 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300';
-                    subtitle = syncSummary.status === 'In attesa di attivazione'
-                      ? 'Tocca qui per attivare la sincronizzazione sul dispositivo'
-                      : 'Tocca qui per verificare lo stato e confermare l\'attivazione';
+                    subtitle = 'Apri i dettagli delle modifiche in conflitto';
+                  } else if (syncSummary.status === 'Errore di sincronizzazione' || syncSummary.hasActiveErrors) {
+                    label = 'Sincronizzazione da verificare';
+                    badgeClass = 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300';
+                    subtitle = 'Apri la diagnostica per vedere il problema';
+                  } else if (syncSummary.status === 'In attesa di attivazione') {
+                    label = 'Da attivare';
+                    badgeClass = 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300';
+                    subtitle = 'Tocca qui per verificare e attivare la sincronizzazione';
                   } else if (syncSummary.pendingCount > 0) {
                     label = 'Salvato sul dispositivo';
                     badgeClass = 'bg-sky-100 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300';

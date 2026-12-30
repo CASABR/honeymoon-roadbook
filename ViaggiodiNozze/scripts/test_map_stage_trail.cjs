@@ -123,6 +123,7 @@ async function run() {
       const page = await context.newPage();
       const pageErrors = [];
       page.on('pageerror', error => { pageErrors.push(error.message); });
+      page.on('console', message => { if (/Maximum update depth exceeded/.test(message.text())) pageErrors.push(message.text()); });
       await page.goto(origin+'/manifest.webmanifest',{waitUntil:'domcontentloaded'});
       await seedIndexedDB(page,'ViaggiodiNozzeDB_'+encodeURIComponent(tripId),fixtures);
       await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
@@ -192,6 +193,24 @@ async function run() {
         await page.getByRole('button',{name:'Mappa',exact:true}).click();
         await stage('Santuario sintetico').waitFor();
         assert.equal(await navigate.count(),0,'Reopening on GPS must not revive a stale destination');
+        // The GPS banner must never obscure the zoom controls. Identical pins are still selectable.
+        const zoom = page.locator('.leaflet-control-zoom');
+        const badge = page.getByText('Posizione GPS rilevata', {exact:true});
+        await badge.waitFor();
+        const [zoomBox, badgeBox] = await Promise.all([zoom.boundingBox(), badge.boundingBox()]);
+        assert.ok(zoomBox.x + zoomBox.width <= badgeBox.x || badgeBox.y + badgeBox.height <= zoomBox.y || zoomBox.y + zoomBox.height <= badgeBox.y, 'GPS badge does not overlap zoom controls');
+        await seedIndexedDB(page, 'ViaggiodiNozzeDB_'+encodeURIComponent(tripId), { tappe: [
+          point('au2','Secondo luogo sintetico','14:00',-35.975,136.871),
+        ] });
+        await page.reload({waitUntil:'domcontentloaded'});
+        await page.getByRole('button',{name:'Mappa',exact:true}).click();
+        await stage('Santuario sintetico').waitFor();
+        const group = page.locator('.hounigo-pin-group[title="2 luoghi vicini"]');
+        await group.waitFor();
+        await group.click();
+        await page.locator('.leaflet-popup').getByRole('button',{name:/Secondo luogo sintetico/}).click();
+        await page.locator('.leaflet-popup').getByRole('heading',{name:'Secondo luogo sintetico'}).waitFor();
+
       }
       assert.deepEqual(pageErrors, [], 'No asynchronous map error when leaving and reopening');
       await context.close();

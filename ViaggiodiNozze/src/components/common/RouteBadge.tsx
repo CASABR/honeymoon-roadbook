@@ -18,6 +18,7 @@ interface RouteBadgeProps {
   isFlight?: boolean;
   canEdit?: boolean;
   onDistanceCalculated?: (distanceKm: number) => void;
+  onRouteResolved?: (route: RouteInfo | null) => void;
 }
 
 export default function RouteBadge({
@@ -30,7 +31,7 @@ export default function RouteBadge({
   className = '',
   isFlight = false,
   canEdit = true,
-  onDistanceCalculated
+  onDistanceCalculated, onRouteResolved
 }: RouteBadgeProps) {
   // Chiave univoca specifica per singola tratta
   const fromToKey = `${from}_${to}`.toLowerCase().replace(/[^a-z0-9]/g, '_');
@@ -60,6 +61,8 @@ export default function RouteBadge({
   const loadedKeyRef = useRef<string | null>(null);
   const onDistanceCalculatedRef = useRef(onDistanceCalculated);
   onDistanceCalculatedRef.current = onDistanceCalculated;
+  const onRouteResolvedRef = useRef(onRouteResolved);
+  onRouteResolvedRef.current = onRouteResolved;
 
   const updateMode = (newMode: SegmentTravelMode) => {
     setMode(newMode);
@@ -76,6 +79,7 @@ export default function RouteBadge({
       if (!from || !to) return;
       setLoading(true);
       setRoute(null);
+      onRouteResolvedRef.current?.(null);
       try {
         const orsProfile: RouteProfile = mode === 'walking' ? 'foot-walking' : 'driving-car';
         const resolvedFromCoord = typeof fromLat === 'number' && typeof fromLng === 'number' ? { lat: fromLat, lng: fromLng } : undefined;
@@ -84,6 +88,7 @@ export default function RouteBadge({
 
         if (mounted && info) {
           loadedKeyRef.current = routeKey;
+          onRouteResolvedRef.current?.(info);
           if (mode === 'transit' && !info.formattedDistance.toLowerCase().includes('verificare')) {
             if (info.manualOverride) {
               setRoute(info);
@@ -160,6 +165,7 @@ export default function RouteBadge({
     const orsProfile: RouteProfile = mode === 'walking' ? 'foot-walking' : 'driving-car';
     const saved = await saveManualRoute(from, to, orsProfile, km, duration);
     setRoute(saved);
+    onRouteResolvedRef.current?.(saved);
     if (km > 0 && onDistanceCalculated) {
       onDistanceCalculated(km);
     }

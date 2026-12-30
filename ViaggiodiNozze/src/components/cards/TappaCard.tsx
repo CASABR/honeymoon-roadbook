@@ -150,9 +150,9 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
       <div className="hounigo-ds-card-header hounigo-ds-header-tappa">
         <div className="hounigo-ds-header-top">
           <div className="hounigo-ds-header-cat">
-            <span aria-hidden="true" className="text-xs">📍</span>
-            <span>Tappa</span>
-            {hasSubcategory && (
+            <span aria-hidden="true" className="text-xs">{isTask ? <ListChecks size={15} /> : '📍'}</span>
+            <span>{isTask ? 'Task' : 'Tappa'}</span>
+            {hasSubcategory && !isTask && (
               <>
                 <span className="opacity-45">·</span>
                 <span className="font-bold tracking-wide break-words">
@@ -187,10 +187,9 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
       {/* 2. BODY: TITOLO, TRACCIATO LUOGO ED EVENTUALI ORARI/NOTE */}
       <div className="hounigo-ds-card-body">
         <h3 className="font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">
-          {isTask && <ListChecks className="inline-block w-4 h-4 mr-1.5 text-[#FF6B5F]" aria-label="Task" />}
-          {tappa.titolo}
+          {isTask ? tappa.titolo.replace(/^Task:\s*/i, '') : tappa.titolo}
         </h3>
-        {isTask && <span className={`inline-flex text-[10px] font-bold rounded-full px-2 py-0.5 mt-1 ${tappa.completed ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'}`}>{tappa.completed ? 'Completato' : 'Da fare'}</span>}
+        {isTask && <span className={`inline-flex text-[10px] font-bold rounded-md px-2 py-0.5 self-start ${tappa.completed ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'}`}>{tappa.completed ? 'Completato' : 'Da fare'}</span>}
 
         {tappa.indirizzo && (
           <div className="hounigo-ds-route-track">

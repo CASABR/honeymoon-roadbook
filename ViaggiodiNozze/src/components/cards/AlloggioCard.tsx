@@ -12,9 +12,11 @@ import { formatDateIT } from '../../utils/tripDates';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
+import { isContinuingStay } from '../../utils/stayContext';
 
 interface AlloggioCardProps {
   accommodation: Alloggio;
+  displayDate?: string;
   onUpdate?: (updated: Alloggio) => void;
   onEdit: () => void;
   onDelete?: () => void;
@@ -22,7 +24,7 @@ interface AlloggioCardProps {
   onDuplicate?: () => void;
 }
 
-export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail, onDuplicate }: AlloggioCardProps) {
+export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpdate, onDetail, onDuplicate }: AlloggioCardProps) {
   const { canEdit, canSeePrivateInfo: deviceCanSeePrivate } = useDeviceRole();
   const isExternalLiveView = typeof window !== 'undefined' && (
     new URLSearchParams(window.location.search).get('live') === '1' ||
@@ -149,7 +151,8 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
     ? copilotNotes
     : copilotNotes.replace(/\b(PIN|codice|keybox|cassaforte|digita)\s*[:=-]?\s*([A-Z0-9#*]{3,12})/gi, '$1: [Riservato]');
 
-  const headerTimeSummary = accommodation.arrivalTime
+  const continuingStay = Boolean(displayDate && isContinuingStay(accommodation, displayDate));
+  const headerTimeSummary = continuingStay ? 'Soggiorno in corso' : accommodation.arrivalTime
     ? `Arrivo ore ${accommodation.arrivalTime}`
     : accommodation.checkInTime && accommodation.checkOutTime
     ? `IN ${accommodation.checkInTime} · OUT ${accommodation.checkOutTime}`
@@ -196,13 +199,13 @@ export default function AlloggioCard({ accommodation, onEdit, onUpdate, onDetail
           </div>
 
           <CardHeaderTimeBadge
-              onToggleStatus={canEdit && Boolean(accommodation.arrivalTime || accommodation.checkInTime) ? async target => {
+              onToggleStatus={!continuingStay && canEdit && Boolean(accommodation.arrivalTime || accommodation.checkInTime) ? async target => {
                 const updated = await confirmCardTime(accommodation, () => storageService.getAlloggi(), item => storageService.saveAlloggio(item), item => (item.arrivalTime || item.checkInTime || ''), item => [item.arrivalTime,item.checkInTime,item.checkOutTime].join('|'), target);
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
               } : undefined}
             label={headerTimeSummary}
-            status={accommodation.arrivalTime || accommodation.checkInTime ? (accommodation.timeStatus === 'confermato' ? 'confermato' : 'indicativo') : undefined}
+            status={!continuingStay && (accommodation.arrivalTime || accommodation.checkInTime) ? (accommodation.timeStatus === 'confermato' ? 'confermato' : 'indicativo') : undefined}
             title={headerTimeSummary ? 'Orario arrivo / check-in / check-out' : undefined}
           />
         </div>
