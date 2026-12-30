@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.9 — 2026-12-30
+
+- Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati.
+
 ## 1.8.8 — 2026-12-30
 
 - Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari.
@@ -106,7 +110,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 - Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.
 - I backup recuperano solo gli elementi mancanti; spese, modifiche e cancellazioni concorrenti non si sovrascrivono alla cieca.
 - Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata.
-
-## 1.7.64 — 2026-12-24
-
-- I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete.

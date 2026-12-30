@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.9",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "35e961302a6997d1e8d6c3696435acb5862ad37c",
+      "changes": [
+        "Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati."
+      ],
+      "publishedAtIso": "2026-12-30T15:17:32.000Z"
+    },
+    {
       "version": "1.8.8",
       "publishedAt": "2026-12-30",
       "sourceCommit": "72ddeca2cd7b43c2bf34464af242039ccd908278",
@@ -225,15 +234,6 @@
         "Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata."
       ],
       "publishedAtIso": "2026-12-23T21:20:22.790Z"
-    },
-    {
-      "version": "1.7.64",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "13733e96de981420c095e98f498661bad8e027c1",
-      "changes": [
-        "I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete."
-      ],
-      "publishedAtIso": "2026-12-23T21:03:42.845Z"
     }
   ]
 }

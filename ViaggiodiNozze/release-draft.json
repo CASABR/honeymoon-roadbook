@@ -1,7 +1,0 @@
-{
-  "version": "1.8.9",
-  "preparedAt": "2026-12-30",
-  "changes": [
-    "Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati."
-  ]
-}
