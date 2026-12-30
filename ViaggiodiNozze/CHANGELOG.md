@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.4 — 2026-12-30
+
+- Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa.
+
 ## 1.8.3 — 2026-12-30
 
 - Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile.
@@ -111,9 +115,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 - Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.
 - Un passaporto di missioni più leggibile e timbri dai dati reali. Prova un viaggio anche senza registrarti.
 - Prezzi: pressione lunga e ripristino più immediati, LIVE più chiaro, documenti e accessi più affidabili.
-
-## 1.7.59 — 2026-12-23
-
-- Nuovo viaggio, meno pensieri: se la rete fa i capricci puoi riprovare senza duplicare il viaggio. Documenti e assicurazione partono dalle tue informazioni.
-- Il budget tiene le spese al loro posto e conta i biglietti condivisi una volta sola. Nel LIVE ritrovi anche messaggi e ricordi meno recenti.
-- Dal LIVE al tuo prossimo viaggio: prova HouniGo, segui la guida e segnala eventuali intoppi in privato. Trovi le novità e la versione anche offline.
