@@ -494,6 +494,9 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const [editingAlloggioItem, setEditingAlloggioItem] = useState<Alloggio | null>(null);
   const [editingRistoranteItem, setEditingRistoranteItem] = useState<Ristorante | null>(null);
   const [editingShoppingItem, setEditingShoppingItem] = useState<Shopping | null>(null);
+  // The duplicate is an unsaved object, not an existing record revision.
+  const duplicateDraftRef = useRef<object | null>(null);
+  const revisionOf = <T extends {id:string},>(item:T|null):T|undefined => item && item !== duplicateDraftRef.current ? item : undefined;
   const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState<InsertCategory | null>(null);
   const [insertMenuAfterId, setInsertMenuAfterId] = useState<string | null>(null);
@@ -964,6 +967,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
         ? { ...item, type: 'tappa' as const, categoryOrType: 'Spot fotografico', originalData: legacyPhotoSpotToTappa(item.originalData as Attivita) }
         : item;
       const prepared = prepareDuplicateItem(source);
+      duplicateDraftRef.current = prepared.data;
       if (prepared.type === 'tappa') {
         setEditingTappaItem(prepared.data as Tappa);
       } else if (prepared.type === 'attivita') {
@@ -1014,7 +1018,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingActivityItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(data.id));
+    await storageService.saveActivity(activityToSave, Boolean(revisionOf(editingActivityItem)), revisionOf(editingActivityItem));
     if (afterSave && !await afterSave()) return;
     setEditingActivityItem(null);
     setCreatingCategory(null);
@@ -1041,12 +1045,13 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
   const handleSaveTransport = async (data: Omit<Trasporto, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
     const transportToSave: Trasporto = {
+      ...revisionOf(editingTransportItem),
       ...data,
       id: data.id || editingTransportItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'trans_' + Date.now()),
       createdAt: editingTransportItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveTransport(transportToSave);
+    await storageService.saveTransport(transportToSave, revisionOf(editingTransportItem));
     if (afterSave && !await afterSave()) return;
     setEditingTransportItem(null);
     setCreatingCategory(null);
@@ -1099,7 +1104,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingTappaItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveTappa(tappaToSave);
+    if (revisionOf(editingTappaItem)) await storageService.updateTappa(tappaId, tappaToSave, revisionOf(editingTappaItem));
+    else await storageService.saveTappa(tappaToSave);
     if (afterSave && !await afterSave()) return;
     setEditingTappaItem(null);
     setCreatingCategory(null);
@@ -1131,7 +1137,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingAlloggioItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveAccommodation(alloggioToSave, Boolean(data.id));
+    await storageService.saveAccommodation(alloggioToSave, Boolean(revisionOf(editingAlloggioItem)), revisionOf(editingAlloggioItem));
     if (afterSave && !await afterSave()) return;
     setEditingAlloggioItem(null);
     setCreatingCategory(null);
@@ -1167,7 +1173,8 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingRistoranteItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveRistorante(ristoranteToSave);
+    if (revisionOf(editingRistoranteItem)) await storageService.updateRistorante(ristoranteToSave.id, ristoranteToSave, revisionOf(editingRistoranteItem));
+    else await storageService.saveRistorante(ristoranteToSave);
     if (afterSave && !await afterSave()) return;
     setEditingRistoranteItem(null);
     setCreatingCategory(null);
@@ -1189,7 +1196,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
       createdAt: editingShoppingItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveShopping(shoppingToSave, Boolean(editingShoppingItem));
+    await storageService.saveShopping(shoppingToSave, Boolean(revisionOf(editingShoppingItem)), revisionOf(editingShoppingItem));
     if (afterSave && !await afterSave()) return;
     setEditingShoppingItem(null);
     setCreatingCategory(null);

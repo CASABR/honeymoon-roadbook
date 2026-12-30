@@ -50,6 +50,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
   // Modali Form
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTappa, setEditingTappa] = useState<Tappa | null>(null);
+  const [duplicateTappa, setDuplicateTappa] = useState<Tappa | null>(null);
   const [editingLegacySpot, setEditingLegacySpot] = useState<Attivita | null>(null);
 
   // Dialog eliminazione
@@ -193,13 +194,16 @@ export default function TappeView({ onBack }: TappeViewProps) {
       originalData: tappa
     };
     const prepared = prepareDuplicateItem(pseudoItem);
+    setDuplicateTappa(prepared.data);
     setEditingTappa(prepared.data);
     setIsModalOpen(true);
   };
 
   const handleSave = async (data: Omit<Tappa, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
-    if (data.id) {
-      await storageService.updateTappa(data.id, data);
+    if (editingTappa && editingTappa !== duplicateTappa) {
+      await storageService.updateTappa(editingTappa.id, data, editingTappa);
+    } else if (editingTappa && editingTappa === duplicateTappa) {
+      await storageService.saveTappa({...data,id:editingTappa.id,createdAt:editingTappa.createdAt,updatedAt:Date.now()});
     } else {
       await storageService.addTappa(data);
     }
@@ -501,7 +505,7 @@ export default function TappeView({ onBack }: TappeViewProps) {
               await storageService.saveActivity({
                 ...current, ...patch, id: current.id,
                 dayId: date === current.date ? current.dayId : `day_${date}`
-              }, true);
+              }, true, current);
               if (afterSave && !await afterSave()) return;
               setIsModalOpen(false);
               setEditingLegacySpot(null);

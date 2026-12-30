@@ -1,0 +1,7 @@
+{
+  "version": "1.8.22",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Protegge le modifiche simultanee alle schede: un editor aperto non sovrascrive più prezzi, documenti o dati aggiornati dal copilota."
+  ]
+}
