@@ -40,7 +40,7 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
   const attachmentTripId = getActiveTripId();
-  const attachmentUid = auth.currentUser?.uid;
+  const attachmentUid = auth?.currentUser?.uid;
   const initialCopilot = (accommodation as any).noteCopilota || (accommodation as any).notes || '';
   const [copilotNotes, setCopilotNotes] = useState<string>(initialCopilot);
 
@@ -463,7 +463,7 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
         canEdit={canEdit}
         allowCoverPhoto
         onSave={async (newAttachments) => {
-          if (attachmentTripId !== getActiveTripId() || attachmentUid !== auth.currentUser?.uid) {
+          if (attachmentTripId !== getActiveTripId() || attachmentUid !== auth?.currentUser?.uid) {
             throw new Error('Sessione cambiata. Riapri la card.');
           }
           const updated = await storageService.updateAccommodationAttachments(accommodation, newAttachments);

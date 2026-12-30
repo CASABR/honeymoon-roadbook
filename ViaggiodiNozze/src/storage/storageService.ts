@@ -1001,9 +1001,9 @@ class StorageService {
   async updateAccommodationAttachments(displayed: Alloggio, attachments: TransportAttachment[]): Promise<Alloggio> {
     assertCanMutate('alloggi');
     const tripId = getActiveTripId();
-    const uid = auth.currentUser?.uid;
+    const uid = auth?.currentUser?.uid;
     const mayContinue = () => {
-      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+      if (getActiveTripId() !== tripId || auth?.currentUser?.uid !== uid ||
           this.isTombstoneActiveSync('alloggi', displayed.id)) return false;
       try { assertCanMutate('alloggi'); return true; } catch { return false; }
     };
@@ -1520,9 +1520,9 @@ class StorageService {
   async setTaskCompletion(displayed: Tappa, completed: boolean): Promise<Tappa> {
     assertCanMutate('tappe');
     const tripId = getActiveTripId();
-    const uid = auth.currentUser?.uid;
+    const uid = auth?.currentUser?.uid;
     const mayContinue = () => {
-      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+      if (getActiveTripId() !== tripId || auth?.currentUser?.uid !== uid ||
           this.isTombstoneActiveSync('tappe', displayed.id)) return false;
       try { assertCanMutate('tappe'); return true; } catch { return false; }
     };
