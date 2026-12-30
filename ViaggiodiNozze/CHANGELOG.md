@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.10 — 2026-12-30
+
+- Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia.
+
 ## 1.8.9 — 2026-12-30
 
 - Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati.
@@ -104,9 +108,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.
 - Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute.
-
-## 1.7.65 — 2026-12-24
-
-- Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.
-- I backup recuperano solo gli elementi mancanti; spese, modifiche e cancellazioni concorrenti non si sovrascrivono alla cieca.
-- Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata.

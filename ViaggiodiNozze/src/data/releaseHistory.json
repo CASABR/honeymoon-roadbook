@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.10",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "a8251f620058cebb989b4e99c22c005950c906f6",
+      "changes": [
+        "Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia."
+      ],
+      "publishedAtIso": "2026-12-30T15:56:43.000Z"
+    },
+    {
       "version": "1.8.9",
       "publishedAt": "2026-12-30",
       "sourceCommit": "35e961302a6997d1e8d6c3696435acb5862ad37c",
@@ -223,17 +232,6 @@
         "Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute."
       ],
       "publishedAtIso": "2026-12-24T01:07:51.392Z"
-    },
-    {
-      "version": "1.7.65",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "39008e0e36e520deef46e328b9e96bc206b8ca93",
-      "changes": [
-        "Viaggi e account restano separati anche offline: sincronizzazione, foto, GPS, notifiche e documenti proteggono meglio i dati.",
-        "I backup recuperano solo gli elementi mancanti; spese, modifiche e cancellazioni concorrenti non si sovrascrivono alla cieca.",
-        "Il primo accesso recupera i viaggi in modo più affidabile; le missioni mostrano progressi verificabili e suggerimenti adatti alla giornata."
-      ],
-      "publishedAtIso": "2026-12-23T21:20:22.790Z"
     }
   ]
 }
