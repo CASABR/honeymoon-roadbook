@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "bbc1692370bd1e1b35c9e74fcbe64d85a90c7f75",
+  "ref": "99a684024f162befcf38ac559ae2048b79423b85",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "night-1.8.16-1798656932093",
-  "note": "Biglietti offline e file integri; CI 62/62"
+  "requestId": "1816-release-history-20261231",
+  "note": "Cronologia 1.8.16 con timestamp effettivo; nessuna modifica funzionale."
 }
