@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.18",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "65b211b097930ad26b65f7827e2d574e3034bd82",
+      "changes": [
+        "Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza."
+      ],
+      "publishedAtIso": "2026-12-30T20:18:30.000Z"
+    },
+    {
       "version": "1.8.17",
       "publishedAt": "2026-12-31",
       "sourceCommit": "566dfbe0ebbedc6b7b29db346bdcd6005262f9cb",
@@ -219,15 +228,6 @@
         "Il selettore mostra subito il giorno corrente anche nei viaggi lunghi."
       ],
       "publishedAtIso": "2026-12-24T20:20:01.731Z"
-    },
-    {
-      "version": "1.7.73",
-      "publishedAt": "2026-12-25",
-      "sourceCommit": "632558d973f1bb55d1e652e6ad0dc770824792f6",
-      "changes": [
-        "La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati."
-      ],
-      "publishedAtIso": "2026-12-24T20:00:37.537Z"
     }
   ]
 }

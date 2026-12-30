@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.18 — 2026-12-31
+
+- Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza.
+
 ## 1.8.17 — 2026-12-31
 
 - Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista.
@@ -100,7 +104,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.
 - Il selettore mostra subito il giorno corrente anche nei viaggi lunghi.
-
-## 1.7.73 — 2026-12-25
-
-- La barra dei giorni segue la testata senza restare sospesa sopra le card. Lo scorrimento orizzontale e il ritorno in cima restano invariati.
