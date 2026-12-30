@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.12",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "7d22b2aba06dd8e5f88fd5dbb7f52ee33113a3fa",
+      "changes": [
+        "Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui."
+      ],
+      "publishedAtIso": "2026-12-30T16:51:28.000Z"
+    },
+    {
       "version": "1.8.11",
       "publishedAt": "2026-12-31",
       "sourceCommit": "31fa2147b19a0dc9f1dc1e66c51d82f2cd64e7a4",
@@ -222,15 +231,6 @@
         "Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista."
       ],
       "publishedAtIso": "2026-12-24T10:37:55.655Z"
-    },
-    {
-      "version": "1.7.67",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "06cbbabae8ad1293346a87b2899424f308d6efab",
-      "changes": [
-        "Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata."
-      ],
-      "publishedAtIso": "2026-12-24T10:16:14.211Z"
     }
   ]
 }
