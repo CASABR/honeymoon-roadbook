@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "7e08ec8de23f0c3f6e908e53a90f3344f81ff3ad",
+  "ref": "65b211b097930ad26b65f7827e2d574e3034bd82",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1817-release-history-20261231",
-  "note": "Cronologia 1.8.17 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1818-typed-plan-20261231",
+  "note": "Appunti, anteprime e programmi isolati per viaggio e sessione."
 }
