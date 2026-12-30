@@ -340,15 +340,11 @@ export default function UnifiedBookingDetailModal({
                   </span>
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-black font-mono text-[#172033] dark:text-white">
-                      {booking.rawItem?.packageIncluded || (booking.costFormatted || '').toLowerCase().includes('incluso')
-                        ? 'Incluso nel pacchetto'
-                        : (!booking.cost || booking.cost === 0 || (booking.costFormatted || '').toLowerCase().includes('gratuito'))
-                        ? 'Gratuito'
-                        : `€ ${booking.cost.toFixed(2)}`}
+                      {booking.costFormatted || 'Costo da definire'}
                     </span>
                     {booking.cancellation ? (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700">Annullata · {refundStatusLabel(booking.cancellation)}</span>
-                    ) : !(booking.rawItem?.packageIncluded || (booking.costFormatted || '').toLowerCase().includes('incluso') || !booking.cost || booking.cost === 0 || (booking.costFormatted || '').toLowerCase().includes('gratuito')) && (
+                    ) : ['paid','due'].includes(booking.paymentState||'') && (
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                         booking.isPaid
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'

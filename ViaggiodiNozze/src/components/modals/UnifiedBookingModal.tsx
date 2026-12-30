@@ -1,9 +1,12 @@
 import BookingPlatformInput from '../common/BookingPlatformInput';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { BookingCategory } from '../../services/unifiedBookingService';
 import { BOOKING_CATEGORY_META } from '../../services/unifiedBookingService';
-import { storageService } from '../../storage/storageService';
+import { storageService, type TripWriteScope } from '../../storage/storageService';
+import CurrencyAmountInput from '../common/CurrencyAmountInput';
+import { buildEurSavePatch } from '../../services/currencyService';
+import { SHOPPING_SUBCATEGORIES } from '../../utils/shoppingSave';
 import { processFileForAttachment, formatFileSize } from '../../utils/fileAttachment';
 import type { TransportAttachment, Attivita, Tappa, Alloggio, Ristorante, Trasporto } from '../../types';
 import { formatDateIT } from '../../utils/tripDates';
@@ -37,6 +40,24 @@ export default function UnifiedBookingModal({
   initialCategory = 'volo'
 }: UnifiedBookingModalProps) {
   const [category, setCategory] = useState<BookingCategory>(initialCategory);
+  const createScope = useRef<TripWriteScope|null>(null);
+  const uploadLock = useRef(false);
+  const saveLock = useRef(false);
+  useLayoutEffect(()=>{
+    if(!isOpen)return;
+    let captured:TripWriteScope;
+    try{captured=storageService.captureTripWriteScope('booking-create');}catch{return;}
+    createScope.current=captured;
+    uploadLock.current=false;saveLock.current=false;
+    return()=>{captured.dispose();if(createScope.current===captured)createScope.current=null;};
+  },[isOpen,initialCategory]);
+  const current=(scope:TripWriteScope|null)=>!!scope&&createScope.current===scope&&scope.isCurrent();
+  const closeBooking=()=>{createScope.current?.dispose();createScope.current=null;onClose();};
+  const [vehicleType,setVehicleType]=useState<'auto'|'camper'>('auto');
+  const [shoppingCategory,setShoppingCategory]=useState<string>('Altro');
+  const [shoppingAddress,setShoppingAddress]=useState('');
+  const transportCategory = ['volo','treno','metro','traghetto','auto_camper','taxi'].includes(category);
+
 
   // Campi Comuni
   const [title, setTitle] = useState('');
@@ -76,6 +97,7 @@ export default function UnifiedBookingModal({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [packageIncluded, setPackageIncluded] = useState(false);
+  const included=transportCategory&&packageIncluded;
 
   // Autocomplete elementi del viaggio attivo
   const [roadbookItems, setRoadbookItems] = useState<RoadbookSuggestion[]>([]);
@@ -234,7 +256,7 @@ export default function UnifiedBookingModal({
         isCategoryMatch = item.sourceType === 'alloggio' || item.sourceType === 'tappa';
       } else if (category === 'ristorante') {
         isCategoryMatch = item.sourceType === 'ristorante' || item.sourceType === 'tappa';
-      } else if (category === 'volo' || category === 'treno' || category === 'traghetto' || category === 'auto_camper' || category === 'taxi') {
+      } else if (transportCategory) {
         isCategoryMatch = item.sourceType === 'trasporto' || item.sourceType === 'tappa';
       } else {
         isCategoryMatch = true;
@@ -255,14 +277,17 @@ export default function UnifiedBookingModal({
     // Precompila i campi compatibili preservando quelli già inseriti manualmente dall'utente
     if (!date && s.date) setDate(s.date);
     if (!time && s.time) setTime(s.time);
-    if (!cost && s.cost) setCost(s.cost.replace('€', '').trim());
+    if (!cost && s.cost) {
+      if(transportCategory&&/^incluso(?: nel pacchetto)?$/i.test(s.cost.trim()))setPackageIncluded(true);
+      else setCost(s.cost);
+    }
 
     if (s.location) {
       if (category === 'alloggio' && !hotelAddress) {
         setHotelAddress(s.location);
       } else if (category === 'ristorante' && !ristoranteIndirizzo) {
         setRistoranteIndirizzo(s.location);
-      } else if ((category === 'volo' || category === 'treno' || category === 'traghetto' || category === 'auto_camper' || category === 'taxi') && !departureLocation) {
+      } else if ((transportCategory) && !departureLocation) {
         setDepartureLocation(s.location);
       }
     }
@@ -293,6 +318,7 @@ export default function UnifiedBookingModal({
       setTime('');
       setCost('');
       setPackageIncluded(false);
+      setVehicleType('auto');setShoppingCategory('Altro');setShoppingAddress('');
       setBookingCode('');
       setNotes('');
       setNoteCopilota('');
@@ -317,7 +343,7 @@ export default function UnifiedBookingModal({
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        closeBooking();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -328,21 +354,24 @@ export default function UnifiedBookingModal({
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const scope=createScope.current;
+    if (!files || files.length === 0 || !current(scope) || uploadLock.current || saveLock.current) return;
+    uploadLock.current=true;
     setUploadError('');
     setIsUploading(true);
     try {
       const added: TransportAttachment[] = [];
       for (let i = 0; i < files.length; i++) {
         const processed = await processFileForAttachment(files[i]);
+        if(!current(scope))return;
         added.push(processed);
       }
       setAttachments(prev => [...prev, ...added]);
     } catch (err: any) {
       console.error(err);
-      setUploadError(err.message || 'Errore elaborazione file');
+      if(current(scope))setUploadError(err.message || 'Errore elaborazione file');
     } finally {
-      setIsUploading(false);
+      if(current(scope)){uploadLock.current=false;setIsUploading(false);}
       e.target.value = '';
     }
   };
@@ -353,22 +382,35 @@ export default function UnifiedBookingModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const scope=createScope.current;
+    if (!current(scope)||saveLock.current||uploadLock.current)return;
+    if(!title.trim()||!date){setFormError('Inserisci titolo e data.');return;}
+    if(transportCategory&&(!departureLocation.trim()||!arrivalLocation.trim())){setFormError('Inserisci partenza e arrivo.');return;}
+    if(['alloggio','auto_camper','attivita'].includes(category)&&checkOutDate&&checkOutDate<date){setFormError('La data di fine non può precedere l’inizio.');return;}
+    saveLock.current=true;
     setFormError('');
     setSaving(true);
 
     try {
       const now = Date.now();
       const uniqueId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `item_${now}`;
-      const formattedCost = cost.trim() ? (cost.includes('€') ? cost.trim() : `${cost.trim()} €`) : undefined;
+      const money=await buildEurSavePatch({costRaw:included?'Incluso nel pacchetto':cost.trim()||undefined});
+      if(!current(scope))return;
+      const {cost:normalizedCost,...moneyMeta}=money;
+      const formattedCost=normalizedCost??(cost.trim()||undefined);
+      const regularNotes=notes.trim()||undefined;
+      const privateNotes=noteCopilota.trim()||undefined;
+      const referenceNotes=[privateNotes,bookingCode.trim()?'Riferimento prenotazione: '+bookingCode.trim():undefined].filter(Boolean).join('\n')||undefined;
 
-      if (category === 'volo' || category === 'treno' || category === 'traghetto' || category === 'auto_camper' || category === 'taxi') {
-        let typeVal: 'volo' | 'treno' | 'traghetto' | 'auto' | 'camper' | 'transfer' | 'taxi' = 'volo';
+      if (transportCategory) {
+        let typeVal: 'volo' | 'treno' | 'metro' | 'traghetto' | 'auto' | 'camper' | 'transfer' | 'taxi' = 'volo';
         if (category === 'treno') typeVal = 'treno';
+        else if (category === 'metro') typeVal = 'metro';
         else if (category === 'traghetto') typeVal = 'traghetto';
-        else if (category === 'auto_camper') typeVal = 'auto';
+        else if (category === 'auto_camper') typeVal = vehicleType;
         else if (category === 'taxi') typeVal = 'taxi';
 
-        const finalCost = packageIncluded ? 'Incluso nel pacchetto' : formattedCost;
+        const finalCost = included ? 'Incluso nel pacchetto' : formattedCost;
         const transportPayload: any = {
           id: uniqueId,
           type: typeVal,
@@ -380,13 +422,15 @@ export default function UnifiedBookingModal({
           arrivalIata: arrivalIata.trim().toUpperCase() || undefined,
           carrier: carrier.trim() || title.trim() || undefined,
           bookingCode: bookingCode.trim() || undefined,
+          ...moneyMeta,
           cost: finalCost,
-          packageIncluded: packageIncluded || undefined,
+          packageIncluded: included || undefined,
+          ...(category==='auto_camper'?{dropoffDate:checkOutDate||undefined,dropoffTime:checkOutTime||undefined,dropoffLocation:arrivalLocation.trim()}:{}),
           posti: posti.trim() || undefined,
-          noteCopilota: noteCopilota.trim() || undefined,
-          notes: noteCopilota.trim() || undefined,
-          copilota: Boolean(noteCopilota.trim()) || undefined,
-          status: packageIncluded ? 'completato' : 'prenotato',
+          noteCopilota: privateNotes,
+          notes: regularNotes,
+          copilota: Boolean(privateNotes) || undefined,
+          status: included ? 'completato' : 'prenotato',
           attachments,
           createdAt: now,
           updatedAt: now
@@ -410,11 +454,12 @@ export default function UnifiedBookingModal({
           checkInTime: time || undefined,
           checkOut: checkOutDate || date || new Date().toISOString().split('T')[0],
           checkOutTime: checkOutTime || undefined,
+          ...moneyMeta,
           cost: formattedCost,
           bookingCode: bookingCode.trim() || undefined,
-          noteCopilota: noteCopilota.trim() || undefined,
-          notes: noteCopilota.trim() || undefined,
-          copilota: Boolean(noteCopilota.trim()) || undefined,
+          noteCopilota: privateNotes,
+          notes: regularNotes,
+          copilota: Boolean(privateNotes) || undefined,
           status: 'prenotato',
           attachments,
           createdAt: now,
@@ -440,11 +485,12 @@ export default function UnifiedBookingModal({
           category: getExperienceActivityProfile(attivitaSottocategoria)?.defaultCategory || 'visita',
           sottocategoria: attivitaSottocategoria,
           platform: attivitaProvider.trim() || undefined,
+          ...moneyMeta,
           cost: formattedCost,
           qrCode: bookingCode.trim() || undefined,
-          noteCopilota: noteCopilota.trim() || undefined,
-          notes: noteCopilota.trim() || undefined,
-          copilota: Boolean(noteCopilota.trim()) || undefined,
+          noteCopilota: privateNotes,
+          notes: regularNotes,
+          copilota: Boolean(privateNotes) || undefined,
           status: 'prenotato',
           attachments,
           createdAt: now,
@@ -465,28 +511,39 @@ export default function UnifiedBookingModal({
           sottocategoria: ristorantePasto,
           data: date || new Date().toISOString().split('T')[0],
           orario: time || undefined,
+          ...moneyMeta,
           budget: formattedCost,
+          costEstimated: false,
+          paymentStatus: 'da_saldare',
           indirizzo: ristoranteIndirizzo.trim() || undefined,
-          noteCopilota: noteCopilota.trim() || undefined,
-          nota: noteCopilota.trim() || undefined,
-          notes: noteCopilota.trim() || undefined,
-          copilota: Boolean(noteCopilota.trim()) || undefined,
-          status: 'prenotato',
+          noteCopilota: referenceNotes,
+          nota: regularNotes,
+          notes: regularNotes,
+          copilota: Boolean(referenceNotes) || undefined,
+          status: 'da_saldare',
           attachments,
           createdAt: now,
           updatedAt: now
         };
 
         await storageService.saveRistorante(restaurantPayload);
-      }
+      } else if(category==='shopping'){
+        await storageService.saveShopping({
+          id:uniqueId,nome:title.trim(),sottocategoria:shoppingCategory,data:date,orario:time||undefined,
+          indirizzo:shoppingAddress.trim()||undefined,...moneyMeta,cost:formattedCost,budget:formattedCost,
+          paymentStatus:'da_saldare',nota:regularNotes,notes:regularNotes,noteCopilota:referenceNotes,
+          copilota:Boolean(referenceNotes)||undefined,attachments,createdAt:now,updatedAt:now
+        });
+      } else throw new Error('Categoria non supportata. Nessun dato salvato.');
 
+      if(!current(scope))return;
       onSaved();
-      onClose();
+      closeBooking();
     } catch (err: any) {
       console.error('Errore salvataggio prenotazione:', err);
-      setFormError(err.message || 'Si è verificato un errore durante il salvataggio.');
+      if(current(scope))setFormError(err.message || 'Si è verificato un errore durante il salvataggio.');
     } finally {
-      setSaving(false);
+      if(current(scope)){saveLock.current=false;setSaving(false);}
     }
   };
 
@@ -495,7 +552,7 @@ export default function UnifiedBookingModal({
   return createPortal(
     <div 
       className="app-modal-overlay fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs animate-fade-in"
-      onClick={onClose}
+      onClick={closeBooking}
     >
       <div 
         className="app-modal-panel bg-[#FAF7F2] dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl max-w-2xl w-full flex flex-col shadow-2xl overflow-hidden"
@@ -517,7 +574,7 @@ export default function UnifiedBookingModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeBooking}
             className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 font-bold transition-colors cursor-pointer"
           >
             ✕
@@ -533,7 +590,8 @@ export default function UnifiedBookingModal({
               <button
                 key={catKey}
                 type="button"
-                onClick={() => setCategory(catKey)}
+                onClick={() => {if(!saveLock.current&&!uploadLock.current){setCategory(catKey);if(!['volo','treno','metro','traghetto','auto_camper','taxi'].includes(catKey)&&packageIncluded){setPackageIncluded(false);}}}}
+                disabled={saving||isUploading}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all whitespace-nowrap cursor-pointer border ${
                   isSelected
                     ? 'bg-[#172033] text-white border-[#172033] dark:bg-white dark:text-[#172033] dark:border-white shadow-xs'
@@ -548,7 +606,8 @@ export default function UnifiedBookingModal({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} aria-busy={saving||isUploading} className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          <fieldset disabled={saving} className="contents">
           {formError && (
             <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold animate-fade-in flex items-center gap-2">
               <span>⚠️</span>
@@ -644,7 +703,7 @@ export default function UnifiedBookingModal({
             </div>
 
             {/* Dettagli per Trasporti (Partenza / Arrivo) */}
-            {(category === 'volo' || category === 'treno' || category === 'traghetto' || category === 'auto_camper' || category === 'taxi') && (
+            {(transportCategory) && (
               <>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-1">
@@ -721,6 +780,14 @@ export default function UnifiedBookingModal({
               </>
             )}
 
+            {category==='auto_camper'&&<div><label className="block text-[11px] font-bold text-slate-500 mb-1">Tipo di veicolo
+              <select aria-label="Tipo di veicolo" value={vehicleType} onChange={e=>setVehicleType(e.target.value as 'auto'|'camper')} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700"><option value="auto">Auto</option><option value="camper">Camper / van</option></select></label></div>}
+            {category==='shopping'&&<>
+              <div><label className="block text-[11px] font-bold text-slate-500 mb-1">Tipologia acquisto
+                <select aria-label="Tipologia acquisto" value={shoppingCategory} onChange={e=>setShoppingCategory(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">{SHOPPING_SUBCATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label></div>
+              <div><label className="block text-[11px] font-bold text-slate-500 mb-1">Indirizzo o negozio
+                <input value={shoppingAddress} onChange={e=>setShoppingAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700"/></label></div>
+            </>}
             {/* Dettagli per Alloggi */}
             {category === 'alloggio' && (
               <>
@@ -885,18 +952,16 @@ export default function UnifiedBookingModal({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
-                  Costo Totale (€)
+                  Costo Totale
                 </label>
-                {(category === 'volo' || category === 'treno' || category === 'traghetto' || category === 'auto_camper' || category === 'taxi') && (
+                {(transportCategory) && (
                   <label className="inline-flex items-center gap-1.5 cursor-pointer text-[10px] font-bold text-sky-600 dark:text-sky-400">
                     <input
                       type="checkbox"
-                      checked={packageIncluded}
+                      checked={included}
                       onChange={e => {
                         const checked = e.target.checked;
                         setPackageIncluded(checked);
-                        if (checked) setCost('Incluso');
-                        else setCost('');
                       }}
                       className="rounded border-slate-300 text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
                     />
@@ -904,13 +969,12 @@ export default function UnifiedBookingModal({
                   </label>
                 )}
               </div>
-              <input
-                type="text"
-                disabled={packageIncluded}
-                value={packageIncluded ? 'Incluso nel pacchetto' : cost}
-                onChange={e => setCost(e.target.value)}
+              <CurrencyAmountInput
+                disabled={included||saving}
+                value={included ? 'Incluso nel pacchetto' : cost}
+                onValueChange={setCost}
                 placeholder="Es. 150.00"
-                className={`w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 font-semibold ${packageIncluded ? 'opacity-60 bg-slate-100 cursor-not-allowed' : ''}`}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 font-semibold"
               />
             </div>
           </div>
@@ -1010,11 +1074,12 @@ export default function UnifiedBookingModal({
             </div>
           </div>
 
+          </fieldset>
           {/* Footer Bottoni */}
           <div className="flex items-center justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={closeBooking}
               disabled={saving}
               className="px-5 py-2.5 rounded-xl font-bold text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors cursor-pointer text-xs"
             >
@@ -1022,7 +1087,7 @@ export default function UnifiedBookingModal({
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving||isUploading}
               className="px-6 py-2.5 rounded-xl font-bold bg-[#FF6B5F] hover:bg-[#ff5547] text-white shadow-md shadow-[#FF6B5F]/20 active:scale-95 transition-all cursor-pointer text-xs disabled:opacity-50"
             >
               {saving ? 'Salvataggio in corso...' : 'Salva Prenotazione'}
