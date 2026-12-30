@@ -1,3 +1,4 @@
+import { isContinuingStay } from '../utils/stayContext';
 import { DayCalendarChip, DayCalendarDatePicker } from '../components/common/DayCalendarChip';
 import { useCenteredDayChip, useDockedDayStrip } from '../hooks/useDockedDayStrip';
 import NextDayPreview from '../components/common/NextDayPreview';
@@ -2071,7 +2072,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
 
           // Se l'alloggio notturno ha un check-in orario che cade durante il giorno prima dell'ultimo evento,
           // generiamo un piccolo richiamo informativo cronologico 'checkin_callout'
-          const checkInTime = tonightsAccommodation?.checkInTime;
+          const checkInTime = tonightsAccommodation && !isContinuingStay(tonightsAccommodation, selectedDate) ? tonightsAccommodation.checkInTime : undefined;
           let addedCheckinCallout = false;
 
           sortedTimeline.forEach(item => {
@@ -2600,6 +2601,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
                   >
                     <AlloggioCard
                       accommodation={tonightsAccommodation}
+                      displayDate={selectedDate}
                       onEdit={() => setEditingAlloggioItem(tonightsAccommodation)}
                       onDetail={() => {
                         const found = timeline.find(t => t.id === `lodging_${tonightsAccommodation.id}` || t.id === tonightsAccommodation.id);

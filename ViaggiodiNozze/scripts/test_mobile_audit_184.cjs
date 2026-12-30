@@ -1,0 +1,35 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+const root = path.join(__dirname, '..');
+function load(name) {
+  const file = path.join(root,'src/utils',name+'.ts');
+  const {outputText}=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  const m={exports:{}};
+  new Function('module','exports',outputText)(m,m.exports);
+  return m.exports;
+}
+const {routeDistanceSummary, routeSegmentKey} = load('routeDistanceSummary');
+const route = (distanceKm,formattedDistance=distanceKm+' km',formattedDuration='10m')=>({distanceKm,formattedDistance,formattedDuration});
+assert.deepEqual(routeDistanceSummary(['a','a','b','c','d','e'],{a:route(4),b:route(20),c:route(277948),d:route(50,'Da verificare'),e:route(60,'Tratta aerea'),stale:route(555)}),{total:24,resolved:2,expected:5});
+assert.equal(routeDistanceSummary(['a'],{a:route(4),b:route(20)}).total,4);
+assert.notEqual(routeSegmentKey({id:'a',titolo:'A',coordinate:{lat:1,lng:2}},{id:'b',titolo:'B'}),routeSegmentKey({id:'a',titolo:'A',coordinate:{lat:2,lng:2}},{id:'b',titolo:'B'}));
+const {groupNearbyPins}=load('groupNearbyPins');
+const points=[{id:'a',x:0,y:0},{id:'b',x:10,y:15},{id:'c',x:100,y:100},{id:'d',x:0,y:0}];
+const groups=groupNearbyPins(points,p=>p,34);
+assert.deepEqual(groups.map(g=>g.map(p=>p.id)),[['a','b','d'],['c']]);
+assert.equal(groupNearbyPins(points,p=>({x:p.x*10,y:p.y*10}),34).length,3);
+const {isContinuingStay}=load('stayContext');
+const stay={name:'Hotel',checkIn:'2026-12-29',checkOut:'2027-01-02'};
+assert.equal(isContinuingStay(stay,'2026-12-29'),false);
+assert.equal(isContinuingStay(stay,'2026-12-30'),true);
+assert.equal(isContinuingStay(stay,'2027-01-02'),false);
+assert.equal(isContinuingStay({...stay,name:'Hotel (Notte 2/4)',checkIn:'2026-12-30'},'2026-12-30'),true);
+const tappe=fs.readFileSync(path.join(root,'src/views/altro/TappeView.tsx'),'utf8');
+assert(!tappe.includes('getAllRouteCaches'));
+const map=fs.readFileSync(path.join(root,'src/views/MappaView.tsx'),'utf8');
+assert(map.includes('top-3 right-3'));
+const altro=fs.readFileSync(path.join(root,'src/views/AltroView.tsx'),'utf8');
+assert(altro.includes("status: null,"));
+console.log('PASS current route distance, filters, pin groups, stay context and neutral sync loading');

@@ -10,6 +10,7 @@ import type { Coordinate } from '../types';
 import { formatDateIT, normalizeDateToISO } from '../utils/tripDates';
 import MapStageTrail, { type StageTrailPoints } from '../components/common/MapStageTrail';
 import { getTripConfig } from '../utils/tripConfig';
+import { groupNearbyPins } from '../utils/groupNearbyPins';
 
 export type POICategory = 'tappa' | 'alloggio' | 'attivita' | 'ristorante';
 
@@ -126,8 +127,8 @@ function createPinIcon(type: POICategory, isSelected: boolean = false) {
   const cached = pinIconCache.get(key);
   if (cached) return cached;
   const meta = CATEGORY_META[type];
-  const size = isSelected ? 42 : 36;
-  const scale = isSelected ? 1.15 : 1;
+  const size = isSelected ? 32 : 27;
+  const scale = 1;
 
   const html = `
     <div style="
@@ -140,7 +141,7 @@ function createPinIcon(type: POICategory, isSelected: boolean = false) {
       border: ${isSelected ? '3px solid #FFFFFF' : `2.5px solid ${meta.markerBorder}`};
       border-radius: 50% 50% 50% 0;
       transform: rotate(-45deg) scale(${scale});
-      box-shadow: 0 4px 12px ${meta.markerShadow}, 0 2px 4px rgba(0,0,0,0.25);
+      box-shadow: 0 2px 6px rgba(23,32,51,.24);
       cursor: pointer;
       transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
     ">
@@ -161,12 +162,23 @@ function createPinIcon(type: POICategory, isSelected: boolean = false) {
   return icon;
 }
 
+const groupIconCache = new Map<number, L.DivIcon>();
+function createGroupIcon(count: number) {
+  const cached = groupIconCache.get(count);
+  if (cached) return cached;
+  const icon = L.divIcon({ className: 'hounigo-pin-group',
+    html: `<span aria-label="${count} luoghi">${count}</span>`,
+    iconSize: [36, 36], iconAnchor: [18, 18] });
+  groupIconCache.set(count, icon);
+  return icon;
+}
+
 // Estrazione sicura di coordinate con Number() / parseFloat() rigorosi
 function parseValidCoord(c: any): Coordinate | null {
   if (!c) return null;
   const lat = typeof c.lat === 'number' ? c.lat : parseFloat(String(c.lat));
   const lng = typeof c.lng === 'number' ? c.lng : parseFloat(String(c.lng));
-  if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
   return { lat: Number(lat), lng: Number(lng) };
 }
 
@@ -190,6 +202,7 @@ function createUserLocationIcon() {
 interface MapViewport {
   center: L.LatLng;
   bounds: L.LatLngBounds;
+  zoom: number;
 }
 const NEARBY_DISTANCE_METERS = 75_000;
 const MAX_NEARBY_POINTS = 18;
@@ -208,7 +221,7 @@ function MapController({
   const map = useMap();
 
   useEffect(() => {
-    const reportViewport = () => onViewportChange({ center: map.getCenter(), bounds: map.getBounds() });
+    const reportViewport = () => onViewportChange({ center: map.getCenter(), bounds: map.getBounds(), zoom: map.getZoom() });
     map.on('moveend resize', reportViewport);
     reportViewport();
     return () => { map.off('moveend resize', reportViewport); };
@@ -257,6 +270,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const [isLocating, setIsLocating] = useState(false);
   const [gpsFocus, setGpsFocus] = useState<Coordinate | null>(null);
   const [viewport, setViewport] = useState<MapViewport | null>(null);
+  const updateViewport = useCallback((next: MapViewport) => {
+    setViewport(previous => previous?.zoom === next.zoom && previous.center.equals(next.center) && previous.bounds.equals(next.bounds) ? previous : next);
+  }, []);
+  const userLocationIcon = useMemo(createUserLocationIcon, []);
   const focusIntent = useRef(0);
   const [locationToast, setLocationToast] = useState<string | null>(null);
   const [isGpsPreferenceActive, setIsGpsPreferenceActive] = useState<boolean>(() => {
@@ -435,6 +452,10 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
   const explicitMarker = useMemo(() => {
     return filteredMarkers.find((m) => m.id === selectedMarkerId) || null;
   }, [filteredMarkers, selectedMarkerId]);
+  const markerGroups = useMemo(() => {
+    const zoom = viewport?.zoom ?? 13;
+    return groupNearbyPins(filteredMarkers, marker => L.CRS.EPSG3857.latLngToPoint(L.latLng(marker.coord), zoom), 34);
+  }, [filteredMarkers, viewport?.zoom]);
   const selectedMarker = explicitMarker && viewport?.bounds.contains(explicitMarker.coord) ? explicitMarker : null;
   const nearbyMarkers = useMemo(() => {
     if (!viewport) return [];
@@ -525,7 +546,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
 
       {/* CONTAINER MAPPA */}
       <div
-        className="w-full rounded-3xl overflow-hidden shadow-sm border border-slate-200 dark:border-slate-700 relative bg-slate-100 dark:bg-slate-900"
+        className="hounigo-interactive-map w-full rounded-2xl overflow-hidden shadow-sm border border-slate-200 dark:border-slate-700 relative bg-slate-100 dark:bg-slate-900"
         style={{ height: '52vh', minHeight: '340px' }}
       >
         {tilesIncomplete && markers.length > 0 && (
@@ -586,7 +607,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               selectedMarker={explicitMarker}
               stageTrail={activeStageTrail}
               gpsFocus={gpsFocus}
-              onViewportChange={setViewport}
+              onViewportChange={updateViewport}
             />
 
             {activeStageTrail && <MapStageTrail key={activeStageTrail.id} points={activeStageTrail.points} />}
@@ -594,8 +615,8 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
             {/* Marker Posizione Attuale Utente (Pallino Blu Pulsante) */}
             {userLocation && (
               <Marker
-                position={[userLocation.lat, userLocation.lng]}
-                icon={createUserLocationIcon()}
+                position={userLocation}
+                icon={userLocationIcon}
               >
                 <Popup className="custom-leaflet-popup">
                   <div className="p-1 text-center min-w-[120px]">
@@ -608,15 +629,35 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
               </Marker>
             )}
 
-            {filteredMarkers.map((m) => (
-              <Marker
-                key={m.id}
-                position={[m.coord.lat, m.coord.lng]}
-                title={m.title}
-                icon={createPinIcon(m.type, selectedMarker?.id === m.id)}
-                eventHandlers={{ click: () => handleSelectMarker(m) }}
-              />
-            ))}
+            {markerGroups.map(group => {
+              const m = group[0];
+              if (group.length === 1) return (
+                <Marker key={m.id} position={m.coord} title={m.title}
+                  icon={createPinIcon(m.type, selectedMarker?.id === m.id)}
+                  eventHandlers={{ click: () => handleSelectMarker(m) }} />
+              );
+              const count = group.length;
+              const icon = createGroupIcon(count);
+              return (
+                <Marker key={group.map(item => item.id).join('|')} position={m.coord}
+                  title={`${count} luoghi vicini`} icon={icon}>
+                  <Popup className="custom-leaflet-popup">
+                    <div className="min-w-[155px] max-w-[220px]">
+                      <p className="text-xs font-bold">{count} luoghi vicini</p>
+                      <div className="max-h-44 overflow-y-auto divide-y divide-slate-200">
+                        {group.map(item => (
+                          <button key={item.id} type="button" onClick={() => handleSelectMarker(item)}
+                            className="w-full py-2 text-left text-xs font-medium text-slate-800">
+                            <span className="block text-[10px] text-slate-500">{CATEGORY_META[item.type].label}</span>
+                            {item.title}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </Popup>
+                </Marker>
+              );
+            })}
             {explicitMarker && popupRevision !== null && (() => {
               const m = explicitMarker;
               const meta = CATEGORY_META[m.type];
@@ -660,7 +701,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
 
         {/* Badge Stato Posizione (Attuale vs Ultima nota) */}
         {userLocation && (
-          <div className="absolute top-3 left-3 z-[400] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-md border border-slate-200/80 dark:border-slate-800 backdrop-blur-xs animate-fade-in pointer-events-none">
+          <div className="absolute top-3 right-3 max-w-[calc(100%-65px)] z-[400] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 text-[11px] font-bold text-slate-700 dark:text-slate-200 shadow-md border border-slate-200/80 dark:border-slate-800 backdrop-blur-xs animate-fade-in pointer-events-none">
             <span className={`w-2 h-2 rounded-full shrink-0 ${locationTimestamp && (Date.now() - locationTimestamp < 60000) ? 'bg-blue-500 animate-pulse' : 'bg-slate-400'}`} />
             <span>
               {locationTimestamp && (Date.now() - locationTimestamp < 60000)
@@ -704,7 +745,7 @@ export default function MappaView({ onNavigateTab }: MappaViewProps = {}) {
 
         {/* Toast Notifica Posizione Sobrio e non bloccante */}
         {locationToast && (
-          <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-[500] px-3.5 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-semibold shadow-md backdrop-blur-xs flex items-center gap-2 animate-fade-in pointer-events-none">
+          <div className="absolute top-[4.5rem] left-1/2 transform -translate-x-1/2 z-[500] px-3.5 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-semibold shadow-md backdrop-blur-xs flex items-center gap-2 animate-fade-in pointer-events-none">
             <span>ℹ️</span>
             <span>{locationToast}</span>
           </div>
