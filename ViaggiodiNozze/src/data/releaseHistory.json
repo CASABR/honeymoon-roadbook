@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.15",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "7fc417bd71150ae47d6a73e60e3401db798f5f14",
+      "changes": [
+        "Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati."
+      ],
+      "publishedAtIso": "2026-12-30T18:21:21.000Z"
+    },
+    {
       "version": "1.8.14",
       "publishedAt": "2026-12-31",
       "sourceCommit": "1c0106789b79097b6dc07ee2d8c3fb16c8a40ee4",
@@ -220,15 +229,6 @@
         "Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico."
       ],
       "publishedAtIso": "2026-12-24T11:38:54.362Z"
-    },
-    {
-      "version": "1.7.70",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "35adfca9f056cf04005cd50752af93d21551b325",
-      "changes": [
-        "Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati."
-      ],
-      "publishedAtIso": "2026-12-24T11:08:44.017Z"
     }
   ]
 }
