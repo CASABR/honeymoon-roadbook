@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a4793746741962d1fc83793d67779f199300f3ef",
+  "ref": "b8356440169ddf0983071378baf59b9d38485c47",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "185-release-history-20261230",
-  "note": "Cronologia 1.8.5 con timestamp effettivo, nessuna modifica funzionale."
+  "requestId": "186-manual-expense-delete-20261230",
+  "note": "Eliminazione spese manuali nei riepiloghi, con conferma e controllo revisione."
 }
