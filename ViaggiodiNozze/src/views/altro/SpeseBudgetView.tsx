@@ -12,7 +12,7 @@ import CurrencyAmountInput from '../../components/common/CurrencyAmountInput';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { storageService, notifyDataChanged, type TripBudgetGoal } from "../../storage/storageService";
 import type { Spesa, StatoSpesa, CategoriaSpesa } from "../../types";
-import { Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import Modal from "../../components/common/Modal";
 
 import { formatDate } from '../../utils/tripDates';
@@ -66,7 +66,7 @@ const expenseEditValues = (item: UnifiedExpense) => ({
   status: item.paid ? 'saldato' as const : 'da_saldare' as const,
   category: item.source === 'standalone' ? manualExpenseCategoryChoice(item.rawItem) : null,
 });
-type DailyExpenseEdit = { key: string; tripId: string; revision?: number; initial: ReturnType<typeof expenseEditValues> };
+type DailyExpenseEdit = { key: string; tripId: string; revision?: number; createdAt?: number; initial: ReturnType<typeof expenseEditValues> };
 
 const expenseRowKey = (item: UnifiedExpense) => `${item.fromDepositTracker ? "deposit" : expenseStorageCategory(item)}:${item.id}`;
 const isEditableExpense = (item: UnifiedExpense) => !item.cancellation && !item.fromDepositTracker;
@@ -203,6 +203,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
   const [dailyEdit, setDailyEdit] = useState<DailyExpenseEdit | null>(null);
   const [dailyExpenseTitle, setDailyExpenseTitle] = useState("");
   const [dailyEditError, setDailyEditError] = useState('');
+  const dailyDeleting = useRef(false);
   const inlineInputRef = useRef<HTMLInputElement>(null);
 
   // ============================================================================
@@ -915,11 +916,30 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     initializeExpenseEdit(item);
     setDailyEditError('');
     setDailyExpenseTitle(item.title);
-    setDailyEdit({ key: row.id, tripId: activeTripId, revision: item.rawItem.updatedAt, initial: expenseEditValues(item) });
+    setDailyEdit({ key: row.id, tripId: activeTripId, revision: item.rawItem.updatedAt, createdAt: item.rawItem.createdAt, initial: expenseEditValues(item) });
   };
 
   const dailyEditItem = dailyEdit && canEdit && dailyEdit.tripId === activeTripId
     ? editableDailyExpenses.get(dailyEdit.key) : undefined;
+
+  const deleteDailyExpense = async () => {
+    if (!dailyEdit || !dailyEditItem || dailyEditItem.source !== 'standalone' || !canEdit ||
+      dailyEdit.tripId !== getActiveTripId() || savingItemId || dailyDeleting.current) return;
+    if (!window.confirm('Eliminare questa spesa manuale? Sarà rimossa dal riepilogo e dal budget.')) return;
+    dailyDeleting.current = true;
+    setSavingItemId(expenseRowKey(dailyEditItem));
+    setDailyEditError('');
+    try {
+      await storageService.deleteSpesa(dailyEditItem.id, dailyEdit);
+      setDailyEdit(null);
+      await loadAllData();
+    } catch (err) {
+      setDailyEditError(err instanceof Error ? err.message : 'Spesa non eliminata. Riprova.');
+    } finally {
+      dailyDeleting.current = false;
+      setSavingItemId(null);
+    }
+  };
 
   const handleUpdateExpense = async (e: UnifiedExpense, newCostStr: string, newPaidStr: string, newStatus: StatoSpesa, newCategory?: ManualExpenseCategory | null, daily?: DailyExpenseEdit & { title?: string }) => {
     const expectedTripId = daily?.tripId;
@@ -1022,7 +1042,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       ? 'Eliminare questa spesa manuale? Nessuna card dell’itinerario verrà modificata.'
       : "Rimuovere questa spesa dal budget? L’elemento rimarrà nell’itinerario ma con importo a 0.")) return;
     if (storageCategory === 'altro') {
-      await storageService.deleteSpesa(e.id);
+      await storageService.deleteSpesa(e.id, { tripId: activeTripId, revision: e.rawItem.updatedAt, createdAt: e.rawItem.createdAt });
     } else {
       const raw = e.rawItem;
       const updated = { ...raw, updatedAt: Date.now() };
@@ -1650,7 +1670,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         title="Modifica spesa"
         accentVariant="indigo"
         footer={dailyEditItem && (
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {dailyEditItem.source === 'standalone' && <button type="button" disabled={Boolean(savingItemId)} onClick={() => void deleteDailyExpense()} className="mr-auto flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-rose-700 disabled:opacity-50 dark:text-rose-300"><Trash2 size={16} aria-hidden="true" />Elimina spesa</button>}
             <button type="button" disabled={Boolean(savingItemId)} onClick={() => setDailyEdit(null)} className="min-h-11 rounded-xl px-3 text-sm font-semibold">Annulla</button>
             <button type="button" disabled={Boolean(savingItemId) || (dailyEditItem.source === 'standalone' && !dailyExpenseTitle.trim())} className="min-h-11 rounded-xl bg-[#172033] px-4 text-sm font-bold text-white disabled:opacity-60" onClick={async () => {
               if (!dailyEdit || savingItemId) return;

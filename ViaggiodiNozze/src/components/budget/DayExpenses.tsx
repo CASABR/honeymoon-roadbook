@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
-import { ChevronDown, Pencil, Wallet } from 'lucide-react';
+import { useEffect, useMemo, useState, useRef, useId } from 'react';
+import { ChevronDown, Pencil, Trash2, Wallet } from 'lucide-react';
 import Modal from '../common/Modal';
 import ManagedCardPrice from '../cards/ManagedCardPrice';
 import { cancellationPayment, cancelledActivityNet, priceEntityAsActivity } from '../../utils/activityCancellation';
@@ -61,12 +61,14 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
     originalInput: string; category: ManualExpenseCategory; notes: string; status: Spesa['status'] }>();
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const formId = useId();
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const mayEdit = () => eligible && getActiveTripId() === tripId && (simulated
     ? getSimulatedRole() === simulated
     : Boolean(currentUid && auth.currentUser?.uid === currentUid && getAuthorizedLocalEditorRole(tripId, currentUid)));
   const startEdit = (source: LocalExpense) => {
-    if (!mayEdit() || source.cancellation) return;
+    if (!mayEdit()) return;
     const legacy = legacyQuickExpenseFx(source);
     const amount = source.originalCurrency && source.originalCost !== undefined ? `${source.originalCost} ${source.originalCurrency}`
       : legacy ? `${legacy.originalCost} ${legacy.originalCurrency}` : source.currencyUncertain ? '' : `${source.amount} EUR`;
@@ -75,7 +77,7 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       notes: source.notes ?? '', status: source.status });
   };
   const persistEdit = async () => {
-    if (!editor || editor.scope !== scope || editor.day !== date || !mayEdit() || saving.current || !editor.title.trim()) return;
+    if (!editor || editor.scope !== scope || editor.day !== date || !mayEdit() || saving.current || editor.source.cancellation || !editor.title.trim()) return;
     saving.current = true;
     setIsSaving(true);
     setError('');
@@ -105,6 +107,25 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       setError(err instanceof Error ? err.message : 'Impossibile salvare questa spesa.');
     } finally {
       saving.current = false;
+      setIsSaving(false);
+    }
+  };
+  const deleteExpense = async () => {
+    if (!editor || editor.scope !== scope || editor.day !== date || !mayEdit() || saving.current) return;
+    if (!window.confirm('Eliminare questa spesa manuale? Sarà rimossa dal riepilogo e dal budget.')) return;
+    if (!mayEdit()) return;
+    saving.current = true;
+    setIsDeleting(true);
+    setIsSaving(true);
+    setError('');
+    try {
+      await storageService.deleteSpesa(editor.source.id, { tripId, revision: editor.source.updatedAt, createdAt: editor.source.createdAt });
+      setEditor(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Impossibile eliminare questa spesa.');
+    } finally {
+      saving.current = false;
+      setIsDeleting(false);
       setIsSaving(false);
     }
   };
@@ -187,7 +208,7 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       <ul className="divide-y divide-slate-100 px-3 pb-1 text-sm dark:divide-slate-800">
         {rows.map(row => (
           <li key={row.id} className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 py-2">
-            <button type="button" aria-label={`Modifica spesa ${row.title || 'Spesa'}`} disabled={Boolean(row.cancellation)} onClick={() => { const source = snapshot?.rows.find(expense => expense.id === row.id); if (source) startEdit(source); }} className="flex min-w-0 flex-1 items-start gap-2 text-left">
+            <button type="button" aria-label={`${row.cancellation ? 'Dettaglio spesa' : 'Modifica spesa'} ${row.title || 'Spesa'}`} onClick={() => { const source = snapshot?.rows.find(expense => expense.id === row.id); if (source) startEdit(source); }} className="flex min-w-0 flex-1 items-start gap-2 text-left">
               <div className="min-w-0 flex-1"><p className="break-words font-medium text-slate-900 dark:text-slate-100">{row.title || 'Spesa'}</p>
               <p className="text-xs text-slate-500 dark:text-slate-400">{row.categoryLabel}{row.cancellation ? ' · Prezzo annullato' : row.status === 'da_saldare' ? ' · Da saldare' : ''}</p></div>
               {!row.cancellation && <Pencil aria-hidden="true" size={13} className="mt-1 shrink-0 text-slate-500 dark:text-slate-400" />}
@@ -205,9 +226,15 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
       {hasUnverified && <p className="px-3 pb-2 text-xs text-slate-500 dark:text-slate-400">Il totale esclude gli importi da verificare.</p>}
     </details>
     {editor && editor.scope === scope && editor.day === date && eligible && (
-      <Modal isOpen onClose={() => { if (!saving.current) setEditor(undefined); }} title="Modifica spesa">
-        <form className="space-y-3 p-4" onSubmit={e => { e.preventDefault(); void persistEdit(); }}>
-          <fieldset className="space-y-3" disabled={isSaving}>
+      <Modal isOpen onClose={() => { if (!saving.current) setEditor(undefined); }} title={editor.source.cancellation ? "Dettaglio spesa" : "Modifica spesa"}
+        footer={<div className="flex items-center justify-between gap-2">
+          <button type="button" disabled={isSaving} onClick={() => void deleteExpense()} className="flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-rose-700 disabled:opacity-50 dark:text-rose-300">
+            <Trash2 size={16} aria-hidden="true" />{isDeleting ? 'Elimino…' : 'Elimina spesa'}
+          </button>
+          {!editor.source.cancellation && <button type="submit" form={formId} disabled={isSaving} className="min-h-11 rounded-xl bg-emerald-700 px-3 text-sm font-semibold text-white disabled:opacity-50">{isSaving && !isDeleting ? 'Salvataggio…' : 'Salva spesa'}</button>}
+        </div>}>
+        <form id={formId} className="space-y-3 p-4" onSubmit={e => { e.preventDefault(); void persistEdit(); }}>
+          <fieldset className="space-y-3" disabled={isSaving || Boolean(editor.source.cancellation)}>
             <label className="block text-sm">Descrizione<input required className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.title} onChange={e => setEditor({ ...editor, title: e.target.value })} /></label>
             <label className="block text-sm">Importo e valuta<input className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" placeholder="es. 12,50 NZD" value={editor.amount} onChange={e => setEditor({ ...editor, amount: e.target.value })} /></label>
             <label className="block text-sm">Data<input type="date" required className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.expenseDate} onChange={e => setEditor({ ...editor, expenseDate: e.target.value })} /></label>
@@ -216,7 +243,6 @@ export default function DayExpenses({ date, tripId }: { date: string; tripId: st
             <label className="block text-sm">Note<textarea className="hounigo-card-subtle block min-h-11 w-full rounded-xl px-3 py-2" value={editor.notes} onChange={e => setEditor({ ...editor, notes: e.target.value })} /></label>
           </fieldset>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-          <button type="submit" disabled={isSaving} className="min-h-11 rounded bg-emerald-700 px-4 font-medium text-white">{isSaving ? 'Salvataggio…' : 'Salva spesa'}</button>
         </form>
       </Modal>
     )}
