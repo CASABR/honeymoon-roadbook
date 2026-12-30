@@ -2,7 +2,7 @@ import { DEPOSIT_RECORD_PREFIX, depositId, isDepositRecord, validateDepositUpdat
 import { activityPaymentTogglePatch, samePriceSnapshot, canQuickCancelActivity, validateCancellation, priceEntityAsActivity, preserveCancelledPrice, cancellationPayment, type PriceCategory, type PriceEntity } from '../utils/activityCancellation';
 import { restaurantPriceConfirmationPatch } from '../utils/restaurantMoney';
 import { isTaskTappa } from '../utils/taskTappa';
-import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
+import type { Giorno, Attivita, ActivityCancellation, Alloggio, Trasporto, TransportAttachment, TravelDocument, RoutingCacheItem, Tappa, Ristorante, Shopping, Spesa, DeviceRole, NotaViaggio, Scadenza, Bagaglio, DayMapsRoutes, DayMapRouteEntry, DayRouteTransportMode } from '../types';
 import {
   STORES,
   type StoreName,
@@ -997,6 +997,29 @@ class StorageService {
     }
   }
 
+  /** Patch attachments without overwriting payment, check-in or other concurrent edits. */
+  async updateAccommodationAttachments(displayed: Alloggio, attachments: TransportAttachment[]): Promise<Alloggio> {
+    assertCanMutate('alloggi');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+          this.isTombstoneActiveSync('alloggi', displayed.id)) return false;
+      try { assertCanMutate('alloggi'); return true; } catch { return false; }
+    };
+    const updated = await idbPatchExisting<Alloggio>(tripId, STORES.ALLOGGI, displayed.id, current => {
+      if (current.createdAt !== displayed.createdAt ||
+          JSON.stringify(current.attachments || []) !== JSON.stringify(displayed.attachments || [])) {
+        throw new Error('Gli allegati sono cambiati. Chiudi e riapri la card.');
+      }
+      return { ...current, attachments, ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.clearMemoryCache(STORES.ALLOGGI);
+    notifyDataChanged('alloggi', 'save', updated);
+    return updated;
+  }
+
   async saveAlloggio(acc: Alloggio): Promise<void> {
     return this.saveAccommodation(acc);
   }
@@ -1485,6 +1508,33 @@ class StorageService {
     const updated: Tappa = { ...previous, orario: time, time, timeStatus: 'indicativo', ...revision };
     if (!await this.validateSaveAgainstTombstone('tappe', updated.id, updated.createdAt)) {
       throw new Error('La tappa non è più disponibile.');
+    }
+    await idbPutExistingAtRevision(tripId, STORES.TAPPE, previous, updated, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.clearMemoryCache(STORES.TAPPE);
+    notifyDataChanged('tappe', 'save', updated);
+    return updated;
+  }
+
+  /** Task completion changes only the status, using the current stored revision. */
+  async setTaskCompletion(displayed: Tappa, completed: boolean): Promise<Tappa> {
+    assertCanMutate('tappe');
+    const tripId = getActiveTripId();
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => {
+      if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid ||
+          this.isTombstoneActiveSync('tappe', displayed.id)) return false;
+      try { assertCanMutate('tappe'); return true; } catch { return false; }
+    };
+    const previous = await idbGetForTrip<Tappa>(tripId, STORES.TAPPE, displayed.id);
+    if (!mayContinue() || !previous || !isTaskTappa(previous) ||
+        previous.createdAt !== displayed.createdAt) {
+      throw new Error('Il task non è più disponibile. Riapri la card.');
+    }
+    if (Boolean(previous.completed) === completed) return previous;
+    const updated: Tappa = { ...previous, completed, ...computeMonotonicUpdatedAt(previous) };
+    if (!await this.validateSaveAgainstTombstone('tappe', updated.id, updated.createdAt)) {
+      throw new Error('Il task non è più disponibile.');
     }
     await idbPutExistingAtRevision(tripId, STORES.TAPPE, previous, updated, mayContinue);
     if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');

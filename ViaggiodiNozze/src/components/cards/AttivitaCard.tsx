@@ -1,3 +1,4 @@
+import CardAtmosphere from './CardAtmosphere';
 import { canQuickCancelActivity, cancellationPayment, refundStatusLabel } from '../../utils/activityCancellation';
 import { Clock3, Footprints, Handshake, Mountain, Route, TrendingUp } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
@@ -277,6 +278,7 @@ export default function AttivitaCard({ activity, onEdit, onDetail, onDuplicate, 
 
         {/* 2. BODY: TITOLO, TRACCIATO LUOGO/RITROVO E CASELLARIO OPERATIVO */}
         <div className="hounigo-ds-card-body">
+          {!isPhotoSpot && <CardAtmosphere kind="explore" attachments={canSeePrivateInfo ? activity.attachments : undefined} />}
           <h3 className="font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">
             {activity.title}
           </h3>

@@ -1,3 +1,4 @@
+import CardAtmosphere from './CardAtmosphere';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Handshake } from 'lucide-react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
@@ -13,6 +14,8 @@ import { useDeviceRole } from '../../utils/useDeviceRole';
 import CardHeaderTimeBadge from './CardHeaderTimeBadge';
 import { confirmCardTime } from '../../utils/cardTimeConfirmation';
 import { isContinuingStay } from '../../utils/stayContext';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { auth } from '../../firebase';
 
 interface AlloggioCardProps {
   accommodation: Alloggio;
@@ -36,6 +39,8 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
 
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
+  const attachmentTripId = getActiveTripId();
+  const attachmentUid = auth.currentUser?.uid;
   const initialCopilot = (accommodation as any).noteCopilota || (accommodation as any).notes || '';
   const [copilotNotes, setCopilotNotes] = useState<string>(initialCopilot);
 
@@ -143,7 +148,7 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
   const mapTarget = mapUrl;
   const displayAddress = accommodation.address || accommodation.location;
   const hasAttachments = Boolean(
-    accommodation.attachments?.some((attachment) => Boolean(attachment.dataUrl?.trim()))
+    accommodation.attachments?.some((attachment) => attachment.purpose !== 'photo' && Boolean(attachment.dataUrl?.trim()))
   );
 
   // Per gli ospiti non autorizzati, maschera eventuali PIN/codici presenti nelle note d'ingresso
@@ -213,6 +218,7 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
 
       {/* 2. BODY: NOME STRUTTURA, PERIODO SOGGIORNO, INDIRIZZO E CASELLARIO OPERATIVO */}
       <div className="hounigo-ds-card-body">
+          <CardAtmosphere kind="stay" attachments={canSeePrivateInfo ? accommodation.attachments : undefined} />
         <h3 className="font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">
           {accommodation.name}
         </h3>
@@ -454,14 +460,13 @@ export default function AlloggioCard({ accommodation, displayDate, onEdit, onUpd
         onClose={() => setIsAttachmentOpen(false)}
         title={`Voucher / Allegati - ${accommodation.name}`}
         attachments={accommodation.attachments || []}
+        canEdit={canEdit}
+        allowCoverPhoto
         onSave={async (newAttachments) => {
-          const updated: Alloggio = {
-            ...accommodation,
-            attachments: newAttachments,
-            updatedAt: Date.now()
-          };
-          await storageService.saveAccommodation(updated);
-          notifyDataChanged('alloggi', 'save', updated);
+          if (attachmentTripId !== getActiveTripId() || attachmentUid !== auth.currentUser?.uid) {
+            throw new Error('Sessione cambiata. Riapri la card.');
+          }
+          const updated = await storageService.updateAccommodationAttachments(accommodation, newAttachments);
           if (typeof onUpdate === 'function') onUpdate(updated);
           window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'alloggi', data: updated } }));
         }}

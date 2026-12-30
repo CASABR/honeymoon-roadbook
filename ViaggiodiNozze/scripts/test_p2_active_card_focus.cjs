@@ -543,6 +543,18 @@ async function runBrowserTests() {
       await page.waitForTimeout(100);
       await assertCompactProgramTools();
       await assertIntegratedCalendar();
+      const versionControl = page.locator('header.app-mobile-header [data-testid="app-version-button"]');
+      const versionGeometry = await versionControl.evaluate(el => {
+        const r=el.getBoundingClientRect();
+        return {x:r.x,right:r.right,width:r.width,viewport:innerWidth};
+      });
+      assert.ok(versionGeometry.x>=0 && versionGeometry.right<=versionGeometry.viewport && versionGeometry.width>=43.5,'Version control must fit at 320px: '+JSON.stringify(versionGeometry));
+      await versionControl.click();
+      const versionDialog=page.getByRole('dialog',{name:'Informazioni su HOUNIGO'});
+      await versionDialog.waitFor({state:'visible'});
+      assert.ok((await versionDialog.innerText()).includes('HOUNIGO v'+require(path.join(projectRoot,'package.json')).version));
+      await page.keyboard.press('Escape');
+      await versionDialog.waitFor({state:'hidden'});
       await page.setViewportSize(originalWidth);
       await page.waitForTimeout(100);
       console.log('[PASS E2E compact tools] Read-only day tools in one 44px row at 393 and 320px.');
@@ -882,6 +894,9 @@ async function runBrowserTests() {
   }
 
   clearTimeout(killer);
+  if (process.argv.includes('--require-browser')) {
+    require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, 'test_task_atmosphere.cjs')], {stdio:'inherit',timeout:45000});
+  }
   console.log('\n=== TEST P2 COMPLETI: SUPERATI ===');
   process.exit(0);
 })().catch((err) => {

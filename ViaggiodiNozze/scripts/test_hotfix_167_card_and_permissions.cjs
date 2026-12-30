@@ -268,8 +268,8 @@ cardFiles.forEach((fileName) => {
   // Verifica che onClick verifichi canEdit ? onEdit : onDetail (o task detail)
   if (fileName === 'TappaCard.tsx') {
     assert.ok(
-      content.includes('canEdit ? onEdit : (isTask ? () => setIsTaskDetailOpen(true) : onDetail)'),
-      `${fileName} deve indirizzare a onEdit per editor e a task/detail per viewer`
+      content.includes('isTask ? () => setIsTaskDetailOpen(true) : (canEdit ? onEdit : onDetail)'),
+      `${fileName} deve aprire dettagli Task per tutti e mantenere la modifica per le altre tappe`
     );
   } else {
     assert.ok(

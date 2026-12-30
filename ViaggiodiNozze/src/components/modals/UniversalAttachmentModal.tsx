@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ImagePlus } from 'lucide-react';
 import type { TransportAttachment } from '../../types';
 import Modal from '../common/Modal';
 import LightboxCarousel from '../common/LightboxCarousel';
@@ -13,6 +14,7 @@ interface UniversalAttachmentModalProps {
   attachments: TransportAttachment[];
   onSave: (newAttachments: TransportAttachment[]) => Promise<void>;
   canEdit?: boolean;
+  allowCoverPhoto?: boolean;
 }
 
 export default function UniversalAttachmentModal({
@@ -21,11 +23,13 @@ export default function UniversalAttachmentModal({
   title = "Pass / Biglietti",
   attachments,
   onSave,
-  canEdit = true
+  canEdit = true,
+  allowCoverPhoto = false
 }: UniversalAttachmentModalProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressText, setUploadProgressText] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const photoInput = useRef<HTMLInputElement>(null);
   const [zoomedIndex, setZoomedIndex] = useState<number | null>(null);
 
   const handleFilesBatch = async (filesArray: File[]) => {
@@ -46,6 +50,25 @@ export default function UniversalAttachmentModal({
     } catch (err: any) {
       console.error('Errore:', err);
       setErrorMessage(err.message || 'Errore imprevisto durante il caricamento.');
+    } finally {
+      setIsUploading(false);
+      setUploadProgressText('');
+    }
+  };
+
+  const handleCover = async (file?: File) => {
+    if (!file || !canEdit || !allowCoverPhoto || isUploading) return;
+    setErrorMessage('');
+    setIsUploading(true);
+    setUploadProgressText('Preparazione copertina leggera…');
+    try {
+      const photo = await processFileForAttachment(file, { stripExif: true, coverThumbnail: true });
+      if (photo.type !== 'image' || !/^data:image\/(jpeg|png|webp);base64,/i.test(photo.dataUrl)) {
+        throw new Error('Scegli una fotografia JPG, PNG o WebP.');
+      }
+      await onSave([...attachments, { ...photo, purpose: 'photo' }]);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Foto non salvata. Riprova.');
     } finally {
       setIsUploading(false);
       setUploadProgressText('');
@@ -166,7 +189,16 @@ export default function UniversalAttachmentModal({
             <p className="text-sm text-slate-500 mt-1">{uploadProgressText}</p>
           </div>
         ) : (
-          renderContent()
+          <>
+            {allowCoverPhoto && canEdit && <div className="mb-3 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <button type="button" onClick={() => photoInput.current?.click()} className="flex items-center gap-2 min-h-11 text-sm font-bold text-teal-800 dark:text-teal-200">
+                <ImagePlus size={19} aria-hidden="true" /> Aggiungi foto di copertina
+              </button>
+              <p className="text-xs text-slate-500">Foto della struttura, separata dai voucher. Verrà alleggerita automaticamente.</p>
+              <input ref={photoInput} type="file" accept="image/*,.heic,.heif" className="hidden" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void handleCover(file); }} />
+            </div>}
+            {renderContent()}
+          </>
         )}
       </Modal>
 
