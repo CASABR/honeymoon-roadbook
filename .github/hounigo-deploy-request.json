@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1ee3405472c578928b902960b0f5a9887e696914",
+  "ref": "5ceb919821beb417e7948c8c525a4defcb5a1514",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "night-1822-revisions-1798668954153",
-  "note": "1.8.22 Protezione modifiche simultanee; CI 62/62."
+  "requestId": "1822-release-history-20261231",
+  "note": "Cronologia 1.8.22 con timestamp effettivo; nessuna modifica funzionale."
 }
