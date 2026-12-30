@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "648becbeeb52399d1225d3729e293c95aabb52f5",
+  "ref": "31fa2147b19a0dc9f1dc1e66c51d82f2cd64e7a4",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1810-release-history-20261230",
-  "note": "Cronologia 1.8.10 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1811-live-messages-20261231",
+  "note": "Messaggi LIVE, riprova primo caricamento e conservazione pagina; CI 62/62."
 }
