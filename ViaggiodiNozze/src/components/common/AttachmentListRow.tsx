@@ -46,7 +46,7 @@ export default function AttachmentListRow({
             <div className="w-full h-full bg-rose-50 dark:bg-rose-950/40 flex flex-col items-center justify-center text-rose-600 dark:text-rose-400">
               <FileText className="w-4 h-4" />
               <span className="text-[9px] font-mono font-bold uppercase leading-none mt-0.5">
-                PDF
+                {isPdf ? 'PDF' : 'IMG'}
               </span>
             </div>
           )}

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { jsPDF } = require('jspdf');
 const { pathToFileURL } = require('node:url');
 
 function resolvePlaywright() {
@@ -206,7 +207,14 @@ async function run() {
     const rect=await attach.boundingBox();
     assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.matches('input[type=file]'),{x:rect.x+rect.width/2,y:rect.y+rect.height/2}),true);
     const [ticketFileChooser]=await Promise.all([page.waitForEvent('filechooser'),page.touchscreen.tap(rect.x+rect.width/2,rect.y+rect.height/2)]);
-    await ticketFileChooser.setFiles({name:'new-ticket.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.0\n%%EOF')});
+    // A minimal header/EOF marker is not a usable PDF. First exercise the
+    // rejection, then upload a real generated ticket with xref and page.
+    await ticketFileChooser.setFiles({name:'broken-ticket.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.0\n%%EOF')});
+    await ticketEditor.getByText(/Il file non è leggibile/).waitFor();
+    assert.equal(await ticketEditor.getByText('broken-ticket.pdf',{exact:true}).count(),0);
+    assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'Rejected attachment cannot mutate the activity');
+    const testPdf=new jsPDF();testPdf.text('Synthetic ticket',20,20);
+    await ticketEditor.locator('input[type="file"]').setInputFiles({name:'new-ticket.pdf',mimeType:'application/pdf',buffer:Buffer.from(testPdf.output('arraybuffer'))});
     await ticketEditor.getByText('new-ticket.pdf',{exact:true}).waitFor();
     assert.deepEqual(await readActivityFromDb(page,DB_NAME,tour.id),tour,'File remains a draft');
     const fileRow=ticketEditor.getByText('new-ticket.pdf',{exact:true}).locator('xpath=../../..');

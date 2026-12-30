@@ -5,7 +5,7 @@ import { getAuthorizedLocalEditorRole, isCloudAuthorized, useAuthIdentity } from
 import { storageService } from '../../storage/storageService';
 import { readOfflineDayFiles, saveOfflineDayFile } from '../../storage/offlineDayFilesCache';
 import { getActiveTripId } from '../../storage/indexedDB';
-import { attachmentAvailability, IMAGE_OR_PDF_FILE_ACCEPT, processFileForAttachment } from '../../utils/fileAttachment';
+import { attachmentAvailability, IMAGE_OR_PDF_FILE_ACCEPT, processFileForAttachment, verifyOfflineImage } from '../../utils/fileAttachment';
 import { canFetchOfflineAttachment, collectOfflineDayFiles, type OfflineDayFile } from '../../utils/offlineDayFiles';
 
 const LightboxCarousel = lazy(() => import('./LightboxCarousel'));
@@ -87,6 +87,9 @@ export default function OfflineDayReadiness({ date, online, timeline }: { date: 
     if (attachment.type === 'pdf') {
       try { await (await import('../../utils/verifyOfflinePdf')).verifyOfflinePdf(attachment.dataUrl); }
       catch { throw new Error('Il PDF non si apre. Nessuna copia precedente è stata modificata.'); }
+    } else {
+      try { await verifyOfflineImage(attachment.dataUrl); }
+      catch { throw new Error('L’immagine non si apre. Nessuna copia precedente è stata modificata.'); }
     }
     if (!allowed()) throw new Error('Sessione cambiata: nessun file salvato.');
     await saveOfflineDayFile(tripId, currentUid, row.key, attachment, allowed);
@@ -154,11 +157,11 @@ export default function OfflineDayReadiness({ date, online, timeline }: { date: 
               <p className="truncate text-[11px] text-slate-500">{row.title} · {local ? 'Disponibile offline' : row.link ? 'Richiede Internet' : canFetchOfflineAttachment(row.attachment) ? 'Da scaricare' : 'File non disponibile'}</p>
             </div>
             {local ? <button type="button" className="min-h-10 rounded-lg px-2 text-xs font-bold text-blue-700 dark:text-blue-300" onClick={() => { if (allowed()) setPreview({ scope, file: local }); }}>Apri</button>
-              : row.link ? <div className="flex items-center gap-2">
-                {online && <a href={row.link} target="_blank" rel="noopener noreferrer" className="py-2 text-xs font-bold text-blue-700 dark:text-blue-300">Apri link</a>}
+              : <div className="flex items-center gap-2">
+                {online && row.link && <a href={row.link} target="_blank" rel="noopener noreferrer" className="py-2 text-xs font-bold text-blue-700 dark:text-blue-300">Apri link</a>}
                 <label className="cursor-pointer rounded-lg border px-2 py-2 text-xs font-bold">Aggiungi copia<input className="sr-only" type="file" accept={IMAGE_OR_PDF_FILE_ACCEPT} disabled={busy}
                   onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void importCopy(row, file); }} /></label>
-              </div> : null}
+              </div>}
           </li>;
         })}
       </ul>

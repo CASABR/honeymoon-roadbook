@@ -23,10 +23,71 @@ export function completeEmbeddedPdf(source: string): boolean {
   } catch { return false; }
 }
 
+const IMAGE_DATA_URL = /^data:image\/(jpe?g|png|gif|webp|heic|heif|avif|bmp|tiff);base64,/i;
+
+/** Cheap structural preflight on header/tail, not a full decode. Avoid
+ * allocating or decoding megabytes for every card render. Originals remain
+ * untouched, including formats not natively rendered on some devices. */
+export function completeEmbeddedImage(source: string): boolean {
+  const match = IMAGE_DATA_URL.exec(source);
+  if (!match) return false;
+  const offset = match[0].length;
+  const length = source.length - offset;
+  if (length < 16 || length % 4) return false;
+  const padding = source.endsWith('==') ? 2 : source.endsWith('=') ? 1 : 0;
+  const byteLength = length / 4 * 3 - padding;
+  try {
+    const head = atob(source.slice(offset, Math.min(source.length, offset + 128)));
+    const tail = atob(source.slice(Math.max(offset, source.length - 512)));
+    const b = (n: number) => head.charCodeAt(n);
+    const little32 = (n: number) => (b(n) + b(n+1)*256 + b(n+2)*65536 + b(n+3)*16777216);
+    const big32 = (n: number) => (b(n)*16777216 + b(n+1)*65536 + b(n+2)*256 + b(n+3));
+    switch (match[1].toLowerCase()) {
+      case 'jpg': case 'jpeg':
+        return byteLength >= 16 && head.startsWith('\xFF\xD8\xFF') && tail.includes('\xFF\xD9');
+      case 'png':
+        return byteLength >= 45 && head.startsWith('\x89PNG\r\n\x1a\n') &&
+          big32(8) === 13 && head.slice(12,16) === 'IHDR' && big32(16) > 0 && big32(20) > 0 &&
+          tail.endsWith('\x00\x00\x00\x00IEND\xAE\x42\x60\x82');
+      case 'gif':
+        return byteLength >= 14 && /^(GIF87a|GIF89a)/.test(head) &&
+          (b(6) || b(7)) > 0 && (b(8) || b(9)) > 0 && /;\x00*$/.test(tail);
+      case 'webp':
+        return byteLength >= 20 && head.startsWith('RIFF') && head.slice(8,12) === 'WEBP' &&
+          little32(4) >= 12 && little32(4) + 8 <= byteLength;
+      case 'bmp':
+        return byteLength >= 26 && head.startsWith('BM') && little32(2) >= 26 && little32(2) <= byteLength &&
+          little32(10) >= 14 && little32(10) < byteLength;
+      case 'tiff': {
+        const little = head.startsWith('II\x2A\x00');
+        const big = head.startsWith('MM\x00\x2A');
+        if (little || big) {
+          const ifd = little ? little32(4) : big32(4);
+          return byteLength >= 10 && ifd >= 8 && ifd + 2 <= byteLength;
+        }
+        // BigTIFF uses an eight-byte offset. Keep the legacy format usable.
+        return byteLength >= 16 && (head.startsWith('II\x2B\x00\x08\x00\x00\x00') || head.startsWith('MM\x00\x2B\x00\x08\x00\x00'));
+      }
+      case 'heic': case 'heif': case 'avif': {
+        const boxSize = big32(0);
+        // ISO BMFF ftyp plus a real compatible brand; a MIME alone is not a file.
+        return byteLength >= 24 && head.slice(4,8) === 'ftyp' &&
+          boxSize >= 16 && boxSize <= byteLength &&
+          /(?:heic|heix|hevc|hevx|heim|heis|hevm|hevs|mif1|msf1|avif|avis|miaf)/.test(head.slice(8,Math.min(boxSize,head.length)));
+      }
+      default: return false;
+    }
+  } catch { return false; }
+}
+
+export function isEmbeddedAttachmentReference(source?: string): boolean {
+  return !!source && (IMAGE_DATA_URL.test(source) || /^data:application\/(?:pdf|octet-stream);base64,/i.test(source));
+}
+
 export function attachmentAvailability(source?: string): 'offline' | 'online' | 'missing' {
   if (!source) return 'missing';
   if (/^data:application\/(?:pdf|octet-stream);base64,/i.test(source)) return completeEmbeddedPdf(source) ? 'offline' : 'missing';
-  if (/^data:(?:image\/(?:jpeg|png|gif|webp|heic|heif|avif|bmp|tiff));base64,[A-Za-z0-9+/]{4}/i.test(source)) return 'offline';
+  if (IMAGE_DATA_URL.test(source)) return completeEmbeddedImage(source) ? 'offline' : 'missing';
   return remoteAttachmentUrl(source) ? 'online' : 'missing';
 }
 
@@ -80,13 +141,10 @@ export function dataUrlToBlob(dataUrl: string): Blob {
  * Se il browser blocca il popup, propone un fallback esplicito e scarica/apre in sicurezza.
  */
 export function openAttachmentInNewTab(dataUrl: string, fileName = 'documento.pdf'): boolean {
-  if (!dataUrl) {
-    console.warn('openAttachmentInNewTab: dataUrl non fornito');
-    return false;
-  }
+  if (attachmentAvailability(dataUrl) === 'missing') return false;
 
   try {
-    let targetUrl = dataUrl;
+    let targetUrl = remoteAttachmentUrl(dataUrl) || dataUrl;
     let revokeNeeded = false;
 
     // Se è un data URL, converti in Blob con mime type esplicito
@@ -301,6 +359,14 @@ export async function checkStorageAvailability(requiredBytes: number = 0): Promi
   return { isAvailable: true, isLowSpace: false };
 }
 
+function requireEmbeddedAttachment(dataUrl: string, type: 'pdf' | 'image'): void {
+  const bytes = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(bytes) ||
+      !(type === 'pdf' ? completeEmbeddedPdf(dataUrl) : completeEmbeddedImage(dataUrl))) {
+    throw new AttachmentError('Il file non è leggibile o non è più disponibile. Scegli una copia integra.', 'READ_ERROR');
+  }
+}
+
 /**
  * Elabora un file (immagine o PDF) con limite di almeno 5 MB e controllo reale dello spazio.
  * Se options.stripExif è true, forza la ricodifica via Canvas per rimuovere metadati EXIF sensibili (GPS, dispositivo).
@@ -341,7 +407,8 @@ export async function processFileForAttachment(
 
   if (isPdf) {
     try {
-      const dataUrl = await readFileAsDataUrl(file);
+      const dataUrl = (await readFileAsDataUrl(file)).replace(/^data:[^;]+;base64,/i, 'data:application/pdf;base64,');
+      requireEmbeddedAttachment(dataUrl, 'pdf');
       return {
         id,
         name: file.name,
@@ -351,14 +418,17 @@ export async function processFileForAttachment(
         createdAt
       };
     } catch (err) {
+      if (err instanceof AttachmentError) throw err;
       throw new AttachmentError('Impossibile leggere il file PDF selezionato.', 'READ_ERROR');
     }
   }
 
   // Per immagini: se pesano meno di 600 KB e non è richiesta rimozione EXIF, conserviamo l'originale senza ricodifica
-  if (file.size < 600 * 1024 && !options?.stripExif && !options?.coverThumbnail) {
+  if (file.size < 600 * 1024 && !options?.stripExif && !options?.coverThumbnail && IMAGE_DATA_URL.test('data:' + inferFileMimeType(file) + ';base64,')) {
     try {
       const dataUrl = await readFileAsDataUrl(file);
+      requireEmbeddedAttachment(dataUrl, 'image');
+      if (/^data:image\/(?:jpe?g|png|gif|webp);base64,/i.test(dataUrl)) await verifyOfflineImage(dataUrl);
       return {
         id,
         name: file.name,
@@ -368,6 +438,7 @@ export async function processFileForAttachment(
         createdAt
       };
     } catch (err) {
+      if (err instanceof AttachmentError) throw err;
       throw new AttachmentError('Impossibile leggere l\'immagine selezionata.', 'READ_ERROR');
     }
   }
@@ -378,6 +449,7 @@ export async function processFileForAttachment(
     if (optimized.size > MAX_ATTACHMENT_SIZE_BYTES) {
       throw new AttachmentError('La foto resta troppo grande dopo l’ottimizzazione. Scegli una versione fino a 5 MB.', 'FILE_TOO_LARGE');
     }
+    requireEmbeddedAttachment(optimized.dataUrl, 'image');
     return {
       id,
       name: file.name,
@@ -388,13 +460,15 @@ export async function processFileForAttachment(
     };
   } catch (err) {
     if (err instanceof AttachmentError) throw err;
-    if (options?.coverThumbnail) throw new AttachmentError('Impossibile creare la copertina. Scegli una foto JPG o PNG.', 'READ_ERROR');
+    if (options?.coverThumbnail || options?.stripExif) throw new AttachmentError('Impossibile elaborare la foto in sicurezza. Scegli una versione JPG o PNG.', 'READ_ERROR');
     console.warn('Ottimizzazione automatica fallita, salvo file originale:', err);
     if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       throw new AttachmentError('Il browser non riesce a ottimizzare questa foto. Esportala come JPG/PNG oppure scegline una fino a 5 MB.', 'READ_ERROR');
     }
     try {
       const dataUrl = await readFileAsDataUrl(file);
+      requireEmbeddedAttachment(dataUrl, 'image');
+      if (/^data:image\/(?:jpe?g|png|gif|webp);base64,/i.test(dataUrl)) await verifyOfflineImage(dataUrl);
       return {
         id,
         name: file.name,
@@ -404,9 +478,30 @@ export async function processFileForAttachment(
         createdAt
       };
     } catch (readErr) {
+      if (readErr instanceof AttachmentError) throw readErr;
       throw new AttachmentError('Impossibile leggere l\'immagine selezionata.', 'READ_ERROR');
     }
   }
+}
+
+/** Verify actual decoding before a downloaded/imported image is declared
+ * ready in the offline day vault. This runs only on explicit saves. */
+export async function verifyOfflineImage(dataUrl: string): Promise<void> {
+  if (!completeEmbeddedImage(dataUrl)) throw new Error('Immagine incompleta.');
+  await new Promise<void>((resolve, reject) => {
+    const image = new Image();
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      image.onload = null;
+      image.onerror = null;
+      if (ok) resolve();
+      else reject(new Error('Impossibile aprire l’immagine su questo dispositivo.'));
+    };
+    const timer = setTimeout(() => finish(false), 8000);
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+    image.onerror = () => finish(false);
+    image.src = dataUrl;
+  });
 }
 
 /**

@@ -41,6 +41,7 @@ function Screen() {
     return()=>{window.removeEventListener('offline',sync);window.removeEventListener('online',sync);};
   },[]);
   const otherDay=location.search.includes('other-day');
+  const corruptDay=location.search.includes('corrupt-day');
   const [tickets,setTickets]=useState(false);
   const [allowTickets,setAllowTickets]=useState(true);
   useEffect(()=>{
@@ -48,7 +49,7 @@ function Screen() {
     window.addEventListener('qa-revoke-tickets',revoke);
     return()=>window.removeEventListener('qa-revoke-tickets',revoke);
   },[]);
-  return <><button onClick={()=>setTickets(true)}>Apri biglietti del traghetto</button><Tickets isOpen={tickets} showPrivateTicketUrl={allowTickets} transport={{id:'ferry',carrier:'Traghetto prova',ticketUrl:'https://provider.test/booking'}} onUpdateTransport={()=>{}} onClose={()=>setTickets(false)}/><Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:${JSON.stringify(fixture)}}/></>;
+  return <><button onClick={()=>setTickets(true)}>Apri biglietti del traghetto</button><Tickets isOpen={tickets} showPrivateTicketUrl={allowTickets} transport={{id:'ferry',carrier:'Traghetto prova',ticketUrl:'https://provider.test/booking'}} onUpdateTransport={()=>{}} onClose={()=>setTickets(false)}/><Readiness date={otherDay?'2026-12-08':'2026-12-07'} online={online} timeline={otherDay?[]:corruptDay?[{id:'broken-legacy',title:'Biglietto da ripristinare',type:'trasporto',originalData:{id:'broken-legacy',ticketUrl:'data:image/png;base64,AAAA'}}]:${JSON.stringify(fixture)}}/></>;
 }
 createRoot(document.getElementById('root')!).render(<Screen/>);
 `);
@@ -129,6 +130,14 @@ createRoot(document.getElementById('root')!).render(<Screen/>);
     await check.getByText('2/4 sul dispositivo').waitFor();
     await page.goto(url+'?other-day');
     await page.waitForFunction(()=>!document.querySelector('[data-testid="offline-day-readiness"]'));
+    // A damaged historical embedded ticket remains visible as missing and
+    // can be repaired by adding an actual local copy without changing the source.
+    await page.goto(url+'?corrupt-day');
+    await check.getByText('0/1 sul dispositivo').waitFor();
+    await check.getByRole('button',{name:/Pronti offline/}).click();
+    await check.getByText(/File non disponibile/).waitFor();
+    await check.locator('input[type=file]').setInputFiles({name:'Copia recuperata.pdf',mimeType:'application/pdf',buffer:pdf});
+    await check.getByText('1/1 sul dispositivo').waitFor();
     await page.evaluate(()=>localStorage.setItem('qa-uid','viewer'));
     await page.goto(url);
     await page.waitForFunction(()=>!document.querySelector('[data-testid="offline-day-readiness"]'));
