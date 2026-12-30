@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.7 — 2026-12-30
+
+- HouniGo Studio: crea video verticali dall’itinerario, anteprima leggera e download 720p/1080p sul dispositivo. Viaggio e LIVE invariati.
+
 ## 1.8.6 — 2026-12-30
 
 - Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti.
@@ -107,8 +111,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline.
 - I biglietti e i codici di prenotazione rimangono riservati ai viaggiatori autorizzati; anche il soprannome resta associato al suo account.
-
-## 1.7.62 — 2026-12-23
-
-- Il prossimo viaggio è il tuo: scopri HouniGo da ogni sezione del LIVE, senza interrompere chi vi segue.
-- Chiudi l’invito per quattro giorni; il link per creare un viaggio resta sempre accessibile.
