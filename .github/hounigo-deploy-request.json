@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c7a7259f90a8a77779ddcee0ae532b6f11127ac6",
+  "ref": "1c0106789b79097b6dc07ee2d8c3fb16c8a40ee4",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1813-release-history-20261231",
-  "note": "Cronologia 1.8.13 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "night-1.8.14-1798653016307",
+  "note": "Isolamento allegati tra viaggi; CI 62/62"
 }
