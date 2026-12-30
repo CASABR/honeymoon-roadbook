@@ -83,7 +83,18 @@ const { sharedTripMissions } = load(path.join(project, 'src/services/tripMission
   const validStops = [{ title: 'Uno', data: '2026-02-28', coordinate: {lat: 45, lng: 9}, orario: '09:00' }];
   const invalidStops = [{ title: 'Falso giorno', data: '2026-02-31', coordinate: {lat: 46, lng: 10}, orario: '12:00' }];
   assert.deepEqual(progress.stopProgress([...validStops, ...invalidStops], '2026-02-28', '2026-03-02'), { planner: 1, pins: 1, timedDay: 1 });
+  const tasks = [
+    {title:'Check-in online',sottocategoria:'Task',date:'2026-02-28',coordinate:{lat:45,lng:9},orario:'08:00'},
+    {title:'Ricordati il voucher',sottocategoria:'Task',date:'2026-02-28',coordinate:{lat:46,lng:10},orario:'10:00'},
+    {title:'Consegna documenti',sottocategoria:'Task',date:'2026-03-01',coordinate:{lat:47,lng:11},orario:'12:00'},
+  ];
+  assert.deepEqual(progress.stopProgress(tasks,'2026-02-28','2026-03-02'),{planner:0,pins:0,timedDay:0},'Operational tasks are not geographical stop evidence');
+  assert.deepEqual(progress.stopProgress([...validStops,...tasks],'2026-02-28','2026-03-02'),{planner:1,pins:1,timedDay:1});
+  assert.deepEqual(progress.stopProgress([...validStops,{title:'Orario non definito',date:'2026-02-28',orario:'00:00',timeStatus:'non_specificato'}],'2026-02-28','2026-03-02'),{planner:1,pins:1,timedDay:1},'Unspecified placeholder time must not unlock timetable stamp');
   const transport = {departureLocation:'A',arrivalLocation:'B',departureTime:'08:00',arrivalTime:'09:00'};
+  assert.equal(progress.transferProgress([{...transport,date:'2026-03-01',status:'prenotato',cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}],'2026-02-28','2026-03-02'),0,'Cancelled transport cannot generate new automatic points');
+  assert.equal(progress.transferProgress([{...transport,date:'2026-03-01',timeStatus:'non_specificato'}],'2026-02-28','2026-03-02'),0,'Unspecified departure is not a planned timetable');
+
   assert.equal(progress.transferProgress([{...transport,date:'2026-02-31'}], '2026-02-28', '2026-03-02'), 0);
   assert.equal(progress.transferProgress([{...transport,date:'2026-03-01'}], '2026-02-28', '2026-03-02'), 1);
 

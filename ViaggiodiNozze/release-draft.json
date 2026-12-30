@@ -1,0 +1,7 @@
+{
+  "version": "1.8.13",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati."
+  ]
+}
