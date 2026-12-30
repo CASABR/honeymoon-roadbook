@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.5",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "ca71c3013142ee9d45a44883e097e2f13d6a511c",
+      "changes": [
+        "Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher."
+      ],
+      "publishedAtIso": "2026-12-30T08:24:47.787Z"
+    },
+    {
       "version": "1.8.4",
       "publishedAt": "2026-12-30",
       "sourceCommit": "97d2dfaeede994f372937d5c447c64b7e8360708",
@@ -228,17 +237,6 @@
         "Revocare un pagamento non fa riapparire il saldo precedente: tutti gli importi originali e i rimborsi restano protetti."
       ],
       "publishedAtIso": "2026-12-23T07:54:46.712Z"
-    },
-    {
-      "version": "1.7.60",
-      "publishedAt": "2026-12-23",
-      "sourceCommit": "17145814e062b1b53fe4b79c6b54ee1242f913f7",
-      "changes": [
-        "Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.",
-        "Un passaporto di missioni più leggibile e timbri dai dati reali. Prova un viaggio anche senza registrarti.",
-        "Prezzi: pressione lunga e ripristino più immediati, LIVE più chiaro, documenti e accessi più affidabili."
-      ],
-      "publishedAtIso": "2026-12-23T04:57:00.444Z"
     }
   ]
 }

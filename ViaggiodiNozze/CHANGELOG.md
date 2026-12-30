@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.5 — 2026-12-30
+
+- Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher.
+
 ## 1.8.4 — 2026-12-30
 
 - Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa.
@@ -109,9 +113,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Il colore del prezzo resta allineato al dato realmente salvato, anche dopo una sincronizzazione o un conflitto.
 - Revocare un pagamento non fa riapparire il saldo precedente: tutti gli importi originali e i rimborsi restano protetti.
-
-## 1.7.60 — 2026-12-23
-
-- Il prossimo passo del viaggio in primo piano: dettagli e strumenti utili a portata di mano.
-- Un passaporto di missioni più leggibile e timbri dai dati reali. Prova un viaggio anche senza registrarti.
-- Prezzi: pressione lunga e ripristino più immediati, LIVE più chiaro, documenti e accessi più affidabili.
