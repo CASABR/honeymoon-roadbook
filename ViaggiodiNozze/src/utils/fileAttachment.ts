@@ -307,7 +307,7 @@ export async function checkStorageAvailability(requiredBytes: number = 0): Promi
  */
 export async function processFileForAttachment(
   file: File,
-  options?: { stripExif?: boolean }
+  options?: { stripExif?: boolean; coverThumbnail?: boolean }
 ): Promise<TransportAttachment> {
   const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
   const isImage = isSupportedImageFile(file);
@@ -356,7 +356,7 @@ export async function processFileForAttachment(
   }
 
   // Per immagini: se pesano meno di 600 KB e non è richiesta rimozione EXIF, conserviamo l'originale senza ricodifica
-  if (file.size < 600 * 1024 && !options?.stripExif) {
+  if (file.size < 600 * 1024 && !options?.stripExif && !options?.coverThumbnail) {
     try {
       const dataUrl = await readFileAsDataUrl(file);
       return {
@@ -374,7 +374,7 @@ export async function processFileForAttachment(
 
   // Altrimenti ottimizziamo via Canvas ad alta risoluzione mantenendo ottima nitidezza per QR code
   try {
-    const optimized = await compressImageWithCanvas(file, 2048, 0.88);
+    const optimized = await compressImageWithCanvas(file, options?.coverThumbnail ? 640 : 2048, options?.coverThumbnail ? 0.74 : 0.88);
     if (optimized.size > MAX_ATTACHMENT_SIZE_BYTES) {
       throw new AttachmentError('La foto resta troppo grande dopo l’ottimizzazione. Scegli una versione fino a 5 MB.', 'FILE_TOO_LARGE');
     }
@@ -388,6 +388,7 @@ export async function processFileForAttachment(
     };
   } catch (err) {
     if (err instanceof AttachmentError) throw err;
+    if (options?.coverThumbnail) throw new AttachmentError('Impossibile creare la copertina. Scegli una foto JPG o PNG.', 'READ_ERROR');
     console.warn('Ottimizzazione automatica fallita, salvo file originale:', err);
     if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
       throw new AttachmentError('Il browser non riesce a ottimizzare questa foto. Esportala come JPG/PNG oppure scegline una fino a 5 MB.', 'READ_ERROR');

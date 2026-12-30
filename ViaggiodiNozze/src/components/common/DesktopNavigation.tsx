@@ -3,6 +3,7 @@ import type { TripConfig } from '../../utils/tripConfig';
 import { useDeviceRole } from '../../utils/useDeviceRole';
 import { useAuthIdentity } from '../../utils/useAuthIdentity';
 import SettingsMenu from '../common/SettingsMenu';
+import { AppInfoButton } from './AppInfo';
 import HounigoLogo from '../common/HounigoLogo';
 import NotificationBellButton from '../common/NotificationBellButton';
 
@@ -190,6 +191,7 @@ export default function DesktopNavigation({
             </div>
           </div>
           <div className="flex items-center gap-1 xl:gap-1.5 shrink-0">
+            <AppInfoButton />
             {missionControl}
             <NotificationBellButton />
             <SettingsMenu onOpenGuide={onOpenGuide} />

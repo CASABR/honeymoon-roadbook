@@ -41,7 +41,7 @@ const AdminDashboardView = lazyWithRetry(() => import('./views/altro/AdminDashbo
 import { InstallPWA } from './components/InstallPWA';
 import DesktopNavigation, { type DesktopNavSection } from './components/common/DesktopNavigation';
 import { readViewMode, resolveViewMode, type ViewMode } from './utils/viewMode';
-import AppInfoModal from './components/common/AppInfo';
+import AppInfoModal, { AppInfoButton } from './components/common/AppInfo';
 
 import { isAdminLocation, isExternalLiveLocation } from './utils/externalLiveLocation';
 import StartupStatus from './components/common/StartupStatus';
@@ -1059,6 +1059,7 @@ export default function App() {
             </button>
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <AppInfoButton />
             {missionControl}
             <NotificationBellButton />
             <SettingsMenu onOpenGuide={() => setIsWalkthroughOpen(true)} />

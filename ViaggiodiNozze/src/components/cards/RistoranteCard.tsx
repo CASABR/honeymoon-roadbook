@@ -1,3 +1,4 @@
+import CardAtmosphere from './CardAtmosphere';
 import { Handshake } from 'lucide-react';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import type { Ristorante } from '../../types';
@@ -112,6 +113,7 @@ export default function RistoranteCard({ ristorante, onEdit, onDetail, onDuplica
 
       {/* 2. BODY: NOME LOCALE, TRACCIATO INDIRIZZO E NOTA PRENOTAZIONE */}
       <div className="hounigo-ds-card-body">
+          <CardAtmosphere kind="food" attachments={canSeePrivateInfo ? ristorante.attachments : undefined} />
         <h3 className="text-base sm:text-[17px] font-extrabold text-slate-900 dark:text-white leading-snug tracking-tight break-words">
           {ristorante.nome}
         </h3>

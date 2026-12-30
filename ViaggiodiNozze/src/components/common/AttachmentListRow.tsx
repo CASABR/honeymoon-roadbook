@@ -60,6 +60,7 @@ export default function AttachmentListRow({
             <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
               {formatFileSize(attachment.size)}
             </span>
+            {attachment.purpose === 'photo' && <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">Foto</span>}
             <span className={`inline-flex items-center px-1.5 py-0.2 rounded-md text-[10px] font-medium ${availability === 'offline' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'}`}>
               {availability === 'offline' ? 'Offline' : availability === 'online' ? 'Richiede Internet' : 'Non salvato qui'}
             </span>

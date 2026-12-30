@@ -1,6 +1,7 @@
+import CardAtmosphere from './CardAtmosphere';
 import { isTaskTappa } from '../../utils/taskTappa';
 import TimelineItemDetailModal from '../modals/TimelineItemDetailModal';
-import { Handshake, ListChecks } from 'lucide-react';
+import { Handshake, ListChecks, ChevronRight, CheckCircle2, Circle } from 'lucide-react';
 import type { Tappa } from '../../types';
 import { useState, useEffect, useRef } from 'react';
 import UniversalCopilotaModal from '../modals/UniversalCopilotaModal';
@@ -31,7 +32,7 @@ interface TappaCardProps {
 }
 
 export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpdate, variant = 'full', sequenceInfo }: TappaCardProps) {
-  const { canEdit } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo } = useDeviceRole();
   const isTask = isTaskTappa(tappa);
   const [isTaskDetailOpen, setIsTaskDetailOpen] = useState(false);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
@@ -142,7 +143,7 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
   return (
     <>
     <div
-      onClick={canEdit ? onEdit : (isTask ? () => setIsTaskDetailOpen(true) : onDetail)}
+      onClick={isTask ? () => setIsTaskDetailOpen(true) : (canEdit ? onEdit : onDetail)}
       data-task-card={isTask ? tappa.id : undefined}
       className="hounigo-ds-card hounigo-ds-cat-tappa cursor-pointer"
     >
@@ -186,10 +187,17 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
 
       {/* 2. BODY: TITOLO, TRACCIATO LUOGO ED EVENTUALI ORARI/NOTE */}
       <div className="hounigo-ds-card-body">
-        <h3 className="font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">
-          {isTask ? tappa.titolo.replace(/^Task:\s*/i, '') : tappa.titolo}
-        </h3>
-        {isTask && <span className={`inline-flex text-[10px] font-bold rounded-md px-2 py-0.5 self-start ${tappa.completed ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300'}`}>{tappa.completed ? 'Completato' : 'Da fare'}</span>}
+          {!isTask && tappa.sottocategoria !== 'Spot fotografico' && tappa.sottocategoria !== 'Sosta fotografica' && <CardAtmosphere kind="explore" attachments={canSeePrivateInfo ? tappa.attachments : undefined} />}
+        {isTask ? (
+          <button type="button" className="hounigo-task-open" aria-label={`Apri task: ${tappa.titolo.replace(/^Task:\s*/i, '')}`} onClick={e => { e.stopPropagation(); setIsTaskDetailOpen(true); }}>
+            {tappa.completed ? <CheckCircle2 className="hounigo-task-state is-done" size={21} aria-hidden="true" /> : <Circle className="hounigo-task-state" size={21} aria-hidden="true" />}
+            <span className="min-w-0 flex-1">
+              <span className="block font-extrabold text-slate-900 dark:text-white break-words">{tappa.titolo.replace(/^Task:\s*/i, '')}</span>
+              <span className={`block text-[11px] font-semibold mt-0.5 ${tappa.completed ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}>{tappa.completed ? 'Completato' : 'Da fare'} · Dettagli</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-slate-400" aria-hidden="true" />
+          </button>
+        ) : <h3 className="font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">{tappa.titolo}</h3>}
 
         {tappa.indirizzo && (
           <div className="hounigo-ds-route-track">
@@ -292,7 +300,7 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
       {/* 3. FOOTER: TAGLIANDO AZIONI EFFETTIVAMENTE DISPONIBILI */}
       <div className="hounigo-ds-card-footer">
         <div className="hounigo-ds-actions-group">
-          {!orario && (
+          {canEdit && !orario && (
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onEdit(); }}
@@ -366,7 +374,8 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
       {isTask && <div onClick={e => e.stopPropagation()}>
         <TimelineItemDetailModal isOpen={isTaskDetailOpen} onClose={() => setIsTaskDetailOpen(false)}
           item={{ id: tappa.id, type: 'tappa', title: tappa.titolo, time: orario || '', location: '', categoryOrType: 'Task', completed: tappa.completed, originalData: tappa }}
-          onEdit={() => { setIsTaskDetailOpen(false); onEdit(); }} />
+          onEdit={() => { setIsTaskDetailOpen(false); if (canEdit) onEdit(); }}
+          onDuplicate={canEdit && onDuplicate ? () => { setIsTaskDetailOpen(false); onDuplicate(); } : undefined} />
       </div>}
       <UniversalCopilotaModal
         isOpen={isCopilotOpen}
@@ -374,7 +383,7 @@ export default function TappaCard({ tappa, onEdit, onDetail, onDuplicate, onUpda
         title={tappa.titolo || 'Dettaglio'}
         noteCopilota={copilotNotes}
         mostraNoteInCard={tappa.mostraNoteInCard}
-        canEdit={true}
+        canEdit={canEdit}
         onSave={async (notes, showOnCard) => {
           try {
             const clean = notes.trim();

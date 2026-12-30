@@ -1,0 +1,55 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const root = path.resolve(__dirname,'..');
+const fixture=fs.mkdtempSync(path.join(root,'.p0-queue-test-atmosphere-'));
+const tiny='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTq0AAAAASUVORK5CYII=';
+fs.writeFileSync(path.join(fixture,'index.html'),'<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>');
+fs.writeFileSync(path.join(fixture,'fixture.tsx'),`
+import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import'/src/index.css';
+import TappaCard from '/src/components/cards/TappaCard';import AlloggioCard from '/src/components/cards/AlloggioCard';
+import AppInfoModal,{AppInfoButton} from '/src/components/common/AppInfo';import{storageService}from'/src/storage/storageService';import{setSimulatedRole}from'/src/utils/useAuthIdentity';
+const config={id:'synthetic-visual',title:'Visual test',startDate:'2026-12-30',endDate:'2026-12-31'};
+localStorage.setItem('roadbook_trip_config',JSON.stringify(config));localStorage.setItem('houni_trip_id',config.id);setSimulatedRole('owner');
+const now=Date.now();const img={id:'voucher-img',name:'Boarding QR',type:'image',purpose:'document',dataUrl:'${tiny}',size:67,createdAt:'2026-12-30'};
+const task={id:'task-1',titolo:'Confermare attività',sottocategoria:'Task',data:'2026-12-30',orario:'09:10',link:'https://example.com/booking',nota:'Nota sintetica',completed:false,createdAt:now,updatedAt:now};
+const stay={id:'hotel-1',name:'Alloggio di prova',location:'Località',address:'Via sintetica',checkIn:'2026-12-30',checkOut:'2026-12-31',cost:'123',status:'prenotato',attachments:[img],createdAt:now,updatedAt:now};
+await storageService.saveTappa(task);await storageService.saveAccommodation(stay);
+window.testApi={task:async()=> (await storageService.getTappe())[0],hotel:async()=> (await storageService.getAlloggi())[0],editTask:()=>storageService.updateTappa(task.id,{nota:'Nota aggiornata'}),viewer:()=>setSimulatedRole('viewer')};
+function Demo(){const [t,setT]=useState(task),[h,setH]=useState(stay),[editing,setEditing]=useState(false);
+const refresh=async()=>{setT((await storageService.getTappe())[0]);setH((await storageService.getAlloggi())[0])};useEffect(()=>{window.addEventListener('roadbook_data_mutated',refresh);return()=>window.removeEventListener('roadbook_data_mutated',refresh)},[]);
+return <main className="app-workspace p-3 space-y-2"><AppInfoButton/><AppInfoModal/>{editing&&<span data-testid="editing">Modifica aperta</span>}<TappaCard tappa={t} onEdit={()=>setEditing(true)} onUpdate={refresh}/><AlloggioCard accommodation={h} onEdit={()=>{}} onUpdate={refresh}/></main>};createRoot(document.getElementById('root')).render(<Demo/>);
+`);
+(async()=>{
+  process.env.NODE_ENV='development';process.env.VITE_FIREBASE_API_KEY='synthetic';process.env.VITE_FIREBASE_PROJECT_ID='demo-hounigo';process.env.VITE_FIREBASE_AUTH_DOMAIN='demo-hounigo.invalid';process.env.VITE_FIREBASE_APP_ID='1:123:web:abc';process.env.VITE_FIREBASE_MESSAGING_SENDER_ID='123';
+  const {createServer}=await import('vite');const server=await createServer({root,server:{host:'127.0.0.1',port:5196,strictPort:true,hmr:false},logLevel:'error'});
+  let browser;
+  try{
+    await server.listen();browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--no-sandbox']});
+    const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await ctx.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
+    const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(`http://127.0.0.1:5196/${path.basename(fixture)}/index.html`);
+    const task=page.getByRole('button',{name:'Apri task: Confermare attività'});await task.waitFor({timeout:15000});
+    await task.click();const dialog=page.getByRole('dialog');await dialog.waitFor();
+    assert.match(await dialog.innerText(),/Nota sintetica/);
+    assert.equal(await dialog.getByRole('link',{name:'Apri link'}).getAttribute('href'),'https://example.com/booking');
+    await page.evaluate(()=>window.testApi.editTask());await dialog.getByRole('button',{name:'Segna come completato'}).click();await dialog.waitFor({state:'hidden'});
+    assert.equal((await page.evaluate(()=>window.testApi.task())).completed,true);assert.equal((await page.evaluate(()=>window.testApi.task())).nota,'Nota aggiornata');
+    await task.click();await dialog.getByRole('button',{name:'Segna come da fare'}).click();await dialog.waitFor({state:'hidden'});
+    assert.equal((await page.evaluate(()=>window.testApi.task())).completed,false);
+    await task.focus();await page.keyboard.press('Enter');await dialog.getByRole('button',{name:/Modifica/}).click();await page.getByTestId('editing').waitFor();
+    console.log('PASS task: native button, keyboard, detail, link, completion/reopen, concurrent note preserved, edit');
+    const decor=page.locator('.hounigo-ds-cat-alloggio [data-card-atmosphere]');assert.equal(await decor.getAttribute('data-card-atmosphere'),'illustration');assert.equal(await decor.locator('img').count(),0);
+    await page.getByRole('button',{name:"Voucher e allegati dell'alloggio"}).click();const upload=page.locator('input[type=file][accept*="heic"]').first();
+    await upload.setInputFiles({name:'cover.png',mimeType:'image/png',buffer:Buffer.from(tiny.split(',')[1],'base64')});
+    await page.waitForFunction(async()=> (await window.testApi.hotel()).attachments.some(a=>a.purpose==='photo'));
+    const hotel=await page.evaluate(()=>window.testApi.hotel());assert.equal(hotel.cost,'123');assert.equal(hotel.attachments.length,2);assert.equal(hotel.attachments[0].id,'voucher-img');assert.ok(hotel.attachments[1].size<100000);
+    await page.keyboard.press('Escape');await page.waitForFunction(()=>document.querySelector('.hounigo-ds-cat-alloggio [data-card-atmosphere]')?.getAttribute('data-card-atmosphere')==='photo');
+    await page.getByTestId('app-version-button').click();await page.getByRole('dialog',{name:'Informazioni su HOUNIGO'}).waitFor();await page.keyboard.press('Escape');
+    await page.evaluate(()=>window.testApi.viewer());await page.waitForFunction(()=>document.querySelector('.hounigo-ds-cat-alloggio [data-card-atmosphere]')?.getAttribute('data-card-atmosphere')==='illustration');
+    await task.click();assert.equal(await dialog.getByRole('button',{name:'Segna come completato'}).count(),0);await page.keyboard.press('Escape');
+    assert.equal(errors.length,0,errors.join('\n'));console.log('PASS photo: private only, thumbnail, no voucher confusion, cost preserved; version modal; viewer read-only');
+    if(process.env.ATMOSPHERE_SCREENSHOT)await page.screenshot({path:process.env.ATMOSPHERE_SCREENSHOT});
+  }finally{await browser?.close();await server.close();fs.rmSync(fixture,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1});

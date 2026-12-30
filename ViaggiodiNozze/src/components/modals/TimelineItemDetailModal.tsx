@@ -718,7 +718,7 @@ export default function TimelineItemDetailModal({
             setTaskSaving(true); setTaskError('');
             try {
               const { storageService } = await import('../../storage/storageService');
-              await storageService.saveTappa({ ...data, completed: !data.completed });
+              await storageService.setTaskCompletion(data, !data.completed);
               onClose();
             } catch { setTaskError('Impossibile aggiornare il Task. Riprova.'); }
             finally { setTaskSaving(false); }

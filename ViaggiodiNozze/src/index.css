@@ -3090,3 +3090,32 @@ html:not(.dark) .app-workspace .hounigo-ds-header-tappa { background-color:#f0f5
 html:not(.dark) .app-workspace .hounigo-ds-header-alloggio { background-color:#f8f2e7; border-bottom-color:#e4e5e1; color:#69402e; }
 html:not(.dark) .app-workspace .hounigo-ds-header-attivita { background-color:#eff4f7; border-bottom-color:#e4e5e1; color:#244b64; }
 html:not(.dark) .app-workspace .hounigo-ds-header-ristorante { background-color:#faf5eb; border-bottom-color:#e4e5e1; color:#734a16; }
+
+/* Small original editorial vignettes; never change the height of a card.
+   A photograph is shown only if explicitly saved as a photo, not as a voucher. */
+.hounigo-ds-card-body:has(> .hounigo-card-atmosphere) { position:relative; isolation:isolate; }
+.hounigo-card-atmosphere {
+  position:absolute; pointer-events:none; overflow:hidden; z-index:-1;
+  inset:0 0 0 auto; width: min(43%, 180px); opacity:.28;
+  background-size:cover; background-position:center;
+  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 80%);
+  mask-image:linear-gradient(to right,transparent 0%,#000 80%);
+}
+.hounigo-atmosphere-stay { background-image:url("./assets/travel-v2/stay-atmosphere.svg"); }
+.hounigo-atmosphere-explore { background-image:url("./assets/travel-v2/explore-atmosphere.svg"); }
+.hounigo-atmosphere-food { background-image:url("./assets/travel-v2/food-atmosphere.svg"); }
+.hounigo-card-atmosphere img { width:100%; height:100%; object-fit:cover; filter:blur(1.5px); }
+.hounigo-card-atmosphere[data-card-atmosphere="photo"] { opacity:.36; }
+html.dark .hounigo-card-atmosphere { opacity:.16; }
+.hounigo-task-open { display:flex; align-items:center; gap:.65rem; text-align:left; width:100%;
+  min-height:44px; cursor:pointer; border-radius:.65rem; font-size:.9rem; line-height:1.25; padding:.15rem 0;
+}
+.hounigo-task-open:focus-visible { outline:2px solid #357c72; outline-offset:2px; }
+.hounigo-task-state { flex-shrink:0; color:#617c7c; }
+.hounigo-task-state.is-done { color:#22865f; }
+html.dark .hounigo-task-state { color:#a3c4c1; }
+html.dark .hounigo-task-state.is-done { color:#63d7a1; }
+@media(max-width:359px) {
+  .app-mobile-header { padding-inline:max(.45rem,var(--app-safe-left)) max(.45rem,var(--app-safe-right)); }
+  .app-mobile-header > div { gap: .15rem; }
+}

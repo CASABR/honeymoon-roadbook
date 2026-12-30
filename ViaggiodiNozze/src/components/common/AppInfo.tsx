@@ -48,7 +48,8 @@ export function AppInfoButton() {
       onClick={openAppInfo}
       className="flex h-11 w-11 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-xl bg-transparent text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-200 cursor-pointer"
       aria-label="Informazioni su HOUNIGO"
-      title="Informazioni su HOUNIGO"
+      title={`Versione ${APP_VERSION} · Cronologia aggiornamenti`}
+      data-testid="app-version-button"
     >
       <Info aria-hidden="true" size={18} strokeWidth={1.8} />
     </button>
