@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname,'..');
 const fixture=fs.mkdtempSync(path.join(root,'.p0-queue-test-atmosphere-'));
 const tiny='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aTq0AAAAASUVORK5CYII=';
-fs.writeFileSync(path.join(fixture,'index.html'),'<div id="root"></div><script type="module" src="./fixture.tsx"></script>');
+fs.writeFileSync(path.join(fixture,'index.html'),'<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>');
 fs.writeFileSync(path.join(fixture,'fixture.tsx'),`
 import React,{useState,useEffect}from'react';import{createRoot}from'react-dom/client';import'/src/index.css';
 import TappaCard from '/src/components/cards/TappaCard';import AlloggioCard from '/src/components/cards/AlloggioCard';
@@ -23,7 +23,7 @@ return <main className="app-workspace p-3 space-y-2"><AppInfoButton/><AppInfoMod
 `);
 (async()=>{
   process.env.VITE_FIREBASE_API_KEY='synthetic';process.env.VITE_FIREBASE_PROJECT_ID='demo-hounigo';process.env.VITE_FIREBASE_AUTH_DOMAIN='demo-hounigo.invalid';process.env.VITE_FIREBASE_APP_ID='1:123:web:abc';process.env.VITE_FIREBASE_MESSAGING_SENDER_ID='123';
-  const {createServer}=await import('vite');const server=await createServer({root,server:{host:'127.0.0.1',port:5196,strictPort:true},logLevel:'error'});
+  const {createServer}=await import('vite');const server=await createServer({root,server:{host:'127.0.0.1',port:5196,strictPort:true,hmr:false},logLevel:'error'});
   let browser;
   try{
     await server.listen();browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--no-sandbox']});
