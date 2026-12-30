@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "30a6e35e4a9b6a28c3fa15a28cb9565eabe96045",
+  "ref": "ca71c3013142ee9d45a44883e097e2f13d6a511c",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "184-release-history-20261230",
-  "note": "Pubblicazione cronologia 1.8.4 con timestamp effettivo, nessuna modifica funzionale."
+  "requestId": "release-1.8.5-20261230-ca71c301",
+  "note": "HouniGo 1.8.5 – task cliccabili, cronologia e foto leggere; CI 61/61"
 }
