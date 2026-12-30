@@ -184,6 +184,27 @@ window.showLightbox=kind=>root.render(<Lightbox isOpen={true} onClose={()=>{}} i
     assert.ok((await summary.innerText()).includes('732,00'));
     console.log('PASS EUR/alternative display, budget/paid/residual conversion, offline missing rate and zero mutations');
 
+    const beforeAdvance=await page.evaluate(()=>JSON.stringify(window.budgetMock.data));
+    await settleAfter(() => page.evaluate(() => { window.budgetMock.data.alloggi.push({ id:'hotel-advance-only',name:'Hotel acconto senza totale',cost:'',depositPaid:'45 EUR',paymentStatus:'da_saldare' });window.dispatchEvent(new Event('roadbook_data_mutated')); }), '777,00');
+    assert.ok((await summary.innerText()).includes('482,00'),'Verified 45 EUR advance is included in the paid total');
+    assert.ok((await summary.innerText()).includes('295,00'),'Unknown remainder is not fabricated');
+    assert.ok((await page.getByTestId('budget-exclusions').innerText()).includes('1 voce con totale da definire'));
+    const advance=page.locator('[data-expense-id="hotel-advance-only"]');
+    assert.ok((await advance.innerText()).includes('Acconto pagato · totale da definire'));
+    assert.equal(await advance.getByRole('button',{name:/conferma.*pagamento/i}).count(),0);
+    await advance.getByText('Hotel acconto senza totale',{exact:false}).click();
+    assert.equal(await advance.getByLabel('Totale spesa').inputValue(),'','Editing does not prefill the advance as total');
+    assert.equal(await advance.getByLabel('Già pagato').inputValue(),'45.00');
+    await advance.getByRole('button',{name:'Annulla',exact:true}).click();
+    await page.getByRole('button',{name:'Per Paese',exact:true}).click();
+    const country = page.getByRole('region',{name:'Spese per Paese'}).locator('details').filter({hasText:'Hotel acconto senza totale'});
+    await country.locator('summary').click();
+    assert.ok((await country.getByRole('region',{name:'Totali da definire'}).innerText()).includes('45,00'));
+    await page.getByRole('button',{name:'Riepilogo',exact:true}).click();
+    await settleAfter(() => page.evaluate(() => { window.budgetMock.data.alloggi=window.budgetMock.data.alloggi.filter(x=>x.id!=='hotel-advance-only');window.dispatchEvent(new Event('roadbook_data_mutated')); }), '732,00');
+    assert.equal(await page.evaluate(()=>JSON.stringify(window.budgetMock.data)),beforeAdvance);
+    console.log('PASS paid advance without total: real paid amount, unknown remainder, read-only render and blank total on edit');
+
     await page.evaluate(() => window.showMoney(false));
     const input = page.getByRole('textbox', { name: 'Importo originale di prova' });
     const iso = page.getByLabel('Valuta di prova');

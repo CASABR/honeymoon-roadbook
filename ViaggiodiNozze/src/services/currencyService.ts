@@ -55,6 +55,9 @@ export function parseRawNumericAmount(val: unknown): number {
       // Formato US 1,234.56
       str = str.replace(/,/g, '');
     }
+  } else if (/^-?\d{1,3}(,\d{3}){2,}$/.test(str)) {
+    // Multiple standard grouping separators (e.g. PHP 1,234,567), not a decimal comma.
+    str = str.replace(/,/g, '');
   } else if ((str.match(/\./g) || []).length > 1) {
     str = str.replace(/\./g, '');
   } else if (str.includes('.') && !str.includes(',')) {

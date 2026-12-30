@@ -103,7 +103,7 @@ export default function CardRecordedPrice({ raw, paymentInfo, onTogglePayment, o
     return <span className={`${base} cursor-default! border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300`}
       title={status} aria-label={`${price}. ${status}`} data-testid="card-recorded-price">{price}</span>;
   }
-  const toggle = resolvedPrice ? onTogglePayment : undefined;
+  const toggle = resolvedPrice && !paymentInfo.isTotalUnknown ? onTogglePayment : undefined;
   if (toggle || onLongPress) {
     const title = [toggle && (toggleTitle || 'Tocca per confermare o revocare il pagamento'), onLongPress && 'Tieni premuto per annullare il prezzo'].filter(Boolean).join('. ');
     return <span className="inline-flex min-w-0 flex-col items-start">

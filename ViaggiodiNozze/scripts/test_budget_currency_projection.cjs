@@ -24,6 +24,28 @@ const options = tripId => ({ tripId, offline: false, quoteResolver: quote });
 let passed = 0;
 async function test(name, fn) { store.clear(); calls = 0; await fn(); console.log('PASS ' + (++passed) + ': ' + name); }
 (async () => {
+  await test('large amounts with repeated thousands grouping are not truncated', async () => {
+    assert.equal(currency.detectCurrencyFromValue('1,234,567 PHP').amount,1234567);
+    assert.equal(currency.detectCurrencyFromValue('1,234,567.89 PHP').amount,1234567.89);
+    assert.equal(currency.detectCurrencyFromValue('1.234.567,89 EUR').amount,1234567.89);
+    assert.equal(currency.detectCurrencyFromValue('12,50 EUR').amount,12.50);
+  });
+  await test('a paid booking deposit without a known total stays in actual spending, but does not become a fictitious balance', async () => {
+    const fixtures = { ...empty(), alloggi: [{id:'partial-unknown',cost:'',depositPaid:'45 EUR',paymentStatus:'da_saldare'}], trasporti:[{id:'partial-foreign',depositPaid:'40 NZD',paymentStatus:'da_saldare'}] };
+    const before=JSON.stringify(fixtures);
+    const result=await prepareBudgetCurrencySnapshot(fixtures,options('deposit-only'));
+    for(const [item,expected] of [[result.alloggi[0],45],[result.trasporti[0],20]]) {
+      const info=price.resolvePaymentInfo(item);
+      assert.equal(info.costNum,expected); assert.equal(info.paidNum,expected);
+      assert.equal(info.remainingNum,0); assert.equal(info.isPaid,false);
+      assert.equal(info.isTotalUnknown,true); assert.equal(info.isFree,false);
+      assert.match(info.compactPaymentText,/totale da definire/i);
+    }
+    assert.equal(JSON.stringify(fixtures),before);
+    const unknown=price.resolvePaymentInfo({cost:'',depositPaid:'45 AUD',paymentStatus:'da_saldare'});
+    assert.equal(unknown.isCurrencyUnresolved,true);assert.equal(unknown.paidNum,0);
+    assert.equal(price.resolvePaymentInfo({cost:'0 EUR',paymentStatus:'da_saldare'}).isFree,true);
+  });
   await test('legacy quick estimates retain original evidence without repricing or relabeling actual EUR payments', async () => {
     const data = empty();
     const legacy = { id: 'spesa_quick_1796119200000', amount: 25, notes: '43.50 NZD', status: 'saldato' };

@@ -51,6 +51,7 @@ export interface UnifiedExpense {
   isEstimatedConversion?: boolean;
   conversionSummary?: string;
   isCurrencyUnresolved?: boolean;
+  isTotalUnknown?: boolean;
   unverifiedRawText?: string;
   rawItem: any;
   currencyProjection?: any;
@@ -61,7 +62,7 @@ export const expenseStorageCategory = (item: UnifiedExpense): CategoriaSpesa =>
   item.source === 'standalone' ? 'altro' : item.source === 'shopping' ? 'shopping' : item.category;
 
 const expenseEditValues = (item: UnifiedExpense) => ({
-  cost: item.cost > 0 ? item.cost.toFixed(2) : '',
+  cost: !item.isTotalUnknown && item.cost > 0 ? item.cost.toFixed(2) : '',
   paid: item.paidAmount > 0 ? item.paidAmount.toFixed(2) : item.paid ? item.cost.toFixed(2) : '0',
   status: item.paid ? 'saldato' as const : 'da_saldare' as const,
   category: item.source === 'standalone' ? manualExpenseCategoryChoice(item.rawItem) : null,
@@ -602,7 +603,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         const costNum = paymentInfo.costNum;
         if (costNum > 0) {
           const paidAmount = paymentInfo.paidNum;
-          const isPaid = paymentInfo.isPaid || paidAmount >= costNum;
+          const isPaid = !paymentInfo.isTotalUnknown && (paymentInfo.isPaid || paidAmount >= costNum);
 
           list.push({
             id: item.id,
@@ -615,6 +616,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
             cost: costNum,
             paidAmount: paidAmount,
             paid: isPaid,
+            isTotalUnknown: paymentInfo.isTotalUnknown,
             isEstimatedConversion: paymentInfo.isEstimatedConversion,
             conversionSummary: item.__budgetConversionSummary || paymentInfo.conversionSummary,
             rawItem: item.__budgetOriginalItem || item,
@@ -716,7 +718,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       if (costNum > 0) {
         reserveTicket();
         const acconto = paymentInfo.paidNum;
-        const isPaid = paymentInfo.isPaid || acconto >= costNum;
+        const isPaid = !paymentInfo.isTotalUnknown && (paymentInfo.isPaid || acconto >= costNum);
         list.push({
           id: t.id,
           category: 'trasporti',
@@ -727,6 +729,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           cost: costNum,
           paidAmount: acconto,
           paid: isPaid,
+          isTotalUnknown: paymentInfo.isTotalUnknown,
           isEstimatedConversion: paymentInfo.isEstimatedConversion,
           conversionSummary: t.__budgetConversionSummary || paymentInfo.conversionSummary,
           rawItem: t.__budgetOriginalItem || t,
@@ -795,6 +798,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     [unifiedExpenses]
   );
 
+  const unknownTotalCount = resolvedEurExpenses.filter(e => e.isTotalUnknown).length;
+
   const editableDailyExpenses = useMemo(() => new Map(
     resolvedEurExpenses.filter(isEditableExpense).map(item => [expenseRowKey(item), item] as const)
   ), [resolvedEurExpenses]);
@@ -809,7 +814,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
       const expenseDay = resolveExpenseDay(item.date, item.fromDepositTracker || item.source === 'standalone' ? undefined : raw?.dayId);
       const money = item.currencyProjection ?? raw;
       const rawOriginalPaid = money?.originalDepositPaid ?? (item.paid ? money?.originalCost : undefined);
-      const originalCurrency = typeof money?.originalCurrency === 'string' ? money.originalCurrency.toUpperCase() : '';
+      const originalCurrencyRaw = money?.originalDepositPaid != null ? (money.originalDepositCurrency || money.originalCurrency) : money?.originalCurrency;
+      const originalCurrency = typeof originalCurrencyRaw === 'string' ? originalCurrencyRaw.toUpperCase() : '';
 
       let originalAmountLabel: string | undefined;
       if (!item.cancellation && /^[A-Z]{3}$/.test(originalCurrency) && originalCurrency !== 'EUR' &&
@@ -835,11 +841,11 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
         if (selectedCategory === "tutte") return true;
         if (selectedCategory === "da_saldare") {
           const paid = e.paidAmount || (e.paid ? e.cost : 0);
-          return paid < e.cost;
+          return e.isTotalUnknown || paid < e.cost;
         }
         if (selectedCategory === "saldato") {
           const paid = e.paidAmount || (e.paid ? e.cost : 0);
-          return paid >= e.cost && e.cost > 0;
+          return !e.isTotalUnknown && paid >= e.cost && e.cost > 0;
         }
         return e.category === selectedCategory;
       })();
@@ -1189,7 +1195,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
     const remaining = Math.max(0, item.cost - actuallyPaid);
     const rowDisplay = displayPayment(item, displayCurrency, displayRate);
     const isPartiallyPaid = actuallyPaid > 0 && remaining > 0;
-    const isFullyPaid = item.paid || remaining === 0;
+    const isFullyPaid = !item.isTotalUnknown && (item.paid || remaining === 0);
 
     return (
       <div 
@@ -1238,6 +1244,8 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 </span>
               ) : item.fromDepositTracker ? (
                 <span className="text-xs text-slate-600 dark:text-slate-300">Modificabile da Cauzioni</span>
+              ) : item.isTotalUnknown ? (
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Acconto pagato · totale da definire</span>
               ) : item.cost === 0 && expenseStorageCategory(item) === 'trasporti' ? (
                 <span className="cursor-default text-[10px] font-bold px-2 py-0.5 rounded-full inline-block mt-0.5 shadow-xs bg-sky-50 text-sky-700 border border-sky-200">
                   Incluso nel pacchetto
@@ -1270,7 +1278,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 const entity = item.rawItem;
                 const raw = priceEntityAsActivity(category, entity).cost;
                 return <ManagedCardPrice category={category} entity={entity} raw={raw} displayPrice={formatDisplayValue(rowDisplay.cost)} canEdit={true}
-                  allowToggle />;
+                  allowToggle={!item.isTotalUnknown} />;
               })() : <span className={`text-sm font-black ${config.text.replace('text-', 'text-').replace('600', '950')} font-mono block`}>
                 {formatDisplayValue(rowDisplay.cost)}
               </span>}
@@ -1380,7 +1388,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                 <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
                   <span className="min-w-0 flex-1">
                     <strong className="block text-sm">{group.label}</strong>
-                    <span className="block text-xs text-slate-600 dark:text-slate-300">{group.totDaSaldare > 0 ? `${formatEuro(group.totDaSaldare)} da saldare` : 'Niente da saldare'}</span>
+                    <span className="block text-xs text-slate-600 dark:text-slate-300">{group.totDaSaldare > 0 ? `${formatEuro(group.totDaSaldare)} da saldare${group.unknownTotals.length?' · altri totali da definire':''}` : group.unknownTotals.length?'Totale da definire':'Niente da saldare'}</span>
                   </span>
                   <span className="shrink-0 text-right">
                     <strong className="block text-sm tabular-nums">{formatEuro(group.totSaldato)}</strong>
@@ -1398,6 +1406,14 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
                           <span className="shrink-0 font-semibold tabular-nums">{formatEuro(remaining)}</span>
                         </li>
                       ))}
+                    </ul>
+                  </section>
+                )}
+                {group.unknownTotals.length > 0 && (
+                  <section aria-label="Totali da definire" className="border-t border-slate-100 px-3 py-2 dark:border-slate-700">
+                    <h3 className="mb-1 text-xs font-bold text-amber-800 dark:text-amber-200">Totali da definire</h3>
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-700">
+                      {group.unknownTotals.map(item => <li key={expenseRowKey(item)} className="flex items-start justify-between gap-2 py-1.5 text-xs"><span className="min-w-0 break-words">{item.title}</span><span className="shrink-0 font-semibold tabular-nums">Acc. {formatEuro(item.paidAmount)}</span></li>)}
                     </ul>
                   </section>
                 )}
@@ -1453,14 +1469,15 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
               <dd className="text-sm font-bold tabular-nums">{formatSummary(displayStats.totDaSaldare)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-600 dark:text-slate-300">Totale</dt>
+              <dt className="text-xs text-slate-600 dark:text-slate-300">{unknownTotalCount > 0 ? 'Totale noto' : 'Totale'}</dt>
               <dd className="text-sm font-bold tabular-nums">{formatSummary(displayStats.totGenerale)}</dd>
             </div>
           </dl>
-          {!isExpenseSummaryPending && (unresolvedExpenses.length > 0 || displayStats.estimatedCount > 0) && (
+          {!isExpenseSummaryPending && (unresolvedExpenses.length > 0 || displayStats.estimatedCount > 0 || unknownTotalCount > 0) && (
             <p data-testid="budget-exclusions" className="border-t border-slate-100 py-1 text-[11px] leading-4 text-slate-600 dark:border-slate-700 dark:text-slate-300">
               {unresolvedExpenses.length > 0 && `Valuta incerta: ${unresolvedExpenses.length} ${unresolvedExpenses.length === 1 ? 'voce' : 'voci'} escluse. `}
               {displayStats.estimatedCount > 0 && 'Include conversioni a cambio stimato.'}
+              {unknownTotalCount > 0 && ` ${unknownTotalCount} ${unknownTotalCount===1?'voce con totale da definire':'voci con totale da definire'}: conteggiati solo gli acconti già registrati.`}
             </p>
           )}
           {(canEdit || targetBudget !== null) && (

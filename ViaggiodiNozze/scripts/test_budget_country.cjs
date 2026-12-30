@@ -46,3 +46,11 @@ assert.deepEqual(groups.map(g => g.id), ['NZ', 'AU', 'international', 'unknown']
 assert.equal(groups[0].totSaldato, 40.81);
 assert.equal(groups[1].totDaSaldare, 117.81);
 console.log('PASS local and international journeys, changeover days, count parity, net payments and no input mutations');
+
+const advance=charge({source:undefined,category:'alloggi',rawItem:{countryCode:'IT'},cost:45,paidAmount:45,paid:false,isTotalUnknown:true});
+const groupAdvance=groupCountryExpenses([advance],'test','EUR',1)[0];
+assert.equal(groupAdvance.totSaldato,45);
+assert.equal(groupAdvance.totDaSaldare,0);
+assert.deepEqual(groupAdvance.unknownTotals,[advance]);
+assert.equal(groupAdvance.outstanding.length,0);
+console.log('PASS country groups keep advance with unknown total separate from quantified balance');

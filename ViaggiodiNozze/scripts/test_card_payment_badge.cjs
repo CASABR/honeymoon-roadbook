@@ -43,6 +43,8 @@ assert.equal(onlyText(saved('Gratuito')),'Gratuito');
 assert.equal(onlyText(saved('Incluso')),'Incluso');
 assert.equal(saved('$$'),'');
 assert.equal(saved(''),'');
+assert.equal(onlyText(saved('',{depositPaid:'45 EUR'})),'Acc. €45');
+assert.doesNotMatch(saved('',{depositPaid:'45 EUR'},{onTogglePayment:()=>{}}),/<button/);
 assert.equal(saved(undefined,{originalCost:852.82,originalCurrency:'NZD'}),'');
 assert.equal(onlyText(saved('35,50 EUR',{}, {label:'Conto pagato'})),'€35,50');
 assert.doesNotMatch(saved('35,50 EUR',{}, {label:'Conto pagato'}),/<button/);
