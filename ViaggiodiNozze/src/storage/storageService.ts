@@ -1414,21 +1414,23 @@ class StorageService {
     }
   }
 
-  async previewTypedDayPlan(tripId: string, uid: string, plan: DayPlan): Promise<TypedDayPreview> {
-    if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid || !getAuthorizedLocalEditorRole(tripId,uid)) throw new Error('Viaggio o sessione non autorizzati.');
+  async previewTypedDayPlan(tripId: string, uid: string, plan: DayPlan, current: () => boolean): Promise<TypedDayPreview> {
+    if (!current() || getActiveTripId() !== tripId || auth.currentUser?.uid !== uid || !getAuthorizedLocalEditorRole(tripId,uid)) throw new Error('Viaggio o sessione non autorizzati.');
     const snapshot = await idbReadDayImportSnapshot(tripId);
-    if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid || !getAuthorizedLocalEditorRole(tripId,uid)) throw new Error('Sessione cambiata.');
+    if (!current() || getActiveTripId() !== tripId || auth.currentUser?.uid !== uid || !getAuthorizedLocalEditorRole(tripId,uid)) throw new Error('Sessione cambiata.');
     return previewTypedDay(plan,snapshot,(store,id)=>this.isTombstoneActiveSync(store,id));
   }
 
-  async applyTypedDayPlan(tripId: string, uid: string, plan: DayPlan, preview: TypedDayPreview, selected: number[]): Promise<number> {
-    const mayContinue = () => Boolean(getActiveTripId() === tripId && auth.currentUser?.uid === uid && getAuthorizedLocalEditorRole(tripId,uid));
+  async applyTypedDayPlan(tripId: string, uid: string, plan: DayPlan, preview: TypedDayPreview, selected: number[], current: () => boolean): Promise<number> {
+    const mayContinue = () => Boolean(current() && getActiveTripId() === tripId && auth.currentUser?.uid === uid && getAuthorizedLocalEditorRole(tripId,uid));
     if (!mayContinue()) throw new Error('Viaggio o sessione non autorizzati.');
     for (const store of (plan.patchMode?['tappe','ristoranti','trasporti','alloggi','attivita','shopping']:['tappe','ristoranti','trasporti'])) assertCanMutate(store);
     const operations = await idbApplyTypedDayPlan(tripId,mayContinue,snapshot=>buildTypedDayOperations(
       plan,snapshot,preview,selected,uid,Date.now(),()=>crypto.randomUUID(),(store,id)=>this.isTombstoneActiveSync(store,id)
     ));
-    if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid) return selected.length;
+    // A confirmed commit still needs its normal sync notification if the
+    // panel was closed after the transaction committed in the same trip.
+    if (getActiveTripId() !== tripId || auth.currentUser?.uid !== uid || !getAuthorizedLocalEditorRole(tripId,uid)) return selected.length;
     for (const operation of operations) {
       this.clearMemoryCache(operation.store);
       if ((tripId === MASTER_TRIP_ID || tripId === 'default') && operation.store === 'settings' && operation.record.id.startsWith('tombstone_')) {
