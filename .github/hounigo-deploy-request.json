@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "dbf4d7b64c2be3c29c6ec7ab173e9c3815588286",
+  "ref": "d156f3d8f84630110c8165dfa616cc9c3172b5ef",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1819-booking-scope-20261231",
-  "note": "Prenotazioni desktop isolate, revisioni e salvataggi tardivi protetti."
+  "requestId": "1819-release-history-20261231",
+  "note": "Cronologia 1.8.19 con timestamp effettivo; nessuna modifica funzionale."
 }
