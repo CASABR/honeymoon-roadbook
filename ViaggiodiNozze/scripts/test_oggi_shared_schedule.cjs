@@ -373,6 +373,22 @@ async function run() {
           const cta = categoryHeader.locator('button.hounigo-elevated-cta');
           assert.equal(await cta.count(),1);
           assert.ok(await cta.evaluate(el=>getComputedStyle(el).boxShadow!=='none' && el.getBoundingClientRect().height>=44),category+' CTA has elevation and a usable touch area');
+          if(!useWebKit){
+            await cta.scrollIntoViewIfNeeded();
+            const box=await cta.boundingBox();
+            await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+            await page.mouse.down();
+            let pressed;
+            try{
+              await page.waitForTimeout(180);
+              pressed=await cta.evaluate(el=>({height:el.getBoundingClientRect().height,width:el.getBoundingClientRect().width,scale:getComputedStyle(el).scale,active:el.matches(':active')}));
+              console.log(category+' pressed CTA '+JSON.stringify(pressed));
+            }finally{
+              await page.mouse.move(1,1);await page.mouse.up();
+            }
+            assert.ok(pressed.active && pressed.height>=44 && pressed.width>=44,category+' CTA must retain its touch area when pressed: '+JSON.stringify(pressed));
+          }
+
 
           assert.equal(await categoryCalendar.count(),1);
           assert.equal(await page.locator('#oggi-calendario').count(),0);
