@@ -22,7 +22,7 @@ const refresh=async()=>{setT((await storageService.getTappe())[0]);setH((await s
 return <main className="app-workspace p-3 space-y-2"><AppInfoButton/><AppInfoModal/>{editing&&<span data-testid="editing">Modifica aperta</span>}<TappaCard tappa={t} onEdit={()=>setEditing(true)} onUpdate={refresh}/><AlloggioCard accommodation={h} onEdit={()=>{}} onUpdate={refresh}/></main>};createRoot(document.getElementById('root')).render(<Demo/>);
 `);
 (async()=>{
-  process.env.VITE_FIREBASE_API_KEY='synthetic';process.env.VITE_FIREBASE_PROJECT_ID='demo-hounigo';process.env.VITE_FIREBASE_AUTH_DOMAIN='demo-hounigo.invalid';process.env.VITE_FIREBASE_APP_ID='1:123:web:abc';process.env.VITE_FIREBASE_MESSAGING_SENDER_ID='123';
+  process.env.NODE_ENV='development';process.env.VITE_FIREBASE_API_KEY='synthetic';process.env.VITE_FIREBASE_PROJECT_ID='demo-hounigo';process.env.VITE_FIREBASE_AUTH_DOMAIN='demo-hounigo.invalid';process.env.VITE_FIREBASE_APP_ID='1:123:web:abc';process.env.VITE_FIREBASE_MESSAGING_SENDER_ID='123';
   const {createServer}=await import('vite');const server=await createServer({root,server:{host:'127.0.0.1',port:5196,strictPort:true,hmr:false},logLevel:'error'});
   let browser;
   try{
