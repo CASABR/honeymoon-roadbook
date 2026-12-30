@@ -31,18 +31,110 @@ const byLength = [...localityNames].sort((a,b)=>b.length-a.length);
 const aliases:Record<string,string>={milan:'milano',rome:'roma',beijing:'pechino',tekapo:'lake_tekapo'};
 const matches=(s:string,key:string)=>(' '+normalizeStudioPlace(s)+' ').includes(' '+normalizeStudioPlace(key)+' ');
 
+// Only generic centres in the offline catalogue. Keep locality and country
+// separate: a Sydney in Canada is not the Australian Sydney.
+type AreaCountry = 'NZ'|'AU'|'PH'|'IT'|'CN'|'OTHER';
+const groups:Record<Exclude<AreaCountry,'OTHER'>,string> = {
+  NZ:'auckland rotorua taupo wellington picton kaiteriteri punakaiki franz_josef fox_glacier wanaka queenstown milford_sound te_anau lake_tekapo mount_cook christchurch kaikoura waitomo matamata hokitika haast arrowtown glenorchy moeraki dunedin akaroa hanmer_springs tirau putaruru national_park otira arthurs_pass rakaia marokopa trentham upper_hutt cardrona fairlie eglinton_valley te_anau_downs',
+  AU:'adelaide kangaroo_island penneshaw kingscote melbourne sydney barossa yarra blue_mountains katoomba wirrina_cove cape_jervis vivonne_bay baudin_beach karatta stawell marleston tullamarine torquay anglesea lorne kennett_river apollo_bay princetown port_campbell st_kilda wilsons_promontory lakes_entrance orbost eden narooma central_tilba jervis_bay hyams_beach manly banksmeadow yarram huskisson tathra coburg greenwich yanakie',
+  PH:'manila boracay caticlan el_nido coron busuanga cebu bohol panglao siargao pasay',
+  IT:'milano roma',
+  CN:'pechino',
+};
+const countryByKey = new Map<string,AreaCountry>();
+for(const [country,keys] of Object.entries(groups))for(const key of keys.split(' '))countryByKey.set(key,country as AreaCountry);
+const ambiguousWithoutContext = new Set(['trentham','cardrona','fairlie','tathra','coburg','greenwich','national_park','eden']);
+const countryNames: [AreaCountry,RegExp][] = [
+  ['NZ',/\b(new zealand|nuova zelanda)\b/],
+  ['AU',/\b(australia)\b/],
+  ['PH',/\b(philippines|filippine|pilipinas)\b/],
+  ['IT',/\b(italy|italia)\b/],
+  ['CN',/\b(china|cina)\b/],
+  ['OTHER',/\b(canada|united states|stati uniti|usa|united kingdom|regno unito|england|inghilterra|scotland|scozia|wales|galles|ireland|irlanda|france|francia|germany|germania|spain|spagna|portugal|portogallo|india|japan|giappone|indonesia|malaysia|vietnam|thailand|thailandia|singapore|taiwan|south africa|sudafrica|brazil|brasile|mexico|messico|argentina|chile|peru|russia|netherlands|paesi bassi|belgium|belgio|switzerland|svizzera|austria|greece|grecia|turkey|turchia|poland|polonia|czechia|croatia|croazia|denmark|danimarca|sweden|svezia|norway|norvegia|finland|finlandia|iceland|islanda)\b/],
+];
+const regionNames:[AreaCountry,RegExp][] = [
+  ['NZ',/\b(upper hutt|otago|southland)\b/],
+  ['AU',/\b(new south wales|nsw|queensland|tasmania|south australia|western australia|northern territory)\b/],
+  ['PH',/\b(palawan|visayas|aklan|metro manila)\b/],
+  ['OTHER',/\b(nova scotia|ontario|quebec|british columbia|alberta|florida|texas|georgia|california|new york|oregon|colorado|virginia|illinois|ohio|pennsylvania|arizona|new jersey)\b/],
+];
+// Use the browser's localized region names for other countries without
+// downloading a larger gazetteer. Exact segments only, with offline fallback.
+let exactCountryLabels:Map<string,AreaCountry>|undefined;
+function explicitCountryLabel(text:string):AreaCountry|null {
+  if(!exactCountryLabels){
+    exactCountryLabels=new Map();
+    try{
+      const locales=['en','it'].map(locale=>new Intl.DisplayNames([locale],{type:'region',fallback:'none'}));
+      const supported:Record<string,AreaCountry>={NZ:'NZ',AU:'AU',PH:'PH',IT:'IT',CN:'CN'};
+      for(let a=65;a<=90;a++)for(let b=65;b<=90;b++){
+        const code=String.fromCharCode(a,b);
+        for(const names of locales){
+          const label=names.of(code);
+          if(label&&label!==code)exactCountryLabels.set(normalizeStudioPlace(label),supported[code]||'OTHER');
+        }
+      }
+    }catch{/* Older browsers still have the common names and region checks. */}
+  }
+  return exactCountryLabels.get(normalizeStudioPlace(text))||null;
+}
+function countryContext(text:string|undefined,hint?:string):AreaCountry|null {
+  const normalized=normalizeStudioPlace(text);
+  // Explicit country takes precedence over a default time zone or a
+  // similarly named town/state. Do not count the town itself as evidence.
+  const explicitText=normalized.replace(/\bnew south wales\b/g,'nsw');
+  const segments=String(text||'').split(/[,;]/).map(normalizeStudioPlace);
+  const explicit=countryNames.filter(([,pattern])=>pattern.test(explicitText)).map(([country])=>country);
+  for(const part of segments){const exact=explicitCountryLabel(part);if(exact)explicit.push(exact);}
+  if(explicit.includes('OTHER'))return 'OTHER';
+  if(new Set(explicit).size>1)return 'OTHER';
+  if(explicit.length)return explicit[0];
+  const short:Record<string,AreaCountry>={nz:'NZ',au:'AU',ph:'PH',it:'IT',cn:'CN',us:'OTHER',uk:'OTHER',ca:'OTHER'};
+  for(const part of segments.slice(1).reverse())if(short[part])return short[part];
+  const tail=normalized.match(/ ([a-z]{2})$/)?.[1];
+  if(tail&&short[tail])return short[tail];
+  const region=regionNames.find(([,pattern])=>pattern.test(normalized));
+  if(region)return region[0];
+  const zone=String(hint||'').trim().toLowerCase();
+  if(zone==='pacific/auckland'||zone==='pacific/chatham')return 'NZ';
+  if(zone.startsWith('australia/'))return 'AU';
+  if(zone==='asia/manila')return 'PH';
+  if(zone==='europe/rome')return 'IT';
+  if(zone==='asia/shanghai'||zone==='asia/urumqi')return 'CN';
+  if(zone.includes('/')&&!zone.startsWith('etc/'))return 'OTHER';
+  return null;
+}
+const distanceKm=(a:Coordinate,b:Coordinate)=>Math.hypot((a.lat-b.lat)*111,(a.lng-b.lng)*111*Math.cos(b.lat*Math.PI/180));
+const bounds:Record<Exclude<AreaCountry,'OTHER'>, [number,number,number,number]> = {
+  NZ:[-49,-32,164,180],AU:[-45,-9,111,155],PH:[4,22,115,129],IT:[34,48,5,20],CN:[17,54,73,136],
+};
+// Exact peer matching is useful, but two trips can use identical town names.
+// Use explicit context only to reject an implausible reuse (not to guess).
+export function studioPeerMatchesContext(p:Coordinate,text:string|undefined,hint?:string,contextText?:string):boolean {
+  const country=countryContext(contextText||text,hint);
+  if(!country)return true;
+  if(country!=='OTHER'){
+    const [south,north,west,east]=bounds[country];
+    const chatham=country==='NZ'&&p.lat>=-45&&p.lat<=-42&&p.lng>=-178&&p.lng<=-175;
+    if(!chatham&&(p.lat<south||p.lat>north||p.lng<west||p.lng>east))return false;
+  }
+  return !byLength.some(key=>coords[key]&&countryByKey.get(key)!==country&&(matches(text||'',key)||Object.entries(aliases).some(([alias,target])=>target===key&&matches(text||'',alias)))&&distanceKm(coords[key],p)<80);
+}
+function isCountryOrRegion(text:string){
+  const normalized=normalizeStudioPlace(text);
+  return Boolean(explicitCountryLabel(normalized))||/^(nz|au|ph|it|cn|us|uk|ca)$/.test(normalized)||countryNames.some(([,pattern])=>pattern.test(normalized))||regionNames.some(([,pattern])=>pattern.test(normalized));
+}
+
 // Prefer locality segments, not a street called Sydney Road or Wellington Street.
-export function studioArea(text:string|undefined,hint?:string): {label:string;coordinate:Coordinate}|null {
-  const combined=normalizeStudioPlace((text||'')+' '+(hint||''));
-  const country= /\b(new zealand|pacific auckland|upper hutt|southland|otago|canterbury)\b/.test(combined)?'NZ':/\b(australia|new south wales|victoria|australian|nsw|vic|melbourne|sydney)\b/.test(combined)?'AU':/\b(united kingdom|england|scotland|usa|united states|canada)\b/.test(combined)?'OTHER':null;
-  const localCountry:Record<string,string>={trentham:'NZ',upper_hutt:'NZ',cardrona:'NZ',fairlie:'NZ',eglinton_valley:'NZ',te_anau_downs:'NZ',yarram:'AU',huskisson:'AU',tathra:'AU',coburg:'AU',greenwich:'AU',yanakie:'AU'};
+export function studioArea(text:string|undefined,hint?:string,contextText?:string): {label:string;coordinate:Coordinate}|null {
+  const country=countryContext(contextText||text,hint);
   const parts=String(text||'').split(/[,;]/).map(s=>s.trim()).filter(Boolean);
   for(const part of [...parts].reverse()){
     if(/\b(street|road|avenue|highway|via|viale|drive|lane| boulevard|strada)\b/i.test(part))continue;
     const hit=byLength.find(key=>matches(part,key));
     const alias=Object.keys(aliases).find(key=>matches(part,key));
     const key=hit|| (alias?aliases[alias]:null);
-    if(key&&coords[key]&&(!localCountry[key]||country===localCountry[key]||(country===null&& !['trentham','cardrona','fairlie','tathra','coburg','greenwich'].includes(key))))return {label:pretty(key),coordinate:coords[key]};
+    if(key&&coords[key]&&countryByKey.has(key)&&(country?countryByKey.get(key)===country:!ambiguousWithoutContext.has(key)))return {label:pretty(key),coordinate:coords[key]};
   }
   return null;
 }
@@ -57,10 +149,10 @@ export function studioAirport(iata:string|undefined,location:string|undefined):C
 // editor-only detail until the traveller supplies a city. Avoid postal codes.
 export function studioSafeLabel(text:string|undefined, coordinate?:Coordinate|null):string{
   if(!text)return '';
-  const known=studioArea(text);if(known)return known.label;
+  const known=studioArea(text);if(known&&(!coordinate||distanceKm(known.coordinate,coordinate)<80))return known.label;
   if(coordinate&&Number.isFinite(coordinate.lat)&&Number.isFinite(coordinate.lng)){
     // Existing geographic position may substantiate a locality present in an address.
-    const distance=(p:Coordinate)=>Math.hypot((p.lat-coordinate.lat)*111,(p.lng-coordinate.lng)*111*Math.cos(coordinate.lat*Math.PI/180));
+    const distance=(p:Coordinate)=>distanceKm(p,coordinate);
     const nearby=byLength.filter(k=>coords[k]&&distance(coords[k])<15).sort((a,b)=>distance(coords[a])-distance(coords[b]));
     const corroborated=nearby.find(k=>matches(text,k));
     if(corroborated)return pretty(corroborated);
@@ -68,9 +160,9 @@ export function studioSafeLabel(text:string|undefined, coordinate?:Coordinate|nu
     if(nearby.length&&distance(coords[nearby[0]])<6)return pretty(nearby[0]);
   }
   const parts=text.split(/[,;]/).map(s=>s.trim()).filter(Boolean);
-  const plausible=parts.filter(p=>/^[\p{L}][\p{L}\p{M} .’'\-]{1,54}$/u.test(p)&&!/\b(hotel|motel|hostel|lodge|campground|street|road|avenue|drive|via|viale|resort|apartment|airport|terminal|station|booking)\b/i.test(p)&&! /^(new zealand|australia|philippines|italy|italia|china|taiwan|united states|united kingdom)$/i.test(p));
+  const plausible=parts.filter(p=>/^[\p{L}][\p{L}\p{M} .’'\-]{1,54}$/u.test(p)&&!/\b(hotel|motel|hostel|lodge|campground|street|road|avenue|drive|via|viale|resort|apartment|airport|terminal|station|booking|villa|cottage|guesthouse|guest house|holiday park|cabin|farm|inn|bungalow|bnb)\b/i.test(p)&&!isCountryOrRegion(p));
   if(parts.length===1)return plausible[0]||'';
-  // For addresses without a known city prefer a clean locality segment but
-  // never use the first building/street fragment.
-  return plausible.filter(p=>p!==parts[0])[0]||'';
+  // Prefer the locality after the street/building; a two-part City, Country
+  // is also valid, after excluding property and country/region labels.
+  return plausible.filter(p=>p!==parts[0])[0]||plausible[0]||'';
 }
