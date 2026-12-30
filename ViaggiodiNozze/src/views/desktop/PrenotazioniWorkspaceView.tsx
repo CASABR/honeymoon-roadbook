@@ -401,6 +401,7 @@ function ScopedBookingWorkspace({
       total,
       withVoucher,
       withoutVoucher: total - withVoucher,
+      unresolvedCosts:bookings.filter(b=>b.paymentState==='unresolved'||b.paymentState==='advance'||b.costFormatted?.includes('valuta da verificare')).length,
       totalCost,
       paidCost,
       toPayCost: Math.max(0, totalCost - paidCost)
@@ -592,6 +593,7 @@ function ScopedBookingWorkspace({
           </div>
 
           {/* Progress bar di avanzamento pagamenti */}
+          {stats.unresolvedCosts>0&&<p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">{stats.unresolvedCosts} importi da verificare: il totale include solo le somme note.</p>}
           {stats.totalCost > 0 && (
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
               <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
@@ -866,16 +868,10 @@ function ScopedBookingWorkspace({
                         )}
 
                         <div className="flex items-center gap-1.5 font-mono">
-                          {item.cost && item.cost > 0 ? (
-                            <span className="font-black text-[#172033] dark:text-white">
-                              € {item.cost.toFixed(2)}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-slate-500">
-                              Incluso
-                            </span>
-                          )}
-                          <span className={`w-2 h-2 rounded-full ${item.cancellation ? 'bg-rose-600' : item.isPaid ? 'bg-emerald-500' : 'bg-amber-500'}`} title={item.cancellation ? 'Annullata' : item.isPaid ? 'Saldato' : 'Da saldare'} />
+                          <span title={item.costFormatted} className="font-bold text-xs text-[#172033] dark:text-white text-right break-words">
+                            {item.costFormatted || 'Costo da definire'}
+                          </span>
+                          {['paid','due','cancelled'].includes(item.paymentState||'') && <span className={`w-2 h-2 rounded-full shrink-0 ${item.cancellation ? 'bg-rose-600' : item.isPaid ? 'bg-emerald-500' : 'bg-amber-500'}`} title={item.cancellation ? 'Annullata' : item.isPaid ? 'Saldato' : 'Da saldare'} /> }
                         </div>
                       </div>
                     </div>

@@ -11,8 +11,9 @@ import type {
   TravelDocument,
   TransportAttachment
 } from '../types';
-import { parseEuro, resolvePaymentInfo } from '../utils/priceHelper';
+import { parseEuro, resolvePaymentInfo, formatCompactEuro } from '../utils/priceHelper';
 import { formatHikingDuration, isTrekkingActivity } from '../utils/activityType';
+import { budgetActualPrice } from '../utils/budgetActualPrice';
 
 export type BookingCategory = 'volo' | 'treno' | 'metro' | 'alloggio' | 'auto_camper' | 'traghetto' | 'taxi' | 'attivita' | 'ristorante' | 'shopping';
 
@@ -30,6 +31,7 @@ export interface UnifiedBookingItem {
   bookingCode?: string;
   cost?: number;
   costFormatted?: string;
+  paymentState?: 'unresolved' | 'unknown' | 'free' | 'included' | 'paid' | 'due' | 'advance' | 'estimate' | 'cancelled';
   isPaid?: boolean;
   paidAmount?: number;
   cancellation?: ActivityCancellation;
@@ -207,7 +209,7 @@ export async function getAllUnifiedBookings(): Promise<UnifiedBookingItem[]> {
       isPaid,
       paidAmount: paidNum,
       status: t.status,
-      notes: t.posti || t.bagagli ? `Posti: ${t.posti || '-'} • Bagagli: ${t.bagagli || '-'}` : undefined,
+      notes: [t.notes, t.posti || t.bagagli ? `Posti: ${t.posti || '-'} • Bagagli: ${t.bagagli || '-'}` : undefined].filter(Boolean).join('\n') || undefined,
       noteCopilota: t.noteCopilota,
       hasAttachments: attachments.length > 0,
       attachmentsCount: attachments.length,
@@ -422,11 +424,32 @@ export async function getAllUnifiedBookings(): Promise<UnifiedBookingItem[]> {
   for (const booking of result) {
     const category = priceCategory[booking.rawType];
     const cancellation = booking.rawItem?.cancellation;
-    if (!category || !cancellation) continue;
-    const payment = cancellationPayment(priceEntityAsActivity(category, booking.rawItem));
-    booking.cancellation = cancellation;
-    booking.cancelledNetCost = cancelledActivityNet(payment, cancellation).net;
-    booking.status = 'Annullata';
+    if (!category) {booking.costFormatted='Costo da definire';booking.paymentState='unknown';continue;}
+    const canonical = priceEntityAsActivity(category, booking.rawItem);
+    const payment = cancellationPayment(canonical);
+    booking.cost = payment.costNum;
+    booking.paidAmount = payment.paidNum;
+    booking.isPaid = payment.isPaid;
+    booking.costFormatted = payment.displayText;
+    const hasPrice = canonical.cost != null && String(canonical.cost).trim() !== '';
+    booking.paymentState = payment.isCurrencyUnresolved?'unresolved':payment.isTotalUnknown?'advance':
+      payment.isPackageIncluded?'included':hasPrice&&payment.isFree?'free':payment.costNum>0?(payment.isPaid?'paid':'due'):'unknown';
+    const actual=budgetActualPrice({category,rawItem:booking.rawItem,cost:payment.costNum,paidAmount:payment.paidNum,
+      paid:payment.isPaid,cancellation,isCurrencyUnresolved:payment.isCurrencyUnresolved});
+    if(!actual){
+      booking.cost=0;booking.paidAmount=0;booking.isPaid=false;booking.paymentState='estimate';
+      booking.costFormatted='Stima'+(canonical.cost?': '+canonical.cost:'');
+    }else if(actual.cost!==payment.costNum||actual.paidAmount!==payment.paidNum){
+      booking.cost=actual.cost;booking.paidAmount=actual.paidAmount;booking.isPaid=actual.paid;
+      booking.paymentState='advance';booking.costFormatted='Acconto '+formatCompactEuro(actual.paidAmount)+' · prezzo da confermare';
+    }else if(booking.paymentState==='unknown'){booking.costFormatted='Costo da definire';}
+    if(cancellation){
+      booking.cancellation=cancellation;
+      booking.cancelledNetCost=cancelledActivityNet(payment,cancellation).net;
+      booking.status='Annullata';
+      booking.paymentState='cancelled';
+      booking.costFormatted=payment.isCurrencyUnresolved?'Annullata · valuta da verificare':'Annullata · '+formatCompactEuro(booking.cancelledNetCost);
+    }
   }
 
 
