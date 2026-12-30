@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Film, MapPin, Pencil, Play, Plus, Trash2, Download } from 'lucide-react';
+import { auth } from '../../firebase';
+import { getTripConfig } from '../../utils/tripConfig';
+import { getActiveTripId } from '../../storage/indexedDB';
+import { storageService } from '../../storage/storageService';
+import { onAuthStateChanged } from 'firebase/auth';
+import { canMutateLocally } from '../../utils/useAuthIdentity';
+import { deriveStudioStops, modes, readyStops, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
+import { createStudioTimeline, drawStudioFrame, loadStudioMap, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
+import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
+
+const field='w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 dark:bg-slate-800 bg-white px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
+const button='min-h-11 rounded-xl px-3 text-sm font-bold focus-visible:ring-2 focus-visible:ring-[#FF6B5F]';
+const primary=button+' bg-[#172033] text-white disabled:opacity-40';
+const secondary=button+' border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 disabled:opacity-40';
+const card='rounded-2xl bg-white dark:bg-[#172033] border border-slate-200 dark:border-slate-700 p-3';
+export default function StudioView({onBack}:{onBack:()=>void}){
+  const [trip]=useState(()=>getTripConfig());
+  const [uid]=useState(()=>auth?.currentUser?.uid||null);
+  const scope=()=>!!trip && getActiveTripId()===trip.id && canMutateLocally(trip.id) && (auth?.currentUser?.uid||null)===uid;
+  const permitted=scope();
+  const [start,setStart]=useState(trip?.startDate||'');
+  const [end,setEnd]=useState(trip?.endDate||'');
+  const [rows,setRows]=useState<StudioStop[]>([]);
+  const [loaded,setLoaded]=useState(false);
+  const [includeWaypoints,setIncludeWaypoints]=useState(false);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState('');
+  const [editing,setEditing]=useState<string|null>(null);
+  const [short,setShort]=useState(true);
+  const [scene,setScene]=useState<{map:StudioMap;timeline:Timeline}|null>(null);
+  const [isPlaying,setPlaying]=useState(false);
+  const previewTime=useRef(0);
+  const [progress,setProgress]=useState(0);
+  const [quality,setQuality]=useState<720|1080|null>(null);
+  const [result,setResult]=useState<{blob:Blob;url:string;width:number}|null>(null);
+  const canvas=useRef<HTMLCanvasElement>(null);
+  const previewRegion=useRef<HTMLDivElement>(null);
+  const abort=useRef<AbortController|null>(null);
+  const active=useRef(true);
+  const stale=useRef(false);
+  const mapCache=useRef<StudioMap|null>(null);
+  const resultRef=useRef<string|null>(null);
+  const source=useRef(0);
+  const [mime]=useState(supportedStudioMime);
+  function cancelWork(){abort.current?.abort();abort.current=null}
+  function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null)}
+  function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);previewTime.current=0;setProgress(0)}
+  function resetRows(){source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
+  useEffect(()=>{
+    active.current=true;
+    const check=()=>{if(!scope()){stale.current=true;cancelWork();setRows([]);setScene(null);clearResult();onBack()}};
+    const unsubscribe=auth?onAuthStateChanged(auth,check):()=>{};
+    window.addEventListener('trip_config_changed',check);
+    window.addEventListener('houni_cloud_role_changed',check);
+    window.addEventListener('device_role_changed',check);
+    return ()=>{unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
+  // The trip is frozen for the lifetime of this view.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[]);
+  useEffect(()=>{
+    if(!permitted){stale.current=true;cancelWork();setRows([]);setScene(null);clearResult();onBack()}
+  },[permitted,onBack]);
+  useEffect(()=>{if(scene)previewRegion.current?.scrollIntoView({block:'start',behavior:'instant'})},[scene]);
+  useEffect(()=>{
+    if(!scene||!canvas.current)return;
+    const c=canvas.current;
+    drawStudioFrame(c,scene.map,scene.timeline,previewTime.current);
+    if(!isPlaying)return;
+    let raf=0;const begin=performance.now();
+    const frame=(now:number)=>{const t=Math.min(scene.timeline.duration,now-begin);previewTime.current=t;drawStudioFrame(c,scene.map,scene.timeline,t);if(t<scene.timeline.duration)raf=requestAnimationFrame(frame);else setPlaying(false)};
+    raf=requestAnimationFrame(frame);return ()=>cancelAnimationFrame(raf);
+  },[scene,isPlaying]);
+  const mayApply=()=>active.current&&!stale.current&&scope();
+  async function loadRows(){
+    if(!permitted||!start||!end||start>end)return;
+    resetPreview();setError('');setLoading(true);
+    const request=++source.current;
+    try{
+      const [alloggi,transports,tappe]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),includeWaypoints?storageService.getTappe():Promise.resolve([])]);
+      if(!mayApply()||request!==source.current)return;
+      setRows(deriveStudioStops(alloggi,transports,start,end,tappe));setLoaded(true);
+    }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
+    finally{if(mayApply()&&request===source.current)setLoading(false)}
+  }
+  function changeRow(id:string,patch:Partial<StudioStop>){resetPreview();setRows(old=>old.map(r=>r.id===id?{...r,...patch}:r));setError('')}
+  function addRow(){
+    if(rows.length>=180)return;
+    resetPreview();
+    const id='manual:'+crypto.randomUUID();
+    setRows(old=>[...old,{id,date:end,time:'20:00',label:'',named:true,coordinate:null,mode:'altro'}]);
+    setEditing(id);
+  }
+  async function preview(){
+    if(!permitted||!readyStops(rows))return;
+    setError('');resetPreview();setLoading(true);
+    const controller=new AbortController();abort.current=controller;
+    try{
+      const map=mapCache.current||await loadStudioMap(controller.signal);
+      if(!mayApply()||controller.signal.aborted)return;
+      mapCache.current=map;
+      const ordered=[...rows].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+      const timeline=createStudioTimeline(ordered,map,short);
+      setScene({map,timeline});setPlaying(true);
+    }catch(e){if(mayApply()&&!controller.signal.aborted)setError(e instanceof Error?e.message:'Impossibile creare l’anteprima.')}
+    finally{if(mayApply()&&!controller.signal.aborted)setLoading(false)}
+  }
+  async function render(width:720|1080){
+    if(!scene||!mime||quality||!permitted)return;
+    setPlaying(false);clearResult();setError('');setQuality(width);setProgress(0);
+    const controller=new AbortController();abort.current=controller;
+    try{
+      const blob=await exportStudio(scene.map,scene.timeline,width,setProgress,controller.signal);
+      if(!mayApply()||controller.signal.aborted)return;
+      const url=URL.createObjectURL(blob);resultRef.current=url;setResult({blob,url,width});
+    }catch(e){if(mayApply()&&!controller.signal.aborted)setError(e instanceof Error?e.message:'Esportazione non riuscita.')}
+    finally{if(mayApply()&&!controller.signal.aborted)setQuality(null)}
+  }
+  function cancelExport(){cancelWork();setQuality(null);setProgress(0)}
+  async function share(){
+    if(!result||!permitted)return;
+    const ext=result.blob.type.includes('mp4')?'mp4':'webm';
+    const file=new File([result.blob],'hounigo-viaggio.'+ext,{type:result.blob.type});
+    if(navigator.share && navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){if((e as Error).name!=='AbortError')setError('Condivisione non riuscita. Usa Scarica.')}}else setError('Condivisione diretta non disponibile. Scarica il file.');
+  }
+  const busy=quality!==null||loading;
+  const missing=rows.filter(r=>!r.coordinate||!Number.isFinite(r.coordinate.lat)||!Number.isFinite(r.coordinate.lng)).length;
+  if(!permitted)return null;
+  return <section className="max-w-lg mx-auto pb-28 space-y-3">
+    <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">HouniGo Studio</h1><p className="text-xs text-slate-500">Il viaggio diventa un video · Beta</p></div></header>
+    <div className="rounded-3xl p-4 bg-[#172033] text-white overflow-hidden relative">
+      <div className="flex gap-3 items-center"><span className="rounded-2xl p-3 bg-[#ffbc64] text-[#172033]"><Film size={23}/></span><div><h2 className="font-extrabold text-lg">Dalla mappa alla storia.</h2><p className="text-xs text-slate-300">Un video verticale da portare con voi.</p></div></div>
+      <p className="text-xs text-slate-300 mt-3">Mappa geografica vettoriale e tragitto indicativo. Verifica le soste visibili prima di condividere: nessun invio automatico.</p>
+    </div>
+    <div className={card}>
+      <h2 className="font-bold text-sm mb-2">1 · Periodo del viaggio</h2>
+      <div className="grid grid-cols-2 gap-2"><label className="text-xs">Dal<input aria-label="Dal" className={field} type="date" min={trip?.startDate} max={trip?.endDate} value={start} disabled={busy} onChange={e=>{setStart(e.target.value);resetRows()}}/></label><label className="text-xs">Al<input aria-label="Al" className={field} type="date" min={start} max={trip?.endDate} value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);resetRows()}}/></label></div>
+      <label className="flex items-center gap-2 text-xs mt-2 min-h-9"><input type="checkbox" checked={includeWaypoints} disabled={busy} onChange={e=>{setIncludeWaypoints(e.target.checked);resetRows()}}/>Includi tappe intermedie con orario e posizione</label>
+      <button type="button" disabled={busy||!start||!end||start>end} onClick={()=>void loadRows()} className={primary+' w-full mt-2 flex items-center justify-center gap-2'}>{loading&&!scene?'Caricamento…':loaded?'Rileggi itinerario':'Prepara tappe'} <ChevronRight size={16}/></button>
+    </div>
+    {loaded&&<div className={card}>
+      <h2 className="font-bold text-sm">2 · Tappe e mezzi</h2>
+      <p className="text-xs text-slate-500 mt-1">Dai un nome solo alle soste che vuoi mostrare. Modifiche valide soltanto per questo video.</p>
+      {!!missing&&<p role="status" className="text-xs text-amber-700 dark:text-amber-300 mt-2">{missing} punti senza coordinate: completali o rimuovili.</p>}
+      {rows.length===0&&<p className="text-sm my-3">Nessun pernottamento o trasporto nel periodo. Aggiungi manualmente le tappe.</p>}
+      <ul className="divide-y divide-slate-100 dark:divide-slate-700 max-h-[45vh] overflow-y-auto mt-2">
+        {rows.map(r=><li key={r.id} className="py-2">
+          <div className="flex items-center gap-2"><MapPin size={16} className={r.coordinate?'text-teal-600':'text-amber-600'}/><button type="button" disabled={busy} className="min-w-0 flex-1 text-left py-2" onClick={()=>setEditing(editing===r.id?null:r.id)}><span className="block font-bold text-xs truncate">{r.label||'Nuova tappa'}</span><span className="block text-[11px] text-slate-500">{r.date.slice(5)} · {r.named?'Nome visibile':'Passaggio'} · {modes[r.mode]}</span></button><button type="button" disabled={busy} aria-label={'Modifica '+r.label} className="p-2" onClick={()=>setEditing(editing===r.id?null:r.id)}><Pencil size={15}/></button><button type="button" disabled={busy} className="p-2 text-rose-600" aria-label={'Rimuovi '+r.label} onClick={()=>{resetPreview();setRows(old=>old.filter(x=>x.id!==r.id))}}><Trash2 size={15}/></button></div>
+          {editing===r.id&&<div className="space-y-2 bg-slate-50 dark:bg-slate-900 rounded-xl p-2"><label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
+            <label className="flex gap-2 items-center text-xs min-h-9"><input type="checkbox" checked={r.named} disabled={busy} onChange={e=>changeRow(r.id,{named:e.target.checked})}/>Mostra il nome all'arrivo</label>
+            <div className="grid grid-cols-2 gap-2"><label className="text-xs">Data<input type="date" className={field} value={r.date} disabled={busy} onChange={e=>changeRow(r.id,{date:e.target.value})}/></label><label className="text-xs">Ora<input type="time" className={field} value={r.time} disabled={busy} onChange={e=>changeRow(r.id,{time:e.target.value})}/></label></div>
+            <label className="text-xs">Mezzo all'arrivo<select className={field} value={r.mode} disabled={busy} onChange={e=>changeRow(r.id,{mode:e.target.value as StudioMode})}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+            <div className="grid grid-cols-2 gap-2"><label className="text-xs">Latitudine<input type="number" step="any" min="-85" max="85" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lat)?r.coordinate?.lat:''} onChange={e=>changeRow(r.id,{coordinate:{lat:e.target.value===''?NaN:Number(e.target.value),lng:r.coordinate?.lng??NaN}})}/></label><label className="text-xs">Longitudine<input type="number" step="any" min="-180" max="180" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lng)?r.coordinate?.lng:''} onChange={e=>changeRow(r.id,{coordinate:{lat:r.coordinate?.lat??NaN,lng:e.target.value===''?NaN:Number(e.target.value)}})}/></label></div>
+            <button type="button" className={secondary+' w-full'} onClick={()=>setEditing(null)}>Chiudi modifica</button>
+          </div>}
+        </li>)}
+      </ul>
+      <button type="button" disabled={busy||rows.length>=180} className={secondary+' w-full mt-2 flex gap-2 justify-center items-center'} onClick={addRow}><Plus size={16}/> Aggiungi tappa</button>
+      <div className="flex gap-2 mt-3">{[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={short===flag} disabled={busy} className={(short===flag?primary:secondary)+' flex-1'} onClick={()=>{setShort(flag);resetPreview()}}>{flag?'Rapido':'Normale'}</button>)}</div>
+      <button type="button" className={primary+' w-full mt-2 flex justify-center items-center gap-2'} disabled={busy||!readyStops(rows)} onClick={()=>void preview()}><Play size={16}/> Anteprima 360p</button>
+      {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">Servono almeno 2 punti validi (massimo 180).</p>}
+    </div>}
+    {scene&&<div ref={previewRegion} className={card+' scroll-mt-24'} data-studio-preview><h2 className="font-bold text-sm mb-2">3 · Anteprima e download</h2>
+      <canvas ref={canvas} width="360" height="640" className="block w-full max-w-[270px] mx-auto rounded-2xl bg-[#172033]" aria-label="Anteprima video verticale del percorso indicativo"/>
+      <button type="button" className={secondary+' w-full mt-2'} disabled={isPlaying||busy} onClick={()=>{previewTime.current=0;setPlaying(true)}}>Rivedi anteprima · {Math.ceil(scene.timeline.duration/1000)} s</button>
+      {mime?<><p className="text-xs text-slate-500 mt-3">Formato {mime.includes('mp4')?'MP4':'WebM (MP4 non supportato qui)'}. L’esportazione avviene sul telefono: lascia la schermata aperta.</p><div className="grid grid-cols-2 gap-2 mt-2">{([720,1080] as const).map(w=><button type="button" disabled={busy||isPlaying} className={primary} key={w} onClick={()=>void render(w)}>{w===720?'720p · Leggero':'1080p · HD'}</button>)}</div></>:<p className="text-xs text-slate-500 mt-2">Il browser non supporta l’esportazione video locale. Puoi comunque vedere l’anteprima.</p>}
+      {quality&&<div className="mt-3" role="status"><p className="text-sm font-bold">Creazione {quality}p · {Math.round(progress*100)}%</p><progress value={progress} max={1} className="w-full"/><button className={secondary+' w-full'} type="button" onClick={cancelExport}>Annulla</button></div>}
+      {result&&<div className="mt-3 space-y-2"><video controls playsInline src={result.url} className="w-full max-w-[270px] mx-auto rounded-xl"/><p className="text-xs text-slate-500">{result.width}p · {(result.blob.size/1024/1024).toFixed(1)} MB · {result.blob.type.includes('mp4')?'MP4':'WebM'}</p><a className={primary+' flex items-center justify-center gap-2'} href={result.url} download={'hounigo-viaggio-'+result.width+'p.'+(result.blob.type.includes('mp4')?'mp4':'webm')}><Download size={16}/> Scarica video</a><button type="button" className={secondary+' w-full'} onClick={()=>void share()}>Condividi…</button></div>}
+    </div>}
+    {!!error&&<p role="alert" className="rounded-xl p-3 text-sm text-rose-700 bg-rose-50">{error}</p>}
+    <p className="text-[11px] text-slate-500 text-center">Cartografia Natural Earth · Percorso stimato, non traccia GPS.</p>
+  </section>;
+}
