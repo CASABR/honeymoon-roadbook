@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.11",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "31fa2147b19a0dc9f1dc1e66c51d82f2cd64e7a4",
+      "changes": [
+        "LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura."
+      ],
+      "publishedAtIso": "2026-12-30T16:26:41.000Z"
+    },
+    {
       "version": "1.8.10",
       "publishedAt": "2026-12-30",
       "sourceCommit": "a8251f620058cebb989b4e99c22c005950c906f6",
@@ -222,16 +231,6 @@
         "Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata."
       ],
       "publishedAtIso": "2026-12-24T10:16:14.211Z"
-    },
-    {
-      "version": "1.7.66",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "70fcba0baf0eaba9055e6e9d9412dbb388bc1abf",
-      "changes": [
-        "Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.",
-        "Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute."
-      ],
-      "publishedAtIso": "2026-12-24T01:07:51.392Z"
     }
   ]
 }

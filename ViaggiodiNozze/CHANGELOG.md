@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.11 — 2026-12-31
+
+- LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura.
+
 ## 1.8.10 — 2026-12-30
 
 - Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia.
@@ -103,8 +107,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.67 — 2026-12-24
 
 - Spesa e Documenti tornano in fondo all’itinerario con pulsanti ampi e leggibili; SOS resta sempre a portata.
-
-## 1.7.66 — 2026-12-24
-
-- Viaggio più immediato: meno riquadri, strumenti sulla stessa riga e missioni nella stella.
-- Caricamento delle tappe prioritario; apertura sulla card giusta e aggiornamenti senza letture ripetute.
