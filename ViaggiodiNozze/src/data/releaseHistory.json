@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.19",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "dbf4d7b64c2be3c29c6ec7ab173e9c3815588286",
+      "changes": [
+        "Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive."
+      ],
+      "publishedAtIso": "2026-12-30T20:50:52.000Z"
+    },
+    {
       "version": "1.8.18",
       "publishedAt": "2026-12-31",
       "sourceCommit": "65b211b097930ad26b65f7827e2d574e3034bd82",
@@ -218,16 +227,6 @@
         "Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida."
       ],
       "publishedAtIso": "2026-12-24T20:54:23.185Z"
-    },
-    {
-      "version": "1.7.74",
-      "publishedAt": "2026-12-25",
-      "sourceCommit": "23c3d5f0e2fc6e4c886f699e76ddefe9e3199db5",
-      "changes": [
-        "Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.",
-        "Il selettore mostra subito il giorno corrente anche nei viaggi lunghi."
-      ],
-      "publishedAtIso": "2026-12-24T20:20:01.731Z"
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.19 — 2026-12-31
+
+- Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive.
+
 ## 1.8.18 — 2026-12-31
 
 - Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza.
@@ -99,8 +103,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.75 — 2026-12-25
 
 - Calendario integrato nel giorno selezionato: si apre con un tocco, lasciando spazio al programma e mantenendo la selezione rapida.
-
-## 1.7.74 — 2026-12-25
-
-- Scadenze, note, calendario e Aggiungi condividono la riga del programma: più spazio alle tappe e icone coerenti.
-- Il selettore mostra subito il giorno corrente anche nei viaggi lunghi.

@@ -1,7 +1,0 @@
-{
-  "version": "1.8.19",
-  "preparedAt": "2026-12-31",
-  "changes": [
-    "Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive."
-  ]
-}
