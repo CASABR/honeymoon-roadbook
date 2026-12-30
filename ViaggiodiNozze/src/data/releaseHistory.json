@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.8",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "72ddeca2cd7b43c2bf34464af242039ccd908278",
+      "changes": [
+        "Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari."
+      ],
+      "publishedAtIso": "2026-12-30T14:45:55.000Z"
+    },
+    {
       "version": "1.8.7",
       "publishedAt": "2026-12-30",
       "sourceCommit": "6352810d60217e05e2b0e30d6f83bac2accb662d",
@@ -225,16 +234,6 @@
         "I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete."
       ],
       "publishedAtIso": "2026-12-23T21:03:42.845Z"
-    },
-    {
-      "version": "1.7.63",
-      "publishedAt": "2026-12-23",
-      "sourceCommit": "5c6145159519f10aac12d158fdd35cf61b76dc66",
-      "changes": [
-        "Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline.",
-        "I biglietti e i codici di prenotazione rimangono riservati ai viaggiatori autorizzati; anche il soprannome resta associato al suo account."
-      ],
-      "publishedAtIso": "2026-12-23T12:32:36.409Z"
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.8 — 2026-12-30
+
+- Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari.
+
 ## 1.8.7 — 2026-12-30
 
 - HouniGo Studio: crea video verticali dall’itinerario, anteprima leggera e download 720p/1080p sul dispositivo. Viaggio e LIVE invariati.
@@ -106,8 +110,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.64 — 2026-12-24
 
 - I permessi offline sono ora distinti per account e viaggio: cambiare viaggio non dimentica il precedente e un accesso revocato non si riattiva quando torna a mancare la rete.
-
-## 1.7.63 — 2026-12-23
-
-- Passa da un viaggio all’altro senza confondere le copie di sicurezza. Abbiamo rafforzato i controlli dell’account e dei permessi, preservando il viaggio anche offline.
-- I biglietti e i codici di prenotazione rimangono riservati ai viaggiatori autorizzati; anche il soprannome resta associato al suo account.
