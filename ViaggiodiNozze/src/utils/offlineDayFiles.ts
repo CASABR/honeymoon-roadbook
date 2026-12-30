@@ -1,5 +1,5 @@
 import type { TimelineItem, TransportAttachment, TravelDocument } from '../types';
-import { attachmentAvailability, remoteAttachmentUrl } from './fileAttachment';
+import { remoteAttachmentUrl, isEmbeddedAttachmentReference } from './fileAttachment';
 
 export type DayAttachment = TransportAttachment & { isChunked?: boolean; totalChunks?: number };
 export interface OfflineDayFile {
@@ -36,15 +36,15 @@ export function collectOfflineDayFiles(timeline: Pick<TimelineItem, 'type' | 'ti
       const link = remoteAttachmentUrl(file.dataUrl);
       if (link && links.has(link)) continue;
       if (link) links.add(link);
-      if (attachmentAvailability(file.dataUrl) === 'offline') inline.add(file.dataUrl);
+      if (isEmbeddedAttachmentReference(file.dataUrl)) inline.add(file.dataUrl);
       results.push({ key: JSON.stringify([source, file.id, file.createdAt, file.size, file.totalChunks, link]),
         title, attachment: file, link });
     }
     const raw = typeof data.ticketUrl === 'string' ? data.ticketUrl.trim() : '';
     const link = remoteAttachmentUrl(raw);
     if (link && !links.has(link)) results.push({ key: JSON.stringify([source, 'link', link]), title, link });
-    if (attachmentAvailability(raw) === 'offline' && !inline.has(raw)) {
-      const type = raw.startsWith('data:image/') ? 'image' : 'pdf';
+    if (isEmbeddedAttachmentReference(raw) && !inline.has(raw)) {
+      const type = /^data:image\//i.test(raw) ? 'image' : 'pdf';
       results.push({ key: JSON.stringify([source, 'ticket']), title, attachment: {
         id: source + ':ticket', name: type === 'pdf' ? 'Biglietto salvato.pdf' : 'Biglietto salvato', type,
         dataUrl: raw, size: Math.floor(raw.length * 0.75), createdAt: '',

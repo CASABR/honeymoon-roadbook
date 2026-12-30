@@ -253,7 +253,7 @@ jobs:
 
       - name: Test - Documenti di domani pronti offline
         working-directory: ViaggiodiNozze
-        run: node scripts/test_offline_day_readiness.cjs
+        run: node scripts/test_attachment_integrity.cjs && node scripts/test_attachment_integrity_browser.cjs && node scripts/test_offline_day_readiness.cjs
 
       - name: Test - PDF traghetto e documenti dopo riavvio PWA offline
         working-directory: ViaggiodiNozze

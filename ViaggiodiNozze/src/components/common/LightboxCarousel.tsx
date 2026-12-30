@@ -23,6 +23,7 @@ export default function LightboxCarousel({
   const allItems = items;
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
+  const [failedImage, setFailedImage] = useState<string>();
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
 
   // Touch swipe & pan support
@@ -73,6 +74,7 @@ export default function LightboxCarousel({
   }, [isOpen, handleNext, handlePrev, onClose]);
 
   const currentItem = allItems[currentIndex] || allItems[0];
+  const imageFailed = !!currentItem?.dataUrl && failedImage === currentItem.dataUrl;
   const isPdf = currentItem
     ? currentItem.type === 'pdf' ||
       currentItem.name?.toLowerCase().endsWith('.pdf') ||
@@ -80,13 +82,13 @@ export default function LightboxCarousel({
     : false;
 
   const toggleZoom = useCallback(() => {
-    if (isPdf) return;
+    if (isPdf || imageFailed) return;
     setIsZoomed((prev) => {
       const next = !prev;
       if (!next) setPanOffset({ x: 0, y: 0 });
       return next;
     });
-  }, [isPdf]);
+  }, [isPdf, imageFailed]);
 
   // Swipe / pan handling
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -192,7 +194,7 @@ export default function LightboxCarousel({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {isPdf || availability !== 'offline' ? (
+          {isPdf || imageFailed || availability !== 'offline' ? (
             <button
               type="button"
               onClick={handleOpenExternal}
@@ -263,9 +265,12 @@ export default function LightboxCarousel({
             </p>
           ) : isPdf ? (
             <OfflinePdfPreview key={currentItem.id} dataUrl={currentItem.dataUrl} title={currentItem.name} />
+          ) : imageFailed ? (
+            <p role="status" className="max-w-md px-6 text-center text-sm leading-6 text-white">Il file è salvato, ma questo dispositivo non riesce a visualizzarlo. Prova ad aprirlo o scaricarlo.</p>
           ) : (
             <img
               key={currentItem.id}
+              onError={() => setFailedImage(currentItem.dataUrl)}
               src={currentItem.dataUrl}
               alt={currentItem.name}
               onClick={handleImageTap}

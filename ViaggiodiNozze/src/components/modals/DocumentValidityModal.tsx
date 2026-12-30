@@ -36,15 +36,19 @@ export default function DocumentValidityModal({
   onSave
 }: DocumentValidityModalProps) {
   const editScope = useRef<TicketAttachmentScope | null>(null);
-  const [scopeValid, setScopeValid] = useState(false);
+  const attachmentBusy = useRef(false);
+  const [readingAttachments, setReadingAttachments] = useState(false);
+  const [visibleEdit, setVisibleEdit] = useState<TicketAttachmentScope | null>(null);
   useLayoutEffect(() => {
-    if (!isOpen || !document) { setScopeValid(false); return; }
+    attachmentBusy.current = false;
+    setReadingAttachments(false);
+    if (!isOpen || !document) { setVisibleEdit(null); return; }
     let edit: TicketAttachmentScope;
     try { edit = storageService.captureTicketAttachmentScope('documenti'); }
-    catch { setScopeValid(false); return; }
+    catch { setVisibleEdit(null); return; }
     editScope.current = edit;
-    setScopeValid(true);
-    const check = () => { if (!edit.isCurrent()) setScopeValid(false); };
+    setVisibleEdit(edit);
+    const check = () => { if (!edit.isCurrent()) setVisibleEdit(null); };
     const events = ['trip_config_changed', 'houni_cloud_role_changed', 'houni_simulated_role_changed'];
     for (const event of events) window.addEventListener(event, check);
     return () => {
@@ -87,8 +91,10 @@ export default function DocumentValidityModal({
     }
   }, [document]);
 
-  if (!document || !scopeValid) return null;
+  if (!document || !visibleEdit) return null;
 
+  const activeEdit = visibleEdit;
+  const stillEditing = () => activeEdit === editScope.current && activeEdit?.isCurrent();
   const presets = DEFAULT_GENERAL_PRESETS;
 
   const handleSelectPreset = (presetText: string) => {
@@ -97,7 +103,7 @@ export default function DocumentValidityModal({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyRef.current || !editScope.current?.isCurrent()) return;
+    if (busyRef.current || attachmentBusy.current || !editScope.current?.isCurrent()) return;
     busyRef.current = true;
     setSaving(true);
     setSaveError('');
@@ -275,9 +281,11 @@ export default function DocumentValidityModal({
             <span>File Allegati (Offline)</span>
             <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-md">Novità</span>
           </label>
-          <AttachmentUploader 
-            attachments={attachments} 
-            onChange={setAttachments} 
+          <AttachmentUploader
+            key={JSON.stringify([document.id, document.updatedAt])}
+            attachments={attachments}
+            onChange={next => { if (stillEditing()) setAttachments(next); }}
+            onBusyChange={busy => { if (stillEditing()) { attachmentBusy.current = busy; setReadingAttachments(busy); } }}
             maxSizeMB={5}
           />
         </div>
@@ -293,10 +301,10 @@ export default function DocumentValidityModal({
             Annulla
           </button>
           <button
-            type="submit" disabled={saving}
+            type="submit" disabled={saving || readingAttachments}
             className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
           >
-            {saving ? 'Salvataggio…' : 'Salva Validità'}
+            {saving ? 'Salvataggio…' : readingAttachments ? 'Lettura file…' : 'Salva Validità'}
           </button>
         </div>
       </form>
