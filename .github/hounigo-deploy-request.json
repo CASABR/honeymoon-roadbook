@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1e2020dc5b4e1abece24b32778dfab8927fd5cb0",
+  "ref": "bbbe46c191d7725a24c84f5e3768b55ea869508b",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1820-release-history-20261231",
-  "note": "Cronologia 1.8.20 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "night-1821-mobile-1798667254104",
+  "note": "1.8.21 Editor mobili isolati; CI 62/62."
 }
