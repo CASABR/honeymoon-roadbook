@@ -90,6 +90,7 @@ export function groupCountryExpenses<T extends CountryExpense>(items: readonly T
     id,
     label: id === 'international' ? 'Trasporti internazionali' : id === 'unknown' ? 'Paese da verificare' : NAMES.of(id) ?? id,
     ...buildDisplayLedger(expenses, currency, rate),
+    unknownTotals: expenses.filter(item => item.isTotalUnknown),
     outstanding: expenses
       .map(item => ({ item, remaining: displayPayment(item, currency, rate).remaining }))
       .filter(({ remaining }) => remaining > 0),

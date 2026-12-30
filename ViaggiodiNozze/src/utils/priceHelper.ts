@@ -15,6 +15,8 @@ export interface PricePaymentInfo {
   isPaid: boolean;
   isCurrencyUnresolved: boolean;
   isEstimatedConversion: boolean;
+  /** At least this payment is known, but the booking total is not. */
+  isTotalUnknown?: boolean;
   unverifiedRawText?: string;
   conversionSummary?: string;
   costNum: number;
@@ -99,6 +101,7 @@ export function resolveCardPaymentBadge(info: PricePaymentInfo): { text: string;
 
 /** Display the saved price, not a balance. No guessed currency or conversion. */
 export function formatRecordedCardPrice(raw: string | number | null | undefined, info: PricePaymentInfo): string | undefined {
+  if (info.isTotalUnknown && info.paidNum>0) return `Acc. ${info.isEstimatedConversion?'~':''}${formatCompactEuro(info.paidNum)}`;
   if (info.isPackageIncluded || raw == null || !/\d/.test(String(raw))) return undefined;
   const parsed = parseRawNumericAmount(raw);
   if (!Number.isFinite(parsed) || parsed < 0) return undefined;
@@ -218,6 +221,18 @@ export function resolvePaymentInfo(item: {
     };
   }
 
+  // An advance can be recorded before the booking total is known. Keep the
+  // actual paid amount as a lower bound; never manufacture a remainder or
+  // silently turn the booking into a free item.
+  const knownAdvance = !costDetected.hasValue && !isPkg ? parseCostToNumber(paidVal) : 0;
+  if (knownAdvance > 0) {
+    const amount = `${isEstimatedConversion ? '~' : ''}${formatCompactEuro(knownAdvance)}`;
+    return { isFree: false, isPackageIncluded: false, isPaid: false, isCurrencyUnresolved: false,
+      isEstimatedConversion, isTotalUnknown: true, conversionSummary,
+      costNum: knownAdvance, paidNum: knownAdvance, remainingNum: 0,
+      displayText: `Acconto ${amount} · totale da definire`,
+      compactPaymentText: `Acconto ${amount} · totale da definire` };
+  }
   const isFree = !isPkg && isCostFree(costVal);
   const costNum = (isFree || isPkg) ? 0 : parseCostToNumber(costVal);
   const parsedPaidNum = (isFree || isPkg) ? 0 : parseCostToNumber(paidVal);

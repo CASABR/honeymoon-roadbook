@@ -1,7 +1,7 @@
 ﻿import { detectCurrencyFromValue, fetchEcbExchangeRate, getCachedEcbExchangeRate, roundEur, type ExchangeRateQuote } from '../services/currencyService';
 
 type Category = 'trasporti' | 'alloggi' | 'attivita' | 'ristoranti' | 'shopping' | 'altro';
-export interface DisplayExpense { category: Category; cost: number; paidAmount: number; paid: boolean; isEstimatedConversion?: boolean }
+export interface DisplayExpense { category: Category; cost: number; paidAmount: number; paid: boolean; isEstimatedConversion?: boolean; isTotalUnknown?: boolean }
 export function currencyUnits(value: number, currency: string): number {
   const digits = new Intl.NumberFormat('it-IT', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   const scale = 10 ** digits;
@@ -41,6 +41,7 @@ export function formatDraftBalance(cost: string, paid: string): string {
     return { code: info.isAmbiguous ? null : info.currency, number: info.amount };
   };
   const c = read(cost), p = paid ? read(paid) : { code: c.code, number: 0 };
+  if (!cost.trim() && p.code && p.number > 0) return 'Totale da definire';
   if (!c.code || c.code !== p.code || !Number.isFinite(c.number) || !Number.isFinite(p.number)) return 'Saldo EUR disponibile al salvataggio';
   return new Intl.NumberFormat('it-IT', { style: 'currency', currency: c.code }).format(roundEur(Math.max(0, c.number - p.number)));
 }

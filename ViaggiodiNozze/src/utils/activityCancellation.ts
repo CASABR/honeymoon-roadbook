@@ -79,7 +79,7 @@ export function canQuickCancelActivity(activity: Attivita): boolean {
 /** Invert settlement, not booking status. Preserve a genuine partial deposit on reversal. */
 export function activityPaymentTogglePatch(activity: Attivita) {
   const payment = cancellationPayment(activity);
-  if (activity.cancellation || payment.isFree || payment.isPackageIncluded || payment.isCurrencyUnresolved || payment.costNum <= 0) {
+  if (activity.cancellation || payment.isFree || payment.isPackageIncluded || payment.isCurrencyUnresolved || payment.isTotalUnknown || payment.costNum <= 0) {
     throw new Error('Prezzo non modificabile da qui. Apri la scheda.');
   }
   const deposit = detectCurrencyFromValue(activity.acconto);

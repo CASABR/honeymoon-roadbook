@@ -51,7 +51,7 @@ export default function ManagedCardPrice<T extends PriceEntity>({ category, enti
       cancelledNoCharge={current.cancellation?.refundStatus === 'nessun_addebito'}
       quickRestore={quickRestore}
       onOpenCancellation={canEdit && current.cancellation ? restore : undefined}
-      onTogglePayment={canEdit && !current.cancellation && allowToggle ? toggle : undefined}
+      onTogglePayment={canEdit && !current.cancellation && allowToggle && !payment.isTotalUnknown ? toggle : undefined}
       onLongPress={canEdit && !current.cancellation && !payment.isFree && !payment.isPackageIncluded ? cancel : undefined}
       toggleLabel={current === entity ? toggleLabel : undefined} toggleTitle={current === entity ? toggleTitle : undefined} togglePressed={current === entity ? togglePressed : restaurantConfirm ? (current as Ristorante).costEstimated === false : payment.isPaid} displayPrice={displayPrice} />
     {opened && canEdit && <ActivityCancellationDialog activity={priceEntityAsActivity(category, opened)} genericPrice={category !== 'attivita'}

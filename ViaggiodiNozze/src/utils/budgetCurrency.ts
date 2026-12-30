@@ -96,7 +96,7 @@ export async function prepareBudgetCurrencySnapshot(
       if (!cost.isForeign) {
         for (const field of ['exchangeRate', 'exchangeRateDate', 'exchangeRateSource', 'conversionType']) if (item[field] !== undefined) patch[field] = item[field];
       }
-      const descriptions = [cost.isForeign ? `${cost.amount} ${cost.currency} ${actualPaid ? '=' : '≈'} ${patch.cost} EUR` : `${patch.cost} EUR`];
+      const descriptions = [!cost.hasValue ? 'Totale da definire' : cost.isForeign ? `${cost.amount} ${cost.currency} ${actualPaid ? '=' : '≈'} ${patch.cost} EUR` : `${patch.cost} EUR`];
       if (actualPaid) descriptions.push('addebito EUR registrato');
       else {
         if (cost.isForeign) descriptions.push(`stima: 1 EUR = ${patch.exchangeRate} ${cost.currency} · ${patch.exchangeRateDate} · ${patch.exchangeRateSource}`);
