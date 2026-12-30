@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "aedc4cccb6778a514b07f357224e4d18906b10f4",
+  "ref": "c7a7259f90a8a77779ddcee0ae532b6f11127ac6",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1813-mission-evidence-20261231",
-  "note": "Timbri automatici senza task e trasporti annullati; CI 62/62."
+  "requestId": "1813-release-history-20261231",
+  "note": "Cronologia 1.8.13 con timestamp effettivo; nessuna modifica funzionale."
 }
