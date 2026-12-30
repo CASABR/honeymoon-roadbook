@@ -28,19 +28,21 @@ storageService.ensureGenericDocumentTemplates=async()=>{window.templateCalls++;r
 storageService.deleteDocument=async id=>{delete window.docs[id];};
 storageService.getDocumentById=async id=>window.docs[id];
 storageService.saveDocument=async value=>{window.saves.push(value);window.docs[value.id]=value;if(window.failCount-->0)throw Error('synthetic lost acknowledgement');};
+storageService.captureTicketAttachmentScope=entity=>{let active=true;return {entity,tripId,isCurrent:()=>active,dispose:()=>{active=false}};};
+storageService.updateDocumentFromDraft=async (original,value)=>{if(!window.docs[original.id]||original.id!==value.id)throw Error('fixture document missing');await storageService.saveDocument(value);};
 createRoot(document.getElementById('root')).render(params.has('insurance')?<AssicurazioneView onBack={()=>{}}/>:<DocumentiView onBack={()=>{}}/>);
 `);
     const {createServer}=await import('vite');
     server=await createServer({root,cacheDir:path.join(fixture,'.vite'),plugins:[{
       name:'generic-document-test-role',enforce:'pre',
       resolveId(source,from){
-        if(!from?.endsWith('/DocumentiView.tsx')&&!from?.endsWith('/AssicurazioneView.tsx'))return;
-        if(source==='../../utils/useDeviceRole')return '\0docs-role';
-        if(source==='../../utils/useAuthIdentity')return '\0docs-auth';
+        if(!from?.endsWith('/DocumentiView.tsx')&&!from?.endsWith('/AssicurazioneView.tsx')&&!from?.endsWith('/useDocumentWorkspaceKey.ts'))return;
+        if(source==='../../utils/useDeviceRole'||source==='./useDeviceRole')return '\0docs-role';
+        if(source==='../../utils/useAuthIdentity'||source==='./useAuthIdentity')return '\0docs-auth';
       },
       load(id){
         if(id==='\0docs-role')return 'export function useDeviceRole(){return {canEdit:true,canSeePrivateInfo:true}}';
-        if(id==='\0docs-auth')return 'export function useAuthIdentity(){return {currentUid:"fixture-owner",tripId:new URLSearchParams(location.search).get("legacy")?"0000":"synthetic-doc-trip"}}';
+        if(id==='\0docs-auth')return 'export function canMutateLocally(){return true} export function useAuthIdentity(){return {currentUid:"fixture-owner",tripId:new URLSearchParams(location.search).get("legacy")?"0000":"synthetic-doc-trip"}}';
       }
     }],server:{host:'127.0.0.1',port:0}});
     await server.listen();

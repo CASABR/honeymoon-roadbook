@@ -1,10 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { TravelDocument } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
 import { getTripConfig } from '../../utils/tripConfig';
 import { getActiveTripId } from '../../storage/indexedDB';
-import { useDeviceRole } from '../../utils/useDeviceRole';
+import { useDocumentWorkspaceKey } from '../../utils/useDocumentWorkspaceKey';
 import { openAttachmentInNewTab } from '../../utils/fileAttachment';
 import { openDriveUrlSafely } from '../../services/googlePickerService';
 
@@ -12,11 +12,17 @@ interface AssicurazioneViewProps {
   onBack: () => void;
 }
 
-export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
+export default function AssicurazioneView(props: AssicurazioneViewProps) {
+  const scope = useDocumentWorkspaceKey();
+  return <ScopedAssicurazioneView key={scope.key} {...props} scope={scope} />;
+}
+
+function ScopedAssicurazioneView({ onBack, scope }: AssicurazioneViewProps & { scope: ReturnType<typeof useDocumentWorkspaceKey> }) {
   const [doc, setDoc] = useState<TravelDocument | null>(null);
   const [loading, setLoading] = useState(true);
   const [editingDoc, setEditingDoc] = useState<TravelDocument | null>(null);
-  const { canEdit, canSeePrivateInfo } = useDeviceRole();
+  const { canEdit, canSeePrivateInfo } = scope;
+  const editingExisting = useRef(false);
   const activeTripId = getTripConfig()?.id;
   const [copiedPolicy, setCopiedPolicy] = useState(false);
   const [expandedAccordion, setExpandedAccordion] = useState<string | null>(null);
@@ -28,6 +34,7 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
   const assistanceTel = /^\+?[\d ()-]+$/.test(assistanceText) ? assistanceText.replace(/[^+\d]/g, '') : '';
   const editDocument = () => {
     if (!canEdit || !activeTripId || getActiveTripId() !== activeTripId) return;
+    editingExisting.current = Boolean(doc);
     setEditingDoc(doc || { id: 'doc_assicurazione', category: 'assicurazione', title: 'Assicurazione di viaggio', status: 'In attesa', attachments: [], updatedAt: new Date().toISOString() });
   };
   
@@ -71,7 +78,8 @@ export default function AssicurazioneView({ onBack }: AssicurazioneViewProps) {
   const handleSaveDocument = async (updated: TravelDocument) => {
     try {
       if (!canEdit || !activeTripId || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
-      await storageService.saveDocument(updated);
+      if (editingExisting.current && editingDoc) await storageService.updateDocumentFromDraft(editingDoc, updated);
+      else await storageService.saveDocument(updated);
       setEditingDoc(null);
       await loadDoc();
     } catch (err) {

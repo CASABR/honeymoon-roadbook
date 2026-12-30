@@ -222,7 +222,8 @@ export default function PrenotazioniWorkspaceView({
   };
 
   const handleSaveDocument = async (updated: TravelDocument) => {
-    await storageService.saveDocument(updated);
+    if (!editingDocumentItem) throw new Error('Documento non disponibile.');
+    await storageService.updateDocumentFromDraft(editingDocumentItem, updated);
     setEditingDocumentItem(null);
     await loadBookings();
   };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import type { TravelDocument, TransportAttachment } from '../../types';
 import { storageService } from '../../storage/storageService';
 import DocumentValidityModal from '../../components/modals/DocumentValidityModal';
@@ -7,7 +7,6 @@ import Modal from '../../components/common/Modal';
 import LightboxCarousel from '../../components/common/LightboxCarousel';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import SwipeToDelete from '../../components/common/SwipeToDelete';
-import { useDeviceRole } from '../../utils/useDeviceRole';
 import { formatDateIT } from '../../utils/tripDates';
 import { openAttachmentInNewTab, processFileForAttachment, IMAGE_OR_PDF_FILE_ACCEPT, attachmentAvailability, remoteAttachmentUrl } from '../../utils/fileAttachment';
 import { getActiveTripId } from '../../storage/indexedDB';
@@ -19,8 +18,8 @@ import {
   type GoogleDriveFavoriteFolder
 } from '../../services/googlePickerService';
 import GoogleDriveFolderModal from '../../components/modals/GoogleDriveFolderModal';
-import { useAuthIdentity } from '../../utils/useAuthIdentity';
 import { getTripConfig } from '../../utils/tripConfig';
+import { useDocumentWorkspaceKey } from '../../utils/useDocumentWorkspaceKey';
 
 interface DocumentiViewProps {
   onBack: () => void;
@@ -97,11 +96,27 @@ const CATEGORY_PRESETS: CategoryPreset[] = [
   }
 ];
 
-export default function DocumentiView({ onBack, initialOpenDriveModal = false }: DocumentiViewProps) {
-  const { canEdit, canSeePrivateInfo } = useDeviceRole();
-  const { currentUid, tripId: authTripId } = useAuthIdentity();
+export default function DocumentiView(props: DocumentiViewProps) {
+  // A private modal, pending file, preview, delete confirmation or Drive
+  // selection is part of the old workspace, just like the document list.
+  const scope = useDocumentWorkspaceKey();
+  return <ScopedDocumentiView key={scope.key} {...props} scope={scope} />;
+}
+
+function ScopedDocumentiView({ onBack, initialOpenDriveModal = false, scope }: DocumentiViewProps & { scope: ReturnType<typeof useDocumentWorkspaceKey> }) {
+  const { canEdit, canSeePrivateInfo, currentUid, tripId: authTripId } = scope;
   const tripConfig = getTripConfig();
   const activeTripId = authTripId || tripConfig?.id || '0000';
+
+  const writeScope = useRef<ReturnType<typeof storageService.captureTicketAttachmentScope> | null>(null);
+  useLayoutEffect(() => {
+    if (!canEdit || getActiveTripId() !== activeTripId) return;
+    try { writeScope.current = storageService.captureTicketAttachmentScope('documenti'); }
+    catch { return; }
+    const captured = writeScope.current;
+    return () => { captured.dispose(); if (writeScope.current === captured) writeScope.current = null; };
+  }, [activeTripId, currentUid, canEdit]);
+  const canWrite = () => canEdit && !!writeScope.current?.isCurrent() && getActiveTripId() === activeTripId;
 
   const pickerStatus = getGooglePickerConfigStatus();
   // Keep the last confirmed list visible during refresh; a different account,
@@ -137,11 +152,13 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   }, [activeTripId, currentUid]);
 
   const handleSaveFavoriteFolder = (folder: GoogleDriveFavoriteFolder) => {
+    if (!canWrite()) return;
     setFavoriteDriveFolder(folder, activeTripId, currentUid || undefined);
     setFavoriteFolder(folder);
   };
 
   const handleDisconnectFavoriteFolder = () => {
+    if (!canWrite()) return;
     setFavoriteDriveFolder(null, activeTripId, currentUid || undefined);
     setFavoriteFolder(null);
   };
@@ -217,7 +234,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   const handleOpenAddModal = () => {
-    if (!canEdit || getActiveTripId() !== activeTripId) return;
+    if (!canWrite()) return;
     createDraft.current = { id: 'doc_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2)), tripId: activeTripId };
     setSelectedPreset(CATEGORY_PRESETS[0]);
     setTitle(CATEGORY_PRESETS[0].defaultTitle);
@@ -230,6 +247,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   const handleOpenDriveModal = () => {
+    if (!canWrite()) return;
     setEditingDriveDoc(null);
     setIsDriveModalOpen(true);
   };
@@ -237,9 +255,10 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   const handleImportDocuments = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files || []);
     event.target.value = '';
-    if (!canEdit || importBusyRef.current || !files.length) return;
+    if (!canWrite() || importBusyRef.current || !files.length) return;
+    const edit = writeScope.current;
     const scope = getActiveTripId();
-    if (!scope || scope !== activeTripId) {
+    if (!edit || !scope || scope !== activeTripId) {
       setImportResult('Viaggio non ancora disponibile. Riprova.');
       return;
     }
@@ -251,9 +270,9 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
     try {
       for (const file of files) {
         try {
-          if (getActiveTripId() !== scope) throw new Error('Viaggio cambiato');
+          if (!edit.isCurrent() || getActiveTripId() !== scope) return;
           const attachment = await processFileForAttachment(file);
-          if (getActiveTripId() !== scope) throw new Error('Viaggio cambiato');
+          if (!edit.isCurrent() || getActiveTripId() !== scope) return;
           const id = 'doc_import_' + (globalThis.crypto?.randomUUID?.() || Date.now() + '_' + Math.random().toString(36).slice(2));
           await storageService.saveDocument({
             id,
@@ -263,11 +282,13 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
             attachments: [attachment],
             updatedAt: new Date().toISOString(),
           });
+          if (!edit.isCurrent()) return;
           imported++;
         } catch {
           failed.push(file.name);
         }
       }
+      if (!edit.isCurrent()) return;
       setImportResult(`${imported}/${files.length} documenti salvati.${failed.length ? ' Non importati: ' + failed.join(', ') : ''}`);
       if (getActiveTripId() === scope) await loadDocs();
     } finally {
@@ -278,7 +299,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   const handleCreateDocument = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (createBusy.current || !canEdit) return;
+    if (createBusy.current || !canWrite()) return;
     createBusy.current = true;
     setCreatingDocument(true);
     setCreateError('');
@@ -294,7 +315,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
       updatedAt: new Date().toISOString()
     };
     try {
-      if (!createDraft.current || createDraft.current.tripId !== activeTripId || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
+      if (!canWrite() || !createDraft.current || createDraft.current.tripId !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
       await storageService.saveDocument(newDoc);
       createDraft.current = null;
       setIsAddModalOpen(false);
@@ -309,8 +330,9 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   const handleSaveDocument = async (updated: TravelDocument) => {
     try {
-      if (!canEdit || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
-      await storageService.saveDocument(updated);
+      if (!canWrite()) throw Error('Viaggio cambiato. Riapri la scheda.');
+      if (!validityModalDoc) throw Error('Documento non disponibile.');
+      await storageService.updateDocumentFromDraft(validityModalDoc, updated);
       setValidityModalDoc(null);
       await loadDocs();
     } catch (err) {
@@ -321,8 +343,9 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
 
   const handleSaveDriveDocument = async (doc: TravelDocument) => {
     try {
-      if (!canEdit || getActiveTripId() !== activeTripId) throw Error('Viaggio cambiato. Riapri la scheda.');
-      await storageService.saveDocument(doc);
+      if (!canWrite()) throw Error('Viaggio cambiato. Riapri la scheda.');
+      if (editingDriveDoc) await storageService.updateDocumentFromDraft(editingDriveDoc, doc);
+      else await storageService.saveDocument(doc);
       setIsDriveModalOpen(false);
       setEditingDriveDoc(null);
       await loadDocs();
@@ -333,7 +356,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
   };
 
   const handleDeleteDocument = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canWrite()) return;
     await storageService.deleteDocument(deleteTarget.id);
     setDeleteTarget(null);
     await loadDocs();
@@ -607,6 +630,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
               <SwipeToDelete key={doc.id} disabled={!canEdit} onDelete={() => setDeleteTarget(doc)}>
                 <div
                   onClick={() => {
+                    if (!canWrite()) return;
                     if (doc.source === 'google_drive' || doc.driveUrl) {
                       setEditingDriveDoc(doc);
                       setIsDriveModalOpen(true);
@@ -751,7 +775,7 @@ export default function DocumentiView({ onBack, initialOpenDriveModal = false }:
         </div>
       )}
 
-      {previewAttachment?.tripId === activeTripId && (
+      {canSeePrivateInfo && previewAttachment?.tripId === activeTripId && (
         <LightboxCarousel isOpen onClose={() => setPreviewAttachment(null)} items={[previewAttachment.file]} title={previewAttachment.file.name} />
       )}
 
