@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.13 — 2026-12-31
+
+- Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati.
+
 ## 1.8.12 — 2026-12-31
 
 - Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui.
@@ -101,9 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.69 — 2026-12-24
 
 - Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate.
-
-## 1.7.68 — 2026-12-24
-
-- Viaggio più essenziale: clessidra per scadenze, aggiunta discreta e accesso diretto al giorno di oggi.
-- Console amministratore leggibile su mobile, con accessi e copia UID.
-- Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista.

@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.13",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "aedc4cccb6778a514b07f357224e4d18906b10f4",
+      "changes": [
+        "Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati."
+      ],
+      "publishedAtIso": "2026-12-30T17:19:12.000Z"
+    },
+    {
       "version": "1.8.12",
       "publishedAt": "2026-12-31",
       "sourceCommit": "7d22b2aba06dd8e5f88fd5dbb7f52ee33113a3fa",
@@ -220,17 +229,6 @@
         "Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate."
       ],
       "publishedAtIso": "2026-12-24T10:51:10.382Z"
-    },
-    {
-      "version": "1.7.68",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "9714e6fc30695bd246ae6152806e47819dd1a46a",
-      "changes": [
-        "Viaggio più essenziale: clessidra per scadenze, aggiunta discreta e accesso diretto al giorno di oggi.",
-        "Console amministratore leggibile su mobile, con accessi e copia UID.",
-        "Documenti stabili durante caricamento e aggiornamenti, senza svuotare la lista."
-      ],
-      "publishedAtIso": "2026-12-24T10:37:55.655Z"
     }
   ]
 }
