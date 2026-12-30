@@ -1,0 +1,7 @@
+{
+  "version": "1.8.21",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Protegge le schede del viaggio e delle categorie al cambio viaggio: le richieste tardive non possono più salvare nel viaggio sbagliato."
+  ]
+}
