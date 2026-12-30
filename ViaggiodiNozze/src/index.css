@@ -2777,6 +2777,10 @@ html.dark {
   min-height: 44px;
   max-width: 100%;
   flex-shrink: 0;
+  /* Preserve the 44px touch target even during press feedback. The
+     independent CSS scale property can otherwise shrink a 44px control
+     to 41.8px while its shadow/translate animation is still active. */
+  scale: 1;
   justify-content: center;
   font-weight: 650;
   text-align: center;
