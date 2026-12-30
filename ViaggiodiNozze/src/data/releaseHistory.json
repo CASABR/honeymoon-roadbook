@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.16",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "bbc1692370bd1e1b35c9e74fcbe64d85a90c7f75",
+      "changes": [
+        "Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback."
+      ],
+      "publishedAtIso": "2026-12-30T18:57:45.000Z"
+    },
+    {
       "version": "1.8.15",
       "publishedAt": "2026-12-31",
       "sourceCommit": "7fc417bd71150ae47d6a73e60e3401db798f5f14",
@@ -220,15 +229,6 @@
         "SOS torna accanto a Nuova spesa e Documenti; le scadenze hanno una nuova icona a lista di impegni."
       ],
       "publishedAtIso": "2026-12-24T12:16:43.223Z"
-    },
-    {
-      "version": "1.7.71",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "92819ffa20fb3e280bd9f7493cff7295de1a1dbf",
-      "changes": [
-        "Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico."
-      ],
-      "publishedAtIso": "2026-12-24T11:38:54.362Z"
     }
   ]
 }

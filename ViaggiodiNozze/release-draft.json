@@ -1,7 +1,0 @@
-{
-  "version": "1.8.16",
-  "preparedAt": "2026-12-31",
-  "changes": [
-    "Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback."
-  ]
-}

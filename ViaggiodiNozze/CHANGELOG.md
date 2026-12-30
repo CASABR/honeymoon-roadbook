@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.16 — 2026-12-31
+
+- Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback.
+
 ## 1.8.15 — 2026-12-31
 
 - Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati.
@@ -101,7 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Passa da una giornata all’altra senza ricaricare continuamente tutto il viaggio: le giornate vicine sono già pronte e la sincronizzazione non interrompe la lettura.
 - SOS torna accanto a Nuova spesa e Documenti; le scadenze hanno una nuova icona a lista di impegni.
-
-## 1.7.71 — 2026-12-24
-
-- Missioni: i timbri automatici assegnano punti una sola volta e fanno crescere il livello condiviso, preservando lo storico.
