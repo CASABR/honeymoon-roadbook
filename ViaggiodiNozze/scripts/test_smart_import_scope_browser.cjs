@@ -91,7 +91,54 @@ function App(){const [opened,setOpened]=useState(true);window.reopen=()=>setOpen
    return result;
  });
  assert.deepEqual(revisionChecks,['attivita','alloggi','shopping','tappe','ristoranti'].map(store=>[store,true,1700000000001,null]));
+ // Delayed clipboard response from trip A must never populate a freshly opened trip B.
+ await p.evaluate(()=>{const f=window.fixture;f.saveTripConfig(f.B);Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:()=>new Promise(r=>window.releaseClipboard=r)}})});
+ await p.getByText('HouniAI',{exact:true}).waitFor({state:'hidden'});await p.evaluate(()=>window.fixture.saveTripConfig(window.fixture.A));await p.evaluate(()=>window.reopen());
+ await p.getByRole('button',{name:'Incolla e anteprima'}).click();await p.waitForFunction(()=>typeof window.releaseClipboard==='function');
+ await p.evaluate(()=>window.fixture.saveTripConfig(window.fixture.B));await p.waitForTimeout(100);
+ await p.evaluate(()=>window.reopen());await p.locator('textarea').first().fill('B private draft');
+ await p.evaluate(()=>window.releaseClipboard('HOUNIGO-DAY/2 2027-01-01\n09:00 | tappa | Private A stop'));await p.waitForTimeout(300);
+ assert.equal(await p.locator('textarea').first().inputValue(),'B private draft','Delayed clipboard must not copy A proposal into B');
+ // Clipboard never clobbers an edit made while the permission/read was pending.
+ await p.evaluate(()=>{window.releaseClipboard=null});await p.getByRole('button',{name:'Incolla e anteprima'}).click();await p.waitForFunction(()=>typeof window.releaseClipboard==='function');
+ assert.equal(await p.getByRole('button',{name:'Incolla e anteprima'}).isDisabled(),true);
+ await p.locator('textarea').first().fill('New B draft');
+ await p.evaluate(()=>window.releaseClipboard('HOUNIGO-DAY/2 2027-01-01\n09:00 | tappa | Stale clipboard stop'));
+ await p.getByText('Il testo è cambiato: gli appunti non lo hanno sostituito.').waitFor();
+ assert.equal(await p.locator('textarea').first().inputValue(),'New B draft');
+ // A delayed clipboard result must also disappear when switching to chat in the same trip.
+ await p.evaluate(()=>{window.releaseClipboard=null});await p.getByRole('button',{name:'Incolla e anteprima'}).click();await p.waitForFunction(()=>typeof window.releaseClipboard==='function');
+ await p.getByRole('button',{name:'Chiedi al Concierge'}).click();await p.evaluate(()=>window.releaseClipboard('Old clipboard'));
+ await p.waitForTimeout(150);assert.equal(await p.locator('textarea').first().inputValue(),'New B draft');
+ await p.getByRole('button',{name:'Importa Prenotazioni'}).click();
+ // A scoped typed review may save a valid local plan once.
+ const plan='HOUNIGO-DAY/2 2027-01-01\n09:00 | tappa | New B stop';
+ await p.evaluate(()=>{window.releaseClipboard=null});await p.getByRole('button',{name:'Incolla e anteprima'}).click();await p.waitForFunction(()=>typeof window.releaseClipboard==='function');await p.evaluate(s=>window.releaseClipboard(s),plan);
+ await p.getByText('09:00 · New B stop',{exact:true}).waitFor();
+ const countBefore=(await rows()).events.length;
+ await p.getByRole('button',{name:'Applica modifiche'}).click();await p.getByText(/1 voci salvate sul dispositivo/).waitFor();
+ let stops=await p.evaluate(async()=>{let f=window.fixture;return {a:await f.idbGetAll('tappe',f.A.id),b:await f.idbGetAll('tappe',f.B.id)}});
+ assert.deepEqual(stops.a.map(x=>x.id),['review-stop']);assert.deepEqual(stops.b.map(x=>x.titolo),['New B stop']);
+ assert.equal((await rows()).events.length,countBefore+1);
+ // The backend guard blocks a delayed application even if A→B→A restores the same UID and trip.
+ await p.locator('textarea').first().fill('HOUNIGO-DAY/2 2027-01-01\n10:00 | tappa | Stale B stop');await p.getByRole('button',{name:'Anteprima',exact:true}).click();
+ await p.getByText('10:00 · Stale B stop',{exact:true}).waitFor();
+ await p.evaluate(()=>{let f=window.fixture;const real=f.storageService.applyTypedDayPlan.bind(f.storageService);f.storageService.applyTypedDayPlan=async(...args)=>{await new Promise(r=>window.releaseApply=r);f.storageService.applyTypedDayPlan=real;return real(...args)}});
+ await p.getByRole('button',{name:'Applica modifiche'}).click();await p.waitForFunction(()=>typeof window.releaseApply==='function');
+ await p.evaluate(()=>{let f=window.fixture;f.saveTripConfig(f.A);f.saveTripConfig(f.B);window.releaseApply()});await p.waitForTimeout(250);
+ stops=await p.evaluate(async()=>{let f=window.fixture;return {a:await f.idbGetAll('tappe',f.A.id),b:await f.idbGetAll('tappe',f.B.id)}});
+ assert.deepEqual(stops.b.map(x=>x.titolo),['New B stop']);assert.deepEqual(stops.a.map(x=>x.id),['review-stop']);assert.equal((await rows()).events.length,countBefore+1);
+ // Delayed preview after a role revocation must never appear on reopening.
+ await p.evaluate(()=>window.reopen());
+ await p.locator('textarea').first().fill('HOUNIGO-DAY/2 2027-01-01\n11:00 | tappa | Pending preview');
+ await p.evaluate(()=>{let f=window.fixture;const real=f.storageService.previewTypedDayPlan.bind(f.storageService);f.storageService.previewTypedDayPlan=async(...args)=>{await new Promise(r=>window.releasePreview=r);f.storageService.previewTypedDayPlan=real;return real(...args)}});
+ await p.getByRole('button',{name:'Anteprima',exact:true}).click();await p.waitForFunction(()=>typeof window.releasePreview==='function');
+ await p.evaluate(()=>{window.allowWrites=false;window.dispatchEvent(new Event('houni_cloud_role_changed'));window.releasePreview()});
+ await p.getByText('HouniAI',{exact:true}).waitFor({state:'hidden'});
+ await p.evaluate(()=>{window.allowWrites=true;window.dispatchEvent(new Event('houni_cloud_role_changed'));window.reopen()});
+ await p.locator('textarea').first().waitFor();assert.equal(await p.getByText('11:00 · Pending preview',{exact:true}).count(),0);
+ assert.equal((await rows()).events.length,countBefore+1);
  assert.deepEqual(external,[]);
- console.log('PASS stale extraction, same-PNR distinct segments, skip retained, explicit existing-update review, exactly-once sync and interrupted batch/revocation');
+ console.log('PASS stale extraction, typed clipboard and draft isolation, guarded plan apply, distinct segments, explicit review and exactly-once sync');
  }finally{if(browser)await browser.close();if(server)await server.close();await fs.rm(fixture,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

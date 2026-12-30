@@ -1533,7 +1533,7 @@ export default function SmartInsertModal({ isOpen, onClose, onSaved, mode = 'man
                   </button>
                 )}
               </div>
-              {inputMode === 'import' && step === 'input' && <DayPlanImportPanel text={text} onText={setText} />}
+              {inputMode === 'import' && step === 'input' && <DayPlanImportPanel key={openScope.tripId} text={text} onText={setText} scope={openScope} />}
               </div>
 
               {/* Pulsanti Azione fissi in basso dentro il foglio anche con tastiera aperta */}
