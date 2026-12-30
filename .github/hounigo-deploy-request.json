@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "fec5f8b65481e8ad0863eebbda3dba9cdc307c56",
+  "ref": "1e2020dc5b4e1abece24b32778dfab8927fd5cb0",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1820-booking-create-20261231",
-  "note": "Creazione prenotazioni, valute, note e allegati corretti."
+  "requestId": "1820-release-history-20261231",
+  "note": "Cronologia 1.8.20 con timestamp effettivo; nessuna modifica funzionale."
 }
