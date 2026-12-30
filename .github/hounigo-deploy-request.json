@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "35e961302a6997d1e8d6c3696435acb5862ad37c",
+  "ref": "666fa59513fb89e7d4a06272a3d7e38fa78c164e",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "189-category-cta-20261230",
-  "note": "Feedback pulsanti e area di tocco stabile. CI 62/62 superati."
+  "requestId": "189-release-history-20261230",
+  "note": "Cronologia 1.8.9 con timestamp effettivo, nessuna modifica funzionale."
 }
