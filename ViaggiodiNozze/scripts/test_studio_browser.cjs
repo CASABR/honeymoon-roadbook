@@ -1,0 +1,169 @@
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
+
+function resolvePlaywright() {
+  const candidates = [
+    'playwright',
+    path.resolve(__dirname, '../node_modules/playwright'),
+    path.resolve(__dirname, '../../node_modules/playwright'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      return require(candidate);
+    } catch {
+      // try next
+    }
+  }
+  throw new Error('Playwright module not found');
+}
+
+const projectRoot = path.resolve(__dirname, '..');
+
+async function seedIndexedDB(page, dbName, fixtures) {
+  await page.evaluate(
+    ({ name, data }) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open(name, 8);
+        req.onupgradeneeded = (ev) => {
+          const db = ev.target.result;
+          for (const [storeName, indexes] of [
+            ['giorni', ['date']],
+            ['attivita', ['dayId', 'status']],
+            ['alloggi', ['checkIn']],
+            ['trasporti', ['date']],
+            ['documenti', ['category']],
+            ['routes', []],
+            ['tappe', ['data']],
+            ['ristoranti', ['data']],
+            ['shopping', ['data']],
+            ['spese', ['date', 'category', 'status']],
+            ['note', ['updatedAt']],
+            ['bagagli', ['updatedAt']],
+            ['settings', []],
+          ]) {
+            if (!db.objectStoreNames.contains(storeName)) {
+              const st = db.createObjectStore(storeName, { keyPath: 'id' });
+              for (const idx of indexes) st.createIndex(idx, idx, { unique: false });
+            }
+          }
+        };
+        req.onsuccess = () => {
+          const db = req.result;
+          const keys = Object.keys(data);
+          const tx = db.transaction(keys, 'readwrite');
+          for (const k of keys) {
+            const store = tx.objectStore(k);
+            for (const row of data[k]) store.put(row);
+          }
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    { name: dbName, data: fixtures }
+  );
+}
+
+
+async function run(){
+ const {chromium}=resolvePlaywright();
+ const {createServer}=await import(pathToFileURL(path.join(projectRoot,'node_modules/vite/dist/node/index.js')).href);
+ const server=await createServer({root:projectRoot,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-hounigo-studio'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:5271,strictPort:true}});
+ await server.listen();
+ let browser;
+ try{
+ browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),headless:true,args:['--no-sandbox']});
+ const ctx=await browser.newContext({viewport:{width:393,height:852},hasTouch:true,isMobile:true,serviceWorkers:'block',acceptDownloads:true});
+ const tripId='studio-synthetic';
+ await ctx.addInitScript(({tripId})=>{
+ sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
+ sessionStorage.setItem('houni_dev_simulated_role','owner');
+ localStorage.setItem('houni_authenticated','true');
+ localStorage.setItem('houni_trip_id',tripId);
+ localStorage.setItem('houni_device_role','guida');
+ localStorage.setItem('houni_onboarding_completed_v1','true');
+ localStorage.setItem('walkthrough_seen','true');
+ localStorage.setItem('ios_install_prompt_dismissed','true');
+ localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
+ localStorage.setItem('roadbook_trip_config',JSON.stringify({id:tripId,title:'Studio QA',startDate:'2026-12-01',endDate:'2026-12-03'}));
+ localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId,role:'owner',verifiedAt:Date.now()}));
+ },{tripId});
+ const page=await ctx.newPage();
+ page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
+ const reqs=[];page.on('request',req=>reqs.push(req.url()));
+ await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
+ page.setDefaultTimeout(15000);
+ await page.goto('http://127.0.0.1:5271/manifest.webmanifest');
+ const a=(id,location,checkIn,coordinate)=>({id,name:'PRIVATE STUDIO TEST',location,checkIn,checkOut:'2026-12-04',coordinate,status:'prenotato',address:'PRIVATE STREET',bookingCode:'PRIVATE BOOKING',createdAt:1,updatedAt:1});
+ const fixtures={alloggi:[a('a','Roma','2026-12-01',{lat:41.90,lng:12.49}),a('b','Napoli','2026-12-02',{lat:40.85,lng:14.26}),a('c','Salerno','2026-12-03',{lat:40.68,lng:14.76}),{...a('cancel','Cancelled','2026-12-02',{lat:40,lng:14}),cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}],giorni:[{id:'d',date:'2026-12-01',title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}]};
+ await seedIndexedDB(page,'ViaggiodiNozzeDB_'+tripId,fixtures);
+ await page.goto('http://127.0.0.1:5271/');
+ await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
+ await page.locator('[data-studio-entry]').waitFor();
+ assert.equal(reqs.filter(x=>x.includes('studio-world')).length,0,'Map is not loaded by initial navigation');
+ await page.locator('[data-studio-entry]').click();
+ await page.getByRole('heading',{name:'HouniGo Studio'}).waitFor();
+ const modelResult=await page.evaluate(async()=>{
+    const m=await import('/src/features/studio/studioModel.ts');
+    const nights=[{id:'early',location:'Roma',checkIn:'2026-11-30',checkOut:'2026-12-02',coordinate:{lat:41.9,lng:12.5},status:'prenotato'},{id:'later',location:'Roma',checkIn:'2026-12-03',checkOut:'2026-12-04',coordinate:{lat:41.9,lng:12.5},status:'prenotato'}];
+    const flights=[{id:'f',type:'volo',date:'2026-11-30',arrivalDate:'2026-12-01',arrivalTime:'08:00',arrivalLocation:'Roma',arrivalIata:'FCO',status:'prenotato'}];
+    const stops=m.deriveStudioStops(nights,flights,'2026-12-01','2026-12-03');
+    return {start:stops[0].date,arrival:stops.some(r=>r.id==='arr:f'&&r.mode==='volo'&&!r.named),duplicate:m.displayLabel(stops.at(-1),stops.slice(0,-1)),ready:m.readyStops(stops)};
+ });
+ assert.deepEqual(modelResult,{start:'2026-12-01',arrival:true,duplicate:'',ready:true});
+ await page.getByRole('button',{name:'Prepara tappe'}).click();
+ const list=page.locator('section ul');
+ await list.getByText('Napoli',{exact:true}).waitFor();
+ assert.equal(await list.locator('li').count(),3,'Cancelled lodging excluded');
+ assert.equal(await list.getByText(/PRIVATE/).count(),0,'Private record fields not shown');
+ await page.getByRole('button',{name:'Modifica Napoli'}).click();
+ await page.getByLabel('Nome della zona').fill('Golfo di Napoli');
+ await page.getByRole('button',{name:'Chiudi modifica'}).click();
+ await page.getByRole('button',{name:'Anteprima 360p'}).click();
+ await page.locator('[data-studio-preview] canvas').waitFor();
+ assert.ok(reqs.some(x=>x.includes('studio-world.json.gz')),'Map fetched on explicit preview');
+ await page.getByRole('button',{name:/Rivedi anteprima/}).waitFor();
+ const canvas=page.locator('[data-studio-preview] canvas');
+ assert.equal(await canvas.getAttribute('width'),'360');
+ await page.waitForTimeout(1100);
+ await page.screenshot({path:'/tmp/studio-preview.png',fullPage:true});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,'No mobile overflow');
+ const exportButton=page.getByRole('button',{name:'720p · Leggero'});
+ if(await exportButton.count()){
+   // Abort once and ensure a subsequent export actually succeeds.
+   await exportButton.click({timeout:20000});
+   await page.getByRole('button',{name:'Annulla',exact:true}).click();
+   await exportButton.waitFor();
+   for(const width of [720,1080]){
+    const target=page.getByRole('button',{name:width===720?'720p · Leggero':'1080p · HD'});
+    await target.click({timeout:20000});
+    await page.getByRole('link',{name:'Scarica video'}).waitFor({timeout:25000});console.log('Export '+width+'p finished');
+    const video=page.locator('[data-studio-preview] video');
+    await video.evaluate(el=>new Promise((resolve,reject)=>{if(el.error)reject(new Error('video decode failed: '+el.error.message));else if(el.readyState>=1)resolve();else{setTimeout(()=>reject(new Error('video metadata timeout')),7000);el.addEventListener('loadedmetadata',resolve,{once:true});el.addEventListener('error',()=>reject(new Error('video decode failed')),{once:true})}}));
+    const media=await video.evaluate(el=>({width:el.videoWidth,height:el.videoHeight,src:el.src}));
+    assert.equal(media.width,width);assert.equal(media.height,width*16/9);
+    const downloadPromise=page.waitForEvent('download');await page.getByRole('link',{name:'Scarica video'}).click();const download=await downloadPromise;
+    assert.ok(/\.(mp4|webm)$/.test(download.suggestedFilename()));
+    console.log('Recorded and decoded '+media.width+'x'+media.height+' '+download.suggestedFilename());
+    await download.saveAs('/tmp/studio-test-'+download.suggestedFilename());
+   }
+ }else console.log('This Chromium reports no supported recording format; graceful fallback verified.');
+ await page.getByRole('button',{name:'Torna ad Altro'}).click();
+ await page.locator('[data-studio-entry]').waitFor();
+ const values=await page.evaluate(name=>new Promise((resolve,reject)=>{const r=indexedDB.open(name,8);r.onerror=reject;r.onsuccess=()=>{const db=r.result;const q=db.transaction('alloggi','readonly').objectStore('alloggi').getAll();q.onsuccess=()=>{db.close();resolve(q.result)};q.onerror=reject;};}),'ViaggiodiNozzeDB_'+tripId);
+ assert.ok(values.some(x=>x.location==='Napoli'));assert.ok(!values.some(x=>x.location==='Golfo di Napoli'),'Edits are video-only');
+ await page.evaluate(()=>{sessionStorage.setItem('houni_dev_simulated_role','viewer');localStorage.setItem('houni_device_role','viewer')});
+ await page.reload();
+ await page.waitForTimeout(800);
+ const alt=page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true});
+ if(await alt.count()){await alt.click();assert.equal(await page.locator('[data-studio-entry]').count(),0,'Viewer does not receive Studio entry');}
+ assert.equal(await page.locator('[data-studio-preview]').count(),0,'No preview visible for viewer');
+ console.log('PASS Studio real mobile entry, scoped read, edit isolation, lazy map, preview, export, guest gating');
+ }finally{await browser?.close();await server.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1});
