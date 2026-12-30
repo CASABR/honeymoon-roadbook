@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.14 — 2026-12-31
+
+- Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card.
+
 ## 1.8.13 — 2026-12-31
 
 - Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati.
@@ -101,7 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.70 — 2026-12-24
 
 - Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati.
-
-## 1.7.69 — 2026-12-24
-
-- Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate.

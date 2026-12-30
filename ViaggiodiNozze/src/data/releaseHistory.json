@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.14",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "1c0106789b79097b6dc07ee2d8c3fb16c8a40ee4",
+      "changes": [
+        "Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card."
+      ],
+      "publishedAtIso": "2026-12-30T17:52:30.000Z"
+    },
+    {
       "version": "1.8.13",
       "publishedAt": "2026-12-31",
       "sourceCommit": "aedc4cccb6778a514b07f357224e4d18906b10f4",
@@ -220,15 +229,6 @@
         "Missioni: solo timbri automatici, idee non verificabili sospese, storico e livelli conservati."
       ],
       "publishedAtIso": "2026-12-24T11:08:44.017Z"
-    },
-    {
-      "version": "1.7.69",
-      "publishedAt": "2026-12-24",
-      "sourceCommit": "e8bb05f1540748c7956ebbbbf3fa9f833fe207bc",
-      "changes": [
-        "Menu sempre in fondo: un unico ancoraggio, stabile durante scorrimento e ritorno alle schermate."
-      ],
-      "publishedAtIso": "2026-12-24T10:51:10.382Z"
     }
   ]
 }
