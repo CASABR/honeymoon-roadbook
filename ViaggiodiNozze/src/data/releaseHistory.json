@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.22",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "1ee3405472c578928b902960b0f5a9887e696914",
+      "changes": [
+        "Protegge le modifiche simultanee alle schede: un editor aperto non sovrascrive più prezzi, documenti o dati aggiornati dal copilota."
+      ],
+      "publishedAtIso": "2026-12-30T22:17:52.000Z"
+    },
+    {
       "version": "1.8.21",
       "publishedAt": "2026-12-31",
       "sourceCommit": "bbbe46c191d7725a24c84f5e3768b55ea869508b",
@@ -218,15 +227,6 @@
         "Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti."
       ],
       "publishedAtIso": "2026-12-26T08:00:20.067Z"
-    },
-    {
-      "version": "1.7.77",
-      "publishedAt": "2026-12-26",
-      "sourceCommit": "05a5759851ac5dfbcfdeae3eea128bfe47ea7bc9",
-      "changes": [
-        "Viaggio: anteprima orizzontale del giorno successivo, separazione visiva tra programma, alloggio e strumenti di bordo."
-      ],
-      "publishedAtIso": "2026-12-26T07:46:42.040Z"
     }
   ]
 }

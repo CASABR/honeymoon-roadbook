@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.22 — 2026-12-31
+
+- Protegge le modifiche simultanee alle schede: un editor aperto non sovrascrive più prezzi, documenti o dati aggiornati dal copilota.
+
 ## 1.8.21 — 2026-12-31
 
 - Protegge le schede del viaggio e delle categorie al cambio viaggio: le richieste tardive non possono più salvare nel viaggio sbagliato.
@@ -99,7 +103,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.78 — 2026-12-26
 
 - Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti.
-
-## 1.7.77 — 2026-12-26
-
-- Viaggio: anteprima orizzontale del giorno successivo, separazione visiva tra programma, alloggio e strumenti di bordo.
