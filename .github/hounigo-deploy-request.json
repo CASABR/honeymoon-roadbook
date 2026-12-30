@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "a8251f620058cebb989b4e99c22c005950c906f6",
+  "ref": "648becbeeb52399d1225d3729e293c95aabb52f5",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1810-budget-advance-20261230",
-  "note": "Acconti effettivi senza totale e importi multivaluta; CI 62/62."
+  "requestId": "1810-release-history-20261230",
+  "note": "Cronologia 1.8.10 con timestamp effettivo; nessuna modifica funzionale."
 }
