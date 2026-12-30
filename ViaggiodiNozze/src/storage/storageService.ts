@@ -49,7 +49,7 @@ export interface TripScheduleSource {
 
 export type TicketAttachmentEntity = 'trasporti' | 'attivita' | 'alloggi' | 'ristoranti' | 'shopping';
 export interface TicketAttachmentScope {
-  readonly entity: TicketAttachmentEntity;
+  readonly entity: TicketAttachmentEntity | 'documenti';
   readonly tripId: string;
   isCurrent: () => boolean;
   dispose: () => void;
@@ -1141,13 +1141,13 @@ class StorageService {
 
   /** A ticket upload may await FileReader/compression BEFORE any save call.
    * Pin the initiating trip/account and invalidate on a switch, even A→B→A. */
-  captureTicketAttachmentScope(entity: TicketAttachmentEntity): TicketAttachmentScope {
+  captureTicketAttachmentScope(entity: TicketAttachmentEntity | 'documenti'): TicketAttachmentScope {
     const scope = this.getMemoryScope();
     this.assertWriteScope(scope, entity);
     let active = true;
     const isCurrent = () => active && this.canContinueWrite(scope, entity);
     const check = () => { if (!isCurrent()) active = false; };
-    const events = ['trip_config_changed', 'houni_cloud_role_changed'];
+    const events = ['trip_config_changed', 'houni_cloud_role_changed', 'houni_simulated_role_changed'];
     for (const event of events) window.addEventListener(event, check);
     const stopAuth = auth?.onAuthStateChanged?.(check);
     return { entity, tripId: scope.tripId, isCurrent, dispose: () => {
@@ -1260,6 +1260,33 @@ class StorageService {
     } catch (err) {
       console.warn('[StorageService] Errore rimozione tombstone post-ricreazione documenti:', err);
     }
+  }
+
+  /** Existing document edits must never recreate a removed row or overwrite a
+   * newer version (including a scan added on the other device). */
+  async updateDocumentFromDraft(original: TravelDocument, updated: TravelDocument): Promise<void> {
+    const scope = this.getMemoryScope();
+    const mayContinue = () => this.canContinueWrite(scope, 'documenti') &&
+      !this.isTombstoneActiveSync('documenti', original.id);
+    if (original.id !== updated.id || !mayContinue()) throw new Error('Sessione o documento cambiato.');
+    let unchanged = false;
+    const item = await idbPatchExisting<TravelDocument>(scope.tripId, STORES.DOCUMENTI, original.id, current => {
+      const fields = Object.keys(updated).filter(key => !['updatedAt','baseUpdatedAt','createdAt'].includes(key)) as (keyof TravelDocument)[];
+      if (current.createdAt === original.createdAt &&
+          fields.every(key => JSON.stringify(current[key]) === JSON.stringify(updated[key]))) {
+        // Retry after an uncertain acknowledgement: no duplicate logical write.
+        unchanged = true;
+        return current;
+      }
+      if (current.createdAt !== original.createdAt ||
+          normalizeTimestamp(current.updatedAt) !== normalizeTimestamp(original.updatedAt) ||
+          JSON.stringify(current.attachments || []) !== JSON.stringify(original.attachments || [])) {
+        throw new Error('Il documento è cambiato. Chiudi e riapri per non perdere modifiche.');
+      }
+      return { ...current, ...updated, ...computeMonotonicUpdatedAt(current), createdAt: current.createdAt };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione o documento cambiato.');
+    if (!unchanged) notifyDataChanged('documenti', 'save', item);
   }
 
   async deleteDocument(id: string): Promise<void> {

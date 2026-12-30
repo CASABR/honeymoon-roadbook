@@ -1,0 +1,7 @@
+{
+  "version": "1.8.15",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati."
+  ]
+}

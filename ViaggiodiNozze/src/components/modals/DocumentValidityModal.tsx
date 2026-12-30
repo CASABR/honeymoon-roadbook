@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
 import type { TravelDocument } from '../../types';
 import Modal from '../common/Modal';
 import AttachmentUploader from '../common/AttachmentUploader';
+import { storageService, type TicketAttachmentScope } from '../../storage/storageService';
 
 interface DocumentValidityModalProps {
   isOpen: boolean;
@@ -34,6 +35,24 @@ export default function DocumentValidityModal({
   document,
   onSave
 }: DocumentValidityModalProps) {
+  const editScope = useRef<TicketAttachmentScope | null>(null);
+  const [scopeValid, setScopeValid] = useState(false);
+  useLayoutEffect(() => {
+    if (!isOpen || !document) { setScopeValid(false); return; }
+    let edit: TicketAttachmentScope;
+    try { edit = storageService.captureTicketAttachmentScope('documenti'); }
+    catch { setScopeValid(false); return; }
+    editScope.current = edit;
+    setScopeValid(true);
+    const check = () => { if (!edit.isCurrent()) setScopeValid(false); };
+    const events = ['trip_config_changed', 'houni_cloud_role_changed', 'houni_simulated_role_changed'];
+    for (const event of events) window.addEventListener(event, check);
+    return () => {
+      for (const event of events) window.removeEventListener(event, check);
+      edit.dispose();
+      if (editScope.current === edit) editScope.current = null;
+    };
+  }, [isOpen, document]);
   const [status, setStatus] = useState('In attesa');
   const busyRef = useRef(false);
   const [saving,setSaving] = useState(false);
@@ -68,7 +87,7 @@ export default function DocumentValidityModal({
     }
   }, [document]);
 
-  if (!document) return null;
+  if (!document || !scopeValid) return null;
 
   const presets = DEFAULT_GENERAL_PRESETS;
 
@@ -78,7 +97,7 @@ export default function DocumentValidityModal({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busyRef.current) return;
+    if (busyRef.current || !editScope.current?.isCurrent()) return;
     busyRef.current = true;
     setSaving(true);
     setSaveError('');
@@ -102,7 +121,7 @@ export default function DocumentValidityModal({
       await onSave(updated);
       onClose();
     } catch {
-      setSaveError('Salvataggio non confermato. Riprova: le modifiche restano qui.');
+      setSaveError('Salvataggio non confermato. Riprova: le modifiche restano qui. Se il documento è cambiato altrove, chiudi e riapri.');
     } finally {
       busyRef.current = false;
       setSaving(false);
