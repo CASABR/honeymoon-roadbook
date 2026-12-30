@@ -115,6 +115,21 @@ async function run(){
     const stops=m.deriveStudioStops(nights,flights,'2026-12-01','2026-12-03');
     const place=await import('/src/features/studio/studioPlaces.ts');
     if(place.studioArea('Cardrona, Scotland')||place.studioArea('Sydney Road, Unknownville'))throw Error('Ambiguous location accepted');
+    for(const text of ['Sydney, Nova Scotia, Canada','Melbourne, Florida, USA','Rome, Georgia, United States','Wellington, NSW, Australia','Christchurch, England','Sydney, Nepal','Wellington AU']){
+      if(place.studioArea(text))throw Error('Wrong-country fallback accepted: '+text);
+    }
+    if(!place.studioArea('Wellington','Etc/UTC'))throw Error('UTC has no geographic context');
+    if(place.studioArea('Wellington','Australia/Sydney')||place.studioArea('Melbourne','America/New_York'))throw Error('Conflicting timezone accepted');
+    if(!place.studioArea('Sydney, New South Wales')||!place.studioArea('Sydney, Australia')||!place.studioArea('Wellington, New Zealand')||!place.studioArea('Rome, Italy')||!place.studioArea('Manila, Philippines'))throw Error('Valid country hint rejected');
+    if(place.studioSafeLabel('Sydney, Canada',{lat:46.14,lng:-60.20})!=='Sydney')throw Error('Country used as locality');
+    if(place.studioSafeLabel('Wellington, Australia',{lat:-32.55,lng:148.94})!=='Wellington')throw Error('State used as locality');
+    const peerConflict=m.deriveStudioStops([{id:'nz-known',location:'Wellington',timeZone:'Pacific/Auckland',checkIn:'2026-12-01',checkOut:'2026-12-02',coordinate:{lat:-41.28,lng:174.77},status:'prenotato'},{id:'au-unknown',location:'Wellington',timeZone:'Australia/Sydney',checkIn:'2026-12-02',checkOut:'2026-12-03',status:'prenotato'}],[],'2026-12-01','2026-12-03');
+    if(m.validStudioCoordinate(peerConflict[1].coordinate))throw Error('Wrong-country peer reused');
+    const crossFields=m.deriveStudioStops([{id:'foreign',location:'Sydney, Canada',address:'Sydney',checkIn:'2026-12-01',checkOut:'2026-12-02',status:'prenotato'}],[],'2026-12-01','2026-12-03');
+    if(m.validStudioCoordinate(crossFields[0].coordinate))throw Error('Conflicting country ignored in second field');
+    if(place.studioSafeLabel('Villa Privata, Italy')||place.studioSafeLabel('Hotel Mistero, Italy'))throw Error('Property name used as locality');
+
+
     const recovered=m.deriveStudioStops([{id:'loc',location:'68 Ararino Street, Trentham, Upper Hutt',checkIn:'2026-12-01',checkOut:'2026-12-02',status:'prenotato'},{id:'bad',location:'Unknown place',checkIn:'2026-12-02',checkOut:'2026-12-03',coordinate:{lat:0,lng:0},status:'prenotato'}],[],'2026-12-01','2026-12-03');
     if(recovered[0].coordinateSource!=='zona'||recovered[0].label!=='Upper Hutt'||m.validStudioCoordinate(recovered[1].coordinate))throw Error('Local recovery or invalid point');
     return {start:stops[0].date,arrival:stops.some(r=>r.id==='arr:f'&&r.mode==='volo'&&!r.named),duplicate:m.displayLabel(stops.at(-1),stops.slice(0,-1)),ready:m.readyStops(stops)};

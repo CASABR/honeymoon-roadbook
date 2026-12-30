@@ -1,0 +1,7 @@
+{
+  "version": "1.8.12",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui."
+  ]
+}

@@ -1,6 +1,6 @@
 import type { Alloggio, Coordinate, Trasporto, Tappa } from '../../types';
 import { isTaskTappa } from '../../utils/taskTappa';
-import { normalizeStudioPlace, studioAirport, studioArea, studioSafeLabel } from './studioPlaces';
+import { normalizeStudioPlace, studioAirport, studioArea, studioSafeLabel, studioPeerMatchesContext } from './studioPlaces';
 
 export type StudioMode = 'auto' | 'camper' | 'volo' | 'traghetto' | 'treno' | 'taxi' | 'transfer' | 'metro' | 'altro';
 export interface StudioStop {
@@ -24,10 +24,11 @@ function findCoordinate(p: Coordinate | undefined, names: (string | undefined)[]
   if (validStudioCoordinate(p)) return {coordinate:{lat:p.lat,lng:p.lng},coordinateSource:'itinerario'};
   const airport=studioAirport(iata,names[0]);
   if(airport)return {coordinate:airport,coordinateSource:'zona'};
+  const context=names.filter(Boolean).join(', ');
   for(const name of names){
     const peer=peers.get(normalizeStudioPlace(name));
-    if(validStudioCoordinate(peer))return {coordinate:peer,coordinateSource:'itinerario'};
-    const area=studioArea(name,hint);
+    if(validStudioCoordinate(peer)&&studioPeerMatchesContext(peer,name,hint,context))return {coordinate:peer,coordinateSource:'itinerario'};
+    const area=studioArea(name,hint,context);
     if(area)return {coordinate:area.coordinate,coordinateSource:'zona'};
   }
   return {coordinate:null};
