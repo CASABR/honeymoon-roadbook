@@ -1,0 +1,7 @@
+{
+  "version": "1.8.6",
+  "preparedAt": "2026-12-30",
+  "changes": [
+    "Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti."
+  ]
+}

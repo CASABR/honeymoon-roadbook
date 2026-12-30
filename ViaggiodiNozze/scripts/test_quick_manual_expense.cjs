@@ -317,7 +317,15 @@ async function run() {
     }
     const quickLunch = (await readExpenses(page, DB_NAME)).find(row=>row.title==='Pranzo in aeroporto QA');
     assert.ok(quickLunch, 'fast display is backed by a committed local expense');
-    await page.evaluate(id => window.__testScheduleStorage.deleteSpesa(id), quickLunch.id);
+    const lunchRow = dayExpenses.getByRole('button',{name:'Modifica spesa Pranzo in aeroporto QA'});
+    await lunchRow.click();
+    page.once('dialog', dialog => dialog.dismiss());
+    await expenseEditor.getByRole('button',{name:'Elimina spesa'}).click();
+    assert.ok((await readExpenses(page, DB_NAME)).some(row => row.id === quickLunch.id), 'Cancelled deletion preserves the expense');
+    page.once('dialog', dialog => dialog.accept());
+    await expenseEditor.getByRole('button',{name:'Elimina spesa'}).click();
+    await expenseEditor.waitFor({state:'hidden'});
+    assert.ok(!(await readExpenses(page, DB_NAME)).some(row => row.id === quickLunch.id), 'Confirmed UI deletion removes only the chosen expense');
     await dayExpenses.getByRole('button',{name:'Modifica spesa Pranzo in aeroporto QA'}).waitFor({ state:'detached' });
     assert.match(await dayExpenses.locator('summary').innerText(),/28,50/);
     console.log('PASS quick add: day summary updates before a slow reread and does not double count.');
@@ -476,6 +484,17 @@ async function run() {
     const rawOld = (await readExpenses(page,DB_NAME)).find(row=>row.id===oldNz.id);
     assert.deepEqual(rawOld,oldNz,'viewing totals never rewrites legacy data');
     console.log('PASS NZD quick expense: historical and fresh FX estimates labeled in both Budget views; original EUR and NZD kept.');
+    await paidByDay.getByRole('button',{name:'Modifica spesa: '+freshNz.title,exact:true}).click();
+    const budgetExpenseEditor=page.getByRole('dialog',{name:'Modifica spesa'});
+    page.once('dialog', dialog => dialog.accept());
+    await budgetExpenseEditor.getByRole('button',{name:'Elimina spesa'}).click();
+    await budgetExpenseEditor.waitFor({state:'hidden'});
+    await paidByDay.getByText(freshNz.title,{exact:true}).waitFor({state:'detached'});
+    const afterBudgetDelete=await readExpenses(page,DB_NAME);
+    assert.ok(!afterBudgetDelete.some(row=>row.id===freshNz.id));
+    assert.deepEqual(afterBudgetDelete.find(row=>row.id===oldNz.id),oldNz,'Budget deletion preserves other expenses');
+    console.log('PASS daily budget editor: manual delete and exact row removal.');
+
     await page.locator('.app-bottom-nav').getByRole('button',{name:'Viaggio',exact:true}).click();
     await calendar.fill('2026-12-03');
     await dayExpenses.waitFor();

@@ -426,10 +426,11 @@ class StorageService {
    * Registra una pietra tombale (tombstone) per un elemento eliminato intenzionalmente dall'utente.
    * Evita che seed o sinc reintroducano l'elemento cancellato.
    */
-  async recordTombstone(entityType: string, id: string): Promise<void> {
+  async recordTombstone(entityType: string, id: string, expected?: { tripId: string; revision?: number; createdAt?: number }): Promise<void> {
     if (!id) throw new Error('Elemento mancante.');
     const scope = this.getMemoryScope();
     this.assertWriteScope(scope, entityType);
+    if (expected && expected.tripId !== scope.tripId) throw new Error('Viaggio cambiato. Riapri la spesa.');
     const store = Object.values(STORES).find(name => name === entityType && name !== STORES.SETTINGS && name !== STORES.ROUTES);
     if (!store) throw new Error('Categoria non eliminabile.');
     const tombstoneKey = `tombstone_${entityType}_${id}`;
@@ -439,6 +440,9 @@ class StorageService {
     ]);
     this.assertWriteScope(scope, entityType);
     if (!before) throw new Error('La card non è più presente. Aggiorna la schermata.');
+    if (expected && (before.updatedAt !== expected.revision || before.createdAt !== expected.createdAt)) {
+      throw new Error('La spesa è cambiata. Riaprila prima di eliminarla.');
+    }
     const now = Date.now();
     const user = auth?.currentUser;
     const verifiedUid = (user && !user.isAnonymous && user.uid) ? user.uid : undefined;
@@ -2076,11 +2080,11 @@ class StorageService {
     }
   }
 
-  async deleteSpesa(id: string): Promise<void> {
+  async deleteSpesa(id: string, expected?: { tripId: string; revision?: number; createdAt?: number }): Promise<void> {
     const scope = this.getMemoryScope();
     assertCanMutate('spese');
     if (!this.isMemoryScopeCurrent(scope)) throw new Error('Sessione cambiata. Riapri la card.');
-    await this.recordTombstone('spese', id);
+    await this.recordTombstone('spese', id, expected);
     if (!this.isMemoryScopeCurrent(scope)) return;
     notifyDataChanged('spese', 'delete', { id });
   }
