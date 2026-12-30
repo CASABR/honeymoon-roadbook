@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.6 — 2026-12-30
+
+- Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti.
+
 ## 1.8.5 — 2026-12-30
 
 - Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher.
@@ -108,8 +112,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Il prossimo viaggio è il tuo: scopri HouniGo da ogni sezione del LIVE, senza interrompere chi vi segue.
 - Chiudi l’invito per quattro giorni; il link per creare un viaggio resta sempre accessibile.
-
-## 1.7.61 — 2026-12-23
-
-- Il colore del prezzo resta allineato al dato realmente salvato, anche dopo una sincronizzazione o un conflitto.
-- Revocare un pagamento non fa riapparire il saldo precedente: tutti gli importi originali e i rimborsi restano protetti.

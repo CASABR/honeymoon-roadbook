@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.6",
+      "publishedAt": "2026-12-30",
+      "sourceCommit": "b8356440169ddf0983071378baf59b9d38485c47",
+      "changes": [
+        "Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti."
+      ],
+      "publishedAtIso": "2026-12-30T12:50:26.717Z"
+    },
+    {
       "version": "1.8.5",
       "publishedAt": "2026-12-30",
       "sourceCommit": "ca71c3013142ee9d45a44883e097e2f13d6a511c",
@@ -227,16 +236,6 @@
         "Chiudi l’invito per quattro giorni; il link per creare un viaggio resta sempre accessibile."
       ],
       "publishedAtIso": "2026-12-23T08:12:12.484Z"
-    },
-    {
-      "version": "1.7.61",
-      "publishedAt": "2026-12-23",
-      "sourceCommit": "6bb2297d819c33ce613db775ba85e2e16c335714",
-      "changes": [
-        "Il colore del prezzo resta allineato al dato realmente salvato, anche dopo una sincronizzazione o un conflitto.",
-        "Revocare un pagamento non fa riapparire il saldo precedente: tutti gli importi originali e i rimborsi restano protetti."
-      ],
-      "publishedAtIso": "2026-12-23T07:54:46.712Z"
     }
   ]
 }
