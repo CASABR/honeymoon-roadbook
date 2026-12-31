@@ -15,6 +15,7 @@ import { PUSH_WORKER_URL } from '../config/freeArchitecture';
 import { buildTripDiscoveryPlan, resolveVerifiedTripRole } from '../utils/tripDiscovery';
 import { getCustomUserDisplayName } from './userAccessService';
 import { verifyInviteMembership } from './tripInviteService';
+import { isEmbeddedSocialBrowser, SOCIAL_BROWSER_HELP } from '../utils/socialEntry';
 
 export interface UserTripSummary {
   id: string;
@@ -641,6 +642,7 @@ export async function loginWithEmailPassword(
   email: string,
   pass: string
 ): Promise<{ success: boolean; user?: User; error?: string; code?: string; preExistingAccount?: boolean }> {
+  if (isEmbeddedSocialBrowser()) return { success: false, code: 'auth/social-browser-restriction', error: SOCIAL_BROWSER_HELP };
   if (!auth) return { success: false, error: 'Firebase Auth non inizializzato.' };
   if (import.meta.env.DEV && typeof window !== 'undefined' && (window as any).__HOUNIGO_MOCK_GOOGLE_USER__) {
     const mockUser = (window as any).__HOUNIGO_MOCK_GOOGLE_USER__;
@@ -745,6 +747,7 @@ export async function loginWithGoogle(onProgress?: (stage: string) => void): Pro
   linked?: boolean;
   preExistingAccount?: boolean;
 }> {
+  if (isEmbeddedSocialBrowser()) return { success: false, code: 'auth/social-browser-restriction', error: SOCIAL_BROWSER_HELP };
   if (!auth) return { success: false, error: 'Firebase Auth non inizializzato.' };
   if (import.meta.env.DEV && typeof window !== 'undefined' && (window as any).__HOUNIGO_MOCK_GOOGLE_USER__) {
     const mockUser = (window as any).__HOUNIGO_MOCK_GOOGLE_USER__;
