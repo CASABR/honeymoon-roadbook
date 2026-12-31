@@ -14,6 +14,9 @@ export default function UpdateToast() {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    // The automatic Workbox callback would reload even with the LIVE/editor
+    // open. App.tsx handles controllerchange and owns the safe reload instead.
+    onNeedReload() {},
     onRegistered(r: ServiceWorkerRegistration | undefined) {
       registrationRef.current = r;
     },

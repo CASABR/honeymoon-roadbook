@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import releaseHistory from '../../data/releaseHistory.json';
 import { APP_VERSION, BUILD_TIME, COMMIT_HASH, INSTALLED_RELEASE, INSTALLED_RELEASE_NOTES, formatReleaseTimeOnly } from '../../utils/appVersion';
 import {
   APP_UPDATE_STATE_EVENT,
   isAppUpdateAvailable,
+  APP_RELOAD_PENDING_EVENT,
+  isAppReloadPending,
+  requestAppUpdateApply,
 } from '../../utils/appUpdateState';
+import { checkPwaUpdate, isInstalledPwa } from '../../utils/pwaUpdateStatus';
+import { withTimeout } from '../../utils/withTimeout';
 import {
   disableUiDebugSession,
   enableUiDebugSession,
@@ -59,6 +65,12 @@ export function AppInfoButton() {
 export default function AppInfoModal() {
   const [isOpen, setIsOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(isAppUpdateAvailable);
+  const [reloadPending, setReloadPending] = useState(isAppReloadPending);
+  const [installedPwa, setInstalledPwa] = useState(isInstalledPwa);
+  const [checkState, setCheckState] = useState<'idle' | 'checking' | 'pending' | 'none' | 'offline' | 'unavailable' | 'error'>('idle');
+  const applyRef = useRef<'pending' | 'current' | null>(null);
+  const checkSequence = useRef(0);
+  const openRef = useRef(false);
   const [debugActive, setDebugActive] = useState<boolean>(() => isUiDebugEnabled());
   const [debugHint, setDebugHint] = useState<string | null>(null);
   const versionTapRef = useRef<{ count: number; lastTapAt: number }>({ count: 0, lastTapAt: 0 });
@@ -73,6 +85,10 @@ export default function AppInfoModal() {
 
   useEffect(() => {
     const handleOpen = () => {
+      openRef.current = true;
+      setInstalledPwa(isInstalledPwa());
+      setCheckState('idle');
+      setReloadPending(isAppReloadPending());
       setIsOpen(true);
       setDebugActive(isUiDebugEnabled());
       setDebugHint(null);
@@ -84,15 +100,58 @@ export default function AppInfoModal() {
     const handleDebugChanged = () => {
       setDebugActive(isUiDebugEnabled());
     };
+    const handleReloadPending = () => setReloadPending(isAppReloadPending());
+    window.addEventListener(APP_RELOAD_PENDING_EVENT, handleReloadPending);
     window.addEventListener(OPEN_APP_INFO_EVENT, handleOpen);
     window.addEventListener(APP_UPDATE_STATE_EVENT, handleUpdateState);
     window.addEventListener(UI_DEBUG_CHANGED_EVENT, handleDebugChanged);
     return () => {
+      window.removeEventListener(APP_RELOAD_PENDING_EVENT, handleReloadPending);
       window.removeEventListener(OPEN_APP_INFO_EVENT, handleOpen);
       window.removeEventListener(APP_UPDATE_STATE_EVENT, handleUpdateState);
       window.removeEventListener(UI_DEBUG_CHANGED_EVENT, handleDebugChanged);
     };
   }, []);
+
+  const closeInfo = () => {
+    openRef.current = false;
+    checkSequence.current++;
+    setIsOpen(false);
+  };
+  const applyUpdate = (reloadCurrent = false) => {
+    applyRef.current = reloadCurrent ? 'current' : 'pending';
+    closeInfo();
+  };
+  useEffect(() => {
+    if (isOpen || !applyRef.current) return;
+    const mode = applyRef.current;
+    applyRef.current = null;
+    // The modal portal must be gone before App checks for open editors.
+    requestAppUpdateApply(mode === 'current');
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || checkState !== 'pending' || !reloadPending || !navigator.onLine) return;
+    applyRef.current = 'pending';
+    openRef.current = false;
+    checkSequence.current++;
+    setIsOpen(false);
+  }, [isOpen, checkState, reloadPending]);
+
+  const checkUpdates = async () => {
+    if (!isInstalledPwa() || checkState === 'checking') return;
+    if (!navigator.onLine) { setCheckState('offline'); return; }
+    if (!('serviceWorker' in navigator)) { setCheckState('unavailable'); return; }
+    const sequence = ++checkSequence.current;
+    setCheckState('checking');
+    const status = await withTimeout(checkPwaUpdate(navigator.serviceWorker, navigator.onLine), 15000, 'error');
+    if (!openRef.current || sequence !== checkSequence.current) return;
+    if ((status === 'pending' || status === 'none') && isAppReloadPending()) {
+      applyUpdate();
+      return;
+    }
+    setCheckState(status);
+  };
 
   const handleVersionTap = () => {
     const now = Date.now();
@@ -116,7 +175,7 @@ export default function AppInfoModal() {
   return (
     <Modal
       isOpen={isOpen}
-      onClose={() => setIsOpen(false)}
+      onClose={closeInfo}
       title="Informazioni su HOUNIGO"
       accentVariant="sky"
       centered
@@ -151,16 +210,41 @@ export default function AppInfoModal() {
             </div>
           </div>
           <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${
-            updateAvailable
+            (updateAvailable || reloadPending)
               ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
               : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
           }`}>
-            {updateAvailable ? 'Aggiornamento disponibile' : 'Installata'}
+            {updateAvailable || reloadPending ? 'Aggiornamento disponibile' : 'Installata'}
           </span>
         </div>
-        {updateAvailable && (
+        {installedPwa ? (
+          <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <button type="button" onClick={checkUpdates} disabled={checkState === 'checking'}
+              data-testid="pwa-check-update"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#172033] px-3 py-2 text-sm font-bold text-white disabled:opacity-60 dark:bg-slate-700">
+              <RefreshCw size={16} aria-hidden="true" className={checkState === 'checking' ? 'motion-safe:animate-spin' : ''} />
+              {checkState === 'checking' ? 'Verifica in corso…' : 'Verifica aggiornamenti'}
+            </button>
+            <div aria-live="polite" className="text-xs text-slate-600 dark:text-slate-300">
+              {checkState === 'pending' && <p className="mt-2">Aggiornamento rilevato. In attesa che sia pronto…</p>}
+              {checkState === 'none' && <p className="mt-2">Nessun nuovo aggiornamento rilevato. Puoi comunque riaprire l’app.</p>}
+              {checkState === 'offline' && <p className="mt-2">Sei offline. Riprova con la connessione attiva.</p>}
+              {checkState === 'unavailable' && <p className="mt-2">Aggiornamenti non ancora disponibili. Riprova tra poco.</p>}
+              {checkState === 'error' && <p className="mt-2">Verifica non riuscita. Riprova tra poco.</p>}
+              {reloadPending && checkState !== 'checking' && <p className="mt-2">Nuova versione pronta: verrà applicata senza interrompere una modifica in corso.</p>}
+            </div>
+            {checkState === 'none' && (
+              <button type="button" onClick={() => {
+                if (!navigator.onLine) { setCheckState('offline'); return; }
+                applyUpdate(true);
+              }} className="mt-1 min-h-11 w-full rounded-lg text-xs font-bold text-sky-700 dark:text-sky-300">
+                Ricarica app
+              </button>
+            )}
+          </div>
+        ) : (updateAvailable || reloadPending) && (
           <p className="mt-3 text-xs text-slate-600 dark:text-slate-300">
-            L’aggiornamento è pronto: usa il messaggio di aggiornamento della PWA per installarlo.
+            L’aggiornamento è pronto: verrà applicato appena possibile.
           </p>
         )}
       </section>

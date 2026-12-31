@@ -19,6 +19,8 @@ import TripMissionsDialog, { TripMissionsButton } from './components/common/Trip
 import NotificationBellButton from './components/common/NotificationBellButton';
 import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
+import { APP_APPLY_UPDATE_EVENT, setAppReloadPending } from './utils/appUpdateState';
+import { isInstalledPwa } from './utils/pwaUpdateStatus';
 import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
 import { getTripConfigForSession, restoreTripConfigFromIndexedDB, saveTripConfig, type TripConfig } from './utils/tripConfig';
@@ -290,7 +292,9 @@ export default function App() {
 
     let refreshing = false;
     let pendingReload = false;
+    let manualReload = false;
     let liveExitObserver: MutationObserver | undefined;
+    const editorIsOpen = () => Boolean(document.querySelector('[role="dialog"], form'));
     const liveIsOpen = () => Boolean(document.querySelector('[data-testid="live-tab-panel"]'));
     const stopWatchingLive = () => {
       liveExitObserver?.disconnect();
@@ -304,11 +308,11 @@ export default function App() {
         return;
       }
       // A new release must not interrupt GPS acquisition, photos or navigation in an open LIVE.
-      if (liveIsOpen()) {
+      if (liveIsOpen() || editorIsOpen()) {
         pendingReload = true;
         if (!liveExitObserver && typeof MutationObserver !== 'undefined') {
           liveExitObserver = new MutationObserver(() => {
-            if (liveIsOpen()) return;
+            if (liveIsOpen() || editorIsOpen()) return;
             stopWatchingLive();
             trySafeReload();
           });
@@ -320,26 +324,18 @@ export default function App() {
         pendingReload = true;
         return;
       }
-      // Protezione: non interrompere se l'utente ha una modale o un form attivo aperto
-      const isEditing = Boolean(
-        document.querySelector('[role="dialog"]') ||
-        document.querySelector('form')
-      );
-      if (isEditing) {
-        pendingReload = true;
-        console.log('[App] Nuovo Service Worker pronto: ricarico posticipato al termine della modifica in corso.');
-        return;
-      }
       // A WebKit process can be relaunched with a fresh JS context; guard across reloads too.
       try {
         const key = 'hounigo_sw_reload_at';
         const now = Date.now();
         const previous = Number(sessionStorage.getItem(key) || 0);
-        if (previous > 0 && now - previous < 120_000) { pendingReload = false; return; }
+        if (!manualReload && previous > 0 && now - previous < 120_000) { pendingReload = true; return; }
         sessionStorage.setItem(key, String(now));
-      } catch { pendingReload = false; return; }
+      } catch { return; }
+      stopWatchingLive();
       refreshing = true;
       pendingReload = false;
+      setAppReloadPending(false);
       console.log('[App] Nuovo Service Worker attivo: ricarico per applicare l\'aggiornamento.');
       window.location.reload();
     };
@@ -349,6 +345,8 @@ export default function App() {
       const previous = previousController;
       previousController = current;
       if (!current || !previous || current === previous) return;
+      pendingReload = true;
+      setAppReloadPending(true);
       trySafeReload();
     };
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
@@ -358,6 +356,17 @@ export default function App() {
         trySafeReload();
       }
     };
+    // Manual request arrives after the information modal has unmounted. An
+    // installing worker still waits for controllerchange; never reload it early.
+    const applyManualUpdate = (event: Event) => {
+      if (!isInstalledPwa() || !navigator.onLine || !navigator.serviceWorker.controller) return;
+      const reloadCurrent = (event as CustomEvent<{ reloadCurrent?: boolean }>).detail?.reloadCurrent === true;
+      manualReload = true;
+      if (!pendingReload && !reloadCurrent) return;
+      pendingReload = true;
+      trySafeReload();
+    };
+    window.addEventListener(APP_APPLY_UPDATE_EVENT, applyManualUpdate);
     document.addEventListener('focusout', handleCheckPendingReload);
     document.addEventListener('visibilitychange', handleCheckPendingReload);
     window.addEventListener('online', handleCheckPendingReload);
@@ -370,6 +379,8 @@ export default function App() {
       document.removeEventListener('focusout', handleCheckPendingReload);
       document.removeEventListener('visibilitychange', handleCheckPendingReload);
       window.removeEventListener('online', handleCheckPendingReload);
+      window.removeEventListener(APP_APPLY_UPDATE_EVENT, applyManualUpdate);
+      setAppReloadPending(false);
     };
   }, []);
 
