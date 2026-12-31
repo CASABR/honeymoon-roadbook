@@ -1,0 +1,7 @@
+{
+  "version": "1.8.27",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "L’icona informazioni si illumina solo quando la PWA ha un aggiornamento in attesa, senza lampeggiare."
+  ]
+}

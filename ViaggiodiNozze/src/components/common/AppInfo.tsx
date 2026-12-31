@@ -48,16 +48,38 @@ export function openAppInfo(): void {
 }
 
 export function AppInfoButton() {
+  const getPendingUpdate = () => isInstalledPwa() && (isAppUpdateAvailable() || isAppReloadPending());
+  const [pendingUpdate, setPendingUpdate] = useState(getPendingUpdate);
+
+  useEffect(() => {
+    const refresh = () => setPendingUpdate(getPendingUpdate());
+    const standalone = window.matchMedia('(display-mode: standalone)');
+    window.addEventListener(APP_UPDATE_STATE_EVENT, refresh);
+    window.addEventListener(APP_RELOAD_PENDING_EVENT, refresh);
+    document.addEventListener('visibilitychange', refresh);
+    standalone.addEventListener?.('change', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener(APP_UPDATE_STATE_EVENT, refresh);
+      window.removeEventListener(APP_RELOAD_PENDING_EVENT, refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      standalone.removeEventListener?.('change', refresh);
+    };
+  }, []);
+
   return (
     <button
       type="button"
       onClick={openAppInfo}
-      className="flex h-11 w-11 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-xl bg-transparent text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-200 cursor-pointer"
-      aria-label="Informazioni su HOUNIGO"
-      title={`Versione ${APP_VERSION} · Cronologia aggiornamenti`}
+      className={`relative flex h-11 w-11 md:h-9 md:w-9 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 cursor-pointer ${pendingUpdate
+        ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 focus-visible:ring-amber-500/60 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/70'
+        : 'bg-transparent text-slate-500 hover:bg-slate-200/60 hover:text-slate-700 focus-visible:ring-slate-400/40 dark:text-slate-400 dark:hover:bg-slate-800/70 dark:hover:text-slate-200'}`}
+      aria-label={pendingUpdate ? 'Informazioni su HOUNIGO: aggiornamento disponibile' : 'Informazioni su HOUNIGO'}
+      title={pendingUpdate ? 'Aggiornamento disponibile · Apri informazioni' : `Versione ${APP_VERSION} · Cronologia aggiornamenti`}
       data-testid="app-version-button"
     >
-      <Info aria-hidden="true" size={18} strokeWidth={1.8} />
+      <Info aria-hidden="true" size={18} strokeWidth={pendingUpdate ? 2 : 1.8} />
+      {pendingUpdate && <span aria-hidden="true" data-testid="app-version-update-badge" className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-amber-50 shadow-sm shadow-amber-500/40 dark:ring-slate-900" />}
     </button>
   );
 }
