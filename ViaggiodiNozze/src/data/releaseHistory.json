@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.23",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "0d4e5d283edbd42bdba55d47cac674d707a33610",
+      "changes": [
+        "Studio recupera le posizioni già presenti negli arrivi, nelle altre schede e nei link con coordinate.",
+        "Completa più tappe con una ricerca esplicita; i risultati ambigui restano da verificare e i dati originali non cambiano."
+      ],
+      "publishedAtIso": "2026-12-31T00:57:24.000Z"
+    },
+    {
       "version": "1.8.22",
       "publishedAt": "2026-12-31",
       "sourceCommit": "1ee3405472c578928b902960b0f5a9887e696914",
@@ -218,15 +228,6 @@
         "Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili."
       ],
       "publishedAtIso": "2026-12-27T10:37:04.345Z"
-    },
-    {
-      "version": "1.7.78",
-      "publishedAt": "2026-12-26",
-      "sourceCommit": "dc484ddc4f8cab234ddb42f1b637af2d43156481",
-      "changes": [
-        "Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti."
-      ],
-      "publishedAtIso": "2026-12-26T08:00:20.067Z"
     }
   ]
 }

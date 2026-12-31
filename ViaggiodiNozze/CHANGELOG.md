@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.23 — 2026-12-31
+
+- Studio recupera le posizioni già presenti negli arrivi, nelle altre schede e nei link con coordinate.
+- Completa più tappe con una ricerca esplicita; i risultati ambigui restano da verificare e i dati originali non cambiano.
+
 ## 1.8.22 — 2026-12-31
 
 - Protegge le modifiche simultanee alle schede: un editor aperto non sovrascrive più prezzi, documenti o dati aggiornati dal copilota.
@@ -99,7 +104,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.7.79 — 2026-12-27
 
 - Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili.
-
-## 1.7.78 — 2026-12-26
-
-- Calendario unico in tutte le categorie: date, selettore integrato e scorrimento fisso come in Viaggio, filtri conservati durante gli aggiornamenti.
