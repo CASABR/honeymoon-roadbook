@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.26 — 2026-12-31
+
+- Dall’app installata puoi verificare gli aggiornamenti direttamente nelle Informazioni e applicarli senza cancellare i dati.
+- Il riavvio per aggiornare aspetta che siano concluse le modifiche in corso e che il LIVE sia chiuso.
+
 ## 1.8.25 — 2026-12-31
 
 - Video di viaggio: risolto il ritorno involontario ad Altro durante il ripristino dello stesso account, con accesso protetto negli stati transitori.
@@ -100,8 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.2 — 2026-12-29
 
 - Itinerario più moderno: evidenza discreta degli impegni, orari leggibili e sfumature più leggere.
-
-## 1.8.1 — 2026-12-29
-
-- Card più riconoscibili grazie a leggere sfumature di categoria.
-- Il programma evidenzia chiaramente la card di riferimento, anche quando è il prossimo impegno.

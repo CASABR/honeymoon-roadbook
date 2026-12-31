@@ -1,8 +1,0 @@
-{
-  "version": "1.8.26",
-  "preparedAt": "2026-12-31",
-  "changes": [
-    "Dall’app installata puoi verificare gli aggiornamenti direttamente nelle Informazioni e applicarli senza cancellare i dati.",
-    "Il riavvio per aggiornare aspetta che siano concluse le modifiche in corso e che il LIVE sia chiuso."
-  ]
-}
