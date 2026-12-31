@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.28 — 2026-12-31
+
+- Da Instagram, continua il viaggio nel browser giusto: link pubblico pulito e accesso Google spiegato.
+- Primo viaggio: nuvoletta con freccia e pulsanti evidenziati anche su desktop.
+
 ## 1.8.27 — 2026-12-31
 
 - L’icona informazioni si illumina solo quando la PWA ha un aggiornamento in attesa, senza lampeggiare.
@@ -101,7 +106,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.4 — 2026-12-30
 
 - Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa.
-
-## 1.8.3 — 2026-12-30
-
-- Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile.

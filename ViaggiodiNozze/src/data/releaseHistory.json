@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.28",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "681f0cf66e2830303d234e9c4f256f32c64054e3",
+      "changes": [
+        "Da Instagram, continua il viaggio nel browser giusto: link pubblico pulito e accesso Google spiegato.",
+        "Primo viaggio: nuvoletta con freccia e pulsanti evidenziati anche su desktop."
+      ],
+      "publishedAtIso": "2026-12-31T13:43:46Z"
+    },
+    {
       "version": "1.8.27",
       "publishedAt": "2026-12-31",
       "sourceCommit": "771252a589e7cc4c932954a8241b7a0c6314f3da",
@@ -220,15 +230,6 @@
         "Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa."
       ],
       "publishedAtIso": "2026-12-30T07:14:46.329Z"
-    },
-    {
-      "version": "1.8.3",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "185b37e8a7314694eafe2cda0f96b8af9fcc952d",
-      "changes": [
-        "Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile."
-      ],
-      "publishedAtIso": "2026-12-29T22:31:31.648Z"
     }
   ]
 }
