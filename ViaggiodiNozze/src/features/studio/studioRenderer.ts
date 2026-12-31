@@ -44,7 +44,24 @@ export function identifyCountry(map:StudioMap,p:Coordinate):string {
   for(const [name,polys] of map.countries) if(polys.some(r=>inside(r[0],p)&&!r.slice(1).some(h=>inside(h,p)))) return name;
   return '';
 }
-export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean) {
+/** Existing public brand artwork, fetched only when a branded preview is made.
+ * The wordmark fallback lets a local export work even if this asset is unavailable. */
+export function loadStudioBrand(signal:AbortSignal):Promise<HTMLImageElement|null>{
+  return new Promise(resolve=>{
+    if(signal.aborted){resolve(null);return}
+    const logo=new Image();
+    let done=false;
+    function finish(image:HTMLImageElement|null){if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);logo.onload=null;logo.onerror=null;resolve(image)}
+    const abort=()=>{logo.src='';finish(null)};
+    const timer=window.setTimeout(abort,2500);
+    logo.onload=()=>finish(logo.naturalWidth&&logo.naturalHeight?logo:null);
+    logo.onerror=()=>finish(null);
+    signal.addEventListener('abort',abort,{once:true});
+    logo.src=(import.meta.env.BASE_URL||'/')+'images/brand/hounigo-logo-on-dark.png';
+  })
+}
+export interface StudioBranding { enabled:boolean; logo?:HTMLImageElement|null }
+export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean,branding:StudioBranding={enabled:true}) {
   const points:Point[]=[];
   for(const row of rows) points.push({x:unwrapLongitude(row.coordinate.lng,points.at(-1)?.x??row.coordinate.lng),y:mercator(row.coordinate.lat)});
   const labels=rows.map((r,i)=>displayLabel(r,rows.slice(0,i)));
@@ -57,8 +74,9 @@ export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean)
   const sum=steps.reduce((s,p)=>s+p.duration,0);
   const factor=Math.min(1,(short?88000:118000)/sum);
   for(const step of steps)step.duration=Math.max(500,step.duration*factor);
-  const duration=1100+steps.reduce((s,p)=>s+p.duration,0)+1100;
-  return {rows,points,labels,countries,steps,duration};
+  const hold=branding.enabled?1550:1100;
+  const duration=1100+steps.reduce((s,p)=>s+p.duration,0)+hold;
+  return {rows,points,labels,countries,steps,duration,branding,hold};
 }
 export type Timeline=ReturnType<typeof createStudioTimeline>;
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
@@ -90,7 +108,7 @@ function vehicle(ctx:CanvasRenderingContext2D,x:number,y:number,angle:number,mod
 export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:Timeline,ms:number){
   const context=canvas.getContext('2d'); if(!context)return;
   const ctx:CanvasRenderingContext2D=context;
-  const {rows,points,steps,labels,countries,duration}=timeline;
+  const {rows,points,steps,labels,countries,duration,branding,hold}=timeline;
   const t=clamp(ms,0,duration);let i=0,elapsed=Math.max(0,t-1100);
   while(i<steps.length-1 && elapsed>=steps[i].duration){elapsed-=steps[i].duration;i++}
   const seg=steps[i],a=points[i],b=points[i+1],moving=clamp(elapsed/Math.max(180,seg.duration-(labels[i+1]?Math.min(400,seg.duration*.4):100)),0,1);
@@ -130,18 +148,31 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
     box(ctx,180-width/2,360,width,39,12,'#fffaf0');
     text(ctx,label,180-width/2+15,385,17,'#162939',700,width-30);
   }
-  const head=ctx.createLinearGradient(0,0,0,145);head.addColorStop(0,'#122839ed');head.addColorStop(1,'#12283900');ctx.fillStyle=head;ctx.fillRect(0,0,360,145);
-  text(ctx,'HOUNIGO     /     STUDIO',24,37,11,'#fac98c',750);
+  // Keep the logo inside the vertical Story safe area rather than flush to the edge.
+  // The artwork has a transparent canvas; use its actual visible bounds.
+  const head=ctx.createLinearGradient(0,0,0,176);head.addColorStop(0,'#122839ed');head.addColorStop(.5,'#122839df');head.addColorStop(1,'#12283900');ctx.fillStyle=head;ctx.fillRect(0,0,360,176);
+  if(branding.enabled){
+    if(branding.logo){
+      const im=branding.logo;
+      ctx.drawImage(im,im.naturalWidth*78/1024,im.naturalHeight*60/342,im.naturalWidth*875/1024,im.naturalHeight*232/342,24,68,137,137*232/875);
+    }else text(ctx,'hounigo',24,96,29,'#fff9ee',800);
+    text(ctx,'STUDIO',178,94,11,'#fac98c',750,98);
+  }
   const country=countries[active]||'';
-  if(country)text(ctx,country,24,84,31,'#fff9ee',750);
+  if(country)text(ctx,country,24,branding.enabled?138:101,30,'#fff9ee',750);
   const foot=ctx.createLinearGradient(0,525,0,640);foot.addColorStop(0,'#12283900');foot.addColorStop(1,'#122839f5');ctx.fillStyle=foot;ctx.fillRect(0,525,360,115);
   text(ctx,rows[active].date.split('-').reverse().join(' · '),24,573,13,'#fff7e6');
   text(ctx,modes[mode],24,597,13,'#e2e8de');
   box(ctx,24,611,312,4,2,'#ffffff33');box(ctx,24,611,312*t/duration,4,2,'#ffbc64');
-  if(t>duration-1050){
-    box(ctx,18,503,324,76,12,'#162939e8');
-    text(ctx,'HouniGo · Il vostro viaggio',30,527,13,'#fff7e6',700);
-    text(ctx,'Natural Earth · Percorso indicativo',30,546,10,'#cbd5dc',500);
-    text(ctx,'GeoNames · OurAirports · © OpenStreetMap',30,563,9,'#cbd5dc',500);
+  if(t>duration-hold+80){
+    const top=branding.enabled?443:477;
+    box(ctx,18,top,324,branding.enabled?83:45,12,'#162939ed');
+    if(branding.enabled){
+      text(ctx,'Crea il tuo viaggio',30,top+26,20,'#fff7e6',800);
+      text(ctx,'con HouniGo',30,top+47,14,'#fac98c',700);
+    }
+    // Map/data attribution remains in the unbranded export.
+    text(ctx,'Natural Earth · Percorso indicativo',30,top+(branding.enabled?64:19),10,'#e2e8de',500);
+    text(ctx,'GeoNames · OurAirports · © OpenStreetMap',30,top+(branding.enabled?76:34),9,'#cbd5dc',500);
   }
 }

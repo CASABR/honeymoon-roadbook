@@ -108,6 +108,30 @@ async function run(){
  assert.equal(reqs.filter(x=>x.includes('studio-world')).length,0,'Map is not loaded by initial navigation');
  await page.locator('[data-studio-entry]').click();
  await page.getByRole('heading',{name:'HouniGo Studio'}).waitFor();
+ const brandResult=await page.evaluate(async()=>{
+    const {createStudioTimeline,drawStudioFrame,loadStudioBrand}=await import('/src/features/studio/studioRenderer.ts');
+    const logo=await loadStudioBrand(new AbortController().signal);
+    const rows=[{id:'a',date:'2026-12-01',time:'10:00',label:'Roma',coordinate:{lat:41.9,lng:12.5},named:true,mode:'altro'},{id:'b',date:'2026-12-02',time:'10:00',label:'Napoli',coordinate:{lat:40.85,lng:14.26},named:true,mode:'treno'}];
+    const map={countries:[],shapes:[]};
+    const frames=[{enabled:true,logo},{enabled:false}].map(branding=>{
+      const timeline=createStudioTimeline(rows,map,true,branding);
+      const canvas=document.createElement('canvas');canvas.width=360;canvas.height=640;
+      const c=canvas.getContext('2d');const texts=[];const orig=c.fillText.bind(c);c.fillText=(t,...args)=>{texts.push(t);return orig(t,...args)};
+      drawStudioFrame(canvas,map,timeline,0);
+      const data=c.getImageData(24,68,138,38).data;let red=0;
+      for(let i=0;i<data.length;i+=4)if(data[i]>170&&data[i+1]<150&&data[i+2]<150)red++;
+      drawStudioFrame(canvas,map,timeline,timeline.duration);
+      return {red,texts};
+    });
+    const {hounigoStoryLink}=await import('/src/utils/storyPostcard.ts');
+    return {logo:!!logo,frames,link:hounigoStoryLink()};
+ });
+ assert.equal(brandResult.logo,true,'Existing brand artwork loads in real browser');
+ assert.ok(brandResult.frames[0].red>15&&brandResult.frames[1].red===0,'Logo pixels inside video safe area only when branded');
+ assert.ok(brandResult.frames[0].texts.some(x=>x.includes('HouniGo')),'Branded closing CTA');
+ assert.ok(!brandResult.frames[1].texts.some(x=>/hounigo|studio/i.test(x)),'Unbranded video contains no brand');
+ assert.ok(brandResult.frames[1].texts.some(x=>x.includes('OpenStreetMap')),'Attribution survives opt-out');
+ assert.equal(new URL(brandResult.link).search,'?inizia=viaggio','Share link is public onboarding, never a private trip');
  const modelResult=await page.evaluate(async()=>{
     const m=await import('/src/features/studio/studioModel.ts');
     const nights=[{id:'early',location:'Roma',checkIn:'2026-11-30',checkOut:'2026-12-02',coordinate:{lat:41.9,lng:12.5},status:'prenotato'},{id:'later',location:'Roma',checkIn:'2026-12-03',checkOut:'2026-12-04',coordinate:{lat:41.9,lng:12.5},status:'prenotato'}];
@@ -150,6 +174,7 @@ async function run(){
  await page.getByRole('button',{name:'Prepara tappe'}).click();
  const list=page.locator('section ul');
  await list.getByText('Luogo da localizzare',{exact:true}).waitFor();
+ assert.equal(await page.getByLabel('Mostra brand HouniGo nel video').count(),0,'New trips cannot disable brand');
  assert.equal(await list.locator('li').count(),1,'Only unresolved shown by default');
  assert.ok(!reqs.some(x=>x.includes('photon.komoot.io/api/')),'No automatic disclosure');
  await page.getByRole('button',{name:/Completa coordinate online/}).click();
@@ -201,10 +226,35 @@ async function run(){
     await video.evaluate(el=>new Promise((resolve,reject)=>{if(el.error)reject(new Error('video decode failed: '+el.error.message));else if(el.readyState>=1)resolve();else{setTimeout(()=>reject(new Error('video metadata timeout')),7000);el.addEventListener('loadedmetadata',resolve,{once:true});el.addEventListener('error',()=>reject(new Error('video decode failed')),{once:true})}}));
     const media=await video.evaluate(el=>({width:el.videoWidth,height:el.videoHeight,src:el.src}));
     assert.equal(media.width,width);assert.equal(media.height,width*16/9);
+    const logoPixels=await video.evaluate(async v=>{
+      if(v.currentTime!==0.5)await new Promise(resolve=>{v.addEventListener('seeked',resolve,{once:true});v.currentTime=0.5});
+      const c=document.createElement('canvas');c.width=360;c.height=640;const ctx=c.getContext('2d');ctx.drawImage(v,0,0,360,640);
+      const data=ctx.getImageData(24,68,138,38).data;let red=0;for(let i=0;i<data.length;i+=4)if(data[i]>170&&data[i+1]<150&&data[i+2]<150)red++;return red;
+    });
+    assert.ok(logoPixels>15,'Actual recorded file contains logo pixels');
     const downloadPromise=page.waitForEvent('download');await page.getByRole('link',{name:'Scarica video'}).click();const download=await downloadPromise;
     assert.ok(/\.(mp4|webm)$/.test(download.suggestedFilename()));
     console.log('Recorded and decoded '+media.width+'x'+media.height+' '+download.suggestedFilename());
     await download.saveAs('/tmp/studio-test-'+download.suggestedFilename());
+    if(width===1080){
+      await page.evaluate(()=>{
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.__studioCopied=text}}});
+        Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
+        Object.defineProperty(navigator,'share',{configurable:true,value:async payload=>{window.__studioShare={keys:Object.keys(payload),file:payload.files[0].name,size:payload.files[0].size}}});
+      });
+      await page.getByRole('button',{name:'Copia link HouniGo'}).click();
+      await page.getByText(/Link copiato/).waitFor();
+      assert.equal(new URL(await page.evaluate(()=>window.__studioCopied)).search,'?inizia=viaggio');
+      await page.getByRole('button',{name:'Condividi video'}).click();
+      const share=await page.evaluate(()=>window.__studioShare);
+      assert.deepEqual(share.keys,['files']);assert.ok(share.size>0&&share.file.startsWith('hounigo-viaggio-'));
+      const oldUrl=media.src;
+      await page.evaluate(()=>{window.__studioRevoked=[];const revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=url=>{window.__studioRevoked.push(url);revoke(url)}});
+      await page.getByRole('button',{name:'Libera memoria del video temporaneo'}).click();
+      await page.waitForFunction(()=>!document.querySelector('[data-studio-preview] video'));
+      assert.ok(await page.evaluate(url=>window.__studioRevoked.includes(url),oldUrl),'Video Blob URL revoked');
+    }
+
    }
  }else console.log('This Chromium reports no supported recording format; graceful fallback verified.');
  await page.getByRole('button',{name:'Torna ad Altro'}).click();
@@ -217,7 +267,37 @@ async function run(){
  const alt=page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true});
  if(await alt.count()){await alt.click();assert.equal(await page.locator('[data-studio-entry]').count(),0,'Viewer does not receive Studio entry');}
  assert.equal(await page.locator('[data-studio-preview]').count(),0,'No preview visible for viewer');
- console.log('PASS Studio real mobile entry, scoped read, edit isolation, lazy map, preview, export, guest gating');
+
+ const master=await browser.newContext({viewport:{width:393,height:852},hasTouch:true,isMobile:true,serviceWorkers:'block'});
+ await master.addInitScript(()=>{
+   sessionStorage.setItem('hounigo_motion_splash_seen_v1','1');
+   sessionStorage.setItem('houni_dev_simulated_role','owner');localStorage.setItem('houni_authenticated','true');
+   localStorage.setItem('houni_trip_id','0000');localStorage.setItem('houni_device_role','guida');
+   localStorage.setItem('houni_onboarding_completed_v1','true');localStorage.setItem('walkthrough_seen','true');
+   localStorage.setItem('ios_install_prompt_dismissed','true');localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
+   localStorage.setItem('roadbook_trip_config',JSON.stringify({id:'0000',title:'Studio QA synthetic master',startDate:'2026-12-01',endDate:'2026-12-03'}));
+   localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:'0000',role:'owner',verifiedAt:Date.now()}));
+ });
+ await master.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
+ const masterPage=await master.newPage();masterPage.setDefaultTimeout(15000);
+ await masterPage.goto('http://127.0.0.1:5271/manifest.webmanifest');
+ await seedIndexedDB(masterPage,'ViaggiodiNozzeDB',{alloggi:fixtures.alloggi.slice(0,3),giorni:fixtures.giorni});
+ await masterPage.goto('http://127.0.0.1:5271/');
+ await masterPage.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
+ await masterPage.locator('[data-studio-entry]').click();
+ await masterPage.getByRole('button',{name:'Prepara tappe'}).click();
+ const toggle=masterPage.getByLabel('Mostra brand HouniGo nel video');
+ await toggle.waitFor();
+ assert.equal(await toggle.count(),1);assert.equal(await toggle.isChecked(),true);
+ await toggle.uncheck();
+ await masterPage.getByRole('button',{name:'Anteprima 360p'}).click();
+ await masterPage.locator('[data-studio-preview] canvas').waitFor();
+ const unbrandedPixels=await masterPage.locator('[data-studio-preview] canvas').evaluate(c=>{const data=c.getContext('2d').getImageData(24,68,138,38).data;let n=0;for(let i=0;i<data.length;i+=4)if(data[i]>170&&data[i+1]<150&&data[i+2]<150)n++;return n});
+ assert.equal(unbrandedPixels,0,'0000 opt-out affects actual preview');
+ await toggle.check();
+ await masterPage.waitForFunction(()=>!document.querySelector('[data-studio-preview]'));
+ await master.close();
+ console.log('PASS Studio mobile, branding in video, master opt-out, clean social link, memory release, scoped read, lazy map, export, guest gating');
  }finally{await browser?.close();await server.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
