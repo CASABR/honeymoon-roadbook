@@ -73,7 +73,7 @@ async function seedIndexedDB(page, dbName, fixtures) {
 async function run(){
  const {chromium}=resolvePlaywright();
  const {createServer}=await import(pathToFileURL(path.join(projectRoot,'node_modules/vite/dist/node/index.js')).href);
- const server=await createServer({root:projectRoot,define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-hounigo-studio'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:5271,strictPort:true}});
+ const server=await createServer({root:projectRoot,plugins:[{name:'studio-auth-restore-fixture',enforce:'pre',resolveId(id,importer){if(id==='../../firebase'&&importer?.endsWith('/StudioView.tsx'))return '\0studio-auth-restore-fixture'},load(id){if(id==='\0studio-auth-restore-fixture')return `export const auth={currentUser:null,onAuthStateChanged(callback){window.__studioAuthCallback=callback;queueMicrotask(()=>callback(auth.currentUser));return ()=>{if(window.__studioAuthCallback===callback)delete window.__studioAuthCallback}}};window.__studioAuth=auth;`}}],define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-hounigo-studio'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:5271,strictPort:true}});
  await server.listen();
  let browser;
  try{
@@ -107,7 +107,7 @@ async function run(){
  await page.locator('[data-studio-entry]').waitFor();
  assert.equal(reqs.filter(x=>x.includes('studio-world')).length,0,'Map is not loaded by initial navigation');
  await page.locator('[data-studio-entry]').click();
- await page.getByRole('heading',{name:'HouniGo Studio'}).waitFor();
+ await page.getByRole('heading',{name:'Video di viaggio'}).waitFor();
  const brandResult=await page.evaluate(async()=>{
     const {createStudioTimeline,drawStudioFrame,loadStudioBrand}=await import('/src/features/studio/studioRenderer.ts');
     const logo=await loadStudioBrand(new AbortController().signal);
@@ -245,7 +245,7 @@ async function run(){
       await page.getByRole('button',{name:'Copia link HouniGo'}).click();
       await page.getByText(/Link copiato/).waitFor();
       assert.equal(new URL(await page.evaluate(()=>window.__studioCopied)).search,'?inizia=viaggio');
-      await page.getByRole('button',{name:'Condividi video'}).click();
+      await page.getByRole('button',{name:'Condividi video per Instagram'}).click();
       const share=await page.evaluate(()=>window.__studioShare);
       assert.deepEqual(share.keys,['files']);assert.ok(share.size>0&&share.file.startsWith('hounigo-viaggio-'));
       const oldUrl=media.src;
@@ -276,7 +276,7 @@ async function run(){
    localStorage.setItem('houni_onboarding_completed_v1','true');localStorage.setItem('walkthrough_seen','true');
    localStorage.setItem('ios_install_prompt_dismissed','true');localStorage.setItem('hounigo_predeparture_dismissed_v1','true');
    localStorage.setItem('roadbook_trip_config',JSON.stringify({id:'0000',title:'Studio QA synthetic master',startDate:'2026-12-01',endDate:'2026-12-03'}));
-   localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:'0000',role:'owner',verifiedAt:Date.now()}));
+   localStorage.setItem('houni_verified_trip_auth',JSON.stringify({tripId:'0000',uid:'synthetic-master-uid',role:'owner',verifiedAt:Date.now()}));
  });
  await master.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
  const masterPage=await master.newPage();masterPage.setDefaultTimeout(15000);
@@ -285,6 +285,14 @@ async function run(){
  await masterPage.goto('http://127.0.0.1:5271/');
  await masterPage.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
  await masterPage.locator('[data-studio-entry]').click();
+ await masterPage.getByRole('heading',{name:'Video di viaggio'}).waitFor();
+ // The historic master can open while Firebase is still restoring the verified account.
+ await masterPage.evaluate(async()=>{
+   window.__studioAuth.currentUser={uid:'synthetic-master-uid',isAnonymous:false};
+   window.__studioAuthCallback(window.__studioAuth.currentUser);
+ });
+ await masterPage.waitForTimeout(300);
+ assert.equal(await masterPage.getByRole('heading',{name:'Video di viaggio'}).count(),1,'Restoring the same verified account must not close Studio');
  await masterPage.getByRole('button',{name:'Prepara tappe'}).click();
  const toggle=masterPage.getByLabel('Mostra brand HouniGo nel video');
  await toggle.waitFor();
@@ -296,6 +304,19 @@ async function run(){
  assert.equal(unbrandedPixels,0,'0000 opt-out affects actual preview');
  await toggle.check();
  await masterPage.waitForFunction(()=>!document.querySelector('[data-studio-preview]'));
+ // A transient loss of authorization hides the private data without bouncing
+ // back to the menu, and a different UID can never resume the frozen editor.
+ await masterPage.evaluate(()=>{sessionStorage.setItem('houni_dev_simulated_role','viewer');window.__studioAuthCallback(window.__studioAuth.currentUser)});
+ await masterPage.locator('[data-studio-access-blocked]').waitFor();
+ assert.equal(await masterPage.getByRole('button',{name:'Prepara tappe'}).count(),0);
+ await masterPage.evaluate(()=>{sessionStorage.setItem('houni_dev_simulated_role','owner');window.__studioAuthCallback(window.__studioAuth.currentUser)});
+ await masterPage.getByRole('button',{name:'Prepara tappe'}).waitFor();
+ await masterPage.evaluate(()=>{window.__studioAuth.currentUser={uid:'different-account',isAnonymous:false};window.__studioAuthCallback(window.__studioAuth.currentUser)});
+ await masterPage.locator('[data-studio-access-blocked]').waitFor();
+ await masterPage.getByText('Il viaggio o l’account è cambiato.',{exact:false}).waitFor();
+ assert.equal(await masterPage.getByRole('button',{name:'Prepara tappe'}).count(),0);
+ await masterPage.evaluate(()=>{window.__studioAuth.currentUser={uid:'synthetic-master-uid',isAnonymous:false};window.__studioAuthCallback(window.__studioAuth.currentUser)});
+ assert.equal(await masterPage.locator('[data-studio-access-blocked]').count(),1,'Changed identity cannot resume old view');
  await master.close();
  console.log('PASS Studio mobile, branding in video, master opt-out, clean social link, memory release, scoped read, lazy map, export, guest gating');
  }finally{await browser?.close();await server.close()}

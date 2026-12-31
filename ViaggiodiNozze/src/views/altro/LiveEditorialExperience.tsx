@@ -1,3 +1,4 @@
+import InstagramIcon from '../../components/icons/InstagramIcon';
 import { withTimeout } from '../../utils/withTimeout';
 import LiveInsightsPanel from '../../components/common/LiveInsightsPanel';
 import LivePhotoImage from '../../components/common/LivePhotoImage';
@@ -2297,8 +2298,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 </button>
               )}
               {!props.isExternal && (props.isOwner || props.isCopilota) && (
-                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600">
-                  Crea cartolina
+                <button type="button" onClick={() => setStorySelection({photoId:previewPhoto?.id})} className="min-h-10 rounded-full border border-slate-300 px-3 text-xs font-bold dark:border-slate-600 flex items-center gap-1.5">
+                  <InstagramIcon/> Cartolina per Instagram
                 </button>
               )}
               {(props.canStagePhotos ?? props.canPublish) && !props.isExternal && props.onUploadPhoto && (
@@ -2973,7 +2974,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
             <div className="flex items-center gap-2">
               {!props.isExternal && (props.isOwner || props.isCopilota) && storyPhotos.some(photo => photo.id === openPhotoId) && (
                 <button type="button" onClick={() => setStorySelection({photoId:openPhotoId ?? undefined})}
-                  className="min-h-11 rounded-full bg-white/15 px-3 text-xs font-bold hover:bg-white/25">Crea cartolina</button>
+                  className="min-h-11 rounded-full bg-white/15 px-3 text-xs font-bold hover:bg-white/25 flex items-center gap-1.5"><InstagramIcon/> Cartolina per Instagram</button>
               )}
               {props.canPublish && !props.isExternal && props.onDeletePhoto && (
                 <button

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import InstagramIcon from '../icons/InstagramIcon';
 import { isManagedLivePhoto } from '../../services/liveStorageService';
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile } from '../../utils/fileAttachment';
 import { CENTER_STORY_CROP, clampStoryCrop, hounigoStoryLink, renderStoryPostcard, type StoryCrop } from '../../utils/storyPostcard';
@@ -146,7 +147,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
     <dialog ref={dialog} onCancel={event => { event.preventDefault(); onClose(); }} aria-labelledby="story-title" data-story-postcard-dialog
       className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-md overflow-y-auto rounded-3xl bg-white p-4 text-slate-900 shadow-xl backdrop:bg-black/65 dark:bg-slate-900 dark:text-white">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="story-title" className="text-xl font-black">Crea cartolina</h2>
+        <h2 id="story-title" className="text-xl font-black flex items-center gap-2"><InstagramIcon size={20}/> Cartolina per Instagram</h2>
         <button type="button" className="min-h-11 min-w-11 rounded-full border border-slate-300 text-xl" onClick={onClose} aria-label="Chiudi cartolina">×</button>
       </div>
       <div className="mt-2">
@@ -225,7 +226,7 @@ export default function StoryPostcardDialog({ tripTitle, livePhotos, initialPhot
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={soft} onClick={() => void copyLink()}>Copia link HouniGo</button>
           <button type="button" className={soft} onClick={download}>Salva</button>
-          <button type="button" className="col-span-2 min-h-11 rounded-xl bg-[#172033] px-3 text-sm font-bold text-white dark:bg-white dark:text-slate-900" onClick={() => void share()}>Condividi cartolina</button>
+          <button type="button" className="col-span-2 min-h-11 rounded-xl bg-[#172033] px-3 text-sm font-bold text-white dark:bg-white dark:text-slate-900 flex items-center justify-center gap-2" onClick={() => void share()}><InstagramIcon size={17}/> Condividi cartolina per Instagram</button>
         </div>
         <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Su Instagram: copia il link, condividi la cartolina e aggiungi lo sticker Link.</p>
         {showManualCopy && <input readOnly value={link} aria-label="Link HouniGo da copiare"

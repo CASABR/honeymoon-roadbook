@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Film, MapPin, Pencil, Play, Plus, Trash2, Download } from 'lucide-react';
+import InstagramIcon from '../../components/icons/InstagramIcon';
 import { auth } from '../../firebase';
 import { getTripConfig } from '../../utils/tripConfig';
 import { getActiveTripId, MASTER_TRIP_ID } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { onAuthStateChanged } from 'firebase/auth';
-import { canMutateLocally } from '../../utils/useAuthIdentity';
+import { canMutateLocally, getVerifiedTripAuth } from '../../utils/useAuthIdentity';
 import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
@@ -21,8 +22,19 @@ const secondary=button+' border border-slate-200 dark:border-slate-600 bg-white 
 const card='rounded-2xl bg-white dark:bg-[#172033] border border-slate-200 dark:border-slate-700 p-3';
 export default function StudioView({onBack}:{onBack:()=>void}){
   const [trip]=useState(()=>getTripConfig());
-  const [uid]=useState(()=>auth?.currentUser?.uid||null);
-  const scope=()=>!!trip && getActiveTripId()===trip.id && canMutateLocally(trip.id) && (auth?.currentUser?.uid||null)===uid;
+  // Bind the editor to the account that opened it. The historic master trip can
+  // open locally before Firebase restores the *same* verified account.
+  const [uid]=useState(()=>auth?.currentUser?.uid || (trip?.id===MASTER_TRIP_ID ? getVerifiedTripAuth(trip.id)?.uid : null) || null);
+  const restoring=useRef(!auth?.currentUser);
+  const stale=useRef(false);
+  const [,refreshScope]=useState(0);
+  const scope=()=>{
+    const currentUid=auth?.currentUser?.uid||null;
+    if(stale.current||!trip||getActiveTripId()!==trip.id||!canMutateLocally(trip.id))return false;
+    // Legacy master recovery only: the existing local authorization guard must
+    // still approve, and the saved grant must belong to the frozen identity.
+    return currentUid===uid || (!currentUid&&restoring.current&&trip.id===MASTER_TRIP_ID&&getVerifiedTripAuth(trip.id)?.uid===uid);
+  };
   const permitted=scope();
   const [start,setStart]=useState(trip?.startDate||'');
   const [end,setEnd]=useState(trip?.endDate||'');
@@ -63,30 +75,34 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const previewRegion=useRef<HTMLDivElement>(null);
   const abort=useRef<AbortController|null>(null);
   const active=useRef(true);
-  const stale=useRef(false);
   const mapCache=useRef<StudioMap|null>(null);
   const resultRef=useRef<string|null>(null);
   const source=useRef(0);
   const [mime]=useState(supportedStudioMime);
   function cancelWork(){abort.current?.abort();abort.current=null}
   function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null);setShareHint('');setShowStoryLink(false)}
-  function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);previewTime.current=0;setProgress(0)}
+  function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);setQuality(null);previewTime.current=0;setProgress(0)}
   function cancelRecovery(){recoveryAbort.current?.abort();recoveryAbort.current=null;setRecovering(false);setConfirmRecovery(false)}
   function resetRows(){cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
   useEffect(()=>{
     active.current=true;
-    const check=()=>{if(!scope()){stale.current=true;cancelRecovery();cancelWork();setRows([]);setScene(null);clearResult();onBack()}};
+    const check=()=>{
+      const currentUid=auth?.currentUser?.uid||null;
+      if(!trip||getActiveTripId()!==trip.id||(currentUid!==null&&currentUid!==uid))stale.current=true;
+      if(currentUid!==null)restoring.current=false;
+      if(!scope())resetRows();
+      // A temporary authorization check must not navigate away. Keep a safe
+      // empty screen, then resume only if the original scope is authorized.
+      refreshScope(n=>n+1);
+    };
     const unsubscribe=auth?onAuthStateChanged(auth,check):()=>{};
-    window.addEventListener('trip_config_changed',check);
-    window.addEventListener('houni_cloud_role_changed',check);
-    window.addEventListener('device_role_changed',check);
-    return ()=>{recoveryAbort.current?.abort();searchAbort.current?.abort();unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
-  // The trip is frozen for the lifetime of this view.
+    const events=['trip_config_changed','houni_cloud_role_changed','device_role_changed','houni_simulated_role_changed','storage','online','offline'];
+    events.forEach(event=>window.addEventListener(event,check));
+    check();
+    return ()=>{recoveryAbort.current?.abort();searchAbort.current?.abort();unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);events.forEach(event=>window.removeEventListener(event,check))};
+  // The trip and identity are frozen for the lifetime of this view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
-  useEffect(()=>{
-    if(!permitted){stale.current=true;cancelRecovery();cancelWork();setRows([]);setScene(null);clearResult();onBack()}
-  },[permitted,onBack]);
   useEffect(()=>{if(scene)previewRegion.current?.scrollIntoView({block:'start',behavior:'instant'})},[scene]);
   useEffect(()=>{
     if(!scene||!canvas.current)return;
@@ -216,9 +232,14 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     catch{if(mayApply())setShowMissingList(true)}
   }
   const visibleRows=showAll?rows:rows.filter(r=>!validStudioCoordinate(r.coordinate)||r.id===editing);
-  if(!permitted)return null;
+  if(!permitted)return <section className="max-w-lg mx-auto p-4 space-y-3" data-studio-access-blocked>
+    <h1 className="font-brand-title font-extrabold text-xl">Video di viaggio</h1>
+    <p role="status" className="text-sm">{stale.current?'Il viaggio o l’account è cambiato. Riapri Video di viaggio dal menu.':'Accesso al viaggio in verifica. Attendi il ripristino o riprova.'}</p>
+    {!stale.current&&<button type="button" className={primary+' w-full'} onClick={()=>refreshScope(n=>n+1)}>Riprova</button>}
+    <button type="button" className={secondary+' w-full'} onClick={onBack}>Torna ad Altro</button>
+  </section>;
   return <section className="max-w-lg mx-auto pb-28 space-y-3">
-    <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">HouniGo Studio</h1><p className="text-xs text-slate-500">Il viaggio diventa un video</p></div></header>
+    <header className="flex items-center gap-2"><button type="button" className={secondary} onClick={onBack} aria-label="Torna ad Altro"><ArrowLeft size={20}/></button><div><h1 className="font-brand-title font-extrabold text-xl">Video di viaggio</h1><p className="text-xs text-slate-500">Crea un video per le Storie Instagram</p></div></header>
     <div className="rounded-3xl p-4 bg-[#172033] text-white overflow-hidden relative">
       <div className="flex gap-3 items-center"><span className="rounded-2xl p-3 bg-[#ffbc64] text-[#172033]"><Film size={23}/></span><div><h2 className="font-extrabold text-lg">Dalla mappa alla storia.</h2><p className="text-xs text-slate-300">Un video verticale da portare con voi.</p></div></div>
       <p className="text-xs text-slate-300 mt-3">Mappa geografica vettoriale e tragitto indicativo. Verifica le soste visibili prima di condividere: nessun invio automatico.</p>
@@ -272,10 +293,10 @@ export default function StudioView({onBack}:{onBack:()=>void}){
         <video controls playsInline src={result.url} className="w-full max-w-[270px] mx-auto rounded-xl"/>
         <p className="text-xs text-slate-500">{result.width}p · {(result.blob.size/1024/1024).toFixed(1)} MB · {result.blob.type.includes('mp4')?'MP4':'WebM'}</p>
         <div className="rounded-xl border border-slate-200 dark:border-slate-600 p-2 space-y-2">
-          <h3 className="text-sm font-bold">Condividi su Instagram</h3>
+          <h3 className="text-sm font-bold flex items-center gap-2"><InstagramIcon size={16}/> Video per Instagram</h3>
           {branded&&<button type="button" className={secondary+' w-full'} onClick={()=>void copyStoryLink()}>Copia link HouniGo</button>}
           {showStoryLink&&<input className={field} aria-label="Link HouniGo per Instagram" readOnly value={storyLink} onFocus={e=>e.currentTarget.select()}/>}
-          <button type="button" className={primary+' w-full'} onClick={()=>void share()}>Condividi video</button>
+          <button type="button" className={primary+' w-full flex items-center justify-center gap-2'} onClick={()=>void share()}><InstagramIcon size={17}/> Condividi video per Instagram</button>
           <p className="text-xs text-slate-500">Scegli Instagram se compare nel menu di condivisione; altrimenti scarica il video e selezionalo in una nuova Storia.{branded?' Per il link cliccabile, aggiungi lo sticker Link e incolla il collegamento copiato.':''}</p>
           {!result.blob.type.includes('mp4')&&<p className="text-xs text-amber-700 dark:text-amber-300">Instagram potrebbe non accettare WebM. Usa un dispositivo che esporta MP4.</p>}
         </div>
