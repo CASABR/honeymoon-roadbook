@@ -18,6 +18,8 @@ export interface PlaceSuggestion {
   address: string;
   city?: string;
   country?: string;
+  district?: string;
+  postcode?: string;
   coordinate?: Coordinate;
   category?: string;
   rawLocalItem?: any;
@@ -314,14 +316,14 @@ export async function searchPhotonPlaces(
     if (signal) signal.removeEventListener('abort', onExternalAbort);
 
     if (!res.ok) {
-      console.warn(`[PhotonService] Risposta HTTP non OK da Photon (${res.status} ${res.statusText}) per query: "${qClean}"`);
+      console.warn(`[PhotonService] Risposta HTTP non OK da Photon (${res.status} ${res.statusText})`);
       return [];
     }
 
     const data = await res.json();
     if (!data || !Array.isArray(data.features)) return [];
 
-    console.log(`[PhotonService] HTTP ${res.status} - Trovati ${data.features.length} risultati da Photon per "${qClean}"`);
+    console.log(`[PhotonService] HTTP ${res.status} - Trovati ${data.features.length} risultati da Photon`);
 
     const suggestions: PlaceSuggestion[] = [];
 
@@ -362,12 +364,13 @@ export async function searchPhotonPlaces(
         address: formattedAddress,
         city: cityPart || undefined,
         country: countryPart || undefined,
+        district: props.district || props.locality || undefined,
+        postcode: props.postcode || undefined,
         coordinate,
         category: props.type || props.osm_value || 'luogo'
       });
     }
 
-    console.log('[Photon Debug]', qClean, suggestions);
 
     remoteCache.set(cacheKey, {
       timestamp: Date.now(),

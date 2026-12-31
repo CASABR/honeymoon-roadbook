@@ -9,6 +9,7 @@ import { canMutateLocally } from '../../utils/useAuthIdentity';
 import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
+import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
 import { studioSafeLabel } from '../../features/studio/studioPlaces';
 import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
 
@@ -32,12 +33,18 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const [editing,setEditing]=useState<string|null>(null);
   const [showAll,setShowAll]=useState(false);
   const [query,setQuery]=useState('');
+  const [recovering,setRecovering]=useState(false);
+  const [recoveryStatus,setRecoveryStatus]=useState('');
+  const [confirmRecovery,setConfirmRecovery]=useState(false);
+  const [showMissingList,setShowMissingList]=useState(false);
+  const [copiedMissing,setCopiedMissing]=useState(false);
+  const recoveryAbort=useRef<AbortController|null>(null);
   const [suggestions,setSuggestions]=useState<PlaceSuggestion[]>([]);
   const [searching,setSearching]=useState(false);
   const [searched,setSearched]=useState(false);
   const searchAbort=useRef<AbortController|null>(null);
   function cancelSearch(){searchAbort.current?.abort();searchAbort.current=null;setSearching(false);setSuggestions([]);setSearched(false)}
-  function editRow(r:StudioStop|null){cancelSearch();setEditing(r?.id||null);setQuery(r&&r.label!=='Pernottamento'?studioSafeLabel(r.label):'')}
+  function editRow(r:StudioStop|null){cancelSearch();setEditing(r?.id||null);setQuery(r?(r.place||(r.label==='Pernottamento'?'':r.label)):'')}
   const [short,setShort]=useState(true);
   const [scene,setScene]=useState<{map:StudioMap;timeline:Timeline}|null>(null);
   const [isPlaying,setPlaying]=useState(false);
@@ -57,20 +64,21 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   function cancelWork(){abort.current?.abort();abort.current=null}
   function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null)}
   function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);previewTime.current=0;setProgress(0)}
-  function resetRows(){cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
+  function cancelRecovery(){recoveryAbort.current?.abort();recoveryAbort.current=null;setRecovering(false);setConfirmRecovery(false)}
+  function resetRows(){cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
   useEffect(()=>{
     active.current=true;
-    const check=()=>{if(!scope()){stale.current=true;cancelWork();setRows([]);setScene(null);clearResult();onBack()}};
+    const check=()=>{if(!scope()){stale.current=true;cancelRecovery();cancelWork();setRows([]);setScene(null);clearResult();onBack()}};
     const unsubscribe=auth?onAuthStateChanged(auth,check):()=>{};
     window.addEventListener('trip_config_changed',check);
     window.addEventListener('houni_cloud_role_changed',check);
     window.addEventListener('device_role_changed',check);
-    return ()=>{searchAbort.current?.abort();unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
+    return ()=>{recoveryAbort.current?.abort();searchAbort.current?.abort();unsubscribe();active.current=false;source.current++;cancelWork();if(resultRef.current)URL.revokeObjectURL(resultRef.current);window.removeEventListener('trip_config_changed',check);window.removeEventListener('houni_cloud_role_changed',check);window.removeEventListener('device_role_changed',check)};
   // The trip is frozen for the lifetime of this view.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   useEffect(()=>{
-    if(!permitted){stale.current=true;cancelWork();setRows([]);setScene(null);clearResult();onBack()}
+    if(!permitted){stale.current=true;cancelRecovery();cancelWork();setRows([]);setScene(null);clearResult();onBack()}
   },[permitted,onBack]);
   useEffect(()=>{if(scene)previewRegion.current?.scrollIntoView({block:'start',behavior:'instant'})},[scene]);
   useEffect(()=>{
@@ -85,12 +93,15 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const mayApply=()=>active.current&&!stale.current&&scope();
   async function loadRows(){
     if(!permitted||!start||!end||start>end)return;
-    resetPreview();setError('');setLoading(true);
+    cancelRecovery();setRecoveryStatus('');resetPreview();setError('');setLoading(true);
     const request=++source.current;
     try{
-      const [alloggi,transports,tappe]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe()]);
+      const [alloggi,transports,tappe,activities,restaurants]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe(),storageService.getActivities().catch(()=>[]),storageService.getRistoranti().catch(()=>[])]);
       if(!mayApply()||request!==source.current)return;
-      cancelSearch();setEditing(null);setShowAll(false);setRows(deriveStudioStops(alloggi,transports,start,end,includeWaypoints?tappe:[],tappe));setLoaded(true);
+      cancelSearch();setEditing(null);setShowAll(false);
+      const derived=deriveStudioStops(alloggi,transports,start,end,includeWaypoints?tappe:[],tappe,[...activities.filter(a=>!a.cancellation).map(a=>({coordinate:a.coordinate,names:[a.address,a.location,a.title]})),...restaurants.filter(r=>!r.cancellation).map(r=>({coordinate:r.coordinate,names:[r.indirizzo,r.nome]}))]);
+      // Rereading during this video must not discard already verified coordinates.
+      setRows(old=>derived.map(r=>{const saved=old.find(p=>p.id===r.id&&p.place===r.place&&p.coordinateSource==='ricerca'&&validStudioCoordinate(p.coordinate));return saved&&(!validStudioCoordinate(r.coordinate)||r.coordinateSource==='zona')?{...r,coordinate:saved.coordinate,coordinateSource:'ricerca'}:r}));setLoaded(true);
     }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
     finally{if(mayApply()&&request===source.current)setLoading(false)}
   }
@@ -107,6 +118,37 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     cancelSearch();const controller=new AbortController();searchAbort.current=controller;setSearching(true);
     try{const found=await searchPhotonPlaces(query.trim(),5,controller.signal);if(mayApply()&&!controller.signal.aborted){setSuggestions(found.filter(x=>validStudioCoordinate(x.coordinate)));setSearched(true)}}
     finally{if(mayApply()&&!controller.signal.aborted)setSearching(false)}
+  }
+  async function recoverLocations(){
+    if(!mayApply()||recovering)return;
+    if(navigator.onLine===false){setConfirmRecovery(false);setRecoveryStatus('Sei offline. Riprova quando torna la connessione.');return;}
+    const targets=rows.flatMap(r=>{const query=studioRecoveryQuery(r);return query?[{row:r,query}]:[]});
+    if(!targets.length)return;
+    const request=source.current;
+    const controller=new AbortController();
+    recoveryAbort.current=controller;setRecovering(true);setConfirmRecovery(false);setRecoveryStatus('');
+    resetPreview();cancelSearch();setEditing(null);
+    const cache=new Map<string,PlaceSuggestion[]>();let completed=0,found=0;
+    try{
+      for(const {row,query} of targets){
+        if(controller.signal.aborted||!mayApply()||source.current!==request)break;
+        setRecoveryStatus('Ricerca '+(completed+1)+'/'+targets.length+' · '+found+' recuperate');
+        const key=query.toLocaleLowerCase();
+        let suggestions=cache.get(key);
+        if(!suggestions){suggestions=await searchPhotonPlaces(query,5,controller.signal);cache.set(key,suggestions);}
+        if(controller.signal.aborted||!mayApply()||source.current!==request)break;
+        const match=studioRecoveryMatch(row,query,suggestions);
+        if(match&&validStudioCoordinate(match.coordinate)){
+          const coordinate=match.coordinate;found++;
+          setRows(old=>old.map(r=>r.id===row.id?{...r,coordinate,coordinateSource:'ricerca',...(r.id.startsWith('night:')&&r.label==='Pernottamento'?{label:studioSafeLabel(match.city,coordinate)||r.label,named:!!studioSafeLabel(match.city,coordinate)}:{})}:r));
+        }
+        completed++;
+      }
+    }finally{
+      if(mayApply()&&source.current===request&&recoveryAbort.current===controller){
+        recoveryAbort.current=null;setRecovering(false);setRecoveryStatus(found+' coordinate recuperate. Le altre restano da verificare.');
+      }
+    }
   }
   async function preview(){
     if(!permitted||!readyStops(rows))return;
@@ -140,9 +182,17 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     const file=new File([result.blob],'hounigo-viaggio.'+ext,{type:result.blob.type});
     if(navigator.share && navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){if((e as Error).name!=='AbortError')setError('Condivisione non riuscita. Usa Scarica.')}}else setError('Condivisione diretta non disponibile. Scarica il file.');
   }
-  const busy=quality!==null||loading;
+  const busy=quality!==null||loading||recovering;
+  const recoveryTargets=rows.filter(r=>studioRecoveryQuery(r));
   const missingRows=rows.filter(r=>!validStudioCoordinate(r.coordinate));
   const missing=missingRows.length;
+  const missingText=missingRows.map(r=>r.date+' · '+(r.place||r.label)).join('\n');
+  useEffect(()=>setCopiedMissing(false),[missingText]);
+  async function copyMissing(){
+    setCopiedMissing(false);
+    try{await navigator.clipboard.writeText(missingText);if(mayApply())setCopiedMissing(true)}
+    catch{if(mayApply())setShowMissingList(true)}
+  }
   const visibleRows=showAll?rows:rows.filter(r=>!validStudioCoordinate(r.coordinate)||r.id===editing);
   if(!permitted)return null;
   return <section className="max-w-lg mx-auto pb-28 space-y-3">
@@ -161,7 +211,13 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       <h2 className="font-bold text-sm">2 · Tappe e mezzi</h2>
       <p className="text-xs text-slate-500 mt-1">Dai un nome solo alle soste che vuoi mostrare. Modifiche valide soltanto per questo video.</p>
       <div className="mt-2 flex items-center justify-between gap-2"><p role="status" className={'text-xs font-semibold '+(missing?'text-amber-700 dark:text-amber-300':'text-teal-700 dark:text-teal-300')}>{missing?missing+' '+(missing===1?'tappa senza coordinate':'tappe senza coordinate'):rows.length+' tappe pronte'} · {rows.length-missing}/{rows.length}</p><button type="button" disabled={busy} className={secondary+' shrink-0'} aria-pressed={showAll} onClick={()=>{setShowAll(!showAll);editRow(null)}}>{showAll?'Solo da correggere':'Mostra tutte'}</button></div>
-      {!!missing&&<p className="text-xs text-slate-500 mt-1">Correggi solo queste tappe. Le altre restano nel video.</p>}
+      {!!missing&&<div className="flex flex-wrap items-center gap-x-2 mt-1"><p className="text-xs text-slate-500 flex-1">Correggi solo queste tappe. Le altre restano nel video.</p><button type="button" className="text-xs font-semibold py-2 text-teal-700 dark:text-teal-300" disabled={busy} onClick={()=>void copyMissing()}>{copiedMissing?'Elenco copiato':'Copia elenco'}</button></div>}
+      {showMissingList&&!!missing&&<textarea aria-label="Elenco tappe senza coordinate" className={field+' h-28'} readOnly value={missingText}/>}
+      {recoveryTargets.length>0&&!recovering&&<button type="button" className={secondary+' w-full mt-2'} disabled={busy} onClick={()=>setConfirmRecovery(v=>!v)}>Completa coordinate online · {recoveryTargets.length}</button>}
+      {confirmRecovery&&<div className="rounded-xl border border-slate-200 p-2 mt-2 space-y-2 text-xs"><p>HouniGo invia a Photon / OpenStreetMap un indirizzo o nome di località alla volta, per cercare le coordinate. Non invia GPS, date, prenotazioni o dati del profilo. I risultati ambigui restano da verificare. Modifica solo il video.</p><details><summary>Indirizzi da cercare ({recoveryTargets.length})</summary><ul className="max-h-36 overflow-auto">{recoveryTargets.map(r=><li className="break-words py-1" key={r.id}>{studioRecoveryQuery(r)}</li>)}</ul></details><button className={primary+' w-full'} type="button" disabled={busy} onClick={()=>void recoverLocations()}>Avvia ricerca</button><button className={secondary+' w-full'} type="button" onClick={()=>setConfirmRecovery(false)}>Non ora</button></div>}
+      {recoveryStatus&&<p role="status" className="text-xs mt-2 text-slate-600">{recoveryStatus}</p>}
+      {recovering&&<button type="button" className={secondary+' w-full mt-2'} onClick={()=>{cancelRecovery();setRecoveryStatus('Ricerca interrotta. Coordinate già recuperate conservate.')}}>Interrompi ricerca</button>}
+
       {!missing&&!showAll&&rows.length>0&&<p className="text-xs text-slate-500 mt-2">Puoi già vedere l’anteprima o aprire tutte le tappe per cambiare nomi e mezzi.</p>}
       {rows.length===0&&<p className="text-sm my-3">Nessun pernottamento o trasporto nel periodo. Aggiungi manualmente le tappe.</p>}
       <ul className="divide-y divide-slate-100 dark:divide-slate-700 max-h-[45vh] overflow-y-auto mt-2">
@@ -169,11 +225,12 @@ export default function StudioView({onBack}:{onBack:()=>void}){
           <div className="flex items-center gap-2"><MapPin size={16} className={validStudioCoordinate(r.coordinate)?'text-teal-600':'text-amber-600'}/><button type="button" disabled={busy} className="min-w-0 flex-1 text-left py-2" onClick={()=>editRow(editing===r.id?null:r)}><span className="block font-bold text-xs truncate">{r.label==='Pernottamento'&&r.place?r.place:r.label||'Nuova tappa'}</span><span className="block text-[11px] text-slate-500">{r.date.split('-').reverse().slice(0,2).join('/')} · {r.named?'Nome visibile':'Passaggio'} · {modes[r.mode]}{!validStudioCoordinate(r.coordinate)?' · Da localizzare':r.coordinateSource==='zona'?' · Zona indicativa':''}</span></button><button type="button" disabled={busy} aria-label={'Modifica '+r.label} className="p-2" onClick={()=>editRow(editing===r.id?null:r)}><Pencil size={15}/></button><button type="button" disabled={busy} className="p-2 text-rose-600" aria-label={'Rimuovi '+r.label} onClick={()=>{if(editing===r.id)editRow(null);resetPreview();setRows(old=>old.filter(x=>x.id!==r.id))}}><Trash2 size={15}/></button></div>
           {editing===r.id&&<div className="space-y-2 bg-slate-50 dark:bg-slate-900 rounded-xl p-2">
             {r.place&&r.place!==r.label&&<p className="text-[11px] text-slate-500 break-words">Dall’itinerario: {r.place}</p>}
-            {!validStudioCoordinate(r.coordinate)&&<div className="rounded-xl border border-amber-200 p-2 space-y-2"><label className="text-xs font-semibold">Cerca una località<input className={field} value={query} placeholder="Es. città, aeroporto e Paese" onChange={e=>{cancelSearch();setQuery(e.target.value)}} disabled={busy}/></label><button type="button" className={secondary+' w-full'} disabled={busy||searching||query.trim().length<3} onClick={()=>void searchLocation()}>{searching?'Ricerca…':'Cerca coordinate'}</button><p className="text-[10px] text-slate-500">Invia solo il testo che scegli a Photon / OpenStreetMap. Non inviamo itinerario o GPS.</p>{searched&&!suggestions.length&&<p className="text-xs">Nessun risultato. Aggiungi il Paese o inserisci le coordinate.</p>}{suggestions.map(s=><button type="button" className={secondary+' w-full text-left'} key={s.id} onClick={()=>{if(validStudioCoordinate(s.coordinate)){changeRow(r.id,{coordinate:s.coordinate,coordinateSource:'ricerca',...(r.id.startsWith('night:')?{label:studioSafeLabel(s.city)||studioSafeLabel(s.title)||r.label,named:true}:{})});editRow(null)}}}><span className="block text-xs font-bold">{s.title}</span><span className="block text-[11px] text-slate-500">{s.subtitle}</span></button>)}</div>}<label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
+            {!validStudioCoordinate(r.coordinate)&&<div className="rounded-xl border border-amber-200 p-2 space-y-2"><label className="text-xs font-semibold">Cerca una località<input className={field} value={query} placeholder="Es. città, aeroporto e Paese" onChange={e=>{cancelSearch();setQuery(e.target.value)}} disabled={busy}/></label><button type="button" className={secondary+' w-full'} disabled={busy||searching||query.trim().length<3} onClick={()=>void searchLocation()}>{searching?'Ricerca…':'Cerca coordinate'}</button><p className="text-[10px] text-slate-500">Invia solo il testo che scegli a Photon / OpenStreetMap. Non inviamo itinerario o GPS.</p>{searched&&!suggestions.length&&<p className="text-xs">Nessun risultato. Aggiungi il Paese o inserisci le coordinate.</p>}{suggestions.map(s=><button type="button" disabled={busy} className={secondary+' w-full text-left'} key={s.id} onClick={()=>{if(validStudioCoordinate(s.coordinate)){changeRow(r.id,{coordinate:s.coordinate,coordinateSource:'ricerca',...(r.id.startsWith('night:')?{label:studioSafeLabel(s.city)||studioSafeLabel(s.title)||r.label,named:true}:{})});editRow(null)}}}><span className="block text-xs font-bold">{s.title}</span><span className="block text-[11px] text-slate-500">{s.subtitle}</span></button>)}</div>}<label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
             <label className="flex gap-2 items-center text-xs min-h-9"><input type="checkbox" checked={r.named} disabled={busy} onChange={e=>changeRow(r.id,{named:e.target.checked})}/>Mostra il nome all'arrivo</label>
             <div className="grid grid-cols-2 gap-2"><label className="text-xs">Data<input type="date" className={field} value={r.date} disabled={busy} onChange={e=>changeRow(r.id,{date:e.target.value})}/></label><label className="text-xs">Ora<input type="time" className={field} value={r.time} disabled={busy} onChange={e=>changeRow(r.id,{time:e.target.value})}/></label></div>
             <label className="text-xs">Mezzo all'arrivo<select className={field} value={r.mode} disabled={busy} onChange={e=>changeRow(r.id,{mode:e.target.value as StudioMode})}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
             <div className="grid grid-cols-2 gap-2"><label className="text-xs">Latitudine<input type="number" step="any" min="-85" max="85" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lat)?r.coordinate?.lat:''} onChange={e=>changeRow(r.id,{coordinate:{lat:e.target.value===''?NaN:Number(e.target.value),lng:r.coordinate?.lng??NaN}})}/></label><label className="text-xs">Longitudine<input type="number" step="any" min="-180" max="180" className={field} disabled={busy} value={Number.isFinite(r.coordinate?.lng)?r.coordinate?.lng:''} onChange={e=>changeRow(r.id,{coordinate:{lat:r.coordinate?.lat??NaN,lng:e.target.value===''?NaN:Number(e.target.value)}})}/></label></div>
+            <label className="text-xs">Incolla coordinate (latitudine, longitudine)<input className={field} inputMode="text" placeholder="Es. 41.90, 12.49" disabled={busy} onChange={e=>{const match=e.target.value.match(/^\s*([+-]?\d+(?:\.\d+)?)\s*[,;]\s*([+-]?\d+(?:\.\d+)?)\s*$/);if(match){const coordinate={lat:Number(match[1]),lng:Number(match[2])};if(validStudioCoordinate(coordinate))changeRow(r.id,{coordinate,coordinateSource:'ricerca'})}}}/></label>
             <button type="button" className={secondary+' w-full'} onClick={()=>editRow(null)}>Chiudi modifica</button>
           </div>}
         </li>)}
