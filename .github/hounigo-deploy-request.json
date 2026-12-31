@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d43f47617fa2a3a50e6b74a60f3a8268d9dcc957",
+  "ref": "681f0cf66e2830303d234e9c4f256f32c64054e3",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1827-update-badge-history-20261231",
-  "note": "Cronologia 1.8.27 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1828-instagram-entry-20261231",
+  "note": "Ingresso Instagram e guida contestuale; 62/62 CI."
 }
