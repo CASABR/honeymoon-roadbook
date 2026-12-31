@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "466fdc350fcd06b3984e5126b26d51c7fb37e10e",
+  "ref": "1abc0fa18a118ce4455137a313bd6c35f25ad597",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1829-admin-mobile-20261231",
-  "note": "Tabella viaggi admin responsive; 62/62 CI."
+  "requestId": "1829-admin-mobile-history-20261231",
+  "note": "Cronologia 1.8.29 con timestamp effettivo; nessuna modifica funzionale."
 }
