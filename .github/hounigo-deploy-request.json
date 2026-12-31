@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "681f0cf66e2830303d234e9c4f256f32c64054e3",
+  "ref": "e4679a8b2571271746fe1ed66e388bdd36ea773f",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1828-instagram-entry-20261231",
-  "note": "Ingresso Instagram e guida contestuale; 62/62 CI."
+  "requestId": "1828-instagram-entry-history-20261231",
+  "note": "Cronologia 1.8.28 con timestamp effettivo; nessuna modifica funzionale."
 }
