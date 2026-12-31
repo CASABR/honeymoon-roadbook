@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.27 — 2026-12-31
+
+- L’icona informazioni si illumina solo quando la PWA ha un aggiornamento in attesa, senza lampeggiare.
+
 ## 1.8.26 — 2026-12-31
 
 - Dall’app installata puoi verificare gli aggiornamenti direttamente nelle Informazioni e applicarli senza cancellare i dati.
@@ -101,7 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.3 — 2026-12-30
 
 - Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile.
-
-## 1.8.2 — 2026-12-29
-
-- Itinerario più moderno: evidenza discreta degli impegni, orari leggibili e sfumature più leggere.

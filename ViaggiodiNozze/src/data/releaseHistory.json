@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.27",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "771252a589e7cc4c932954a8241b7a0c6314f3da",
+      "changes": [
+        "L’icona informazioni si illumina solo quando la PWA ha un aggiornamento in attesa, senza lampeggiare."
+      ],
+      "publishedAtIso": "2026-12-31T06:25:40Z"
+    },
+    {
       "version": "1.8.26",
       "publishedAt": "2026-12-31",
       "sourceCommit": "aa58066c368c6b7836e00f6a08bc5abe61fc4b34",
@@ -220,15 +229,6 @@
         "Viaggio più chiaro: stato di partenza basato sul fuso, rotte senza falsi tragitti, orari alloggi non duplicati e riferimento più leggibile."
       ],
       "publishedAtIso": "2026-12-29T22:31:31.648Z"
-    },
-    {
-      "version": "1.8.2",
-      "publishedAt": "2026-12-29",
-      "sourceCommit": "d0e551c584339441fb3fd2b9cfafe5742462b04f",
-      "changes": [
-        "Itinerario più moderno: evidenza discreta degli impegni, orari leggibili e sfumature più leggere."
-      ],
-      "publishedAtIso": "2026-12-29T06:53:00.707Z"
     }
   ]
 }
