@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "aa58066c368c6b7836e00f6a08bc5abe61fc4b34",
+  "ref": "c9e0220464660a9ee4f54dda468163e4658e9dc7",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1826-pwa-manual-update-20261231",
-  "note": "Verifica aggiornamenti nel popup Informazioni solo PWA installata; CI 62/62."
+  "requestId": "1826-pwa-manual-update-history-20261231",
+  "note": "Cronologia 1.8.26 con timestamp effettivo; nessuna modifica funzionale."
 }
