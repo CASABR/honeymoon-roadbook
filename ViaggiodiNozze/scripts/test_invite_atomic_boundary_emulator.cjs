@@ -87,9 +87,10 @@ function loadRecoveryService(d,user,unavailablePath='') {
    return module.exports;
  }
  const discovery=load('../src/utils/tripDiscovery.ts',{});
+ const socialEntry=load('../src/utils/socialEntry.ts',{});
  const deps={
    'firebase/auth':{}, 'firebase/firestore':firestore, '../firebase':{db:d,auth},
-   '../config/freeArchitecture':{}, '../utils/tripDiscovery':discovery, './tripInviteService':invite,
+   '../config/freeArchitecture':{}, '../utils/tripDiscovery':discovery, '../utils/socialEntry':socialEntry, './tripInviteService':invite,
    './userAccessService':{getCustomUserDisplayName:()=>null,recordUserAccess:async()=>{}},
    '../utils/tripConfig':{getKnownTripIds:()=>['not-this-account'],saveTripConfig:cfg=>writes.push(['config',cfg.id]),normalizeTripConfig:cfg=>cfg,addKnownTripId:()=>{}},
    '../storage/storageService':{storageService:{setDeviceRole:role=>writes.push(['role',role])}},
