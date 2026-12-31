@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "250bb29661ca03401e3e56e09b038f0c21117ea5",
+  "ref": "ffd3243c47302b2e6d9e84016b5cf587455297a3",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1825-video-open-20261231",
-  "note": "Pubblicazione 1.8.25 dopo CI verde: apertura Video di viaggio e cartoline Instagram."
+  "requestId": "1825-video-open-history-20261231",
+  "note": "Cronologia 1.8.25 con timestamp effettivo; nessuna modifica funzionale."
 }
