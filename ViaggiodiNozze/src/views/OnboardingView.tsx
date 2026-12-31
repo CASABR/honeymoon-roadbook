@@ -20,6 +20,8 @@ import {
   verifyInviteMembership
 } from '../services/tripInviteService';
 import HounigoLogo from '../components/common/HounigoLogo';
+import { isPublicTripEntry, isEmbeddedSocialBrowser, SOCIAL_BROWSER_HELP } from '../utils/socialEntry';
+import { hounigoStoryLink } from '../utils/storyPostcard';
 
 export type OnboardingMode =
   | 'select'
@@ -47,9 +49,17 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const [directTripEntry] = useState(() => {
     if (openAccountRecovery || savedLocalTrip || typeof window === 'undefined') return false;
     const { search, hash } = window.location;
-    const params = new URLSearchParams(search);
-    return params.get('inizia') === 'viaggio' && Array.from(params.keys()).every(key => key === 'inizia') && !hash;
+    return isPublicTripEntry(search, hash);
   });
+
+  const [embeddedSocial] = useState(isEmbeddedSocialBrowser);
+  const [socialLinkState, setSocialLinkState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const copyPublicEntry = async () => {
+    try {
+      await navigator.clipboard.writeText(hounigoStoryLink());
+      setSocialLinkState('copied');
+    } catch { setSocialLinkState('manual'); }
+  };
 
   // Create state
   const [title, setTitle] = useState('');
@@ -389,6 +399,11 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   const handleStartCreateTrip = async () => {
     setLoginError(null);
     setDateError(null);
+    if (embeddedSocial && (!activeAuthUser || activeAuthUser.isAnonymous)) {
+      if (directTripEntry) await copyPublicEntry();
+      else setLoginError(SOCIAL_BROWSER_HELP);
+      return;
+    }
     if (!activeAuthUser || activeAuthUser.isAnonymous) {
       await handleGoogleLoginForCreate();
     } else {
@@ -660,7 +675,7 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
   };
 
   const needsGoogle = !activeAuthUser || activeAuthUser.isAnonymous;
-  const createLabel = loading ? (loginProgressMsg || 'Un momento…') : directTripEntry && needsGoogle ? 'Continua con Google' : 'Crea il tuo viaggio';
+  const createLabel = loading ? (loginProgressMsg || 'Un momento…') : directTripEntry && needsGoogle ? (embeddedSocial ? 'Copia link per Safari o Chrome' : 'Continua con Google') : 'Crea il tuo viaggio';
   const createFeedback = <>
     {(!activeAuthUser || activeAuthUser.isAnonymous) && <p className="text-xs leading-snug text-slate-600">Per creare e ritrovare il viaggio userai il tuo account Google.</p>}
     {loading && loginProgressMsg && <p role="status" className="text-sm text-slate-600">{loginProgressMsg}</p>}
@@ -686,7 +701,19 @@ export default function OnboardingView({ onComplete, openAccountRecovery = false
         className="absolute bottom-[-100px] right-[-80px] w-96 h-96 rounded-full opacity-10 blur-3xl pointer-events-none"
         style={{ background: 'radial-gradient(circle, #172033, transparent 70%)' }}
       />
-      <div className="relative z-10 w-full max-w-sm">{children}</div>
+      <div className="relative z-10 w-full max-w-sm">
+        {embeddedSocial && needsGoogle && (
+          <aside data-testid="social-browser-help" className="mb-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-slate-800">
+            <p className="font-bold">Un piccolo passaggio prima di partire</p>
+            <p className="mt-1 leading-snug">{SOCIAL_BROWSER_HELP}</p>
+            {directTripEntry && <>
+              <p role="status" className="mt-1 text-xs">{socialLinkState === 'copied' ? 'Link copiato. Apri Safari o Chrome e incollalo nella barra degli indirizzi.' : socialLinkState === 'manual' ? 'Copia il link qui sotto e incollalo in Safari o Chrome.' : 'Se non trovi l’opzione, puoi copiare il link qui sotto.'}</p>
+              {socialLinkState === 'manual' && <input readOnly aria-label="Link pubblico HouniGo" className="mt-2 w-full min-w-0 rounded-lg border border-amber-300 bg-white p-2 text-xs" value={hounigoStoryLink()} onFocus={e => e.currentTarget.select()} />}
+            </>}
+          </aside>
+        )}
+        {children}
+      </div>
       <footer className="relative z-10 mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-500">
         <a
           href={`${import.meta.env.BASE_URL}info.html`}

@@ -60,7 +60,11 @@ const root = path.resolve(__dirname, '..');
         assert.ok(b.x>=0&&b.x+b.width<=width+1&&b.y>=0&&b.y+b.height<=(width<600?721:901),'Guide fits viewport');
         assert.equal(await guide.getByRole('progressbar').getAttribute('aria-valuenow'),String(i+1));
         if(i===0){
-          if(width<600) await guide.getByTestId('guide-pointer').waitFor();
+          await guide.getByTestId('guide-pointer').waitFor();
+          await guide.getByTestId('guide-highlight').waitFor();
+          const target=page.locator(width<600?'[data-guide-target=oggi]':'[data-guide-target=itinerario]').first();
+          const targetRect=await target.boundingBox(), ring=await guide.getByTestId('guide-highlight').boundingBox();
+          assert.ok(Math.abs(targetRect.x-ring.x)<=3&&Math.abs(targetRect.y-ring.y)<=3,'Ring surrounds actual navigation button');
           await guide.getByRole('button',{name:'Mostra Viaggio'}).click();
           if(width<600) assert.equal(await page.locator('[data-guide-target=oggi]').first().getAttribute('aria-current'),'page');
         }

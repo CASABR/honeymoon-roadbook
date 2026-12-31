@@ -42,6 +42,30 @@ const stubs = {
     await context.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
     const page=await context.newPage();
     const url=origin+'/'+path.basename(fixture)+'/';
+    // Instagram adds tracking parameters and Google rejects embedded webviews.
+    // The sample remains usable without an account; external-browser copy is clean.
+    const social=await browser.newContext({...devices['iPhone 15'],userAgent:devices['iPhone 15'].userAgent+' Instagram 400.0.0',serviceWorkers:'block'});
+    await social.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
+    const socialPage=await social.newPage();
+    await socialPage.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('clipboard unavailable')}}}));
+    await socialPage.goto(url+'?inizia=viaggio&fbclid=test&utm_source=instagram');
+    await socialPage.getByTestId('onboarding-from-live').waitFor();
+    await socialPage.getByTestId('social-browser-help').waitFor();
+    assert.equal(await socialPage.getByRole('button',{name:'Continua con Google',exact:true}).count(),0);
+    await socialPage.getByRole('button',{name:'Copia link per Safari o Chrome'}).click();
+    const copy= socialPage.getByLabel('Link pubblico HouniGo');
+    await copy.waitFor();
+    assert.equal(new URL(await copy.inputValue()).search,'?inizia=viaggio');
+    assert.equal(await socialPage.evaluate(()=>sessionStorage.getItem('houni_pending_action')),null);
+    await socialPage.getByRole('button',{name:'Guarda un esempio senza accedere'}).click();
+    await socialPage.getByTestId('onboarding-example').waitFor();
+    await social.close();
+    await page.goto(url+'?inizia=viaggio&fbclid=test&utm_source=instagram');
+    await page.getByTestId('onboarding-from-live').waitFor();
+    assert.equal(await page.getByTestId('social-browser-help').count(),0,'normal Safari keeps Google sign-in');
+    await page.goto(url+'?inizia=viaggio&tripId=private');
+    await page.getByRole('button',{name:'Guarda un viaggio di esempio'}).waitFor();
+    assert.equal(await page.getByTestId('onboarding-from-live').count(),0,'private routing params must not be reinterpreted as social tracking');
     const retry=page.getByRole('button',{name:'Riprova',exact:true});
     const create=page.getByRole('heading',{name:'Il tuo primo viaggio'});
     await page.goto(url+'?join=synthetic-unverified-trip&role=guida');
