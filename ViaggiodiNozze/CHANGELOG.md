@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.24 — 2026-12-31
+
+- Video Studio con logo riconoscibile anche nelle Storie e scelta del brand nel viaggio originale.
+- Condividi il video dal dispositivo, copia il link HouniGo e libera la memoria del file temporaneo.
+
 ## 1.8.23 — 2026-12-31
 
 - Studio recupera le posizioni già presenti negli arrivi, nelle altre schede e nei link con coordinate.
@@ -100,7 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Una nuova identità visiva, con caratteri più leggibili, icone di viaggio originali e pulsanti che si distinguono subito.
 - Il programma, le spese, i documenti e le funzioni del viaggio restano disponibili come prima, anche offline.
-
-## 1.7.79 — 2026-12-27
-
-- Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili.

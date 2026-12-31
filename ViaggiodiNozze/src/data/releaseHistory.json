@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.24",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "c6155efa721570ad03a41a0f7db853cf1ff54a5f",
+      "changes": [
+        "Video Studio con logo riconoscibile anche nelle Storie e scelta del brand nel viaggio originale.",
+        "Condividi il video dal dispositivo, copia il link HouniGo e libera la memoria del file temporaneo."
+      ],
+      "publishedAtIso": "2026-12-31T01:44:14.000Z"
+    },
+    {
       "version": "1.8.23",
       "publishedAt": "2026-12-31",
       "sourceCommit": "0d4e5d283edbd42bdba55d47cac674d707a33610",
@@ -219,15 +229,6 @@
         "Il programma, le spese, i documenti e le funzioni del viaggio restano disponibili come prima, anche offline."
       ],
       "publishedAtIso": "2026-12-29T03:46:59.296Z"
-    },
-    {
-      "version": "1.7.79",
-      "publishedAt": "2026-12-27",
-      "sourceCommit": "d1e6131e6a0ce34fb39723996b35313c35c9a5d0",
-      "changes": [
-        "Trasporti: biglietti distinti tra file offline, link e assenti; front noleggi più compatto con sede, stato e istruzioni espandibili."
-      ],
-      "publishedAtIso": "2026-12-27T10:37:04.345Z"
     }
   ]
 }
