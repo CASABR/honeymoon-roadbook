@@ -1831,23 +1831,23 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
             </div>
 
             {/* Tabella Dati */}
-            <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-extrabold">
-                    <th className="p-3">ID / Titolo / Meta</th>
-                    <th className="p-3">Periodo Previsto</th>
-                    <th className="p-3">Organizzatore</th>
-                    <th className="p-3">Membri / Tappe</th>
-                    <th className="p-3">Spazio Stimato</th>
-                    <th className="p-3">Stato</th>
-                    <th className="p-3 text-right">Azioni</th>
+            <div data-testid="admin-trip-list" className="w-full min-w-0 max-w-full lg:overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
+              <table role="table" aria-label="Viaggi registrati" className="block lg:table w-full lg:min-w-[980px] text-left border-collapse text-xs">
+                <thead role="rowgroup" className="sr-only lg:not-sr-only lg:table-header-group">
+                  <tr role="row" className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-extrabold">
+                    <th role="columnheader" scope="col" className="p-3">ID / Titolo / Meta</th>
+                    <th role="columnheader" scope="col" className="p-3">Periodo Previsto</th>
+                    <th role="columnheader" scope="col" className="p-3">Organizzatore</th>
+                    <th role="columnheader" scope="col" className="p-3">Membri / Tappe</th>
+                    <th role="columnheader" scope="col" className="p-3">Spazio Stimato</th>
+                    <th role="columnheader" scope="col" className="p-3">Stato</th>
+                    <th role="columnheader" scope="col" className="p-3 text-right">Azioni</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                <tbody role="rowgroup" className="block lg:table-row-group divide-y divide-slate-100 dark:divide-slate-800/80">
                   {loadingTrips ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-12 text-slate-400">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-12 text-slate-400">
                         <div className="flex flex-col items-center gap-2">
                           <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
                           <span>Caricamento dei viaggi in corso...</span>
@@ -1855,8 +1855,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       </td>
                     </tr>
                   ) : accessStatus === 'unauthorized' ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-12 px-4">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-12 px-4">
                         <div className="flex flex-col items-center gap-2 max-w-md mx-auto">
                           <span className="text-2xl">🔒</span>
                           <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
@@ -1869,8 +1869,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       </td>
                     </tr>
                   ) : accessStatus === 'network_error' ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-12 px-4">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-12 px-4">
                         <div className="flex flex-col items-center gap-2 max-w-md mx-auto">
                           <span className="text-2xl">📶</span>
                           <span className="text-sm font-extrabold text-rose-700 dark:text-rose-400">
@@ -1890,8 +1890,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       </td>
                     </tr>
                   ) : accessStatus === 'empty_database' ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-12 text-slate-400 dark:text-slate-500">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-12 text-slate-400 dark:text-slate-500">
                         <div className="flex flex-col items-center gap-1.5">
                           <span className="text-xl">ℹ️</span>
                           <span className="font-bold text-xs text-slate-700 dark:text-slate-300">Nessun viaggio presente nel database</span>
@@ -1900,8 +1900,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       </td>
                     </tr>
                   ) : tripsError ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-10 text-amber-600 dark:text-amber-400">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-10 text-amber-600 dark:text-amber-400">
                         <div className="flex flex-col items-center gap-1.5">
                           <span className="text-base font-bold">Lettura viaggi non completata</span>
                           <span className="text-xs text-slate-500 dark:text-slate-400 max-w-md">{tripsError}</span>
@@ -1916,36 +1916,37 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                       </td>
                     </tr>
                   ) : paginatedTrips.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-10 text-slate-400">
+                    <tr role="row" className="block lg:table-row">
+                      <td role="cell" colSpan={7} className="block lg:table-cell text-center py-10 text-slate-400">
                         Nessun viaggio corrispondente ai filtri selezionati.
                       </td>
                     </tr>
                   ) : (
                     paginatedTrips.map(trip => (
                       <tr
+                        role="row" data-testid="admin-trip-row"
                         key={trip.id}
                         onClick={() => setSelectedTripId(trip.id)}
-                        className={`hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors ${
+                        className={`grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-1.5 p-2.5 lg:table-row lg:p-0 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer transition-colors ${
                           selectedTripId === trip.id ? 'bg-indigo-50/50 dark:bg-indigo-950/30' : ''
                         }`}
                       >
                         {/* ID, Titolo e Meta */}
-                        <td className="p-3">
-                          <div className="font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <span className="truncate max-w-[180px] sm:max-w-[240px]">{trip.title}</span>
+                        <td role="cell" className="block min-w-0 lg:table-cell col-span-2 lg:p-3">
+                          <div className="font-extrabold text-slate-900 dark:text-white flex min-w-0 items-center gap-1.5">
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere] lg:truncate lg:max-w-[240px]">{trip.title}</span>
                             {currentTripConfig?.id === trip.id && (
                               <span className="text-[9px] px-1.5 py-0.2 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300 rounded-md font-mono">
                                 Corrente
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-2 text-[10px] mt-0.5">
-                            <span className="font-mono text-slate-500 dark:text-slate-400 font-bold">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] mt-0.5">
+                            <span className="min-w-0 max-w-full font-mono text-slate-500 dark:text-slate-400 font-bold [overflow-wrap:anywhere]">
                               ID: {trip.id}
                             </span>
                             {trip.destination ? (
-                              <span className="text-indigo-600 dark:text-indigo-400 font-semibold truncate">
+                              <span className="min-w-0 max-w-full text-indigo-600 dark:text-indigo-400 font-semibold lg:truncate">
                                 📍 {trip.destination}
                               </span>
                             ) : (
@@ -1955,7 +1956,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Periodo */}
-                        <td className="p-3 text-slate-600 dark:text-slate-300">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3 text-slate-600 dark:text-slate-300">
+                          <span className="block lg:hidden text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">Periodo previsto</span>
                           {trip.startDate && trip.endDate ? (
                             <div>
                               <div>{formatDateRangeIT(trip.startDate, trip.endDate)}</div>
@@ -1973,7 +1975,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Proprietario */}
-                        <td className="p-3">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3">
+                          <span className="block lg:hidden text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">Organizzatore</span>
                           <div className="font-semibold text-slate-900 dark:text-white">
                             {formatUserDisplayName(
                               trip.ownerName || (trip.ownerEmail ? trip.ownerEmail.split('@')[0] : null),
@@ -1992,7 +1995,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Membri e Tappe */}
-                        <td className="p-3">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3">
+                          <span className="block lg:hidden text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">Membri e tappe</span>
                           <div className="flex flex-col gap-1">
                             <span className="inline-flex items-center gap-1 font-bold text-[11px] text-slate-700 dark:text-slate-300">
                               👥 {trip.membersCount} membri
@@ -2004,7 +2008,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Memoria Occupata Stimata */}
-                        <td className="p-3">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3">
+                          <span className="block lg:hidden text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">Spazio stimato</span>
                           <div className="flex flex-col gap-1 items-start">
                             <div className="font-mono font-extrabold text-xs text-slate-900 dark:text-white">
                               {formatStorageBytes(trip.estimatedStorageBytes || 0)}
@@ -2035,7 +2040,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                                   e.stopPropagation();
                                   handleCalculateSingleTripStorage(trip.id);
                                 }}
-                                className="text-[9px] px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300 rounded-md font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                className="min-h-9 lg:min-h-0 text-[10px] px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/80 text-indigo-700 dark:text-indigo-300 rounded-md font-bold transition-colors cursor-pointer disabled:opacity-50"
                                 title="Calcola o aggiorna lo spazio occupato dalle sottocollezioni di questo viaggio"
                               >
                                 {calculatingStorageTripId === trip.id ? 'Calcolo…' : trip.storageStatus === 'calcolata' ? 'Aggiorna' : '⚡ Dettaglio'}
@@ -2045,7 +2050,8 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Badge Stato */}
-                        <td className="p-3">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3">
+                          <span className="block lg:hidden text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-0.5">Stato</span>
                           <div className="flex flex-col gap-1 items-start">
                             {/* Badge Temporale */}
                             <span
@@ -2092,15 +2098,15 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                         </td>
 
                         {/* Azioni */}
-                        <td className="p-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td role="cell" className="block min-w-0 lg:table-cell lg:p-3 text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
                                 setSelectedTripId(trip.id);
                               }}
-                              className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 hover:text-indigo-600 dark:text-slate-300 transition-colors"
+                              className="min-h-11 lg:min-h-8 px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 hover:text-indigo-600 dark:text-slate-300 transition-colors"
                             >
                               Dettaglio
                             </button>
@@ -2121,7 +2127,7 @@ export default function AdminDashboardView({ onBack }: { onBack: () => void }) {
                                   setDeleteConfirmId('');
                                   setDeletionCommands(null);
                                 }}
-                                className="px-2 py-1 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
+                                className="min-h-11 lg:min-h-8 px-2 py-1 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
                                 title="Elimina viaggio (Solo Admin)"
                                 aria-label={`Elimina viaggio ${trip.title}`}
                               >
