@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "5ceb919821beb417e7948c8c525a4defcb5a1514",
+  "ref": "0d4e5d283edbd42bdba55d47cac674d707a33610",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1822-release-history-20261231",
-  "note": "Cronologia 1.8.22 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1823-studio-coordinate-20261231",
+  "note": "1.8.23, CI 52872925148 completata 62/62."
 }
