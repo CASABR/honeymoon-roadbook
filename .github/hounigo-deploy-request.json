@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "e4679a8b2571271746fe1ed66e388bdd36ea773f",
+  "ref": "466fdc350fcd06b3984e5126b26d51c7fb37e10e",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1828-instagram-entry-history-20261231",
-  "note": "Cronologia 1.8.28 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1829-admin-mobile-20261231",
+  "note": "Tabella viaggi admin responsive; 62/62 CI."
 }
