@@ -21,3 +21,9 @@ export async function checkPwaUpdate(container: ServiceWorkerContainer, online: 
     registration.removeEventListener('updatefound', updateFound);
   }
 }
+
+export function isInstalledPwa(): boolean {
+  return typeof window !== 'undefined' && typeof navigator !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true);
+}
