@@ -1,0 +1,8 @@
+{
+  "version": "1.8.23",
+  "preparedAt": "2026-12-31",
+  "changes": [
+    "Studio recupera le posizioni già presenti negli arrivi, nelle altre schede e nei link con coordinate.",
+    "Completa più tappe con una ricerca esplicita; i risultati ambigui restano da verificare e i dati originali non cambiano."
+  ]
+}
