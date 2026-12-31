@@ -1,8 +1,0 @@
-{
-  "version": "1.8.25",
-  "preparedAt": "2026-12-31",
-  "changes": [
-    "Video di viaggio: risolto il ritorno involontario ad Altro durante il ripristino dello stesso account, con accesso protetto negli stati transitori.",
-    "Cartoline e video: pulsanti riconoscibili per le Storie Instagram, download invariato."
-  ]
-}

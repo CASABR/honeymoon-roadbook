@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.25 — 2026-12-31
+
+- Video di viaggio: risolto il ritorno involontario ad Altro durante il ripristino dello stesso account, con accesso protetto negli stati transitori.
+- Cartoline e video: pulsanti riconoscibili per le Storie Instagram, download invariato.
+
 ## 1.8.24 — 2026-12-31
 
 - Video Studio con logo riconoscibile anche nelle Storie e scelta del brand nel viaggio originale.
@@ -100,8 +105,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 
 - Card più riconoscibili grazie a leggere sfumature di categoria.
 - Il programma evidenzia chiaramente la card di riferimento, anche quando è il prossimo impegno.
-
-## 1.8.0 — 2026-12-29
-
-- Una nuova identità visiva, con caratteri più leggibili, icone di viaggio originali e pulsanti che si distinguono subito.
-- Il programma, le spese, i documenti e le funzioni del viaggio restano disponibili come prima, anche offline.
