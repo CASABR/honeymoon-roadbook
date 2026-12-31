@@ -165,10 +165,10 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
       await owner.page.getByRole('button',{name:'Pubblica nel LIVE',exact:true}).click();
     };
     const compactPhotoTab = owner.page.getByTestId('live-section-photos');
-    const cardButton = compactPhotoTab.getByRole('button',{name:'Crea cartolina'});
-    assert.equal(await guest.page.getByRole('button',{name:'Crea cartolina'}).count(),0);
+    const cardButton = compactPhotoTab.getByRole('button',{name:'Cartolina per Instagram'});
+    assert.equal(await guest.page.getByRole('button',{name:'Cartolina per Instagram'}).count(),0);
     await cardButton.click();
-    const cardDialog = owner.page.getByRole('dialog',{name:'Crea cartolina'});
+    const cardDialog = owner.page.getByRole('dialog',{name:'Cartolina per Instagram'});
     await cardDialog.getByLabel('Foto per la cartolina').setInputFiles({name:files[0].name,mimeType:'image/png',buffer:Buffer.from(files[0].bytes)});
     const preview = cardDialog.getByRole('img',{name:'Anteprima della cartolina HouniGo'});
     await preview.waitFor();
@@ -185,7 +185,7 @@ createRoot(document.getElementById('root')!).render(<LiveView isStandaloneExtern
     const storyLink = new URL(await owner.page.evaluate(()=>window.qaStoryLink));
     assert.deepEqual([...storyLink.searchParams],[['inizia','viaggio']]);
     assert.equal(storyLink.hash,'');
-    await cardDialog.getByRole('button',{name:'Condividi cartolina',exact:true}).click();
+    await cardDialog.getByRole('button',{name:'Condividi cartolina per Instagram',exact:true}).click();
     const shared = await owner.page.evaluate(()=>window.qaStoryShare);
     assert.deepEqual(shared.keys,['files']); assert.equal(shared.type,'image/jpeg'); assert.ok(shared.size>1000);
     const download = owner.page.waitForEvent('download');
