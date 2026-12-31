@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "771252a589e7cc4c932954a8241b7a0c6314f3da",
+  "ref": "d43f47617fa2a3a50e6b74a60f3a8268d9dcc957",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1827-update-badge-20261231",
-  "note": "Badge aggiornamento disponibile PWA; 62/62 CI."
+  "requestId": "1827-update-badge-history-20261231",
+  "note": "Cronologia 1.8.27 con timestamp effettivo; nessuna modifica funzionale."
 }
