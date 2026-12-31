@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.29 — 2026-12-31
+
+- Console amministratore: viaggi leggibili su telefono e tablet, senza colonne schiacciate; filtri e azioni invariati.
+
 ## 1.8.28 — 2026-12-31
 
 - Da Instagram, continua il viaggio nel browser giusto: link pubblico pulito e accesso Google spiegato.
@@ -102,7 +106,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.5 — 2026-12-30
 
 - Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher.
-
-## 1.8.4 — 2026-12-30
-
-- Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa.

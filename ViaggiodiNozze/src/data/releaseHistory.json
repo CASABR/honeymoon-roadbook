@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.29",
+      "publishedAt": "2026-12-31",
+      "sourceCommit": "466fdc350fcd06b3984e5126b26d51c7fb37e10e",
+      "changes": [
+        "Console amministratore: viaggi leggibili su telefono e tablet, senza colonne schiacciate; filtri e azioni invariati."
+      ],
+      "publishedAtIso": "2026-12-31T14:18:25Z"
+    },
+    {
       "version": "1.8.28",
       "publishedAt": "2026-12-31",
       "sourceCommit": "681f0cf66e2830303d234e9c4f256f32c64054e3",
@@ -221,15 +230,6 @@
         "Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher."
       ],
       "publishedAtIso": "2026-12-30T08:24:47.787Z"
-    },
-    {
-      "version": "1.8.4",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "97d2dfaeede994f372937d5c447c64b7e8360708",
-      "changes": [
-        "Tappe: distanze delle sole tratte correnti; mappa con pin raggruppati e zoom accessibile; card task e soggiorni più chiare; Altro compatto e diagnostica sincronizzazione precisa."
-      ],
-      "publishedAtIso": "2026-12-30T07:14:46.329Z"
     }
   ]
 }
