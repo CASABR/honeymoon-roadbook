@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ffd3243c47302b2e6d9e84016b5cf587455297a3",
+  "ref": "aa58066c368c6b7836e00f6a08bc5abe61fc4b34",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1825-video-open-history-20261231",
-  "note": "Cronologia 1.8.25 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1826-pwa-manual-update-20261231",
+  "note": "Verifica aggiornamenti nel popup Informazioni solo PWA installata; CI 62/62."
 }
