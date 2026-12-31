@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Film, MapPin, Pencil, Play, Plus, Trash2, Download } from 'lucide-react';
 import { auth } from '../../firebase';
 import { getTripConfig } from '../../utils/tripConfig';
-import { getActiveTripId } from '../../storage/indexedDB';
+import { getActiveTripId, MASTER_TRIP_ID } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { onAuthStateChanged } from 'firebase/auth';
 import { canMutateLocally } from '../../utils/useAuthIdentity';
 import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
-import { createStudioTimeline, drawStudioFrame, loadStudioMap, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
+import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
 import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
 import { studioSafeLabel } from '../../features/studio/studioPlaces';
+import { hounigoStoryLink } from '../../utils/storyPostcard';
 import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
 
 const field='w-full min-w-0 rounded-xl border border-slate-200 dark:border-slate-600 dark:bg-slate-800 bg-white px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
@@ -46,6 +47,12 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   function cancelSearch(){searchAbort.current?.abort();searchAbort.current=null;setSearching(false);setSuggestions([]);setSearched(false)}
   function editRow(r:StudioStop|null){cancelSearch();setEditing(r?.id||null);setQuery(r?(r.place||(r.label==='Pernottamento'?'':r.label)):'')}
   const [short,setShort]=useState(true);
+  const canChooseBrand=trip?.id===MASTER_TRIP_ID;
+  const [brandChoice,setBrandChoice]=useState(true);
+  const branded=!canChooseBrand||brandChoice;
+  const [shareHint,setShareHint]=useState('');
+  const [showStoryLink,setShowStoryLink]=useState(false);
+  const storyLink=hounigoStoryLink();
   const [scene,setScene]=useState<{map:StudioMap;timeline:Timeline}|null>(null);
   const [isPlaying,setPlaying]=useState(false);
   const previewTime=useRef(0);
@@ -62,7 +69,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const source=useRef(0);
   const [mime]=useState(supportedStudioMime);
   function cancelWork(){abort.current?.abort();abort.current=null}
-  function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null)}
+  function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null);setShareHint('');setShowStoryLink(false)}
   function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);previewTime.current=0;setProgress(0)}
   function cancelRecovery(){recoveryAbort.current?.abort();recoveryAbort.current=null;setRecovering(false);setConfirmRecovery(false)}
   function resetRows(){cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
@@ -155,11 +162,11 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     setError('');resetPreview();setLoading(true);
     const controller=new AbortController();abort.current=controller;
     try{
-      const map=mapCache.current||await loadStudioMap(controller.signal);
+      const [map,logo]=await Promise.all([mapCache.current||loadStudioMap(controller.signal),branded?loadStudioBrand(controller.signal):Promise.resolve(null)]);
       if(!mayApply()||controller.signal.aborted)return;
       mapCache.current=map;
       const ordered=[...rows].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
-      const timeline=createStudioTimeline(ordered,map,short);
+      const timeline=createStudioTimeline(ordered,map,short,{enabled:branded,logo});
       setScene({map,timeline});setPlaying(true);
     }catch(e){if(mayApply()&&!controller.signal.aborted)setError(e instanceof Error?e.message:'Impossibile creare l’anteprima.')}
     finally{if(mayApply()&&!controller.signal.aborted)setLoading(false)}
@@ -176,11 +183,26 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     finally{if(mayApply()&&!controller.signal.aborted)setQuality(null)}
   }
   function cancelExport(){cancelWork();setQuality(null);setProgress(0)}
+  function videoName(){
+    if(!result)return 'video-viaggio.mp4';
+    return (scene?.timeline.branding.enabled?'hounigo-viaggio-':'video-viaggio-')+result.width+'p.'+(result.blob.type.includes('mp4')?'mp4':'webm');
+  }
+  async function copyStoryLink(){
+    if(!mayApply())return;
+    try{await navigator.clipboard.writeText(storyLink);if(mayApply()){setShowStoryLink(false);setShareHint('Link copiato. In Instagram aggiungi lo sticker Link e incollalo.');}}
+    catch{if(mayApply()){setShowStoryLink(true);setShareHint('Seleziona e copia il link per lo sticker Link di Instagram.');}}
+  }
   async function share(){
-    if(!result||!permitted)return;
-    const ext=result.blob.type.includes('mp4')?'mp4':'webm';
-    const file=new File([result.blob],'hounigo-viaggio.'+ext,{type:result.blob.type});
-    if(navigator.share && navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){if((e as Error).name!=='AbortError')setError('Condivisione non riuscita. Usa Scarica.')}}else setError('Condivisione diretta non disponibile. Scarica il file.');
+    if(!result||!mayApply())return;
+    const file=new File([result.blob],videoName(),{type:result.blob.type});
+    // A website cannot force Instagram or publish a Story. Let the user choose
+    // a destination, without mixing a URL into the file payload (often rejected).
+    try{
+      if(navigator.share&&navigator.canShare?.({files:[file]})){
+        await navigator.share({files:[file]});
+        if(mayApply())setShareHint(branded?'Se hai scelto Instagram, aggiungi lo sticker Link con il link HouniGo.':'Scegli la Storia in Instagram e pubblica quando vuoi.');
+      }else setShareHint('Condivisione file non supportata qui. Scarica il video e aprilo da Instagram.');
+    }catch(e){if(mayApply()&&(e as Error).name!=='AbortError')setShareHint('Instagram non compare? Scarica il video e selezionalo nella nuova Storia.')}
   }
   const busy=quality!==null||loading||recovering;
   const recoveryTargets=rows.filter(r=>studioRecoveryQuery(r));
@@ -237,15 +259,30 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       </ul>
       <button type="button" disabled={busy||rows.length>=180} className={secondary+' w-full mt-2 flex gap-2 justify-center items-center'} onClick={addRow}><Plus size={16}/> Aggiungi tappa</button>
       <div className="flex gap-2 mt-3">{[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={short===flag} disabled={busy} className={(short===flag?primary:secondary)+' flex-1'} onClick={()=>{setShort(flag);resetPreview()}}>{flag?'Rapido':'Normale'}</button>)}</div>
+      {canChooseBrand&&<label className="mt-2 min-h-11 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><span>Mostra brand HouniGo nel video</span><input type="checkbox" checked={branded} disabled={busy} onChange={e=>{if(!canChooseBrand||!mayApply())return;setBrandChoice(e.target.checked);resetPreview()}}/></label>}
       <button type="button" className={primary+' w-full mt-2 flex justify-center items-center gap-2'} disabled={busy||!readyStops(rows)} onClick={()=>void preview()}><Play size={16}/> Anteprima 360p</button>
       {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">{missing?'Completa le posizioni mancanti per vedere l’anteprima.':'Servono almeno 2 punti validi (massimo 180).'}</p>}
     </div>}
     {scene&&<div ref={previewRegion} className={card+' scroll-mt-24'} data-studio-preview><h2 className="font-bold text-sm mb-2">3 · Anteprima e download</h2>
       <canvas ref={canvas} width="360" height="640" className="block w-full max-w-[270px] mx-auto rounded-2xl bg-[#172033]" aria-label="Anteprima video verticale del percorso indicativo"/>
       <button type="button" className={secondary+' w-full mt-2'} disabled={isPlaying||busy} onClick={()=>{previewTime.current=0;setPlaying(true)}}>Rivedi anteprima · {Math.ceil(scene.timeline.duration/1000)} s</button>
-      {mime?<><p className="text-xs text-slate-500 mt-3">Formato {mime.includes('mp4')?'MP4':'WebM (MP4 non supportato qui)'}. L’esportazione avviene sul telefono: lascia la schermata aperta.</p><div className="grid grid-cols-2 gap-2 mt-2">{([720,1080] as const).map(w=><button type="button" disabled={busy||isPlaying} className={primary} key={w} onClick={()=>void render(w)}>{w===720?'720p · Leggero':'1080p · HD'}</button>)}</div></>:<p className="text-xs text-slate-500 mt-2">Il browser non supporta l’esportazione video locale. Puoi comunque vedere l’anteprima.</p>}
+      {mime?<><p className="text-xs text-slate-500 mt-3">Formato {mime.includes('mp4')?'MP4':'WebM (MP4 non supportato qui)'}. Il video viene creato sul dispositivo e resta temporaneo finché non lo salvi o condividi.</p><div className="grid grid-cols-2 gap-2 mt-2">{([720,1080] as const).map(w=><button type="button" disabled={busy||isPlaying} className={primary} key={w} onClick={()=>void render(w)}>{w===720?'720p · Leggero':'1080p · HD'}</button>)}</div></>:<p className="text-xs text-slate-500 mt-2">Il browser non supporta l’esportazione video locale. Puoi comunque vedere l’anteprima.</p>}
       {quality&&<div className="mt-3" role="status"><p className="text-sm font-bold">Creazione {quality}p · {Math.round(progress*100)}%</p><progress value={progress} max={1} className="w-full"/><button className={secondary+' w-full'} type="button" onClick={cancelExport}>Annulla</button></div>}
-      {result&&<div className="mt-3 space-y-2"><video controls playsInline src={result.url} className="w-full max-w-[270px] mx-auto rounded-xl"/><p className="text-xs text-slate-500">{result.width}p · {(result.blob.size/1024/1024).toFixed(1)} MB · {result.blob.type.includes('mp4')?'MP4':'WebM'}</p><a className={primary+' flex items-center justify-center gap-2'} href={result.url} download={'hounigo-viaggio-'+result.width+'p.'+(result.blob.type.includes('mp4')?'mp4':'webm')}><Download size={16}/> Scarica video</a><button type="button" className={secondary+' w-full'} onClick={()=>void share()}>Condividi…</button></div>}
+      {result&&<div className="mt-3 space-y-2">
+        <video controls playsInline src={result.url} className="w-full max-w-[270px] mx-auto rounded-xl"/>
+        <p className="text-xs text-slate-500">{result.width}p · {(result.blob.size/1024/1024).toFixed(1)} MB · {result.blob.type.includes('mp4')?'MP4':'WebM'}</p>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-600 p-2 space-y-2">
+          <h3 className="text-sm font-bold">Condividi su Instagram</h3>
+          {branded&&<button type="button" className={secondary+' w-full'} onClick={()=>void copyStoryLink()}>Copia link HouniGo</button>}
+          {showStoryLink&&<input className={field} aria-label="Link HouniGo per Instagram" readOnly value={storyLink} onFocus={e=>e.currentTarget.select()}/>}
+          <button type="button" className={primary+' w-full'} onClick={()=>void share()}>Condividi video</button>
+          <p className="text-xs text-slate-500">Scegli Instagram se compare nel menu di condivisione; altrimenti scarica il video e selezionalo in una nuova Storia.{branded?' Per il link cliccabile, aggiungi lo sticker Link e incolla il collegamento copiato.':''}</p>
+          {!result.blob.type.includes('mp4')&&<p className="text-xs text-amber-700 dark:text-amber-300">Instagram potrebbe non accettare WebM. Usa un dispositivo che esporta MP4.</p>}
+        </div>
+        <a className={secondary+' flex items-center justify-center gap-2'} href={result.url} download={videoName()}><Download size={16}/> Scarica video</a>
+        {shareHint&&<p role="status" className="text-xs text-slate-600 dark:text-slate-300">{shareHint}</p>}
+        <button type="button" className="text-xs font-semibold text-slate-500 min-h-11 w-full" onClick={clearResult}>Libera memoria del video temporaneo</button>
+      </div>}
     </div>}
     {!!error&&<p role="alert" className="rounded-xl p-3 text-sm text-rose-700 bg-rose-50">{error}</p>}
     <p className="text-[11px] text-slate-500 text-center">Cartografia Natural Earth · Località GeoNames / OurAirports / © OpenStreetMap · Percorso stimato, non traccia GPS.</p>
