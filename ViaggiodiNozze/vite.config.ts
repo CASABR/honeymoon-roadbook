@@ -115,8 +115,9 @@ export default defineConfig(({ command }) => ({
       workbox: {
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "index.html",
-        globPatterns: ["**/*.{js,mjs,css,html,svg,png,jpg,jpeg,webp,ico,woff2}"],
-        globIgnores: ["**/StudioView-*.js", "**/studio-world.json.gz"],
+        // Studio code and its small static world atlas are precached with the
+        // installed app; no trip data or rendered video enters this cache.
+        globPatterns: ["**/*.{js,mjs,css,html,svg,png,jpg,jpeg,webp,ico,woff2}", "studio-world.json.gz"],
         navigateFallbackDenylist: [/^\/__\/auth/, /\/(?:info|privacy|termini|google[a-f0-9]+)\.html$/],
         importScripts: ["push-sw.js"],
         skipWaiting: true,

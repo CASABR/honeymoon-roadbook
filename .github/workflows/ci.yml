@@ -213,7 +213,7 @@ jobs:
 
       - name: Test - Studio video locale e isolamento viaggio
         working-directory: ViaggiodiNozze
-        run: node scripts/test_studio_browser.cjs
+        run: node scripts/test_studio_browser.cjs && node scripts/test_studio_offline_browser.cjs
 
       - name: Test - Virgola e importi ristoranti su iPhone
         working-directory: ViaggiodiNozze
