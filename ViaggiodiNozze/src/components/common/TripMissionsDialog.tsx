@@ -198,6 +198,16 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
   const autoDone = availableMissions.filter(item=>awards[item.id]);
   const pendingAwards=availableMissions.some(item=>!awards[item.id]&&(automatic?.[item.id]??-1)>=item.target);
   const rank=tripMissionRank(total);
+  const lastRank=useRef<number|null>(null);
+  const [rankReveal,setRankReveal]=useState<number|null>(null);
+  useEffect(()=>{
+    if(!hasConfirmed)return;
+    const threshold=rank.current.points, prior=lastRank.current;
+    lastRank.current=threshold;
+    // The initial cached/server snapshot is not a new achievement. Animate
+    // only a confirmed rank increase while this passport is open.
+    if(prior!==null&&prior!==threshold)setRankReveal(threshold>prior?threshold:null);
+  },[hasConfirmed,rank.current.points]);
   const progress=rank.next?Math.min(100,Math.max(0,Math.round(100*(total-rank.current.points)/(rank.next.points-rank.current.points)))):100;
   useEffect(()=>{dialog.current?.showModal();},[]);
   return createPortal(<dialog ref={dialog} onCancel={event=>{event.preventDefault();onClose();}} aria-labelledby="trip-missions-title"
@@ -212,7 +222,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
           <p className="text-sm font-bold text-amber-300">{hasConfirmed?`${total} punti del viaggio`:online?'Aggiorno i punti…':'Punti da aggiornare'}</p>
           {hasConfirmed&&<p className="text-[11px] leading-snug text-slate-200">Timbri +{autoPoints} · calendario {calendarPoints} · storico {manualPoints}</p>}
         </div>
-        {hasConfirmed&&<TripPassportStamp threshold={rank.current.points} className="size-[68px] shrink-0"/>}
+        {hasConfirmed&&<TripPassportStamp threshold={rank.current.points} reveal={rankReveal===rank.current.points} className="size-[68px] shrink-0"/>}
       </div>
       {hasConfirmed&&<div role="progressbar" aria-label="Progresso verso il prossimo titolo" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="my-2 h-1.5 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-amber-300 transition-[width] motion-reduce:transition-none" style={{width:`${progress}%`}}/></div>}
       {hasConfirmed&&rank.next&&<p className="text-xs text-slate-200">{rank.next.points-total} punti al livello: {rank.next.title}</p>}
@@ -227,7 +237,7 @@ export default function TripMissionsDialog({onClose,start,...props}:Props) {
     {view==='levels'?<MissionLevels points={hasConfirmed?total:null}/>:view==='challenges'?<>
       <section aria-label="Timbri rilevati dai dati" className="mt-3">
         <div className="mb-2 flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-base font-black"><Stamp size={16} aria-hidden="true"/> Timbri automatici</h3><span className="rounded-full bg-teal-100 px-2 py-1 text-[11px] font-bold text-teal-950 dark:bg-teal-900 dark:text-teal-100">{hasConfirmed?`${autoDone.length}/${availableMissions.length} ottenuti`:'Da aggiornare'}</span></div>
-        {noticed.length>0&&<div role="status" className="mb-2 flex items-start gap-2 rounded-xl border border-teal-300 bg-teal-100 px-2.5 py-2 text-xs text-teal-950 dark:bg-teal-950 dark:text-teal-100"><Stamp size={20} className="shrink-0" aria-hidden="true"/><span className="flex-1"><strong>Nuovi punti!</strong><br/>{noticed.join(' · ')}</span><button type="button" className="min-h-11 min-w-11 rounded-lg" onClick={()=>setNoticed([])} aria-label="Chiudi avviso timbro"><X size={16}/></button></div>}
+        {noticed.length>0&&<div role="status" data-hounigo-stamp-notice key={noticed.join('|')} className="mb-2 flex items-start gap-2 rounded-xl border border-teal-300 bg-teal-100 px-2.5 py-2 text-xs text-teal-950 dark:bg-teal-950 dark:text-teal-100"><Stamp size={20} className="shrink-0 hounigo-stamp-notice-icon" aria-hidden="true"/><span className="flex-1"><strong>Nuovi punti!</strong><br/>{noticed.join(' · ')}</span><button type="button" className="min-h-11 min-w-11 rounded-lg" onClick={()=>setNoticed([])} aria-label="Chiudi avviso timbro"><X size={16}/></button></div>}
         <div className="space-y-2">{availableMissions.filter(item=>item.group==='travel').map(item=><EvidenceCard key={item.id} item={item} count={evidenceCount(automatic,item.id)} loading={autoLoading} awarded={awards[item.id]===true}/>)}</div>
         <details className="mt-2 rounded-xl border border-[#e5d7c0] bg-[#fffdf8] px-2.5 dark:border-slate-700 dark:bg-slate-800" open={day<start||undefined}>
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold [&::-webkit-details-marker]:hidden"><span>Il viaggio prende forma <span className="text-xs font-medium text-slate-500 dark:text-slate-300">· {autoDone.filter(item=>item.group==='planning').length}/{availableMissions.filter(item=>item.group==='planning').length}</span></span><ChevronDown size={16}/></summary>

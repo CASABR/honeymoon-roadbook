@@ -211,6 +211,24 @@ async function run() {
           assert.ok(layout.compact.day>=44);
         }
         assert.equal(await coverPosition(),'50% 50%','Existing cover defaults to the original centered framing');
+        // The cover's decorative image moves on scroll, while the actual
+        // banner/crop and every control keep their original dimensions.
+        await page.setViewportSize({width:393,height:640});
+        await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+        const restingHeight=(await cover.boundingBox()).height;
+        await page.evaluate(()=>window.scrollTo({top:35,behavior:'instant'}));
+        await page.waitForFunction(()=>document.querySelector('[data-testid="viaggio-cover"]').dataset.coverParallaxActive==='true');
+        const motion=await cover.evaluate(el=>({offset:parseFloat(el.style.getPropertyValue('--hounigo-cover-shift')),transform:getComputedStyle(el,'::before').transform,pointer:getComputedStyle(el,'::before').pointerEvents}));
+        assert.ok(motion.offset>0&&motion.offset<=6&&motion.transform!=='none'&&motion.pointer==='none');
+        assert.equal((await cover.boundingBox()).height,restingHeight);
+        assert.equal(await coverPosition(),'50% 50%');
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await page.waitForFunction(()=>!document.querySelector('[data-testid="viaggio-cover"]').hasAttribute('data-cover-parallax-active'));
+        assert.equal(await cover.evaluate(el=>getComputedStyle(el,'::before').transform),'none');
+        await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+        await page.emulateMedia({reducedMotion:'no-preference'});
+        await page.setViewportSize({width:393,height:852});
+
         await settingsButton.click();
         const header = page.getByRole('dialog',{name:'Personalizza header'});
         const preview = header.getByRole('img',{name:'Anteprima copertina'});
