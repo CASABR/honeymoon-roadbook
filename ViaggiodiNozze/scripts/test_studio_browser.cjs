@@ -109,7 +109,7 @@ async function run(){
  await page.locator('[data-studio-entry]').click();
  await page.getByRole('heading',{name:'Video di viaggio'}).waitFor();
  const brandResult=await page.evaluate(async()=>{
-    const {createStudioTimeline,drawStudioFrame,loadStudioBrand,loadStudioMap,loadStudioDetails}=await import('/src/features/studio/studioRenderer.ts');
+    const {createStudioTimeline,sampleStudioMotion,drawStudioFrame,loadStudioBrand,loadStudioMap,loadStudioDetails}=await import('/src/features/studio/studioRenderer.ts');
     const logo=await loadStudioBrand(new AbortController().signal);
     const rows=[{id:'a',date:'2026-12-01',time:'10:00',label:'Roma',coordinate:{lat:41.9,lng:12.5},named:true,mode:'altro'},{id:'b',date:'2026-12-02',time:'10:00',label:'Napoli',coordinate:{lat:40.85,lng:14.26},named:true,mode:'treno'}];
     const map={countries:[],shapes:[]};
@@ -120,6 +120,20 @@ async function run(){
     const long=Array.from({length:91},(_,i)=>({...rows[i%2],id:'speed-'+i,named:i%3===0,label:'Place '+i,coordinate:{lat:40+i/100,lng:12+i/100},time:'10:00'}));
     const fast=createStudioTimeline(long,earth,true,{enabled:true,logo});
     if(fast.duration>62000)throw Error('91-point rapid video exceeds sensible duration: '+fast.duration);
+    const pass=Array.from({length:4},(_,i)=>({...rows[0],id:'pass-'+i,mode:'auto',named:i===0||i===3,label:'Stop '+i,coordinate:{lat:40+i*.15,lng:12+i*.1}}));
+    const smooth=createStudioTimeline(pass,earth,true,{enabled:false});
+    const boundary=1100+smooth.motion[1].start;
+    const before=sampleStudioMotion(smooth,boundary-2),after=sampleStudioMotion(smooth,boundary+2),at=sampleStudioMotion(smooth,boundary);
+    if(!(after.x>at.x&&at.x>before.x))throw Error('Pass-through motion stopped at an unnamed waypoint');
+    if(Math.abs(Math.log(after.scale/before.scale))>.02||Math.abs(after.heading-before.heading)>.1)throw Error('Camera or bearing discontinuity at waypoint');
+    for(let i=0;i<100;i++){const f=sampleStudioMotion(smooth,smooth.duration*i/99);if(![f.x,f.y,f.scale,f.heading].every(Number.isFinite))throw Error('Non-finite preview frame');}
+    const unknown=createStudioTimeline(pass.slice(0,2).map(r=>({...r,mode:'altro'})),earth,true,{enabled:false});
+    const neutralCanvas=document.createElement('canvas');neutralCanvas.width=360;neutralCanvas.height=640;
+    const neutral=neutralCanvas.getContext('2d');const draw=neutral.drawImage.bind(neutral);let falseCar=false;
+    neutral.drawImage=(img,...args)=>{if(Object.values(earth.vehicles).includes(img))falseCar=true;return draw(img,...args)};
+    drawStudioFrame(neutralCanvas,earth,unknown,1300);
+    if(falseCar)throw Error('Unknown transport incorrectly depicted as vehicle');
+
 
     const frames=[{enabled:true,logo},{enabled:false}].map(branding=>{
       const timeline=createStudioTimeline(rows,map,true,branding);
@@ -196,6 +210,12 @@ async function run(){
     const legacyTransport=m.deriveStudioStops([], [{id:'legacy-flight',type:'volo',date:'2026-12-01',departureTime:'8:30:00',arrivalTime:'da definire',departureLocation:'Roma',arrivalLocation:'Napoli',coordinate:{lat:41.9,lng:12.5},dropoffCoordinate:{lat:40.85,lng:14.26},status:'prenotato'}],'2026-12-01','2026-12-03');
     if(!m.readyStops(legacyTransport)||legacyTransport[0].time!=='08:30'||legacyTransport[1].time!=='18:00')throw Error('Legacy flight not normalized');
     if(m.studioStopIssue({...large[0],time:''})!=='Orario da correggere'||m.studioStopIssue({...large[0],date:'2026-02-31'})!=='Data da correggere'||m.studioStopIssue({...large[0],named:true,label:''})!=='Nome da inserire o nascondere')throw Error('Missing issue diagnostic');
+    const rentalTest=m.deriveStudioStops([{id:'night-car',location:'Napoli',checkIn:'2026-12-01',checkOut:'2026-12-02',arrivalTime:'20:00',coordinate:{lat:40.8,lng:14.25},status:'prenotato'},{id:'night-return',location:'Roma',checkIn:'2026-12-03',checkOut:'2026-12-04',arrivalTime:'20:00',coordinate:{lat:41.9,lng:12.5},status:'prenotato'}],[
+      {id:'car',type:'auto',date:'2026-12-01',departureTime:'09:00',dropoffDate:'2026-12-03',dropoffTime:'10:00',departureLocation:'Roma',dropoffLocation:'Roma',coordinate:{lat:41.9,lng:12.5},dropoffCoordinate:{lat:41.9,lng:12.5},status:'prenotato'},
+      {id:'ferry',type:'traghetto',date:'2026-12-02',departureTime:'09:00',arrivalTime:'11:00',departureLocation:'Napoli',arrivalLocation:'Palermo',coordinate:{lat:40.8,lng:14.25},dropoffCoordinate:{lat:38.1,lng:13.36},status:'prenotato'}
+    ],'2026-12-01','2026-12-03');
+    const byStop=id=>rentalTest.find(x=>x.id===id);
+    if(byStop('dep:car').mode!=='altro'||byStop('night:night-car').mode!=='auto'||byStop('night:night-car').modeSource!=='noleggio'||byStop('arr:ferry').mode!=='traghetto'||byStop('drop:car').mode!=='auto'||byStop('night:night-return').mode!=='altro')throw Error('Incorrect incoming rental, ferry or return mode');
     const recovery=await import('/src/features/studio/studioRecovery.ts');
     const row={id:'x',place:'1 Example Road, Comune test, Italia',label:'Comune test',coordinate:null};
     const exact={id:'1',source:'photon',title:'Example',address:'Example Road 1, Comune test, Italia',city:'Comune test',country:'Italia',subtitle:'Comune test, Italia',coordinate:{lat:40.7,lng:14.9}};

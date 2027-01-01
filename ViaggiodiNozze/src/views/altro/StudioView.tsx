@@ -119,14 +119,14 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     previewTime.current=Math.max(0,Math.min(scene.timeline.duration,t));
     drawStudioFrame(canvas.current,scene.map,scene.timeline,previewTime.current);
     if(previewSlider.current)previewSlider.current.value=String(Math.round(previewTime.current));
-    if(previewClock.current)previewClock.current.textContent=Math.floor(previewTime.current/1000)+' / '+Math.ceil(scene.timeline.duration/1000)+' s';
+    if(previewClock.current){const clock=Math.floor(previewTime.current/1000)+' / '+Math.ceil(scene.timeline.duration/1000)+' s';if(previewClock.current.textContent!==clock)previewClock.current.textContent=clock;}
   }
   useEffect(()=>{
     if(!scene||!canvas.current)return;
     paintPreview(previewTime.current);
     if(!isPlaying)return;
-    let raf=0;const begin=performance.now(),offset=previewTime.current;
-    const frame=(now:number)=>{const t=Math.min(scene.timeline.duration,offset+now-begin);paintPreview(t);if(t<scene.timeline.duration)raf=requestAnimationFrame(frame);else setPlaying(false)};
+    let raf=0,lastFrame=-1;const begin=performance.now(),offset=previewTime.current;
+    const frame=(now:number)=>{const t=Math.min(scene.timeline.duration,offset+now-begin),index=Math.floor((t-offset)*30/1000);if(index>lastFrame||t===scene.timeline.duration){paintPreview(t===scene.timeline.duration?t:offset+index*1000/30);lastFrame=index;}if(t<scene.timeline.duration)raf=requestAnimationFrame(frame);else setPlaying(false)};
     raf=requestAnimationFrame(frame);return ()=>cancelAnimationFrame(raf);
   // paintPreview reads the exact scene bound to this playback.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -310,7 +310,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     </div>
     {loaded&&<div className={card}>
       <h2 className="font-bold text-sm">2 · Tappe e mezzi</h2>
-      <p className="text-xs text-slate-500 mt-1">Nomi automatici delle notti. Personalizza solo se vuoi.</p>
+      <p className="text-xs text-slate-500 mt-1">Nomi e mezzi automatici da trasporti e noleggi. Puoi cambiare ogni tratto.</p>
       <div className="mt-2 flex items-center justify-between gap-2"><p role="status" className={'text-xs font-semibold '+(issueRows.length?'text-amber-700 dark:text-amber-300':'text-teal-700 dark:text-teal-300')}>{missing?missing+' '+(missing===1?'tappa senza coordinate':'tappe senza coordinate'):otherIssues?otherIssues+' '+(otherIssues===1?'tappa da correggere':'tappe da correggere'):rows.length+' tappe pronte'} · {usable}/{rows.length}</p><button type="button" disabled={busy} className={secondary+' shrink-0'} aria-pressed={showAll} onClick={()=>{setShowAll(!showAll);editRow(null)}}>{showAll?'Solo da correggere':'Mostra tutte'}</button></div>
       <div className="flex gap-2 mt-3">{[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={short===flag} disabled={busy} className={(short===flag?primary:secondary)+' flex-1'} onClick={()=>{setShort(flag);resetPreview()}}>{flag?'Rapido':'Normale'}</button>)}</div>
       {!missing&&<button type="button" className={primary+' w-full mt-2 flex justify-center items-center gap-2'} disabled={busy||!previewReady} onClick={()=>void preview()}><Play size={16}/> Anteprima 360p</button>}
@@ -351,7 +351,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
             </div><label className="text-xs">Nome della zona<input className={field} value={r.label} maxLength={55} disabled={busy} onChange={e=>changeRow(r.id,{label:e.target.value})}/></label>
             <label className="flex gap-2 items-center text-xs min-h-9"><input type="checkbox" checked={r.named} disabled={busy} onChange={e=>changeRow(r.id,{named:e.target.checked})}/>Mostra il nome all'arrivo</label>
             <div className="grid grid-cols-2 gap-2"><label className="text-xs">Data<input type="date" className={field} value={r.date} disabled={busy} onChange={e=>changeRow(r.id,{date:e.target.value})}/></label><label className="text-xs">Ora<input type="time" className={field} value={r.time} disabled={busy} onChange={e=>changeRow(r.id,{time:e.target.value})}/></label></div>
-            <label className="text-xs">Mezzo all'arrivo<select className={field} value={r.mode} disabled={busy} onChange={e=>changeRow(r.id,{mode:e.target.value as StudioMode})}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+            <label className="text-xs">Mezzo all'arrivo<select className={field} value={r.mode} disabled={busy} onChange={e=>changeRow(r.id,{mode:e.target.value as StudioMode,modeSource:'manuale'})}>{Object.entries(modes).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><p className="text-[11px] text-slate-500">{r.modeSource==='trasporto'?'Dal trasporto registrato.':r.modeSource==='noleggio'?'Dal noleggio attivo in quel momento.':r.modeSource==='manuale'?'Scelto da te per il video.':'Mezzo non noto: sarà mostrato un indicatore neutro.'} I modelli 3D sono rappresentativi.</p>
 
             <button type="button" className={secondary+' w-full'} onClick={()=>editRow(null)}>Chiudi modifica</button>
           </div>}
