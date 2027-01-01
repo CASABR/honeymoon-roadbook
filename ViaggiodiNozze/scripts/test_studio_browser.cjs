@@ -116,6 +116,7 @@ async function run(){
     const controller=new AbortController();
     const earth=await loadStudioDetails(await loadStudioMap(controller.signal),rows,controller.signal);
     if(!earth.earth||earth.earth.naturalWidth!==4096||!earth.detail.length||earth.detail.length>6)throw Error('Satellite atlas or bounded detail unavailable');
+    if(Object.keys(earth.vehicles||{}).length!==4||Object.values(earth.vehicles).some(im=>im.naturalWidth!==1152||im.naturalHeight!==576))throw Error('Angle-baked Model 1.0 vehicle atlases unavailable');
     const long=Array.from({length:91},(_,i)=>({...rows[i%2],id:'speed-'+i,named:i%3===0,label:'Place '+i,coordinate:{lat:40+i/100,lng:12+i/100},time:'10:00'}));
     const fast=createStudioTimeline(long,earth,true,{enabled:true,logo});
     if(fast.duration>62000)throw Error('91-point rapid video exceeds sensible duration: '+fast.duration);

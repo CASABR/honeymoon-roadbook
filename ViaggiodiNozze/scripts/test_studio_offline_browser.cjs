@@ -14,6 +14,7 @@ async function run(){
  const sw=await fs.readFile(path.join(dist,'sw.js'),'utf8');
  assert.match(sw,/studio-world\.json\.gz/,'Static world map must be precached');
  assert.match(sw,/studio-earth\/world\.webp/,'Satellite overview must be precached');
+ for(const mode of ['auto','camper','volo','traghetto'])assert.ok(sw.includes('studio-earth/vehicle-'+mode+'.webp'),'Offline 3D atlas '+mode);
  assert.match(sw,/assets\/StudioView-[\w-]+\.js/,'Studio code must be precached');
  const server=createServer(async(req,res)=>{
    const pathname=new URL(req.url,'http://127.0.0.1').pathname;

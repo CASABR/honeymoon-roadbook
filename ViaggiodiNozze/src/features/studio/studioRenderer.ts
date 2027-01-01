@@ -3,7 +3,9 @@ import { displayLabel, modes, type StudioMode, type StudioStop } from './studioM
 type Ring = number[];
 type Country = [string, Ring[][]];
 type EarthTile={x:number;y:number;image:HTMLImageElement};
-export interface StudioMap { countries: Country[]; shapes: {path:Path2D; minX:number;maxX:number;minY:number;maxY:number}[]; earth?:HTMLImageElement|null; detail?:EarthTile[] }
+const renderedModes=['auto','camper','volo','traghetto'] as const;
+type RenderedMode=typeof renderedModes[number];
+export interface StudioMap { countries: Country[]; shapes: {path:Path2D; minX:number;maxX:number;minY:number;maxY:number}[]; earth?:HTMLImageElement|null; detail?:EarthTile[]; vehicles?:Partial<Record<RenderedMode,HTMLImageElement>> }
 type Located = StudioStop & {coordinate: Coordinate};
 type Point = {x:number;y:number};
 const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
@@ -24,7 +26,8 @@ function studioImage(path:string,signal:AbortSignal,timeout=5000):Promise<HTMLIm
   });
 }
 export async function loadStudioMap(signal:AbortSignal): Promise<StudioMap> {
-  const [response,earth]=await Promise.all([fetch(import.meta.env.BASE_URL+'studio-world.json.gz',{signal}),studioImage('studio-earth/world.webp',signal)]);
+  const [response,earth,sprites]=await Promise.all([fetch(import.meta.env.BASE_URL+'studio-world.json.gz',{signal}),studioImage('studio-earth/world.webp',signal),Promise.all(renderedModes.map(mode=>studioImage('studio-earth/vehicle-'+mode+'.webp',signal)))]);
+  const vehicles:StudioMap['vehicles']={};renderedModes.forEach((mode,i)=>{if(sprites[i])vehicles[mode]=sprites[i]!});
   if(!response.ok) throw new Error('Mappa non disponibile. Riprova con una connessione.');
   const bytes=await response.arrayBuffer();
   const raw=new Uint8Array(bytes);
@@ -46,7 +49,7 @@ export async function loadStudioMap(signal:AbortSignal): Promise<StudioMap> {
     }
     shapes.push({path,minX,maxX,minY,maxY});
   }
-  return {countries,shapes,earth};
+  return {countries,shapes,earth,vehicles};
 }
 /** Retain only the six most useful high-resolution sectors in memory. All
  * are static same-origin images and the coarse mosaic always covers the globe.
@@ -221,7 +224,19 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   }
   const starting=t<1100,active=starting?0:arrived?i+1:i;
   const mode=rows[i+1].mode;
-  ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,Math.atan2(b.y-a.y,b.x-a.x),mode);ctx.restore();
+  // The same angle-baked 3D vehicle sprites as the approved video reference,
+  // compressed into tiny offline atlases. These are representative models, not
+  // a claim to know the actual vehicle of another traveller.
+  const key:RenderedMode|undefined=mode==='taxi'||mode==='transfer'||mode==='altro'?'auto':renderedModes.find(m=>m===mode);
+  const sprite=key?map.vehicles?.[key]:undefined;
+  if(sprite){
+    const q=(Math.round(Math.atan2(-(b.x-a.x),-(b.y-a.y))*180/Math.PI/5)%72+72)%72;
+    const size=key==='camper'?70:key==='traghetto'?65:62;
+    ctx.save();ctx.shadowColor='#081621a0';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+    ctx.drawImage(sprite,(q%12)*96,Math.floor(q/12)*96,96,96,180-size/2,330-size/2,size,size);ctx.restore();
+  }else{
+    ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,Math.atan2(b.y-a.y,b.x-a.x),mode);ctx.restore();
+  }
   const label=starting?labels[0]:arrived?labels[i+1]:'';
   if(label){
     ctx.font='bold 17px system-ui';const width=Math.min(322,ctx.measureText(label).width+30);
