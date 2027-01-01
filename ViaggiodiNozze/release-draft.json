@@ -1,7 +1,0 @@
-{
-  "version": "1.8.32",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Video di viaggio: recupera automaticamente le coordinate salvate nelle impostazioni private del viaggio, senza modificare le tappe originali."
-  ]
-}

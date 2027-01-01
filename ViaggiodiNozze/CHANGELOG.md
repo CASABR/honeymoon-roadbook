@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.32 — 2027-01-01
+
+- Video di viaggio: recupera automaticamente le coordinate salvate nelle impostazioni private del viaggio, senza modificare le tappe originali.
+
 ## 1.8.31 — 2027-01-01
 
 - Video di viaggio: ricerca coordinate in evidenza, localizzazione manuale più chiara.
@@ -104,7 +108,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.8 — 2026-12-30
 
 - Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari.
-
-## 1.8.7 — 2026-12-30
-
-- HouniGo Studio: crea video verticali dall’itinerario, anteprima leggera e download 720p/1080p sul dispositivo. Viaggio e LIVE invariati.

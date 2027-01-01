@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.32",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "b4ec5f5e52d95002afab986f22fa6f4da4f2d9cc",
+      "changes": [
+        "Video di viaggio: recupera automaticamente le coordinate salvate nelle impostazioni private del viaggio, senza modificare le tappe originali."
+      ],
+      "publishedAtIso": "2027-01-01T02:49:39Z"
+    },
+    {
       "version": "1.8.31",
       "publishedAt": "2027-01-01",
       "sourceCommit": "bbbb865b6f4896286a730b21055359ec9e24a862",
@@ -223,15 +232,6 @@
         "Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari."
       ],
       "publishedAtIso": "2026-12-30T14:45:55.000Z"
-    },
-    {
-      "version": "1.8.7",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "6352810d60217e05e2b0e30d6f83bac2accb662d",
-      "changes": [
-        "HouniGo Studio: crea video verticali dall’itinerario, anteprima leggera e download 720p/1080p sul dispositivo. Viaggio e LIVE invariati."
-      ],
-      "publishedAtIso": "2026-12-30T13:52:20.008Z"
     }
   ]
 }
