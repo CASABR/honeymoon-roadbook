@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b4ec5f5e52d95002afab986f22fa6f4da4f2d9cc",
+  "ref": "b19490d64bbfb16cc933b3febf364a9de1903358",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1832-studio-stored-coordinates-20270101",
-  "note": "Recupero automatico impostazione privata del viaggio; CI superata."
+  "requestId": "1832-studio-stored-coordinates-history-20270101",
+  "note": "Cronologia 1.8.32 con timestamp effettivo; nessuna modifica funzionale."
 }
