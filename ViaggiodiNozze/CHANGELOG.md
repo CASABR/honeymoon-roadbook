@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.40 — 2027-01-01
+
+- Trasporti: sfondo illustrato leggero anche su transfer, treni, traghetti e noleggi; orari allineati e meno ripetizioni.
+- Video di viaggio: ordine dei pernottamenti e dei collegamenti corretto, pin raggiunti e traccia differenziata per mezzo.
+- Collaudo finale: protezione dei dati e verifiche HouniAI aggiornate ai limiti già in vigore, senza cambiare quote.
+
 ## 1.8.39 — 2027-01-01
 
 - Card: gerarchia tipografica e spaziatura più coerenti; durata, orari e località dei voli più leggibili.
@@ -111,7 +117,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.16 — 2026-12-31
 
 - Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback.
-
-## 1.8.15 — 2026-12-31
-
-- Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati.

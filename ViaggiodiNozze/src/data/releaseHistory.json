@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.40",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "f5b7cd9e67d21bc721d9de72c9923a6277b1c471",
+      "changes": [
+        "Trasporti: sfondo illustrato leggero anche su transfer, treni, traghetti e noleggi; orari allineati e meno ripetizioni.",
+        "Video di viaggio: ordine dei pernottamenti e dei collegamenti corretto, pin raggiunti e traccia differenziata per mezzo.",
+        "Collaudo finale: protezione dei dati e verifiche HouniAI aggiornate ai limiti già in vigore, senza cambiare quote."
+      ],
+      "publishedAtIso": "2027-01-01T07:45:03Z"
+    },
+    {
       "version": "1.8.39",
       "publishedAt": "2027-01-01",
       "sourceCommit": "93dc0724eba014c1477fac7b137b0b9b84e77422",
@@ -230,15 +241,6 @@
         "Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback."
       ],
       "publishedAtIso": "2026-12-30T18:57:45.000Z"
-    },
-    {
-      "version": "1.8.15",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "7fc417bd71150ae47d6a73e60e3401db798f5f14",
-      "changes": [
-        "Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati."
-      ],
-      "publishedAtIso": "2026-12-30T18:21:21.000Z"
     }
   ]
 }
