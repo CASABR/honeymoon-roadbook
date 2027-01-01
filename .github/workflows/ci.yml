@@ -193,7 +193,7 @@ jobs:
 
       - name: Test - Retro attività e popup LIVE
         working-directory: ViaggiodiNozze
-        run: node scripts/test_activity_back.cjs
+        run: node scripts/test_activity_back.cjs && node scripts/test_activity_type_edit_browser.cjs
 
       - name: Test - Retro tappe, spot, ristoranti e shopping
         working-directory: ViaggiodiNozze

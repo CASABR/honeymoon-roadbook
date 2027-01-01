@@ -197,14 +197,16 @@ export default function AttivitaView() {
     setIsActivityModalOpen(true);
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
-    const activityToSave: Attivita = {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>, typeOnly?: boolean) => {
+    let activityToSave: Attivita = {
       ...data,
       id: data.id || editingActivity?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
       createdAt: editingActivity?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(editingActivity), editingActivity || undefined);
+    const opened = editingActivity;
+    if (typeOnly && opened) activityToSave = await storageService.updateActivityType(opened, activityToSave);
+    else await storageService.saveActivity(activityToSave, Boolean(editingActivity), editingActivity || undefined);
     if (afterSave && !await afterSave()) return;
     setIsActivityModalOpen(false);
     setEditingActivity(null);

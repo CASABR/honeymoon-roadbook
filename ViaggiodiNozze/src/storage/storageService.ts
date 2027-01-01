@@ -869,6 +869,30 @@ class StorageService {
     return item;
   }
 
+  /** A type-only edit is a narrow, atomic patch. A simultaneous update to a
+   * price, photo, coordinate or date is not a conflict, but changing the same
+   * type or replacing/deleting the record still is. */
+  async updateActivityType(opened: Attivita, next: Pick<Attivita, 'category' | 'sottocategoria'>): Promise<Attivita> {
+    const scope = this.getMemoryScope();
+    assertCanMutate('attivita');
+    const uid = auth.currentUser?.uid;
+    const mayContinue = () => this.canContinueWrite(scope, 'attivita') && auth.currentUser?.uid === uid;
+    const item = await idbPatchExisting<Attivita>(scope.tripId, STORES.ATTIVITA, opened.id, current => {
+      const created = normalizeTimestamp(current.createdAt);
+      const openedCreated = normalizeTimestamp(opened.createdAt);
+      if (!(created > 0 ? created === openedCreated : current.createdAt === opened.createdAt) ||
+          current.sottocategoria !== opened.sottocategoria || current.category !== opened.category ||
+          this.isTombstoneActiveSync('attivita', opened.id)) {
+        throw new Error('La tipologia è stata modificata o la card rimossa. Riaprila prima di salvare.');
+      }
+      return { ...current, category: next.category, sottocategoria: next.sottocategoria, ...computeMonotonicUpdatedAt(current) };
+    }, mayContinue);
+    if (!mayContinue()) throw new Error('Sessione cambiata. Riapri la card.');
+    this.clearMemoryCache(STORES.ATTIVITA);
+    notifyDataChanged('attivita', 'save', item);
+    return item;
+  }
+
   async toggleActivityPayment(opened: Attivita): Promise<Attivita> {
     assertCanMutate('attivita');
     const tripId = getActiveTripId();
