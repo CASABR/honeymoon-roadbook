@@ -1,8 +1,0 @@
-{
-  "version": "1.8.37",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Video di viaggio: movimento e zoom più continui, cadenza video fino a 30 fps e anteprima più leggera.",
-    "Mezzi dedotti dai trasporti e dal noleggio attivo, senza auto inventate quando il mezzo non è noto."
-  ]
-}

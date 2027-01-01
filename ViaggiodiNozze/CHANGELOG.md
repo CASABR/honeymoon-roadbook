@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.37 — 2027-01-01
+
+- Video di viaggio: movimento e zoom più continui, cadenza video fino a 30 fps e anteprima più leggera.
+- Mezzi dedotti dai trasporti e dal noleggio attivo, senza auto inventate quando il mezzo non è noto.
+
 ## 1.8.36 — 2027-01-01
 
 - Video di viaggio: mappa satellitare, mezzi 3D del Modello 1.0, anteprima con comandi di riproduzione.
@@ -108,7 +113,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.13 — 2026-12-31
 
 - Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati.
-
-## 1.8.12 — 2026-12-31
-
-- Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui.

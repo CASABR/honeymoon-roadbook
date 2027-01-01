@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.37",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "a58587397afd217f62c4c420d228ef338fe8509c",
+      "changes": [
+        "Video di viaggio: movimento e zoom più continui, cadenza video fino a 30 fps e anteprima più leggera.",
+        "Mezzi dedotti dai trasporti e dal noleggio attivo, senza auto inventate quando il mezzo non è noto."
+      ],
+      "publishedAtIso": "2027-01-01T06:18:08Z"
+    },
+    {
       "version": "1.8.36",
       "publishedAt": "2027-01-01",
       "sourceCommit": "20bf031ae6877b72519388ce5272dee4bb499f5f",
@@ -227,15 +237,6 @@
         "Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati."
       ],
       "publishedAtIso": "2026-12-30T17:19:12.000Z"
-    },
-    {
-      "version": "1.8.12",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "7d22b2aba06dd8e5f88fd5dbb7f52ee33113a3fa",
-      "changes": [
-        "Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui."
-      ],
-      "publishedAtIso": "2026-12-30T16:51:28.000Z"
     }
   ]
 }
