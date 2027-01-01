@@ -92,6 +92,10 @@ jobs:
         working-directory: ViaggiodiNozze
         run: node scripts/test_ui_micro_intervention.cjs
 
+      - name: Test - HouniAI autenticazione, limiti e fallback
+        working-directory: ViaggiodiNozze
+        run: node scripts/test_houniai_secure_gateway.cjs && node scripts/test_cloudflare_houniai.mjs
+
       - name: Test - Architettura Gratuita
         working-directory: ViaggiodiNozze
         run: node scripts/test_free_architecture.cjs

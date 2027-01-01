@@ -1,4 +1,5 @@
 import type { Alloggio, Coordinate, Trasporto, Tappa } from '../../types';
+import { getFlightCardTiming } from '../../utils/flightCardTiming';
 import { isTaskTappa } from '../../utils/taskTappa';
 import { normalizeStudioPlace, studioAirport, studioArea, studioSafeLabel, studioPeerMatchesContext, studioStoryLabel } from './studioPlaces';
 
@@ -37,6 +38,10 @@ export interface StudioStop {
   coordinateSource?: 'itinerario' | 'zona' | 'ricerca';
   transportType?: StudioMode;
   rentalBoundary?: boolean;
+  /** In a story, a stay is the night endpoint, not the hotel check-in time. */
+  carryInNight?: boolean;
+  storyNightEnd?: boolean;
+  storyMode?: Pick<StudioStop,'mode'|'modeSource'>;
 }
 const isoDate = (value:string|undefined)=>/^\d{2}-\d{2}-\d{4}$/.test(value||'')?value!.split('-').reverse().join('-'):value||'';
 const isDate = (date: string) => {
@@ -101,12 +106,15 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
     const label = studioStoryLabel([a.location,a.address,a.name].filter(Boolean).join(', '),studioSafeLabel(a.location,resolved.coordinate) || studioSafeLabel(a.address,resolved.coordinate),resolved.coordinate);
     const time = a.checkIn<start?'00:00':studioTime(a.arrivalTime,studioTime(a.checkInTime,'20:00'));
     rows.push({id:'night:'+a.id,date,time,label:label||'Pernottamento',named:!!label,place:a.address&&a.location&&normalizeStudioPlace(a.address).includes(normalizeStudioPlace(a.location))?a.address:[a.address,a.location].filter((v,i,all)=>v&&all.indexOf(v)===i).join(', ')||a.name,
-      ...resolved,...modeAt(date,time)});
+      ...resolved,...modeAt(date,time),carryInNight:a.checkIn<start,storyMode:modeAt(date,'23:59')});
   }
   for (const t of validTransports) {
     if (!isDate(t.date) || t.date > end || (t.date<start && (t.dropoffDate||t.arrivalDate||t.date)<start)) continue;
     const departureTime = studioTime(t.departureTime,'08:00');
-    const arrivalDate = t.arrivalDate || t.date;
+    const timing=t.type==='volo'?getFlightCardTiming(t):null;
+    // Use an inferred date only if a reliable positive, zone-aware duration exists.
+    const arrivalDate = t.arrivalDate || (timing?.elapsedMinutes && timing.dayOffset
+      ?new Date(Date.parse(t.date+'T00:00:00Z')+timing.dayOffset*86_400_000).toISOString().slice(0,10):t.date);
     const departureMinutes=departureTime.split(':').reduce((n,v,i)=>n+Number(v)*(i===0?60:1),0);
     const later=Math.min(1439,departureMinutes+30);
     const lateDefault=String(Math.floor(later/60)).padStart(2,'0')+':'+String(later%60).padStart(2,'0');
@@ -136,7 +144,28 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
     if(!isDate(date)||date<start||date>end||!time||isTaskTappa(t)||!coordinate)continue;
     rows.push({id:'way:'+t.id,date,time,label:t.titolo||'Tappa intermedia',named:false,coordinate,coordinateSource:'itinerario',...modeAt(date,time)});
   }
-  return rows.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time) || Number(a.named)-Number(b.named));
+  return orderStudioStops(rows);
+}
+/** Stable topological chronological order: a transport cannot arrive before
+ * departure, even when its local clock goes backwards across time zones.
+ * All other rows retain their chronological order unless required by a leg. */
+export function orderStudioStops<T extends StudioStop>(rows:readonly T[]):T[]{
+  const orderKey=(r:StudioStop)=>r.date+(r.storyNightEnd?'24:00':r.time);
+  const remaining=[...rows].sort((a,b)=>orderKey(a).localeCompare(orderKey(b))||Number(a.named)-Number(b.named));
+  const present=new Set(remaining.map(r=>r.id)), emitted=new Set<string>(), ordered:T[]=[];
+  function prerequisites(r:T):string[]{
+    if(r.id.startsWith('arr:'))return ['dep:'+r.id.slice(4),'lay:'+r.id.slice(4)];
+    if(r.id.startsWith('lay:'))return ['dep:'+r.id.slice(4)];
+    if(r.id.startsWith('drop:'))return ['dep:'+r.id.slice(5)];
+    if(r.storyNightEnd)return rows.filter(p=>p.date===r.date&&/^(arr|drop):/.test(p.id)).map(p=>p.id);
+    return [];
+  }
+  while(remaining.length){
+    const i=remaining.findIndex(r=>prerequisites(r).every(id=>!present.has(id)||emitted.has(id)));
+    const row=remaining.splice(i<0?0:i,1)[0];
+    ordered.push(row);emitted.add(row.id);
+  }
+  return ordered;
 }
 export function studioStopIssue(row:StudioStop):string|null {
   if(!validStudioCoordinate(row.coordinate))return 'Da localizzare';
@@ -172,7 +201,12 @@ export function studioStoryStops(rows:StudioStop[]):StudioStop[]{
     if(group.some(r=>r.transportType==='volo'||r.transportType==='traghetto'||r.rentalBoundary)||new Set(group.map(r=>r.date)).size>1||km>=35)for(const r of group)main.add(r.id);
   }
   const selected=rows.filter(r=>r.id.startsWith('night:')||main.has(r.id));
-  return selected.length>=2?selected:rows;
+  // A listed hotel check-in is normally the permitted arrival time, not
+  // evidence of visiting the room before the day's flights or ferry. Promote
+  // each night's actual location to the end of its day in the summary only.
+  const story=selected.map(r=>r.id.startsWith('night:')&&!r.carryInNight
+    ?{...r,storyNightEnd:true,...(r.storyMode||{})}:r);
+  return selected.length>=2?orderStudioStops(story):orderStudioStops(rows);
 }
 
 /** Never move a pin or label a transport as an overnight stop. Prefer

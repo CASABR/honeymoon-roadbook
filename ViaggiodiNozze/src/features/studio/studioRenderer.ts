@@ -245,14 +245,39 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   }}
   ctx.restore();
   ctx.lineJoin='round';ctx.lineCap='round';
-  // Retain every completed segment and follow exactly the same indicative line as the vehicle.
-  function routeLine(end:Point,color:string,width:number){
-    ctx.beginPath();points.slice(0,i+1).forEach((p,index)=>{const s=screen(p);if(index===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y)});
-    const s=screen(end);ctx.lineTo(s.x,s.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+  // Completed legs are quieter than the active segment, and air/sea legs
+  // use their own dash pattern. The vehicle follows the same line exactly.
+  for(let j=0;j<=i;j++){
+    const a=screen(points[j]), b=screen(j===i?{x,y}:points[j+1]);
+    const mode=rows[j+1].mode, active=j===i, waterOrAir=mode==='volo'||mode==='traghetto';
+    if(Math.hypot(a.x-b.x,a.y-b.y)<.15)continue;
+    ctx.save();
+    ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+    ctx.strokeStyle=active?'#101e32dd':'#101e3280';ctx.lineWidth=active?5:3.6;ctx.stroke();
+    ctx.setLineDash(waterOrAir?(mode==='volo'?[7,4]:[2,4]):[]);
+    ctx.strokeStyle=active?(waterOrAir?'#b6e8ff':'#ffcf82'):(waterOrAir?'#abd4e0c0':'#f0c58db0');
+    ctx.lineWidth=active?2.7:1.8;ctx.stroke();ctx.restore();
   }
-  routeLine({x,y},'#0d2024c0',4.8);routeLine({x,y},'#ffd184',2.2);
-  for(let j=0;j<=i+Number(arrived);j++)if(labels[j]){
-    const p=screen(points[j]);ctx.beginPath();ctx.arc(p.x,p.y,3.3,0,Math.PI*2);ctx.fillStyle='#fff0cc';ctx.fill();ctx.strokeStyle='#8c5c37';ctx.lineWidth=1.2;ctx.stroke();
+  // Distinct reached places only. Named nights get a readable pin, other
+  // reached waypoints get a tiny checkpoint. Never display a premature name.
+  const shown:Point[]=[];
+  const lastReached=i+Number(arrived);
+  const namedReached=points.slice(0,lastReached+1).filter((_,k)=>labels[k]||rows[k].id.startsWith('night:')).map(screen);
+  for(let j=lastReached;j>=0;j--){
+    const p=screen(points[j]);
+    if(p.x<6||p.x>354||p.y<10||p.y>630)continue;
+    // Keep a named overnight pin even if a nearby unlabeled checkpoint was reached.
+    if(!labels[j]&&!rows[j].id.startsWith('night:')&&namedReached.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<11))continue;
+    if(shown.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<11))continue;
+    shown.push(p);
+    if(labels[j]||rows[j].id.startsWith('night:')){
+      ctx.save();ctx.translate(p.x,p.y);ctx.beginPath();ctx.moveTo(0,-2);
+      ctx.bezierCurveTo(-3,-6,-7,-10,-7,-15);ctx.arc(0,-15,7,Math.PI,0);ctx.bezierCurveTo(7,-10,3,-6,0,-2);ctx.closePath();
+      ctx.fillStyle='#fff4dc';ctx.fill();ctx.strokeStyle='#203a47';ctx.lineWidth=1.1;ctx.stroke();
+      ctx.beginPath();ctx.arc(0,-15,2.5,0,Math.PI*2);ctx.fillStyle='#cf815a';ctx.fill();ctx.restore();
+    }else{
+      ctx.beginPath();ctx.arc(p.x,p.y,2.4,0,Math.PI*2);ctx.fillStyle='#d7e6eb';ctx.fill();ctx.strokeStyle='#24404d';ctx.lineWidth=1;ctx.stroke();
+    }
   }
   const starting=t<1100,active=starting?0:arrived?i+1:i;
   const mode=rows[i+1].mode;
@@ -274,6 +299,9 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
     ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,heading,mode);ctx.restore();
   }
   const label=starting?labels[0]:arrived?labels[i+1]:'';
+  if(label){ctx.beginPath();ctx.moveTo(180,311);ctx.lineTo(180,295);ctx.strokeStyle='#fff4dc';ctx.lineWidth=1.6;ctx.stroke();
+    ctx.beginPath();ctx.arc(180,292,5,0,Math.PI*2);ctx.fillStyle='#fff4dc';ctx.fill();ctx.strokeStyle='#203a47';ctx.lineWidth=1;ctx.stroke();}
+
   if(label){
     ctx.font='bold 17px system-ui';const width=Math.min(322,ctx.measureText(label).width+30);
     box(ctx,180-width/2,360,width,39,12,'#fffaf0');

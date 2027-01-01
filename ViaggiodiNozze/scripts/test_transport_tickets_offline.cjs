@@ -109,7 +109,8 @@ async function run() {
     };
     const rental = { id:'test-rental',type:'auto',carrier:'Noleggio sintetico — Camper 2 posti (modello di prova)', date:'2026-12-05',data:'2026-12-05',dayId:'day_2026-12-05',departureLocation:'Deposito A indirizzo storico molto lungo e non prioritario',dropoffLocation:'Deposito B — Via Test 123',dropoffDate:date,dropoffTime:'08:15',checkInDone:true,dropoffDone:false,checkinCutoff:'Istruzioni lunghe di riconsegna: verificare accesso al deposito e condizioni prima di partire.',ticketUrl:'data:application/pdf;base64,JVBERg==',attachments:[{id:'empty-voucher',name:'Voucher mancante.pdf',type:'pdf',size:200,createdAt:date,dataUrl:'placeholder'}],status:'prenotato',createdAt:1,updatedAt:1 };
     const linkOnly = {id:'test-online',type:'taxi',carrier:'Taxi sintetico link',date,data:date,dayId:'day_'+date,departureTime:'08:35',departureLocation:'Deposito B',arrivalLocation:'Aeroporto',ticketUrl:'https://example.test/receipt-only',status:'prenotato',createdAt:1,updatedAt:1};
-    const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport,rental,linkOnly],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
+    const transfer={id:'test-transfer-design',type:'transfer',carrier:'Rientro notturno dopo la festa (a piedi oppure navetta locale)',date,data:date,dayId:'day_'+date,departureTime:'01:15',arrivalTime:'01:30',departureLocation:'Spiaggia centrale (zona evento e punto di incontro)',arrivalLocation:'Hotel sintetico (quartiere costiero, ingresso principale)',timeStatus:'indicativo',status:'prenotato',createdAt:1,updatedAt:1};
+    const fixtures={giorni:[{id:'day_'+date,date,title:'Giorno fittizio',location:'Porto A',createdAt:1,updatedAt:1}],trasporti:[transport,rental,linkOnly,transfer],attivita:[],tappe:[],ristoranti:[],shopping:[],alloggi:[],documenti:[{id:'doc-fake',category:'altro',title:'Documento sintetico',attachments:[{id:'doc-fake-pdf',name:'Voucher fittizio.pdf',type:'pdf',purpose:'document',size:pdf.length,createdAt:date,dataUrl:pdf}],updatedAt:date}]};
     // CI's production bundle has no Firebase credentials. A local-only demo is
     // the legitimate offline editor in this isolated browser, not a forged
     // owner record for a shared trip. Test both authorized and denied paths.
@@ -177,6 +178,25 @@ async function run() {
       return {context,page};
     }
     const {context,page}=await openFixture('local_synth-offline-ferry');
+    const transferCard=page.locator('[data-transport-type="transfer"]').filter({hasText:'Rientro notturno'});
+    await transferCard.waitFor();
+    const atmosphere=transferCard.locator('[data-card-atmosphere]');
+    assert.equal(await atmosphere.getAttribute('data-card-atmosphere'),'illustration');
+    assert.equal(await atmosphere.locator('img').count(),0,'never put a voucher or private photo behind a transport');
+    assert.match(await atmosphere.evaluate(e=>getComputedStyle(e).backgroundImage),/transport-atmosphere|data:image/);
+    assert.equal(await transferCard.getByTestId('confirm-card-time').innerText(),'Da confermare');
+    assert.match(await transferCard.getByTestId('confirm-card-time').getAttribute('aria-label'),/01:15.*01:30/);
+    assert.equal(await transferCard.locator('.transport-front-time').count(),2);
+    const geometry=await transferCard.evaluate(card=>{
+      const checks=[],route=card.querySelector('.transport-front-route'),times=route.querySelectorAll('.transport-front-time'),prior=card.style.width;
+      try{for(const width of [280,300,340]) {card.style.width=width+'px';const b=card.getBoundingClientRect();
+        checks.push(route.scrollWidth<=route.clientWidth+1&&Math.abs(times[0].getBoundingClientRect().top-times[1].getBoundingClientRect().top)<2&&[...route.querySelectorAll('.transport-front-endpoint,.transport-front-place')].every(n=>n.getBoundingClientRect().right<=b.right+1&&n.scrollWidth<=n.clientWidth+1));}
+      }finally{card.style.width=prior;}
+      return checks;
+    });
+    assert.ok(geometry.every(Boolean),'no clipping or misaligned times with long endpoints');
+    if(process.env.HOUNIGO_TRANSFER_SCREENSHOT)await transferCard.screenshot({path:process.env.HOUNIGO_TRANSFER_SCREENSHOT});
+    console.log('PASS transfer: local illustration, status-only header with full accessible time, aligned endpoints at 280/300/340px');
     const rentalCard=page.locator('[data-transport-type="auto"]').filter({hasText:'Noleggio sintetico'});
     await rentalCard.waitFor();
     if (process.env.HOUNIGO_RENTAL_SCREENSHOT) await rentalCard.screenshot({path:process.env.HOUNIGO_RENTAL_SCREENSHOT});

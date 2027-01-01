@@ -1,3 +1,4 @@
+import CardAtmosphere from './CardAtmosphere';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import { createPortal } from 'react-dom';
 import React, { useState } from 'react';
@@ -343,6 +344,8 @@ export default function TrasportoCard({
     metro: { label: 'Metro', icon: '🚇', ticketLabel: 'Biglietto / QR' }
   };
   const currentType = typeConfig[transport.type] || typeConfig.transfer;
+  const TransportIcon = isFlight ? Plane : transport.type === 'treno' || transport.type === 'metro' ? TrainFront
+    : transport.type === 'traghetto' ? Ship : ['auto','camper','taxi'].includes(transport.type) ? Car : Bus;
 
   const flightTiming = isFlight ? getFlightCardTiming(transport) : null;
   const flightDuration = flightTiming?.elapsedMinutes ? formatFlightDuration(flightTiming.elapsedMinutes) : '';
@@ -357,8 +360,10 @@ export default function TrasportoCard({
   const flightCutoff = isFlight ? checkinInfo.cutoffTime?.match(
     /^(?:Banchi chiudono ore )?(\d{1,2}:\d{2})(?: \(presentarsi entro le ore (\d{1,2}:\d{2})\))?$/i,
   ) : null;
-  const showFlightHeaderTime = !isFlight || !transport.departureTime?.trim() || !transport.arrivalTime?.trim()
-    || transport.timeStatus === 'indicativo' || transport.timeStatus === 'confermato';
+  const hasRouteSchedule = !(isRental && (isPickupDay || isDropoffDay))
+    && Boolean(transport.departureTime?.trim() && routeArrivalTime?.trim());
+  const hasTimeStatus = transport.timeStatus === 'indicativo' || transport.timeStatus === 'confermato';
+  const showHeaderTime = !hasRouteSchedule || hasTimeStatus;
   const flightDetailFields = [transport.terminalGate?.trim() && 'Terminal / Gate', transport.posti?.trim() && 'Posti'].filter(Boolean);
 
   // Use the same evidence as the ticket modal: a nonempty string can be a
@@ -448,7 +453,7 @@ export default function TrasportoCard({
         <div className="hounigo-ds-card-header hounigo-ds-header-trasporto">
           <div className="hounigo-ds-header-top">
             <div className="hounigo-ds-header-cat">
-              {isFlight ? <Plane aria-hidden="true" className="flight-front-category-icon" /> : <span aria-hidden="true" className="text-xs">{currentType.icon}</span>}
+              <TransportIcon aria-hidden="true" className="transport-front-category-icon" />
               <span>Trasporto</span>
               <span className="opacity-45">·</span>
               <span className="font-bold tracking-wide break-words">
@@ -462,7 +467,8 @@ export default function TrasportoCard({
                 onUpdate?.(updated);
                 window.dispatchEvent(new CustomEvent('roadbook_data_mutated', { detail: { action: 'update', entityType: 'trasporti', data: updated } }));
               } : undefined}
-              label={showFlightHeaderTime ? headerTimeSummary : undefined}
+              label={showHeaderTime ? headerTimeSummary : undefined}
+              statusOnly={hasRouteSchedule && hasTimeStatus}
               status={resolvedTimeSummary && transport.timeStatus === 'indicativo' ? 'indicativo' : resolvedTimeSummary && transport.timeStatus === 'confermato' ? 'confermato' : undefined}
               title={resolvedTimeSummary ? 'Orario trasporto' : undefined}
             />
@@ -507,7 +513,8 @@ export default function TrasportoCard({
 
         {/* 2. BODY: OPERATORE, CHECK-IN, TRACCIATO PARTENZA/ARRIVO E CASELLARIO OPERATIVO */}
         <div className="hounigo-ds-card-body">
-          <div className={`flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5 ${isFlight ? 'flight-front-heading' : ''}`}>
+          <CardAtmosphere kind="transport" />
+          <div className={`transport-front-heading flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5 ${isFlight ? 'flight-front-heading' : ''}`}>
             <h3 className="min-w-[140px] flex-1 font-extrabold text-base sm:text-[17px] leading-snug tracking-tight text-slate-900 dark:text-white break-words">
               {transport.carrier || currentType.label}
             </h3>
@@ -570,8 +577,8 @@ export default function TrasportoCard({
                   {flightDuration && transport.layover && <span className="flight-front-duration-kind">con scalo</span>}
                 </div>
               ) : (
-                <div className="shrink-0 flex items-center gap-1 px-1 self-center" aria-hidden="true">
-                  <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
+                <div className="transport-front-center nonflight-route-center shrink-0 flex items-center gap-1 self-center" aria-hidden="true">
+                  <span className="transport-front-route-line" />
                   {transport.type === 'treno' || transport.type === 'metro' ? (
                     <TrainFront className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                   ) : transport.type === 'traghetto' ? (
@@ -581,7 +588,7 @@ export default function TrasportoCard({
                   ) : (
                     <Bus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                   )}
-                  <span className="h-[1.5px] w-3.5 sm:w-5 bg-slate-300 dark:bg-slate-600 rounded-full" />
+                  <span className="transport-front-route-line" />
                 </div>
               )}
 

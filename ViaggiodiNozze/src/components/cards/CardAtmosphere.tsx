@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TransportAttachment } from '../../types';
 
-type Atmosphere = 'stay' | 'explore' | 'food';
+type Atmosphere = 'stay' | 'explore' | 'food' | 'transport';
 
 /** Only deliberately identified, locally available photographs; never tickets, QR
  * images, remote URLs, or a location inferred from a user's private itinerary. */

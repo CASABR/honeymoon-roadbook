@@ -5,12 +5,14 @@ interface CardHeaderTimeBadgeProps {
   label?: string;
   status?: CardTimeStatus;
   title?: string;
+  /** When the full schedule is already visible, display just its status. */
+  statusOnly?: boolean;
   onQuickEdit?: () => void;
   onToggleStatus?: (status: CardTimeStatus) => Promise<void>;
 }
 
 /** A second tap reverses confirmation; color is supplemented by an accessible pressed state. */
-export default function CardHeaderTimeBadge({ label, status, title, onToggleStatus, onQuickEdit }: CardHeaderTimeBadgeProps) {
+export default function CardHeaderTimeBadge({ label, status, title, statusOnly = false, onToggleStatus, onQuickEdit }: CardHeaderTimeBadgeProps) {
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -35,7 +37,7 @@ export default function CardHeaderTimeBadge({ label, status, title, onToggleStat
   const nextStatus = isConfirmed ? 'indicativo' : 'confermato';
   const action = isConfirmed ? 'Tocca per tornare a Da confermare' : 'Tocca per confermare';
   const description = onQuickEdit ? action + '. Tieni premuto o premi Maiusc e Invio per cambiare l’orario previsto.' : action;
-  const content = <><span>{label}</span>{status === 'indicativo' && <span aria-hidden={Boolean(onToggleStatus)}>· Da confermare</span>}</>;
+  const content = statusOnly && status ? <span>{isConfirmed ? 'Confermato' : 'Da confermare'}</span> : <><span>{label}</span>{status === 'indicativo' && <span aria-hidden={Boolean(onToggleStatus)}>· Da confermare</span>}</>;
   if (status && onToggleStatus) return (
     <span className="flex min-w-0 flex-col items-end gap-0.5">
       <button type="button" data-time-status={status || 'indicativo'} data-testid="confirm-card-time"
