@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "fe4bee44c82c0e21cdfbb23f39cc5de5770509dc",
+  "ref": "4407479abb3472ff68248a14c35e4512477c7c93",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1834-studio-preview-history-20270101",
-  "note": "Cronologia 1.8.34 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1835-premium-motion-20270101",
+  "note": "Premium motion verificata dopo CI"
 }
