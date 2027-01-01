@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "20bf031ae6877b72519388ce5272dee4bb499f5f",
+  "ref": "2dd213c79ec435d46fee3798f33f8a0c4b501b59",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1836-studio-cinematic-20270101",
-  "note": "Studio cinematografico offline, verifica CI superata"
+  "requestId": "1836-studio-cinematic-history-20270101",
+  "note": "Solo cronologia reale, nessuna modifica funzionale"
 }
