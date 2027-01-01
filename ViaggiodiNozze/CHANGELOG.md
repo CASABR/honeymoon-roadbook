@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.38 — 2027-01-01
+
+- Navigazione: indicatore fluido, cambio schermata leggero e selezione delle icone coerente anche nel LIVE.
+- Dettagli e comandi: microanimazioni più morbide, senza spostare la barra o il calendario; rispetto di Riduci movimento.
+
 ## 1.8.37 — 2027-01-01
 
 - Video di viaggio: movimento e zoom più continui, cadenza video fino a 30 fps e anteprima più leggera.
@@ -109,7 +114,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.14 — 2026-12-31
 
 - Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card.
-
-## 1.8.13 — 2026-12-31
-
-- Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati.

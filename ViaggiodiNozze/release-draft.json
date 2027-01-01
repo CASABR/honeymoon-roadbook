@@ -1,8 +1,0 @@
-{
-  "version": "1.8.38",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Navigazione: indicatore fluido, cambio schermata leggero e selezione delle icone coerente anche nel LIVE.",
-    "Dettagli e comandi: microanimazioni più morbide, senza spostare la barra o il calendario; rispetto di Riduci movimento."
-  ]
-}

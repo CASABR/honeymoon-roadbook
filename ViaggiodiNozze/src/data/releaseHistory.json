@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.38",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "ba2d2687a3a47df5ec2b6f90d23adf072640622a",
+      "changes": [
+        "Navigazione: indicatore fluido, cambio schermata leggero e selezione delle icone coerente anche nel LIVE.",
+        "Dettagli e comandi: microanimazioni più morbide, senza spostare la barra o il calendario; rispetto di Riduci movimento."
+      ],
+      "publishedAtIso": "2027-01-01T06:41:28Z"
+    },
+    {
       "version": "1.8.37",
       "publishedAt": "2027-01-01",
       "sourceCommit": "a58587397afd217f62c4c420d228ef338fe8509c",
@@ -228,15 +238,6 @@
         "Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card."
       ],
       "publishedAtIso": "2026-12-30T17:52:30.000Z"
-    },
-    {
-      "version": "1.8.13",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "aedc4cccb6778a514b07f357224e4d18906b10f4",
-      "changes": [
-        "Missioni: i task operativi, i trasporti annullati e gli orari non specificati non generano nuovi timbri; storico e punti già assegnati restano invariati."
-      ],
-      "publishedAtIso": "2026-12-30T17:19:12.000Z"
     }
   ]
 }
