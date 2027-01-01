@@ -13,6 +13,7 @@ const start='2026-12-01',end='2026-12-03';
 async function run(){
  const sw=await fs.readFile(path.join(dist,'sw.js'),'utf8');
  assert.match(sw,/studio-world\.json\.gz/,'Static world map must be precached');
+ assert.match(sw,/studio-earth\/world\.webp/,'Satellite overview must be precached');
  assert.match(sw,/assets\/StudioView-[\w-]+\.js/,'Studio code must be precached');
  const server=createServer(async(req,res)=>{
    const pathname=new URL(req.url,'http://127.0.0.1').pathname;
@@ -70,9 +71,9 @@ async function run(){
    await first.waitForFunction(()=>navigator.serviceWorker.controller!==null);
    const cached=await first.evaluate(async()=>{
      const keys=(await Promise.all((await caches.keys()).map(async name=>(await (await caches.open(name)).keys()).map(x=>x.url)))).flat();
-     return {map:keys.some(x=>x.includes('studio-world.json.gz')),studio:keys.some(x=>/StudioView-[\w-]+\.js/.test(x))};
+     return {map:keys.some(x=>x.includes('studio-world.json.gz')),studio:keys.some(x=>/StudioView-[\w-]+\.js/.test(x)),earth:keys.some(x=>x.includes('studio-earth/world.webp'))};
    });
-   assert.deepEqual(cached,{map:true,studio:true});
+   assert.deepEqual(cached,{map:true,studio:true,earth:true});
    // The user has never opened the video editor or preview while online.
    assert.equal(await first.getByRole('heading',{name:'Video di viaggio'}).count(),0);
    await first.close();
@@ -91,6 +92,7 @@ async function run(){
    assert.equal(await page.getByRole('button',{name:/Completa coordinate online|Affina posizioni indicative/}).count(),0);
    await page.getByRole('button',{name:'Anteprima 360p'}).click();
    await page.locator('[data-studio-preview] canvas').waitFor();
+   assert.equal(await page.getByText('Cartografia satellitare non disponibile',{exact:false}).count(),0,'Satellite map usable after offline restart');
    const exportBtn=page.getByRole('button',{name:'720p · Leggero'});
    assert.equal(await exportBtn.count(),1,'Chromium test runner supports a video export');
    await exportBtn.click({timeout:20000});

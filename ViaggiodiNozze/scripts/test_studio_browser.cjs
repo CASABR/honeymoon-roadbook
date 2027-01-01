@@ -109,10 +109,17 @@ async function run(){
  await page.locator('[data-studio-entry]').click();
  await page.getByRole('heading',{name:'Video di viaggio'}).waitFor();
  const brandResult=await page.evaluate(async()=>{
-    const {createStudioTimeline,drawStudioFrame,loadStudioBrand}=await import('/src/features/studio/studioRenderer.ts');
+    const {createStudioTimeline,drawStudioFrame,loadStudioBrand,loadStudioMap,loadStudioDetails}=await import('/src/features/studio/studioRenderer.ts');
     const logo=await loadStudioBrand(new AbortController().signal);
     const rows=[{id:'a',date:'2026-12-01',time:'10:00',label:'Roma',coordinate:{lat:41.9,lng:12.5},named:true,mode:'altro'},{id:'b',date:'2026-12-02',time:'10:00',label:'Napoli',coordinate:{lat:40.85,lng:14.26},named:true,mode:'treno'}];
     const map={countries:[],shapes:[]};
+    const controller=new AbortController();
+    const earth=await loadStudioDetails(await loadStudioMap(controller.signal),rows,controller.signal);
+    if(!earth.earth||earth.earth.naturalWidth!==4096||!earth.detail.length||earth.detail.length>6)throw Error('Satellite atlas or bounded detail unavailable');
+    const long=Array.from({length:91},(_,i)=>({...rows[i%2],id:'speed-'+i,named:i%3===0,label:'Place '+i,coordinate:{lat:40+i/100,lng:12+i/100},time:'10:00'}));
+    const fast=createStudioTimeline(long,earth,true,{enabled:true,logo});
+    if(fast.duration>62000)throw Error('91-point rapid video exceeds sensible duration: '+fast.duration);
+
     const frames=[{enabled:true,logo},{enabled:false}].map(branding=>{
       const timeline=createStudioTimeline(rows,map,true,branding);
       const canvas=document.createElement('canvas');canvas.width=360;canvas.height=640;
@@ -265,8 +272,15 @@ async function run(){
  await page.getByRole('button',{name:'Chiudi modifica'}).click();
  await page.getByRole('button',{name:'Anteprima 360p'}).click();
  await page.locator('[data-studio-preview] canvas').waitFor();
- assert.ok(reqs.some(x=>x.includes('studio-world.json.gz')),'Map fetched on explicit preview');
+ assert.ok(reqs.some(x=>x.includes('studio-earth/world.webp')),'Satellite overview loaded');
  await page.getByRole('button',{name:/Rivedi anteprima/}).waitFor();
+ await page.getByRole('button',{name:'Pausa',exact:true}).waitFor();
+ const scrub=page.getByRole('slider',{name:'Avanzamento anteprima'});
+ await scrub.fill('1000');await page.getByRole('button',{name:'Riprendi',exact:true}).waitFor();
+ await page.getByRole('button',{name:/Rivedi anteprima/}).click();
+ await page.getByRole('button',{name:'Pausa',exact:true}).waitFor();
+ if(await page.getByRole('button',{name:'720p · Leggero'}).count())assert.ok(await page.getByRole('button',{name:'720p · Leggero'}).isEnabled(),'Export is available before preview finishes');
+
  const canvas=page.locator('[data-studio-preview] canvas');
  assert.equal(await canvas.getAttribute('width'),'360');
  await page.waitForTimeout(1100);
