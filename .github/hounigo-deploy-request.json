@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ae7304ad4f6b2ec680c2c4ad8977e3765009b0f6",
+  "ref": "bbbb865b6f4896286a730b21055359ec9e24a862",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1830-studio-coordinate-import-history-20270101",
-  "note": "Cronologia 1.8.30 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1831-studio-ux-20270101",
+  "note": "Ricerca e inserimento manuale più chiari; anteprima parziale esplicita, CI superata."
 }
