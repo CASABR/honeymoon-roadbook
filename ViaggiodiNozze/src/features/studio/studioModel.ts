@@ -38,7 +38,18 @@ export interface StudioStop {
   rentalBoundary?: boolean;
 }
 const isoDate = (value:string|undefined)=>/^\d{2}-\d{2}-\d{4}$/.test(value||'')?value!.split('-').reverse().join('-'):value||'';
-const isDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date);
+const isDate = (date: string) => {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
+  const parsed=new Date(date+'T00:00:00Z');
+  return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
+};
+/** Older records may contain seconds, unpadded hours, or free-text times.
+ * Normalize for the video only; if unavailable use the source's usual fallback. */
+export function studioTime(value:unknown,fallback:string):string {
+  const match=typeof value==='string'?value.trim().match(/^(\d{1,2})[:.](\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s*(?:circa|ca\.?))?$/i):null;
+  if(!match||Number(match[1])>23||Number(match[2])>59)return fallback;
+  return match[1].padStart(2,'0')+':'+match[2];
+}
 export function validStudioCoordinate(p: Coordinate | null | undefined): p is Coordinate {
   return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 85 && Math.abs(p.lng) <= 180 && (p.lat !== 0 || p.lng !== 0);
 }
@@ -72,8 +83,8 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
   const validTransports = transports.filter(notCancelled).map(t=>({...t,date:isoDate(t.date||t.data),arrivalDate:isoDate(t.arrivalDate)||undefined,dropoffDate:isoDate(t.dropoffDate)||undefined}));
   const rentals = validTransports.filter(t => (t.type === 'auto' || t.type === 'camper') && t.dropoffDate);
   const modeAt = (date: string, time: string): StudioMode => {
-    const rental = rentals.find(t => t.date + (t.departureTime || '00:00') <= date + time &&
-      (t.dropoffDate || '') + (t.dropoffTime || '23:59') >= date + time);
+    const rental = rentals.find(t => t.date + studioTime(t.departureTime,'00:00') <= date + time &&
+      (t.dropoffDate || '') + studioTime(t.dropoffTime,'23:59') >= date + time);
     return rental?.type || 'altro';
   };
   const rows: StudioStop[] = [];
@@ -83,28 +94,29 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
     // Use the area, not booking name, street address or private notes in exported text.
     const resolved=findCoordinate(a.coordinate,[a.address,a.location,a.name],peers,undefined,a.timeZone);
     const label = studioStoryLabel([a.location,a.address,a.name].filter(Boolean).join(', '),studioSafeLabel(a.location,resolved.coordinate) || studioSafeLabel(a.address,resolved.coordinate),resolved.coordinate);
-    const time = a.checkIn<start?'00:00':a.arrivalTime || a.checkInTime || '20:00';
+    const time = a.checkIn<start?'00:00':studioTime(a.arrivalTime,studioTime(a.checkInTime,'20:00'));
     rows.push({id:'night:'+a.id,date,time,label:label||'Pernottamento',named:!!label,place:a.address&&a.location&&normalizeStudioPlace(a.address).includes(normalizeStudioPlace(a.location))?a.address:[a.address,a.location].filter((v,i,all)=>v&&all.indexOf(v)===i).join(', ')||a.name,
       ...resolved,mode:modeAt(date,time)});
   }
   for (const t of validTransports) {
     if (!isDate(t.date) || t.date > end || (t.date<start && (t.dropoffDate||t.arrivalDate||t.date)<start)) continue;
-    const departureTime = t.departureTime || '08:00';
+    const departureTime = studioTime(t.departureTime,'08:00');
     const arrivalDate = t.arrivalDate || t.date;
     const departureMinutes=departureTime.split(':').reduce((n,v,i)=>n+Number(v)*(i===0?60:1),0);
     const later=Math.min(1439,departureMinutes+30);
     const lateDefault=String(Math.floor(later/60)).padStart(2,'0')+':'+String(later%60).padStart(2,'0');
-    const arrivalTime=t.arrivalTime||(arrivalDate===t.date&&departureTime>'18:00'?lateDefault:'18:00');
+    const arrivalTime=studioTime(t.arrivalTime,arrivalDate===t.date&&departureTime>'18:00'?lateDefault:'18:00');
     if(t.date>=start)rows.push({id:'dep:'+t.id,date:t.date,time:departureTime,label:t.departureLocation || 'Partenza',
       named:false,transportType:t.type,rentalBoundary:!!t.dropoffDate,place:t.departureLocation,...findCoordinate(t.coordinate,[t.departureLocation],peers,t.departureIata,t.departureTimeZone),mode:modeAt(t.date,departureTime)});
     if ((t.type === 'auto' || t.type === 'camper') && t.dropoffDate) {
-      if (t.dropoffDate >= start && t.dropoffDate <= end) rows.push({id:'drop:'+t.id,date:t.dropoffDate,time:t.dropoffTime || '18:00',label:t.dropoffLocation || t.arrivalLocation || 'Riconsegna',named:false,transportType:t.type,rentalBoundary:true,place:t.dropoffLocation||t.arrivalLocation,...findCoordinate(t.dropoffCoordinate,[t.dropoffLocation,t.arrivalLocation],peers,undefined,t.dropoffTimeZone),mode:t.type});
+      if (t.dropoffDate >= start && t.dropoffDate <= end) rows.push({id:'drop:'+t.id,date:t.dropoffDate,time:studioTime(t.dropoffTime,'18:00'),label:t.dropoffLocation || t.arrivalLocation || 'Riconsegna',named:false,transportType:t.type,rentalBoundary:true,place:t.dropoffLocation||t.arrivalLocation,...findCoordinate(t.dropoffCoordinate,[t.dropoffLocation,t.arrivalLocation],peers,undefined,t.dropoffTimeZone),mode:t.type});
       continue;
     }
     if (isDate(arrivalDate) && arrivalDate >= start && arrivalDate <= end) {
       // A scheduled connection is an intermediate waypoint, never an overnight title.
-      if(t.layover?.airport && t.layover.arrivalDate && t.layover.arrivalDate >= start && t.layover.arrivalDate <= end) {
-        rows.push({id:'lay:'+t.id,date:t.layover.arrivalDate,time:t.layover.arrivalTime || departureTime,label:t.layover.airport,named:false,transportType:t.type,place:t.layover.airport,...findCoordinate((t.layover as {coordinate?:Coordinate}).coordinate,[t.layover.airport],peers,t.layover.iata),mode:t.type});
+      const layoverDate=isoDate(t.layover?.arrivalDate);
+      if(t.layover?.airport && isDate(layoverDate) && layoverDate >= start && layoverDate <= end) {
+        rows.push({id:'lay:'+t.id,date:layoverDate,time:studioTime(t.layover.arrivalTime,departureTime),label:t.layover.airport,named:false,transportType:t.type,place:t.layover.airport,...findCoordinate((t.layover as {coordinate?:Coordinate}).coordinate,[t.layover.airport],peers,t.layover.iata),mode:t.type});
       }
       rows.push({id:'arr:'+t.id,date:arrivalDate,time:arrivalTime,label:t.arrivalLocation || 'Arrivo',
         named:false,transportType:t.type,place:t.arrivalLocation,...findCoordinate(t.dropoffCoordinate,[t.arrivalLocation],peers,t.arrivalIata),mode:t.type});
@@ -112,7 +124,7 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
   }
   for(const t of tappe) {
     const date=t.data||t.date||'';
-    const time=t.orario||t.time;
+    const time=studioTime(t.orario,studioTime(t.time,''));
     // Unscheduled and unlocated points cannot be placed reliably on the route.
     // Tasks are not geographic stops even if a coordinate accidentally exists.
     const coordinate=studioStoredCoordinate(t.coordinate)||studioMapPin(t.indirizzo);
@@ -121,8 +133,15 @@ export function deriveStudioStops(alloggi: Alloggio[], transports: Trasporto[], 
   }
   return rows.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time) || Number(a.named)-Number(b.named));
 }
+export function studioStopIssue(row:StudioStop):string|null {
+  if(!validStudioCoordinate(row.coordinate))return 'Da localizzare';
+  if(!isDate(row.date))return 'Data da correggere';
+  if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(row.time))return 'Orario da correggere';
+  if(row.named&&!row.label.trim())return 'Nome da inserire o nascondere';
+  return null;
+}
 export function readyStops(rows: StudioStop[]): rows is (StudioStop & {coordinate: Coordinate})[] {
-  return rows.length >= 2 && rows.length <= 180 && rows.every(r=>validStudioCoordinate(r.coordinate) && isDate(r.date) && /^\d{2}:\d{2}$/.test(r.time) && (!r.named || r.label.trim().length > 0));
+  return rows.length >= 2 && rows.length <= 180 && rows.every(r=>studioStopIssue(r)===null);
 }
 export function displayLabel(row: StudioStop, previous: StudioStop[]): string {
   if (!row.named) return '';
