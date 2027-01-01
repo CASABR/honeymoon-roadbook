@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "1abc0fa18a118ce4455137a313bd6c35f25ad597",
+  "ref": "9fb68803ba67225c1d661ba311e0f4e83699ab9f",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1829-admin-mobile-history-20261231",
-  "note": "Cronologia 1.8.29 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1830-studio-coordinate-import-20270101",
+  "note": "Importazione in blocco e anteprima parziale, test superati; nessuna scrittura itinerario."
 }
