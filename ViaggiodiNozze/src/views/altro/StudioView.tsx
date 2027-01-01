@@ -11,6 +11,7 @@ import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type Studi
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
 import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
+import { studioCoordinateImport } from '../../features/studio/studioCoordinateImport';
 import { studioSafeLabel } from '../../features/studio/studioPlaces';
 import { hounigoStoryLink } from '../../utils/storyPostcard';
 import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
@@ -51,6 +52,10 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const [confirmRecovery,setConfirmRecovery]=useState(false);
   const [showMissingList,setShowMissingList]=useState(false);
   const [copiedMissing,setCopiedMissing]=useState(false);
+  const [showImport,setShowImport]=useState(false);
+  const [importText,setImportText]=useState('');
+  const [importStatus,setImportStatus]=useState('');
+  const [confirmSkip,setConfirmSkip]=useState(false);
   const recoveryAbort=useRef<AbortController|null>(null);
   const [suggestions,setSuggestions]=useState<PlaceSuggestion[]>([]);
   const [searching,setSearching]=useState(false);
@@ -83,7 +88,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null);setShareHint('');setShowStoryLink(false)}
   function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);setQuality(null);previewTime.current=0;setProgress(0)}
   function cancelRecovery(){recoveryAbort.current?.abort();recoveryAbort.current=null;setRecovering(false);setConfirmRecovery(false)}
-  function resetRows(){cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
+  function resetRows(){setShowImport(false);setImportText('');setImportStatus('');setConfirmSkip(false);cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
   useEffect(()=>{
     active.current=true;
     const check=()=>{
@@ -116,7 +121,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const mayApply=()=>active.current&&!stale.current&&scope();
   async function loadRows(){
     if(!permitted||!start||!end||start>end)return;
-    cancelRecovery();setRecoveryStatus('');resetPreview();setError('');setLoading(true);
+    cancelRecovery();setRecoveryStatus('');setImportStatus('');setConfirmSkip(false);resetPreview();setError('');setLoading(true);
     const request=++source.current;
     try{
       const [alloggi,transports,tappe,activities,restaurants]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe(),storageService.getActivities().catch(()=>[]),storageService.getRistoranti().catch(()=>[])]);
@@ -173,15 +178,17 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       }
     }
   }
-  async function preview(){
-    if(!permitted||!readyStops(rows))return;
+  async function preview(skipMissing=false){
+    const selected=skipMissing?rows.filter(r=>validStudioCoordinate(r.coordinate)):rows;
+    if(!mayApply()||!readyStops(selected))return;
+    setConfirmSkip(false);
     setError('');resetPreview();setLoading(true);
     const controller=new AbortController();abort.current=controller;
     try{
       const [map,logo]=await Promise.all([mapCache.current||loadStudioMap(controller.signal),branded?loadStudioBrand(controller.signal):Promise.resolve(null)]);
       if(!mayApply()||controller.signal.aborted)return;
       mapCache.current=map;
-      const ordered=[...rows].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+      const ordered=[...selected].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
       const timeline=createStudioTimeline(ordered,map,short,{enabled:branded,logo});
       setScene({map,timeline});setPlaying(true);
     }catch(e){if(mayApply()&&!controller.signal.aborted)setError(e instanceof Error?e.message:'Impossibile creare l’anteprima.')}
@@ -231,6 +238,14 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     try{await navigator.clipboard.writeText(missingText);if(mayApply())setCopiedMissing(true)}
     catch{if(mayApply())setShowMissingList(true)}
   }
+  const importPreview=showImport?studioCoordinateImport(importText,rows):null;
+  function applyImportedCoordinates(){
+    if(!mayApply()||busy||!importPreview?.patches.size)return;
+    const {patches}=importPreview;
+    resetPreview();cancelSearch();setEditing(null);setConfirmSkip(false);
+    setRows(old=>old.map(r=>{const coordinate=patches.get(r.id);return coordinate&&!validStudioCoordinate(r.coordinate)?{...r,coordinate,coordinateSource:'ricerca'}:r}));
+    setImportStatus(patches.size+' coordinate applicate a questo video. Itinerario invariato.');setShowImport(false);setImportText('');
+  }
   const visibleRows=showAll?rows:rows.filter(r=>!validStudioCoordinate(r.coordinate)||r.id===editing);
   if(!permitted)return <section className="max-w-lg mx-auto p-4 space-y-3" data-studio-access-blocked>
     <h1 className="font-brand-title font-extrabold text-xl">Video di viaggio</h1>
@@ -256,6 +271,16 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       <div className="mt-2 flex items-center justify-between gap-2"><p role="status" className={'text-xs font-semibold '+(missing?'text-amber-700 dark:text-amber-300':'text-teal-700 dark:text-teal-300')}>{missing?missing+' '+(missing===1?'tappa senza coordinate':'tappe senza coordinate'):rows.length+' tappe pronte'} · {rows.length-missing}/{rows.length}</p><button type="button" disabled={busy} className={secondary+' shrink-0'} aria-pressed={showAll} onClick={()=>{setShowAll(!showAll);editRow(null)}}>{showAll?'Solo da correggere':'Mostra tutte'}</button></div>
       {!!missing&&<div className="flex flex-wrap items-center gap-x-2 mt-1"><p className="text-xs text-slate-500 flex-1">Correggi solo queste tappe. Le altre restano nel video.</p><button type="button" className="text-xs font-semibold py-2 text-teal-700 dark:text-teal-300" disabled={busy} onClick={()=>void copyMissing()}>{copiedMissing?'Elenco copiato':'Copia elenco'}</button></div>}
       {showMissingList&&!!missing&&<textarea aria-label="Elenco tappe senza coordinate" className={field+' h-28'} readOnly value={missingText}/>}
+      {!!missing&&<button type="button" className={secondary+' w-full mt-2'} disabled={busy} onClick={()=>{setShowImport(v=>!v);setImportStatus('')}}>Incolla coordinate in blocco</button>}
+      {showImport&&!!missing&&<div className="rounded-xl border border-slate-200 p-2 mt-2 space-y-2 text-xs">
+        <label className="block font-semibold">Una riga per luogo<textarea aria-label="Coordinate da importare" className={field+' h-32 mt-1'} maxLength={48000} value={importText} onChange={e=>setImportText(e.target.value)} placeholder="2027-01-01 · Nome tappa · 41.90, 12.49" disabled={busy}/></label>
+        <p>Data e nome devono corrispondere all’elenco copiato. Doppioni uguali vengono completati insieme. Nessun invio online e nessuna modifica ai dati del viaggio.</p>
+        {importPreview&&importText.trim()&&<p role="status">{importPreview.patches.size} tappe da completare · {importPreview.already} già valide · {importPreview.unmatched} non corrispondenti · {importPreview.invalid} righe non valide · {importPreview.conflicts} conflitti esclusi</p>}
+        <button type="button" className={primary+' w-full'} disabled={busy||!importPreview?.patches.size} onClick={applyImportedCoordinates}>Applica coordinate</button>
+        <button type="button" className={secondary+' w-full'} onClick={()=>{setShowImport(false);setImportText('')}}>Annulla importazione</button>
+      </div>}
+      {importStatus&&<p role="status" className="text-xs mt-2 text-teal-700 dark:text-teal-300">{importStatus}</p>}
+
       {recoveryTargets.length>0&&!recovering&&<button type="button" className={secondary+' w-full mt-2'} disabled={busy} onClick={()=>setConfirmRecovery(v=>!v)}>Completa coordinate online · {recoveryTargets.length}</button>}
       {confirmRecovery&&<div className="rounded-xl border border-slate-200 p-2 mt-2 space-y-2 text-xs"><p>HouniGo invia a Photon / OpenStreetMap un indirizzo o nome di località alla volta, per cercare le coordinate. Non invia GPS, date, prenotazioni o dati del profilo. I risultati ambigui restano da verificare. Modifica solo il video.</p><details><summary>Indirizzi da cercare ({recoveryTargets.length})</summary><ul className="max-h-36 overflow-auto">{recoveryTargets.map(r=><li className="break-words py-1" key={r.id}>{studioRecoveryQuery(r)}</li>)}</ul></details><button className={primary+' w-full'} type="button" disabled={busy} onClick={()=>void recoverLocations()}>Avvia ricerca</button><button className={secondary+' w-full'} type="button" onClick={()=>setConfirmRecovery(false)}>Non ora</button></div>}
       {recoveryStatus&&<p role="status" className="text-xs mt-2 text-slate-600">{recoveryStatus}</p>}
@@ -282,7 +307,10 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       <div className="flex gap-2 mt-3">{[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={short===flag} disabled={busy} className={(short===flag?primary:secondary)+' flex-1'} onClick={()=>{setShort(flag);resetPreview()}}>{flag?'Rapido':'Normale'}</button>)}</div>
       {canChooseBrand&&<label className="mt-2 min-h-11 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 text-xs font-semibold"><span>Mostra brand HouniGo nel video</span><input type="checkbox" checked={branded} disabled={busy} onChange={e=>{if(!canChooseBrand||!mayApply())return;setBrandChoice(e.target.checked);resetPreview()}}/></label>}
       <button type="button" className={primary+' w-full mt-2 flex justify-center items-center gap-2'} disabled={busy||!readyStops(rows)} onClick={()=>void preview()}><Play size={16}/> Anteprima 360p</button>
-      {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">{missing?'Completa le posizioni mancanti per vedere l’anteprima.':'Servono almeno 2 punti validi (massimo 180).'}</p>}
+      {!readyStops(rows)&&<p className="text-xs text-slate-500 mt-1">{missing?'Completa le posizioni mancanti per vedere il percorso completo.':'Servono almeno 2 punti validi (massimo 180).'}</p>}
+      {!!missing&&readyStops(rows.filter(r=>validStudioCoordinate(r.coordinate)))&&<button type="button" disabled={busy} className={secondary+' w-full mt-2'} onClick={()=>setConfirmSkip(v=>!v)}>Anteprima senza {missing} {missing===1?'tappa non localizzata':'tappe non localizzate'}</button>}
+      {confirmSkip&&!!missing&&<div className="rounded-xl border border-amber-200 p-2 mt-2 text-xs space-y-2"><p>Il video collegherà solo i punti conosciuti. Le tappe non localizzate non verranno mostrate, ma restano qui e nell’itinerario.</p><button type="button" disabled={busy} className={primary+' w-full'} onClick={()=>void preview(true)}>Crea anteprima parziale</button><button type="button" className={secondary+' w-full'} onClick={()=>setConfirmSkip(false)}>Torna alle tappe</button></div>}
+
     </div>}
     {scene&&<div ref={previewRegion} className={card+' scroll-mt-24'} data-studio-preview><h2 className="font-bold text-sm mb-2">3 · Anteprima e download</h2>
       <canvas ref={canvas} width="360" height="640" className="block w-full max-w-[270px] mx-auto rounded-2xl bg-[#172033]" aria-label="Anteprima video verticale del percorso indicativo"/>
