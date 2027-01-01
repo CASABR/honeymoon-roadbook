@@ -3,6 +3,8 @@ import { validStudioCoordinate, type StudioStop } from './studioModel';
 
 // Match the exact date and source label from Studio's copied list. No fuzzy
 // match, external lookup, private identifier, or cross-trip persistence.
+export const STUDIO_COORDINATE_SETTING = 'studio_coordinate_overrides_v1';
+
 const key = (date:string,name:string) => date.trim()+'\u0000'+name.trim().normalize('NFC').replace(/\s+/g,' ').toLocaleLowerCase('it');
 export function studioCoordinateImport(text:string,rows:StudioStop[]) {
   const entries=new Map<string,Coordinate>();
@@ -31,4 +33,10 @@ export function studioCoordinateImport(text:string,rows:StudioStop[]) {
     patches.set(row.id,p);
   }
   return {patches,invalid,unmatched:entries.size-matched.size,conflicts:conflicts.size,already};
+}
+
+// The value is a private trip setting, supplied by a privileged trip editor.
+export function applyStudioStoredCoordinates(value:unknown,rows:StudioStop[]) {
+  const patches=typeof value==='string'?studioCoordinateImport(value,rows).patches:new Map<string,Coordinate>();
+  return {count:patches.size,rows:rows.map(r=>{const coordinate=patches.get(r.id);return coordinate&&!validStudioCoordinate(r.coordinate)?{...r,coordinate,coordinateSource:'ricerca' as const}:r})};
 }

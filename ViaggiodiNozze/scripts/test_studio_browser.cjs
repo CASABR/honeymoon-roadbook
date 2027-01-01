@@ -73,7 +73,7 @@ async function seedIndexedDB(page, dbName, fixtures) {
 async function run(){
  const {chromium}=resolvePlaywright();
  const {createServer}=await import(pathToFileURL(path.join(projectRoot,'node_modules/vite/dist/node/index.js')).href);
- const server=await createServer({root:projectRoot,plugins:[{name:'studio-auth-restore-fixture',enforce:'pre',resolveId(id,importer){if(id==='../../firebase'&&importer?.endsWith('/StudioView.tsx'))return '\0studio-auth-restore-fixture'},load(id){if(id==='\0studio-auth-restore-fixture')return `export const auth={currentUser:null,onAuthStateChanged(callback){window.__studioAuthCallback=callback;queueMicrotask(()=>callback(auth.currentUser));return ()=>{if(window.__studioAuthCallback===callback)delete window.__studioAuthCallback}}};window.__studioAuth=auth;`}}],define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-hounigo-studio'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:5271,strictPort:true}});
+ const server=await createServer({root:projectRoot,plugins:[{name:'studio-auth-restore-fixture',enforce:'pre',resolveId(id,importer){if(id==='../../firebase'&&importer?.endsWith('/StudioView.tsx'))return '\0studio-auth-restore-fixture'},load(id){if(id==='\0studio-auth-restore-fixture')return `export const db=null; export const auth={currentUser:null,onAuthStateChanged(callback){window.__studioAuthCallback=callback;queueMicrotask(()=>callback(auth.currentUser));return ()=>{if(window.__studioAuthCallback===callback)delete window.__studioAuthCallback}}};window.__studioAuth=auth;`}}],define:{'import.meta.env.VITE_FIREBASE_PROJECT_ID':JSON.stringify('demo-hounigo-studio'),'import.meta.env.VITE_FIREBASE_API_KEY':JSON.stringify('demo-key')},server:{host:'127.0.0.1',port:5271,strictPort:true}});
  await server.listen();
  let browser;
  try{
@@ -167,6 +167,9 @@ async function run(){
     const sourceRow={date:'2026-12-01',place:'Fixture place',label:'Fixture',coordinate:null};
     const importRows=[{...sourceRow,id:'one'},{...sourceRow,id:'two'},{...sourceRow,id:'already',coordinate:{lat:41.1,lng:12.1}},{...sourceRow,id:'other',date:'2026-12-02'},{...sourceRow,id:'conflict',place:'Conflict'}];
     const report=imp.studioCoordinateImport('2026-12-01 · Fixture place · 40.1, 12.2\n2026-12-01 · Fixture place · 40.1, 12.2\n2026-12-01 · Conflict · 41, 12\n2026-12-01 · Conflict · 42, 13\n2026-12-01 · Invalid · 100, 12\n2026-12-03 · Not matched · 40, 14',importRows);
+    const stored=imp.applyStudioStoredCoordinates('2026-12-01 · Fixture place · 40.1, 12.2',importRows);
+    if(stored.count!==2||stored.rows[2].coordinate.lat!==41.1||stored.rows[3].coordinate!==null)throw Error('Stored corrections replaced valid or mismatched stop');
+    if(imp.applyStudioStoredCoordinates({value:'invalid'},importRows).count!==0)throw Error('Malformed setting accepted');
     if(report.patches.size!==2||!report.patches.has('one')||!report.patches.has('two')||report.already!==1||report.invalid!==1||report.unmatched!==1||report.conflicts!==1)throw Error('Bulk import validation or duplicate handling failed');
     const recovery=await import('/src/features/studio/studioRecovery.ts');
     const row={id:'x',place:'1 Example Road, Comune test, Italia',label:'Comune test',coordinate:null};
@@ -317,7 +320,7 @@ async function run(){
  await master.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
  const masterPage=await master.newPage();masterPage.setDefaultTimeout(15000);
  await masterPage.goto('http://127.0.0.1:5271/manifest.webmanifest');
- await seedIndexedDB(masterPage,'ViaggiodiNozzeDB',{alloggi:fixtures.alloggi.slice(0,3),giorni:fixtures.giorni});
+ await seedIndexedDB(masterPage,'ViaggiodiNozzeDB',{alloggi:fixtures.alloggi.slice(0,4),giorni:fixtures.giorni,settings:[{id:'studio_coordinate_overrides_v1',value:'2026-12-03 · PRIVATE STREET, Luogo da localizzare · 40.1, 14.2'}]});
  await masterPage.goto('http://127.0.0.1:5271/');
  await masterPage.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
  await masterPage.locator('[data-studio-entry]').click();
@@ -330,6 +333,8 @@ async function run(){
  await masterPage.waitForTimeout(300);
  assert.equal(await masterPage.getByRole('heading',{name:'Video di viaggio'}).count(),1,'Restoring the same verified account must not close Studio');
  await masterPage.getByRole('button',{name:'Prepara tappe'}).click();
+ await masterPage.getByText('1 posizione recuperata dal viaggio, automaticamente.',{exact:false}).waitFor();
+ await masterPage.getByText('4 tappe pronte',{exact:false}).waitFor();
  const toggle=masterPage.getByLabel('Mostra brand HouniGo nel video');
  await toggle.waitFor();
  assert.equal(await toggle.count(),1);assert.equal(await toggle.isChecked(),true);

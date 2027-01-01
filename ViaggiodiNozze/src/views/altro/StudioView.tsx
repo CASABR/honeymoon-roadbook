@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Film, MapPin, Pencil, Play, Plus, Trash2, Download } from 'lucide-react';
 import InstagramIcon from '../../components/icons/InstagramIcon';
-import { auth } from '../../firebase';
+import { auth, db } from '../../firebase';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { getTripConfig } from '../../utils/tripConfig';
 import { getActiveTripId, MASTER_TRIP_ID } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
@@ -11,7 +12,7 @@ import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type Studi
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
 import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
-import { studioCoordinateImport } from '../../features/studio/studioCoordinateImport';
+import { applyStudioStoredCoordinates, STUDIO_COORDINATE_SETTING, studioCoordinateImport } from '../../features/studio/studioCoordinateImport';
 import { studioSafeLabel } from '../../features/studio/studioPlaces';
 import { hounigoStoryLink } from '../../utils/storyPostcard';
 import { exportStudio, supportedStudioMime } from '../../features/studio/studioExport';
@@ -55,6 +56,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   const [showImport,setShowImport]=useState(false);
   const [importText,setImportText]=useState('');
   const [importStatus,setImportStatus]=useState('');
+  const [storedCount,setStoredCount]=useState(0);
   const [confirmSkip,setConfirmSkip]=useState(false);
   const recoveryAbort=useRef<AbortController|null>(null);
   const [suggestions,setSuggestions]=useState<PlaceSuggestion[]>([]);
@@ -88,7 +90,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
   function clearResult(){if(resultRef.current)URL.revokeObjectURL(resultRef.current);resultRef.current=null;setResult(null);setShareHint('');setShowStoryLink(false)}
   function resetPreview(){cancelWork();clearResult();setScene(null);setPlaying(false);setQuality(null);previewTime.current=0;setProgress(0)}
   function cancelRecovery(){recoveryAbort.current?.abort();recoveryAbort.current=null;setRecovering(false);setConfirmRecovery(false)}
-  function resetRows(){setShowImport(false);setImportText('');setImportStatus('');setConfirmSkip(false);cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
+  function resetRows(){setStoredCount(0);setShowImport(false);setImportText('');setImportStatus('');setConfirmSkip(false);cancelRecovery();setShowMissingList(false);setCopiedMissing(false);setRecoveryStatus('');cancelSearch();setEditing(null);setShowAll(false);source.current++;setLoaded(false);setLoading(false);setRows([]);resetPreview();setError('')}
   useEffect(()=>{
     active.current=true;
     const check=()=>{
@@ -119,17 +121,35 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     raf=requestAnimationFrame(frame);return ()=>cancelAnimationFrame(raf);
   },[scene,isPlaying]);
   const mayApply=()=>active.current&&!stale.current&&scope();
+  async function readStoredCoordinates():Promise<string|null>{
+    // Normal private settings sync provides offline data. If it has not arrived
+    // yet, make a single exact document read using the current authorized UID.
+    const local=await storageService.getSetting<unknown>(STUDIO_COORDINATE_SETTING).catch(()=>null);
+    if(!mayApply())return null;
+    if(typeof local==='string')return local;
+    if(!trip||!db||!uid||auth?.currentUser?.uid!==uid||navigator.onLine===false)return null;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      const remote=await Promise.race([
+        getDocFromServer(doc(db,'trips',trip.id,'settings',STUDIO_COORDINATE_SETTING)).then(s=>s.exists()?s.data().value:null).catch(()=>null),
+        new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),2000)})
+      ]);
+      return mayApply()&&auth?.currentUser?.uid===uid&&typeof remote==='string'?remote:null;
+    }finally{if(timer!==undefined)clearTimeout(timer)}
+  }
   async function loadRows(){
     if(!permitted||!start||!end||start>end)return;
-    cancelRecovery();setRecoveryStatus('');setImportStatus('');setConfirmSkip(false);resetPreview();setError('');setLoading(true);
+    cancelRecovery();setRecoveryStatus('');setImportStatus('');setStoredCount(0);setConfirmSkip(false);resetPreview();setError('');setLoading(true);
     const request=++source.current;
     try{
-      const [alloggi,transports,tappe,activities,restaurants]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe(),storageService.getActivities().catch(()=>[]),storageService.getRistoranti().catch(()=>[])]);
+      const [alloggi,transports,tappe,activities,restaurants,storedCoordinates]=await Promise.all([storageService.getAlloggi(),storageService.getTransports(),storageService.getTappe(),storageService.getActivities().catch(()=>[]),storageService.getRistoranti().catch(()=>[]),readStoredCoordinates()]);
       if(!mayApply()||request!==source.current)return;
       cancelSearch();setEditing(null);setShowAll(false);
       const derived=deriveStudioStops(alloggi,transports,start,end,includeWaypoints?tappe:[],tappe,[...activities.filter(a=>!a.cancellation).map(a=>({coordinate:a.coordinate,names:[a.address,a.location,a.title]})),...restaurants.filter(r=>!r.cancellation).map(r=>({coordinate:r.coordinate,names:[r.indirizzo,r.nome]}))]);
       // Rereading during this video must not discard already verified coordinates.
-      setRows(old=>derived.map(r=>{const saved=old.find(p=>p.id===r.id&&p.place===r.place&&p.coordinateSource==='ricerca'&&validStudioCoordinate(p.coordinate));return saved&&(!validStudioCoordinate(r.coordinate)||r.coordinateSource==='zona')?{...r,coordinate:saved.coordinate,coordinateSource:'ricerca'}:r}));setLoaded(true);
+      const auto=applyStudioStoredCoordinates(storedCoordinates,derived);
+      setStoredCount(auto.count);
+      setRows(old=>auto.rows.map(r=>{const saved=old.find(p=>p.id===r.id&&p.place===r.place&&p.date===r.date&&p.coordinateSource==='ricerca'&&validStudioCoordinate(p.coordinate));return saved&&(!validStudioCoordinate(r.coordinate)||r.coordinateSource==='zona'||r.coordinateSource==='ricerca')?{...r,coordinate:saved.coordinate,coordinateSource:'ricerca'}:r}));setLoaded(true);
     }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
     finally{if(mayApply()&&request===source.current)setLoading(false)}
   }
@@ -273,6 +293,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       {confirmRecovery&&<div className="rounded-xl border border-slate-200 p-2 mt-2 space-y-2 text-xs"><p>HouniGo invia a Photon / OpenStreetMap un indirizzo o nome di località alla volta, per cercare le coordinate. Non invia GPS, date, prenotazioni o dati del profilo. I risultati ambigui restano da verificare. Modifica solo il video.</p><details><summary>Indirizzi da cercare ({recoveryTargets.length})</summary><ul className="max-h-36 overflow-auto">{recoveryTargets.map(r=><li className="break-words py-1" key={r.id}>{studioRecoveryQuery(r)}</li>)}</ul></details><button className={primary+' w-full'} type="button" disabled={busy} onClick={()=>void recoverLocations()}>Avvia ricerca</button><button className={secondary+' w-full'} type="button" onClick={()=>setConfirmRecovery(false)}>Non ora</button></div>}
       {recoveryStatus&&<p role="status" className="text-xs mt-2 text-slate-600">{recoveryStatus}</p>}
       {recovering&&<button type="button" className={secondary+' w-full mt-2'} onClick={()=>{cancelRecovery();setRecoveryStatus('Ricerca interrotta. Coordinate già recuperate conservate.')}}>Interrompi ricerca</button>}
+      {storedCount>0&&<p role="status" className="text-xs font-semibold text-teal-700 dark:text-teal-300 mt-1">{storedCount} {storedCount===1?"posizione recuperata":"posizioni recuperate"} dal viaggio, automaticamente.</p>}
       {!!missing&&<div className="flex flex-wrap items-center gap-x-2 mt-1"><p className="text-xs text-slate-500 flex-1">Cerca in automatico o tocca «Localizza» su una singola tappa.</p><button type="button" className="text-xs font-semibold py-2 text-teal-700 dark:text-teal-300" disabled={busy} onClick={()=>void copyMissing()}>{copiedMissing?'Elenco copiato':'Copia elenco'}</button></div>}
       {showMissingList&&!!missing&&<textarea aria-label="Elenco tappe senza coordinate" className={field+' h-28'} readOnly value={missingText}/>}
       {!!missing&&<button type="button" className={secondary+' w-full mt-2'} disabled={busy} onClick={()=>{setConfirmRecovery(false);setConfirmSkip(false);setShowImport(v=>!v);setImportStatus('')}}>Incolla coordinate in blocco</button>}
