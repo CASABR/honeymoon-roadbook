@@ -132,11 +132,49 @@ export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean,
     step.duration=step.moveDuration+step.holdDuration;
   }
   const duration=1100+steps.reduce((s,p)=>s+p.duration,0)+hold;
-  return {rows,points,labels,countries,steps,duration,branding,hold};
+  let cursor=0;
+  const motion=steps.map((step,i)=>{
+    const start=cursor;cursor+=step.duration;
+    const a=points[i],b=points[i+1];
+    return {start,center:start+step.duration/2,logScale:Math.log(step.scale),bearing:Math.atan2(b.y-a.y,b.x-a.x),
+      passIn:i>0&&!labels[i]&&rows[i].mode===rows[i+1].mode,
+      passOut:i<steps.length-1&&!labels[i+1]&&rows[i+1].mode===rows[i+2].mode};
+  });
+  return {rows,points,labels,countries,steps,motion,duration,branding,hold};
 }
 export type Timeline=ReturnType<typeof createStudioTimeline>;
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 const ease=(t:number)=>t*t*(3-2*t);
+const angleMix=(a:number,b:number,t:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
+/** Pure deterministic sampling: preview, seek and export use the same motion,
+ * never a frame-count accumulator. Pass-through points retain speed; stops
+ * decelerate. Zoom is continuously blended in logarithmic scale. */
+export function sampleStudioMotion(timeline:Timeline,ms:number){
+  const {points,steps,motion,duration}=timeline;
+  const t=clamp(ms,0,duration),travel=Math.max(0,t-1100);
+  let i=0;
+  while(i<steps.length-1&&travel>=motion[i+1].start)i++;
+  const seg=steps[i],m=motion[i],a=points[i],b=points[i+1];
+  const elapsed=travel-m.start,u=clamp(elapsed/Math.max(120,seg.moveDuration),0,1);
+  // Cubic Hermite with unit tangent at pass-through boundaries preserves
+  // monotonic travel on the exact line, unlike easing to zero at every pin.
+  const fraction=ease(u)+(m.passIn?u*(1-u)*(1-u):0)-(m.passOut?u*u*(1-u):0);
+  const x=mix(a.x,b.x,fraction),y=mix(a.y,b.y,fraction);
+  function logAt(time:number){
+    if(time<=motion[0].center)return motion[0].logScale;
+    for(let k=1;k<motion.length;k++)if(time<=motion[k].center){
+      const prev=motion[k-1],next=motion[k];
+      return mix(prev.logScale,next.logScale,ease(clamp((time-prev.center)/(next.center-prev.center),0,1)));
+    }
+    return motion[motion.length-1].logScale;
+  }
+  // Symmetric time-domain smoothing avoids a sharp scale jump on tiny legs.
+  const scale=Math.exp((logAt(travel-500)+2*logAt(travel-250)+3*logAt(travel)+2*logAt(travel+250)+logAt(travel+500))/9);
+  let heading=m.bearing;
+  if(m.passIn&&u<.25)heading=angleMix(angleMix(motion[i-1].bearing,m.bearing,.5),m.bearing,ease(u/.25));
+  if(m.passOut&&u>.75)heading=angleMix(m.bearing,angleMix(m.bearing,motion[i+1].bearing,.5),ease((u-.75)/.25));
+  return {t,i,x,y,scale,heading,arrived:u>=1};
+}
 function text(ctx:CanvasRenderingContext2D,value:string,x:number,y:number,size:number,color:string,weight=600,maxWidth=310){
   ctx.fillStyle=color;ctx.font=weight+' '+size+'px system-ui, sans-serif';ctx.fillText(value,x,y,maxWidth);
 }
@@ -182,14 +220,8 @@ function raster(ctx:CanvasRenderingContext2D,image:HTMLImageElement,x:number,y:n
 export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:Timeline,ms:number){
   const context=canvas.getContext('2d'); if(!context)return;
   const ctx:CanvasRenderingContext2D=context;
-  const {rows,points,steps,labels,countries,duration,branding,hold}=timeline;
-  const t=clamp(ms,0,duration);let i=0,elapsed=Math.max(0,t-1100);
-  while(i<steps.length-1 && elapsed>=steps[i].duration){elapsed-=steps[i].duration;i++}
-  const seg=steps[i],a=points[i],b=points[i+1],moving=clamp(elapsed/Math.max(120,seg.moveDuration),0,1);
-  const fraction=ease(moving),arrived=moving>=1;
-  const x=mix(a.x,b.x,fraction),y=mix(a.y,b.y,fraction);
-  const prevScale=steps[Math.max(0,i-1)].scale;
-  const scale=mix(prevScale,seg.scale,ease(clamp(elapsed/Math.min(450,seg.duration*.35),0,1)));
+  const {rows,points,labels,countries,duration,branding,hold}=timeline;
+  const {t,i,x,y,scale,heading,arrived}=sampleStudioMotion(timeline,ms);
   const centerX=x,centerY=y,screen=(p:Point)=>({x:180+(p.x-centerX)*scale,y:330+(p.y-centerY)*scale});
   const sx=canvas.width/360,sy=canvas.height/640;
   ctx.setTransform(sx,0,0,sy,0,0);
@@ -197,12 +229,12 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   ctx.save();ctx.translate(180,330);ctx.scale(scale,scale);ctx.translate(-centerX,-centerY);
   const halfW=190/scale,halfH=335/scale;
   if(map.earth){
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='medium';
     const left=centerX-halfW,top=centerY-halfH,right=centerX+halfW,bottom=centerY+halfH;
     const wrap=Math.round(centerX/360);
     for(let k=wrap-1;k<=wrap+1;k++){
       raster(ctx,map.earth,-180+k*360,-90,360,180,left,top,right,bottom);
-      if(scale>7)for(const tile of map.detail||[])raster(ctx,tile.image,-180+tile.x*90+k*360,-90+tile.y*45,90,45,left,top,right,bottom);
+      if(scale>6){ctx.globalAlpha=ease(clamp((scale-6)/5,0,1));for(const tile of map.detail||[])raster(ctx,tile.image,-180+tile.x*90+k*360,-90+tile.y*45,90,45,left,top,right,bottom);ctx.globalAlpha=1;}
     }
   }else{
   ctx.fillStyle='#849f89';ctx.strokeStyle='#acc2a0';ctx.lineWidth=.55/scale;
@@ -227,15 +259,19 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   // The same angle-baked 3D vehicle sprites as the approved video reference,
   // compressed into tiny offline atlases. These are representative models, not
   // a claim to know the actual vehicle of another traveller.
-  const key:RenderedMode|undefined=mode==='taxi'||mode==='transfer'||mode==='altro'?'auto':renderedModes.find(m=>m===mode);
+  const key:RenderedMode|undefined=renderedModes.find(m=>m===mode);
   const sprite=key?map.vehicles?.[key]:undefined;
-  if(sprite){
-    const q=(Math.round(Math.atan2(-(b.x-a.x),-(b.y-a.y))*180/Math.PI/5)%72+72)%72;
+  if(starting||mode==='altro'||mode==='transfer'){
+    // Unknown modality is an honest neutral location marker, not a fictional car.
+    ctx.beginPath();ctx.arc(180,330,7,0,Math.PI*2);ctx.fillStyle='#132838bb';ctx.fill();ctx.strokeStyle='#ffcf80';ctx.lineWidth=2;ctx.stroke();
+    ctx.beginPath();ctx.arc(180,330,2.4,0,Math.PI*2);ctx.fillStyle='#fff4d8';ctx.fill();
+  }else if(sprite){
+    const q=(Math.round((-heading-Math.PI/2)*180/Math.PI/5)%72+72)%72;
     const size=key==='camper'?70:key==='traghetto'?65:62;
-    ctx.save();ctx.shadowColor='#081621a0';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+    ctx.save();ctx.fillStyle='#08162160';ctx.beginPath();ctx.ellipse(180,334,size*.23,size*.12,heading,0,Math.PI*2);ctx.fill();
     ctx.drawImage(sprite,(q%12)*96,Math.floor(q/12)*96,96,96,180-size/2,330-size/2,size,size);ctx.restore();
   }else{
-    ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,Math.atan2(b.y-a.y,b.x-a.x),mode);ctx.restore();
+    ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,heading,mode);ctx.restore();
   }
   const label=starting?labels[0]:arrived?labels[i+1]:'';
   if(label){
@@ -260,7 +296,7 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   const [,month,day]=rows[active].date.split('-');
   const dateLabel=Number(day)+' '+(['GEN','FEB','MAR','APR','MAG','GIU','LUG','AGO','SET','OTT','NOV','DIC'][Number(month)-1]||'');
   text(ctx,dateLabel,32,573,11,'#fff7e6',700);
-  ctx.textAlign='right';text(ctx,modes[mode].toUpperCase(),328,573,11,'#ffbc64',800,160);ctx.textAlign='left';
+  ctx.textAlign='right';text(ctx,starting?'PARTENZA':modes[mode].toUpperCase(),328,573,11,'#ffbc64',800,160);ctx.textAlign='left';
   box(ctx,22,590,316,2.4,1.2,'#ffffff80');box(ctx,22,590,316*t/duration,2.4,1.2,'#ffbc64');
   if(t>duration-hold+80){
     const top=branding.enabled?443:477;
