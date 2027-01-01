@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.36",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "20bf031ae6877b72519388ce5272dee4bb499f5f",
+      "changes": [
+        "Video di viaggio: mappa satellitare, mezzi 3D del Modello 1.0, anteprima con comandi di riproduzione.",
+        "Crea video offline dai dati salvati, esportazione locale 720p o Full HD; ritmi più rapidi."
+      ],
+      "publishedAtIso": "2027-01-01T05:29:40Z"
+    },
+    {
       "version": "1.8.35",
       "publishedAt": "2027-01-01",
       "sourceCommit": "4407479abb3472ff68248a14c35e4512477c7c93",
@@ -226,15 +236,6 @@
         "Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui."
       ],
       "publishedAtIso": "2026-12-30T16:51:28.000Z"
-    },
-    {
-      "version": "1.8.11",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "31fa2147b19a0dc9f1dc1e66c51d82f2cd64e7a4",
-      "changes": [
-        "LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura."
-      ],
-      "publishedAtIso": "2026-12-30T16:26:41.000Z"
     }
   ]
 }

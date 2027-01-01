@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.36 — 2027-01-01
+
+- Video di viaggio: mappa satellitare, mezzi 3D del Modello 1.0, anteprima con comandi di riproduzione.
+- Crea video offline dai dati salvati, esportazione locale 720p o Full HD; ritmi più rapidi.
+
 ## 1.8.35 — 2027-01-01
 
 - Copertina Viaggio: parallax discreto sulla foto già scelta, senza spostare testi o controlli.
@@ -107,7 +112,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.12 — 2026-12-31
 
 - Studio: evita coordinate di città omonime in Paesi diversi; usa Paese e fuso disponibili, lasciando da verificare i punti ambigui.
-
-## 1.8.11 — 2026-12-31
-
-- LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura.
