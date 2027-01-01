@@ -3355,7 +3355,7 @@ html.dark .hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport
 
 /* Finish the editorial family: shopping gets the same original icon, quiet
    illustration and readable surface as the other cards. Keep the dock fixed
-   and opaque as a fallback; blur is confined to its own surface. */
+   and opaque: the glass-like finish comes from a static gradient. */
 .app-workspace .hounigo-ds-header-shopping .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
   display:inline-block; flex:0 0 1.25rem; width:1.25rem; height:1.25rem;
   font-size:0; background:url("./assets/travel-v2/shopping.svg") center/contain no-repeat;
@@ -3364,16 +3364,16 @@ html:not(.dark) .app-workspace .hounigo-ds-header-shopping {
   background-color:#eef4ed; border-bottom-color:#e4e5e1; color:#245a43;
 }
 .hounigo-atmosphere-shopping { background-image:url("./assets/travel-v2/shopping-atmosphere.svg"); }
-@supports ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
-  .app-bottom-nav--floating .app-bottom-nav-dock {
-    background:rgba(255,253,249,.96);
-    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
-  }
-  .dark .app-bottom-nav--floating .app-bottom-nav-dock { background:rgba(23,32,51,.96); }
+.app-bottom-nav--floating .app-bottom-nav-dock {
+  background-color:#fffdf9;
+  background-image:linear-gradient(160deg,#fffdf9,#f5f3ef);
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.dark .app-bottom-nav--floating .app-bottom-nav-dock {
+  background-color:#172033;
+  background-image:linear-gradient(160deg,#202b3b,#172033);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .app-bottom-nav--floating .app-bottom-nav-dock {
-    background:#fffdf9; -webkit-backdrop-filter:none; backdrop-filter:none;
-  }
-  .dark .app-bottom-nav--floating .app-bottom-nav-dock { background:#172033; }
+  .app-bottom-nav--floating .app-bottom-nav-dock { background-image:none; }
+  .dark .app-bottom-nav--floating .app-bottom-nav-dock { background-image:none; }
 }

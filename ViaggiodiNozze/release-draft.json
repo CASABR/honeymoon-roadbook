@@ -2,6 +2,6 @@
   "version": "1.8.41",
   "preparedAt": "2027-01-01",
   "changes": [
-    "Coerenza grafica: Shopping con illustrazione locale e icona coordinata; menu flottante effetto vetro leggero con fallback opaco e controlli invariati."
+    "Coerenza grafica: Shopping con illustrazione locale e icona coordinata; menu flottante con sfumatura delicata, fondo opaco e controlli invariati."
   ]
 }

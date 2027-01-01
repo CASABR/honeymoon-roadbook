@@ -111,11 +111,12 @@ async function run() {
         const checks=await page.evaluate(()=>{
           const c=document.querySelector('.hounigo-ds-cat-shopping'),d=document.querySelector('.app-bottom-nav-dock'),n=document.querySelector('nav.app-bottom-nav');
           const cr=c.getBoundingClientRect(),dr=d.getBoundingClientRect();
-          return {cardFits:cr.left>=0&&cr.right<=innerWidth+1,dockFits:dr.left>=0&&dr.right<=innerWidth+1&&dr.bottom<=innerHeight+1&&dr.bottom>=innerHeight-80,targets:[...d.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height),filter:getComputedStyle(d).backdropFilter,navPosition:getComputedStyle(n).position};
+          return {cardFits:cr.left>=0&&cr.right<=innerWidth+1,dockFits:dr.left>=0&&dr.right<=innerWidth+1&&dr.bottom<=innerHeight+1&&dr.bottom>=innerHeight-80,targets:[...d.querySelectorAll('button')].map(b=>b.getBoundingClientRect().height),filter:getComputedStyle(d).backdropFilter,dockBackground:getComputedStyle(d).backgroundColor,navPosition:getComputedStyle(n).position};
         });
         assert.ok(checks.cardFits&&checks.dockFits,JSON.stringify(checks));
         assert.ok(checks.targets.every(h=>h>=44),JSON.stringify(checks));
-        assert.ok(checks.filter==='blur(8px)'||checks.filter==='none');
+        assert.equal(checks.filter,'none');
+        assert.match(checks.dockBackground,/^rgb\(/,'Dock stays opaque in both themes');
         assert.equal(await card.getByText('Acquisti per il viaggio').isVisible(),true);
         console.log('PASS shopping/dock '+w+'px dark='+dark);
       }
