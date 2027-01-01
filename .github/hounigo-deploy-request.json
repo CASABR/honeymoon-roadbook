@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "ba2d2687a3a47df5ec2b6f90d23adf072640622a",
+  "ref": "9a860b1522a5eb233d6e5b5c47d705fc4bf94fcd",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1838-premium-navigation-20270101",
-  "note": "Microanimazioni premium, CI completa superata"
+  "requestId": "1838-premium-navigation-history-20270101",
+  "note": "Pubblicazione cronologia verificata 1.8.38, nessuna modifica funzionale."
 }
