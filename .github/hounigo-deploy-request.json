@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "bbbb865b6f4896286a730b21055359ec9e24a862",
+  "ref": "5d312b29bd3b9feb05943fd450b455944f005554",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1831-studio-ux-20270101",
-  "note": "Ricerca e inserimento manuale più chiari; anteprima parziale esplicita, CI superata."
+  "requestId": "1831-studio-ux-history-20270101",
+  "note": "Cronologia 1.8.31 con timestamp effettivo; nessuna modifica funzionale."
 }
