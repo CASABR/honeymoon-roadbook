@@ -1,8 +1,0 @@
-{
-  "version": "1.8.31",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Video di viaggio: ricerca coordinate in evidenza, localizzazione manuale più chiara.",
-    "L'anteprima e il download indicano quante tappe senza posizione sono state escluse."
-  ]
-}

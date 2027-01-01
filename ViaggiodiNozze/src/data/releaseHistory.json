@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.31",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "bbbb865b6f4896286a730b21055359ec9e24a862",
+      "changes": [
+        "Video di viaggio: ricerca coordinate in evidenza, localizzazione manuale più chiara.",
+        "L'anteprima e il download indicano quante tappe senza posizione sono state escluse."
+      ],
+      "publishedAtIso": "2027-01-01T02:29:11Z"
+    },
+    {
       "version": "1.8.30",
       "publishedAt": "2027-01-01",
       "sourceCommit": "9fb68803ba67225c1d661ba311e0f4e83699ab9f",
@@ -222,15 +232,6 @@
         "HouniGo Studio: crea video verticali dall’itinerario, anteprima leggera e download 720p/1080p sul dispositivo. Viaggio e LIVE invariati."
       ],
       "publishedAtIso": "2026-12-30T13:52:20.008Z"
-    },
-    {
-      "version": "1.8.6",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "b8356440169ddf0983071378baf59b9d38485c47",
-      "changes": [
-        "Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti."
-      ],
-      "publishedAtIso": "2026-12-30T12:50:26.717Z"
     }
   ]
 }
