@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "997f1ea7a708ef9349cdc378833dbeecc1ffb782",
+  "ref": "cd18705a91eca24e50bbd5b3f1535eee6ba87cc3",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1833-studio-story-history-20270101",
-  "note": "Cronologia 1.8.33 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1834-studio-preview-20270101",
+  "note": "Correzione anteprima e indicazioni geografiche facoltative; CI completata."
 }
