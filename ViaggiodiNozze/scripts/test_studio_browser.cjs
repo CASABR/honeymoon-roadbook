@@ -171,6 +171,16 @@ async function run(){
     if(stored.count!==2||stored.rows[2].coordinate.lat!==41.1||stored.rows[3].coordinate!==null)throw Error('Stored corrections replaced valid or mismatched stop');
     if(imp.applyStudioStoredCoordinates({value:'invalid'},importRows).count!==0)throw Error('Malformed setting accepted');
     if(report.patches.size!==2||!report.patches.has('one')||!report.patches.has('two')||report.already!==1||report.invalid!==1||report.unmatched!==1||report.conflicts!==1)throw Error('Bulk import validation or duplicate handling failed');
+    const pair=[{...sourceRow,id:'dep:train',place:'Unknown'},{...sourceRow,id:'arr:train',place:'Unknown'}];
+    const byId=imp.applyStudioStoredCoordinates('2026-12-01 · Unknown · 40.1, 12.2 · dep:train · indicativa\n2026-12-01 · Unknown · 40.5, 12.8 · arr:train · indicativa',pair);
+    if(byId.count!==2||byId.rows[0].coordinate.lat!==40.1||byId.rows[1].coordinate.lat!==40.5||byId.rows.some(r=>r.coordinateSource!=='zona'))throw Error('Targeted indicative stops not independently applied');
+    const nightsStory=m.deriveStudioStops([{id:'story1',location:'Katoomba, Australia',checkIn:'2026-12-01',checkOut:'2026-12-02',coordinate:{lat:-33.712,lng:150.311},status:'prenotato'},{id:'story2',location:'Yanakie, Australia',checkIn:'2026-12-02',checkOut:'2026-12-03',coordinate:{lat:-38.812,lng:146.207},status:'prenotato'}],[],'2026-12-01','2026-12-03');
+    const titles=m.studioStoryTitles(nightsStory);
+    if(titles[0].label!=='Blue Mountains'||titles[1].label!=='Wilsons Promontory'||titles[1].coordinate.lng!==146.207)throw Error('Story labels must be recognizable and preserve actual pins');
+    if(place.studioStoryLabel('Katoomba, Other', 'Katoomba',{lat:40,lng:12})!=='Katoomba')throw Error('Foreign locality incorrectly promoted to tourist region');
+    const journey=[...titles,{...sourceRow,id:'dep:short',transportType:'treno',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:short',transportType:'treno',coordinate:{lat:40.01,lng:12.01}},{...sourceRow,id:'dep:flight',transportType:'volo',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:flight',transportType:'volo',coordinate:{lat:42,lng:12}}];
+    const story=m.studioStoryStops(journey);
+    if(story.length!==4||story.some(r=>r.id.endsWith(':short'))||!story.some(r=>r.id==='arr:flight'))throw Error('Night story filtered a main transport or retained local hop');
     const recovery=await import('/src/features/studio/studioRecovery.ts');
     const row={id:'x',place:'1 Example Road, Comune test, Italia',label:'Comune test',coordinate:null};
     const exact={id:'1',source:'photon',title:'Example',address:'Example Road 1, Comune test, Italia',city:'Comune test',country:'Italia',subtitle:'Comune test, Italia',coordinate:{lat:40.7,lng:14.9}};
