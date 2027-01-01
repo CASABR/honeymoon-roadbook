@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d1be936fed9a9dd797c40126c226544d9dffb861",
+  "ref": "452f2a922691150353ee1a344692a1a96eceb582",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1841-editorial-shopping-dock-20270101",
-  "note": "Rilascio 1.8.41: Shopping coordinato e menu opaco con sfumatura; CI 63/63 riuscita."
+  "requestId": "1841-editorial-shopping-final-history-20270101",
+  "note": "Cronologia 1.8.41 verificata alle 17:15 PHT; nessuna modifica funzionale."
 }
