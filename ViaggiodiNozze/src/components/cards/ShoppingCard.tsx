@@ -1,3 +1,4 @@
+import CardAtmosphere from './CardAtmosphere';
 import { Handshake } from 'lucide-react';
 import GoogleMapsIcon from '../icons/GoogleMapsIcon';
 import type { Shopping } from '../../types';
@@ -103,6 +104,7 @@ export default function ShoppingCard({ shopping, onEdit, onDetail, onDuplicate, 
 
       {/* 2. BODY: NOME NEGOZIO, TRACCIATO LUOGO E CASELLARIO ACQUISTO */}
       <div className="hounigo-ds-card-body">
+        <CardAtmosphere kind="shopping" attachments={canSeePrivateInfo ? shopping.attachments : undefined} />
         <h3 className="text-base sm:text-[17px] font-extrabold text-slate-900 dark:text-white leading-snug tracking-tight break-words">
           {shopping.nome}
         </h3>
