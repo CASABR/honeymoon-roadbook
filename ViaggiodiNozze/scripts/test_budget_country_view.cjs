@@ -297,6 +297,8 @@ async function testBudgetSyncBoundary() {
         assert.ok(button.height >= 43.5 && button.x + button.width <= width + 0.5, `Tap target and fit at ${width}px: ${JSON.stringify(button)}`);
         assert.ok(overview.height < 250 && category.y < 440, 'A compact overview must leave space for categories');
         assert.ok(await summary.evaluate(el => el.scrollWidth <= el.clientWidth));
+        assert.ok(await summary.evaluate(el=>{const primary=el.querySelector('[data-testid="budget-paid"]'),other=[...el.querySelectorAll('dd:not([data-testid="budget-paid"])')];return primary&&other.length===2&&other.every(n=>parseFloat(getComputedStyle(primary).fontSize)>parseFloat(getComputedStyle(n).fontSize));}),'Budget: già pagato è il dato prioritario senza spostare i totali');
+
       }
     }
 
