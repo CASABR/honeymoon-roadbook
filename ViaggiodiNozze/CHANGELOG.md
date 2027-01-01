@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.39 — 2027-01-01
+
+- Card: gerarchia tipografica e spaziatura più coerenti; durata, orari e località dei voli più leggibili.
+- Già pagato in Budget e sede noleggio in evidenza; azioni, dati e privacy invariati.
+
 ## 1.8.38 — 2027-01-01
 
 - Navigazione: indicatore fluido, cambio schermata leggero e selezione delle icone coerente anche nel LIVE.
@@ -110,7 +115,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.15 — 2026-12-31
 
 - Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati.
-
-## 1.8.14 — 2026-12-31
-
-- Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card.

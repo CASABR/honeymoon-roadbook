@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.39",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "93dc0724eba014c1477fac7b137b0b9b84e77422",
+      "changes": [
+        "Card: gerarchia tipografica e spaziatura più coerenti; durata, orari e località dei voli più leggibili.",
+        "Già pagato in Budget e sede noleggio in evidenza; azioni, dati e privacy invariati."
+      ],
+      "publishedAtIso": "2027-01-01T07:07:15Z"
+    },
+    {
       "version": "1.8.38",
       "publishedAt": "2027-01-01",
       "sourceCommit": "ba2d2687a3a47df5ec2b6f90d23adf072640622a",
@@ -229,15 +239,6 @@
         "Documenti e assicurazione isolati quando cambia il viaggio; importazioni sospese e modifiche concorrenti non sovrascrivono dati."
       ],
       "publishedAtIso": "2026-12-30T18:21:21.000Z"
-    },
-    {
-      "version": "1.8.14",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "1c0106789b79097b6dc07ee2d8c3fb16c8a40ee4",
-      "changes": [
-        "Allegati: salvataggi vincolati al viaggio iniziale, senza sovrascrivere prezzi o allegati modificati nel frattempo. Protezione su tutte le card."
-      ],
-      "publishedAtIso": "2026-12-30T17:52:30.000Z"
     }
   ]
 }
