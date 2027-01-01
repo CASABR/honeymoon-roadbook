@@ -100,7 +100,7 @@ async function run(){
  page.setDefaultTimeout(15000);
  await page.goto('http://127.0.0.1:5271/manifest.webmanifest');
  const a=(id,location,checkIn,coordinate)=>({id,name:'PRIVATE STUDIO TEST',location,checkIn,checkOut:'2026-12-04',coordinate,status:'prenotato',address:'PRIVATE STREET',bookingCode:'PRIVATE BOOKING',createdAt:1,updatedAt:1});
- const fixtures={alloggi:[a('a','Roma','2026-12-01',{lat:41.90,lng:12.49}),a('b','Napoli','2026-12-02',{lat:40.85,lng:14.26}),a('c','Salerno','2026-12-03',{lat:40.68,lng:14.76}),a('missing','Luogo da localizzare','2026-12-03',undefined),{...a('cancel','Cancelled','2026-12-02',{lat:40,lng:14}),cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}],giorni:[{id:'d',date:'2026-12-01',title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}]};
+ const fixtures={alloggi:[{...a('a','Roma','2026-12-01',{lat:41.90,lng:12.49}),arrivalTime:'8:10:00'},{...a('b','Napoli','2026-12-02',{lat:40.85,lng:14.26}),arrivalTime:'dopo pranzo',checkInTime:'15:00:00'},{...a('c','Salerno','2026-12-03',{lat:40.68,lng:14.76}),arrivalTime:'20.30 circa'},a('missing','Luogo da localizzare','2026-12-03',undefined),{...a('cancel','Cancelled','2026-12-02',{lat:40,lng:14}),cancellation:{reason:'viaggiatore',refundStatus:'nessun_addebito'}}],giorni:[{id:'d',date:'2026-12-01',title:'Giorno test',location:'Roma',createdAt:1,updatedAt:1}]};
  await seedIndexedDB(page,'ViaggiodiNozzeDB_'+tripId,fixtures);
  await page.goto('http://127.0.0.1:5271/');
  await page.locator('.app-bottom-nav').getByRole('button',{name:'Altro',exact:true}).click();
@@ -181,6 +181,13 @@ async function run(){
     const journey=[...titles,{...sourceRow,id:'dep:short',transportType:'treno',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:short',transportType:'treno',coordinate:{lat:40.01,lng:12.01}},{...sourceRow,id:'dep:flight',transportType:'volo',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:flight',transportType:'volo',coordinate:{lat:42,lng:12}}];
     const story=m.studioStoryStops(journey);
     if(story.length!==4||story.some(r=>r.id.endsWith(':short'))||!story.some(r=>r.id==='arr:flight'))throw Error('Night story filtered a main transport or retained local hop');
+    // Reproduce the reported 91/91: real stored coordinates and approximate
+    // city pins, with historical non-canonical times. All must render.
+    const large=m.deriveStudioStops(Array.from({length:91},(_,i)=>({id:'legacy-'+i,location:i<21?'Milano':'Roma',address:i<21?'1 Example Road, Milano, Italia':undefined,checkIn:'2026-12-01',checkOut:'2026-12-02',coordinate:i<21?undefined:{lat:41.9+i/10000,lng:12.5},arrivalTime:['8:10:00','20.30 circa','dopo cena','9:00','24:00'][i%5],status:'prenotato'})),[],'2026-12-01','2026-12-03');
+    if(large.length!==91||!m.readyStops(large)||large.filter(r=>r.coordinateSource==='zona').length!==21)throw Error('91/91 historical and indicative points must be ready');
+    const legacyTransport=m.deriveStudioStops([], [{id:'legacy-flight',type:'volo',date:'2026-12-01',departureTime:'8:30:00',arrivalTime:'da definire',departureLocation:'Roma',arrivalLocation:'Napoli',coordinate:{lat:41.9,lng:12.5},dropoffCoordinate:{lat:40.85,lng:14.26},status:'prenotato'}],'2026-12-01','2026-12-03');
+    if(!m.readyStops(legacyTransport)||legacyTransport[0].time!=='08:30'||legacyTransport[1].time!=='18:00')throw Error('Legacy flight not normalized');
+    if(m.studioStopIssue({...large[0],time:''})!=='Orario da correggere'||m.studioStopIssue({...large[0],date:'2026-02-31'})!=='Data da correggere'||m.studioStopIssue({...large[0],named:true,label:''})!=='Nome da inserire o nascondere')throw Error('Missing issue diagnostic');
     const recovery=await import('/src/features/studio/studioRecovery.ts');
     const row={id:'x',place:'1 Example Road, Comune test, Italia',label:'Comune test',coordinate:null};
     const exact={id:'1',source:'photon',title:'Example',address:'Example Road 1, Comune test, Italia',city:'Comune test',country:'Italia',subtitle:'Comune test, Italia',coordinate:{lat:40.7,lng:14.9}};
@@ -251,6 +258,10 @@ async function run(){
  assert.equal(await list.getByText(/PRIVATE/).count(),0,'Private record fields not shown');
  await page.getByRole('button',{name:'Modifica Napoli'}).click();
  await page.getByLabel('Nome della zona').fill('Golfo di Napoli');
+ await page.getByLabel('Ora',{exact:true}).fill('');
+ await page.getByText('Orario da correggere',{exact:false}).first().waitFor();
+ assert.equal(await page.getByRole('button',{name:'Anteprima 360p'}).isDisabled(),true);
+ await page.getByLabel('Ora',{exact:true}).fill('15:00');
  await page.getByRole('button',{name:'Chiudi modifica'}).click();
  await page.getByRole('button',{name:'Anteprima 360p'}).click();
  await page.locator('[data-studio-preview] canvas').waitFor();
@@ -355,6 +366,17 @@ async function run(){
  assert.equal(unbrandedPixels,0,'0000 opt-out affects actual preview');
  await toggle.check();
  await masterPage.waitForFunction(()=>!document.querySelector('[data-studio-preview]'));
+ // Same entry point, 91 locations and 21 optional refinements. Do not fetch a
+ // geocoder or change itinerary data simply to make the video.
+ await seedIndexedDB(masterPage,'ViaggiodiNozzeDB',{alloggi:Array.from({length:87},(_,i)=>({...a('bulk-'+i,i<21?'Milano':'Roma','2026-12-02',i<21?undefined:{lat:41.9+i/10000,lng:12.5}),address:i<21?'1 Example Road, Milano, Italia':'',arrivalTime:['8:10:00','20.30 circa','dopo cena'][i%3]}))});
+ await masterPage.evaluate(()=>window.dispatchEvent(new CustomEvent('roadbook_data_mutated',{detail:{entityType:'alloggi'}})));
+ await masterPage.getByRole('button',{name:'Rileggi itinerario'}).click();
+ await masterPage.getByText('91 tappe pronte · 91/91',{exact:true}).waitFor();
+ assert.equal(await masterPage.getByRole('button',{name:/Completa coordinate online/}).count(),0);
+ await masterPage.getByRole('button',{name:/Affina posizioni indicative/}).waitFor();
+ assert.equal(await masterPage.getByRole('button',{name:'Anteprima 360p'}).isEnabled(),true);
+ await masterPage.getByRole('button',{name:'Anteprima 360p'}).click();
+ await masterPage.locator('[data-studio-preview] canvas').waitFor();
  // A transient loss of authorization hides the private data without bouncing
  // back to the menu, and a different UID can never resume the frozen editor.
  await masterPage.evaluate(()=>{sessionStorage.setItem('houni_dev_simulated_role','viewer');window.__studioAuthCallback(window.__studioAuth.currentUser)});
