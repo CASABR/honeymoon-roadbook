@@ -15,13 +15,17 @@ export default function TripPassportStamp({threshold,className,reveal=false}:{th
   const stamp=stamps[threshold];
   const art=useRef<SVGSVGElement>(null);
   useEffect(()=>{
-    if(!reveal || !art.current?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if(!reveal || !art.current?.animate) return;
+    const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
+    if(preference.matches)return;
     const motion=art.current.animate([
-      {transform:'scale(1.16) rotate(-8deg)',opacity:0.35},
-      {transform:'scale(0.98) rotate(1deg)',opacity:1,offset:0.7},
+      {transform:'scale(1.10) rotate(-5deg)',opacity:0.78},
+      {transform:'scale(0.99) rotate(0deg)',opacity:1,offset:0.72},
       {transform:'scale(1) rotate(0deg)',opacity:1},
-    ],{duration:270,easing:'ease-out'});
-    return ()=>motion.cancel();
+    ],{duration:270,easing:'cubic-bezier(.16,1,.3,1)'});
+    const cancel=()=>{if(preference.matches)motion.cancel();};
+    preference.addEventListener?.('change',cancel);
+    return ()=>{motion.cancel();preference.removeEventListener?.('change',cancel);};
   },[reveal,threshold]);
   return <svg ref={art} data-testid="hounigo-level-stamp" data-level={threshold} viewBox="0 0 64 64" className={className} aria-hidden="true" focusable="false">
     <g transform="rotate(-5 32 32)" stroke={stamp.ink} fill="none" strokeLinecap="round" strokeLinejoin="round">

@@ -3123,3 +3123,33 @@ html.dark .hounigo-task-state.is-done { color:#63d7a1; }
   .app-mobile-header { padding-inline:max(.45rem,var(--app-safe-left)) max(.45rem,var(--app-safe-right)); }
   .app-mobile-header > div { gap: .15rem; }
 }
+
+/* Premium motion is local, short, optional, and never alters hit targets,
+   text layout, calendar docking, image fetch order or mission verification. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-testid="viaggio-cover"][data-cover-photo="true"][data-cover-parallax-active="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: inherit;
+    background-position: inherit;
+    background-size: inherit;
+    background-repeat: no-repeat;
+    transform: translate3d(0, var(--hounigo-cover-shift, 0px), 0) scale(var(--hounigo-cover-scale, 1));
+  }
+  @keyframes hounigoPhotoSettle {
+    from { opacity: .8; transform: translate3d(0, 3px, 0) scale(.99); }
+    to { opacity: 1; transform: none; }
+  }
+  [data-hounigo-photo-reveal="true"] {
+    animation: hounigoPhotoSettle 180ms cubic-bezier(.16,1,.3,1);
+  }
+  @keyframes hounigoStampImprint {
+    from { opacity: .7; transform: translateY(-2px) scale(1.12) rotate(-5deg); }
+    to { opacity: 1; transform: none; }
+  }
+  [data-hounigo-stamp-notice] .hounigo-stamp-notice-icon {
+    animation: hounigoStampImprint 260ms cubic-bezier(.16,1,.3,1);
+  }
+}

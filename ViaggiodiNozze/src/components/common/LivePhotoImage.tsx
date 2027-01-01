@@ -1,10 +1,10 @@
 import { LIVE_PHOTO_ORIGIN } from '../../services/liveStorageService';
 import { useEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 
-type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onLoad' | 'onError'> & { src: string; deferUntilVisible?: boolean; preview?: boolean };
+type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src' | 'onLoad' | 'onError'> & { src: string; deferUntilVisible?: boolean; preview?: boolean; revealOnLoad?: boolean };
 const RETRY_DELAYS = [1500, 3000, 6000];
 
-function RetryableImage({ src, deferUntilVisible, preview: _preview, ...props }: Props) {
+function RetryableImage({ src, deferUntilVisible, preview: _preview, revealOnLoad, ...props }: Props) {
   const img = useRef<HTMLImageElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const canRequest = !deferUntilVisible || nearViewport || typeof IntersectionObserver === 'undefined';
@@ -60,7 +60,10 @@ function RetryableImage({ src, deferUntilVisible, preview: _preview, ...props }:
     } catch {}
   }
   return <img key={revision} ref={img} {...props} src={canRequest ? source : undefined}
-    onError={() => { if (canRequest) setFailed(true); }} onLoad={() => setFailed(false)}
+    onError={() => { if (canRequest) setFailed(true); }} onLoad={event => {
+      setFailed(false);
+      if(revealOnLoad)event.currentTarget.dataset.hounigoPhotoReveal='true';
+    }}
     style={failed ? { ...props.style, visibility: 'hidden' } : props.style} />;
 }
 

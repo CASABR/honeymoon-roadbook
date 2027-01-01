@@ -1,6 +1,7 @@
 import { isContinuingStay } from '../utils/stayContext';
 import { DayCalendarChip, DayCalendarDatePicker } from '../components/common/DayCalendarChip';
 import { useCenteredDayChip, useDockedDayStrip } from '../hooks/useDockedDayStrip';
+import { useCoverParallax } from '../hooks/useCoverParallax';
 import NextDayPreview from '../components/common/NextDayPreview';
 import OfflineDayReadiness from '../components/common/OfflineDayReadiness';
 import { computePasseggiataSequences } from '../utils/passeggiataHelper';
@@ -300,6 +301,7 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
   const [heroSaveError, setHeroSaveError] = useState('');
   const [heroSaving, setHeroSaving] = useState(false);
   const heroBannerRef = useRef<HTMLDivElement>(null);
+  useCoverParallax(heroBannerRef, Boolean(heroBgImage));
   const [isHeroEditOpen, setIsHeroEditOpen] = useState(false);
   const [heroEditTitle, setHeroEditTitle] = useState('');
   const [heroTitleMode, setHeroTitleMode] = useState<'custom' | 'auto'>('custom');

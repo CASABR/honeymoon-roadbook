@@ -3029,6 +3029,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
             <LivePhotoImage
               src={displayPhotos[activeLightboxIndex].url}
+              revealOnLoad
               loading="eager"
               fetchPriority="high"
               decoding="async"
