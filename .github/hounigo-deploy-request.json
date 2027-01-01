@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9fb68803ba67225c1d661ba311e0f4e83699ab9f",
+  "ref": "ae7304ad4f6b2ec680c2c4ad8977e3765009b0f6",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1830-studio-coordinate-import-20270101",
-  "note": "Importazione in blocco e anteprima parziale, test superati; nessuna scrittura itinerario."
+  "requestId": "1830-studio-coordinate-import-history-20270101",
+  "note": "Cronologia 1.8.30 con timestamp effettivo; nessuna modifica funzionale."
 }
