@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleRequest } from '../cloudflare/houniai-worker/src/index.js';
-import { TEXT_MODEL, VISION_MODEL, normalizeAiResponse } from '../cloudflare/houniai-worker/src/core.js';
+import { TEXT_MODEL, VISION_MODEL, MAX_UID_REQUESTS_PER_MINUTE, normalizeAiResponse } from '../cloudflare/houniai-worker/src/core.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const source = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8');
@@ -107,11 +107,12 @@ try {
     assert.equal('image' in env.AI.calls[0].input, false);
   });
 
-  await test('La terza richiesta nello stesso minuto viene bloccata', async () => {
+  await test('La richiesta oltre il limite documentato nello stesso minuto viene bloccata', async () => {
     const env = workerEnv();
-    assert.equal((await handleRequest(request(), env)).status, 200);
-    assert.equal((await handleRequest(request(), env)).status, 200);
+    assert.equal(MAX_UID_REQUESTS_PER_MINUTE, 6);
+    for (let i=0;i<MAX_UID_REQUESTS_PER_MINUTE;i++) assert.equal((await handleRequest(request(), env)).status, 200);
     assert.equal((await handleRequest(request(), env)).status, 429);
+    assert.equal(env.AI.calls.length,MAX_UID_REQUESTS_PER_MINUTE,'rate limit must block before AI inference');
   });
 
   await test('Cinque prenotazioni sintetiche rispettano il contratto campi', async () => {

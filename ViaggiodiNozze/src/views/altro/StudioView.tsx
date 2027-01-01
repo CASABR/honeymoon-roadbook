@@ -8,7 +8,7 @@ import { getActiveTripId, MASTER_TRIP_ID } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { onAuthStateChanged } from 'firebase/auth';
 import { canMutateLocally, getVerifiedTripAuth } from '../../utils/useAuthIdentity';
-import { deriveStudioStops, modes, readyStops, studioStoryStops, studioStoryTitles, studioStopIssue, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
+import { deriveStudioStops, modes, orderStudioStops, readyStops, studioStoryStops, studioStoryTitles, studioStopIssue, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, loadStudioDetails, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
 import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
@@ -166,7 +166,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
     finally{if(mayApply()&&request===source.current)setLoading(false)}
   }
-  function changeRow(id:string,patch:Partial<StudioStop>){resetPreview();setRows(old=>old.map(r=>r.id===id?{...r,...patch,...(patch.coordinate&& !patch.coordinateSource?{coordinateSource:undefined}:{})}:r));setError('')}
+  function changeRow(id:string,patch:Partial<StudioStop>){resetPreview();setRows(old=>old.map(r=>r.id===id?{...r,...patch,...(patch.time!==undefined||patch.date!==undefined?{storyNightEnd:false}:{}),...(patch.coordinate&& !patch.coordinateSource?{coordinateSource:undefined}:{})}:r));setError('')}
   function addRow(){
     if(rows.length>=180)return;
     resetPreview();
@@ -220,7 +220,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     try{
       const [baseMap,logo]=await Promise.all([mapCache.current||loadStudioMap(controller.signal),branded?loadStudioBrand(controller.signal):Promise.resolve(null)]);
       if(!mayApply()||controller.signal.aborted)return;
-      const ordered=[...selected].sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+      const ordered=orderStudioStops(selected);
       const map=await loadStudioDetails(baseMap,ordered,controller.signal);
       if(!mayApply()||controller.signal.aborted)return;
       mapCache.current=map;
@@ -305,7 +305,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       <h2 className="font-bold text-sm mb-2">1 · Periodo del viaggio</h2>
       <div className="grid grid-cols-2 gap-2"><label className="text-xs">Dal<input aria-label="Dal" className={field} type="date" min={trip?.startDate} max={trip?.endDate} value={start} disabled={busy} onChange={e=>{setStart(e.target.value);resetRows()}}/></label><label className="text-xs">Al<input aria-label="Al" className={field} type="date" min={start} max={trip?.endDate} value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);resetRows()}}/></label></div>
       <label className="flex items-center gap-2 text-xs mt-2 min-h-9"><input type="checkbox" checked={includeWaypoints} disabled={busy} onChange={e=>{setIncludeWaypoints(e.target.checked);resetRows()}}/>Percorso dettagliato: includi tutte le tappe e i trasporti intermedi</label>
-      <p className="text-xs text-slate-500 mt-1">Di base il video racconta i pernottamenti, le zone più riconoscibili e i collegamenti principali. Nessuna modifica all’itinerario.</p>
+      <p className="text-xs text-slate-500 mt-1">Di base il video collega i pernottamenti a fine giornata e i trasporti principali. La traccia è indicativa, non la cronologia GPS. Nessuna modifica all’itinerario.</p>
       <button type="button" disabled={busy||!start||!end||start>end} onClick={()=>void loadRows()} className={primary+' w-full mt-2 flex items-center justify-center gap-2'}>{loading&&!scene?'Caricamento…':loaded?'Rileggi itinerario':'Prepara tappe'} <ChevronRight size={16}/></button>
     </div>
     {loaded&&<div className={card}>

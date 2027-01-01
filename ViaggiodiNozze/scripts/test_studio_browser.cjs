@@ -127,6 +127,21 @@ async function run(){
     if(!(after.x>at.x&&at.x>before.x))throw Error('Pass-through motion stopped at an unnamed waypoint');
     if(Math.abs(Math.log(after.scale/before.scale))>.02||Math.abs(after.heading-before.heading)>.1)throw Error('Camera or bearing discontinuity at waypoint');
     for(let i=0;i<100;i++){const f=sampleStudioMotion(smooth,smooth.duration*i/99);if(![f.x,f.y,f.scale,f.heading].every(Number.isFinite))throw Error('Non-finite preview frame');}
+    const pinRows=[{...rows[0],id:'night:one',coordinate:{lat:40,lng:12},mode:'auto'},
+      {...rows[1],id:'arr:ferry-fixture',named:false,coordinate:{lat:40.05,lng:12.2},mode:'traghetto'},
+      {...rows[1],id:'night:two',coordinate:{lat:40.15,lng:12.4},mode:'auto'}];
+    const pinScene=createStudioTimeline(pinRows,earth,true,{enabled:false});
+    const pinCanvas=document.createElement('canvas');pinCanvas.width=360;pinCanvas.height=640;
+    const pinCtx=pinCanvas.getContext('2d');let arcs=[],dashes=[],names=[];
+    const origArc=pinCtx.arc.bind(pinCtx),origDash=pinCtx.setLineDash.bind(pinCtx),origText=pinCtx.fillText.bind(pinCtx);
+    pinCtx.arc=(x,y,r,...rest)=>{arcs.push(r);return origArc(x,y,r,...rest)};
+    pinCtx.setLineDash=(d)=>{dashes.push(d);return origDash(d)};
+    pinCtx.fillText=(txt,...rest)=>{names.push(txt);return origText(txt,...rest)};
+    drawStudioFrame(pinCanvas,earth,pinScene,1100+pinScene.steps[0].moveDuration/2);
+    if(!arcs.includes(7)||!dashes.some(d=>d.join(',')==='2,4')||names.includes('Napoli'))throw Error('Journey line should distinguish ferry, show reached night pin and keep future name hidden');
+    arcs=[];names=[];
+    drawStudioFrame(pinCanvas,earth,pinScene,pinScene.duration);
+    if(!arcs.includes(7)||!names.includes('Napoli'))throw Error('Reached overnight pin / arrival label missing');
     const unknown=createStudioTimeline(pass.slice(0,2).map(r=>({...r,mode:'altro'})),earth,true,{enabled:false});
     const neutralCanvas=document.createElement('canvas');neutralCanvas.width=360;neutralCanvas.height=640;
     const neutral=neutralCanvas.getContext('2d');const draw=neutral.drawImage.bind(neutral);let falseCar=false;
@@ -203,6 +218,15 @@ async function run(){
     const journey=[...titles,{...sourceRow,id:'dep:short',transportType:'treno',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:short',transportType:'treno',coordinate:{lat:40.01,lng:12.01}},{...sourceRow,id:'dep:flight',transportType:'volo',coordinate:{lat:40,lng:12}},{...sourceRow,id:'arr:flight',transportType:'volo',coordinate:{lat:42,lng:12}}];
     const story=m.studioStoryStops(journey);
     if(story.length!==4||story.some(r=>r.id.endsWith(':short'))||!story.some(r=>r.id==='arr:flight'))throw Error('Night story filtered a main transport or retained local hop');
+    // A hotel check-in window at 14:00 must not send the story there,
+    // back to the airport and then on to the day's true arrival.
+    const chronology=m.deriveStudioStops([{id:'island-night',location:'Auckland',checkIn:'2026-12-01',checkOut:'2026-12-02',checkInTime:'14:00',coordinate:{lat:-36.85,lng:174.76},status:'prenotato'}],[{id:'evening-flight',type:'volo',date:'2026-12-01',departureTime:'16:00',arrivalTime:'18:00',departureLocation:'Wellington',arrivalLocation:'Auckland',coordinate:{lat:-41.32,lng:174.8},dropoffCoordinate:{lat:-37,lng:174.79},status:'prenotato'}],'2026-12-01','2026-12-02');
+    const simple=m.studioStoryStops(chronology);
+    if(simple.map(x=>x.id).join(',')!=='dep:evening-flight,arr:evening-flight,night:island-night'||simple.at(-1).time!=='14:00')throw Error('Night story incorrectly treats check-in availability as a visit');
+    const dateline=m.deriveStudioStops([], [{id:'west-flight',type:'volo',date:'2027-01-10',departureTime:'16:00',arrivalDate:'2027-01-09',arrivalTime:'21:00',departureIata:'AKL',arrivalIata:'RAR',coordinate:{lat:-37,lng:174.79},dropoffCoordinate:{lat:-21.2,lng:-159.8},status:'prenotato'}],'2027-01-09','2027-01-10');
+    if(dateline.map(x=>x.id).join(',')!=='dep:west-flight,arr:west-flight'||m.orderStudioStops(dateline).map(x=>x.id).join(',')!=='dep:west-flight,arr:west-flight')throw Error('Dateline route travels backwards');
+    const dateLineWithNight=m.studioStoryStops([...dateline,{...dateline[1],id:'night:arrival',named:true,label:'Rarotonga',time:'14:00'}]);
+    if(dateLineWithNight.map(x=>x.id).join(',')!=='dep:west-flight,arr:west-flight,night:arrival')throw Error('Night on destination local date must follow its flight');
     // Reproduce the reported 91/91: real stored coordinates and approximate
     // city pins, with historical non-canonical times. All must render.
     const large=m.deriveStudioStops(Array.from({length:91},(_,i)=>({id:'legacy-'+i,location:i<21?'Milano':'Roma',address:i<21?'1 Example Road, Milano, Italia':undefined,checkIn:'2026-12-01',checkOut:'2026-12-02',coordinate:i<21?undefined:{lat:41.9+i/10000,lng:12.5},arrivalTime:['8:10:00','20.30 circa','dopo cena','9:00','24:00'][i%5],status:'prenotato'})),[],'2026-12-01','2026-12-03');

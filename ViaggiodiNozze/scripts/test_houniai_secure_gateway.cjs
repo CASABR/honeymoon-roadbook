@@ -51,9 +51,9 @@ test('Il Worker verifica identità e membership Owner Copilota', () => {
 });
 
 test('Quote conservative bloccano prima di Workers AI', () => {
-  assert.equal(files.workerCore.includes('MAX_UID_REQUESTS_PER_DAY = 5'), true);
-  assert.equal(files.workerCore.includes('MAX_GLOBAL_REQUESTS_PER_DAY = 20'), true);
-  assert.equal(files.workerCore.includes('MAX_UID_REQUESTS_PER_MINUTE = 2'), true);
+  assert.equal(files.workerCore.includes('MAX_UID_REQUESTS_PER_DAY = 30'), true);
+  assert.equal(files.workerCore.includes('MAX_GLOBAL_REQUESTS_PER_DAY = 150'), true);
+  assert.equal(files.workerCore.includes('MAX_UID_REQUESTS_PER_MINUTE = 6'), true);
   assert.equal(files.worker.indexOf('await enforceRateLimits') < files.worker.indexOf('await runAi'), true);
 });
 
@@ -64,7 +64,7 @@ test('Nessun prompt risposta o documento viene registrato', () => {
 });
 
 test('Fallback manuale offline quota ed errori resta esplicito', () => {
-  for (const message of ['Sei offline', 'Quota gratuita HouniAI raggiunta', 'Continua con l’inserimento manuale']) {
+  for (const message of ['Sei offline', 'Quota giornaliera HouniAI raggiunta', 'Continua con l’inserimento manuale']) {
     assert.equal(`${files.gateway}\n${files.worker}`.includes(message), true);
   }
   assert.equal(files.smartModal.includes('Inserisci manualmente'), true);

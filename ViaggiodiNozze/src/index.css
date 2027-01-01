@@ -3325,3 +3325,30 @@ html.dark .flight-front-duration-kind { color: #cbd5e1; }
 [data-testid="budget-summary"] dd:not(.hounigo-metric-primary) { font-size: var(--hounigo-type-body); overflow-wrap:anywhere; }
 .oggi-view .hounigo-card-active-label,
 .oggi-view .hounigo-card-focus-next .hounigo-card-upcoming-label { font-size: var(--hounigo-type-meta); }
+
+/* Transport: muted route-map illustration and a compact, readable time row.
+   The illustration is local, decorative and never an attachment or geodata. */
+.hounigo-atmosphere-transport { background-image:url("./assets/travel-v2/transport-atmosphere.svg"); opacity:.43; }
+html.dark .hounigo-atmosphere-transport { opacity:.20; }
+html:not(.dark) .app-workspace .hounigo-ds-cat-trasporto > .hounigo-ds-card-body {
+  background-image:linear-gradient(145deg,#f0f6f5,#f9fbfa 75%);
+}
+html.dark .app-workspace .hounigo-ds-cat-trasporto > .hounigo-ds-card-body {
+  background-image:linear-gradient(145deg,#1c3034,#202b3b 80%);
+}
+.hounigo-ds-cat-trasporto .transport-front-category-icon { width:1.05rem; height:1.05rem; flex:none; }
+.hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport-front-heading h3 {
+  flex:1 1 auto; min-width:0; max-width:100%; overflow-wrap:anywhere;
+}
+.hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport-front-heading > button { margin-left:auto; }
+.hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport-front-route {
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  align-items:start; gap:.4rem;
+  background:linear-gradient(110deg,rgba(255,255,255,.78),rgba(237,246,245,.82)); border-color:#d5e3e1;
+}
+html.dark .hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport-front-route {
+  background:linear-gradient(110deg,rgba(28,44,58,.86),rgba(34,55,60,.84)); border-color:#435c63;
+}
+.nonflight-route-center { align-self:start; padding-top:.25rem; gap:.15rem; }
+.transport-front-route-line { height:1.5px; width:.38rem; border-radius:999px; background:#91b1b4; }
+@media(min-width:640px) { .transport-front-route-line { width:.75rem; } }
