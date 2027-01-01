@@ -166,3 +166,29 @@ export function studioSafeLabel(text:string|undefined, coordinate?:Coordinate|nu
   // is also valid, after excluding property and country/region labels.
   return plausible.filter(p=>p!==parts[0])[0]||plausible[0]||'';
 }
+
+// Generic tourist regions, using public geography and the real stop's location.
+// Recognized resort/park areas are editorial labels, not new coordinates.
+const storyAreas:[string[],string,Coordinate,number][] = [
+  [['yanakie','wilsons promontory','wilson promontory'],'Wilsons Promontory',{lat:-38.81251,lng:146.20766},38],
+  [['katoomba','blue mountains'],'Blue Mountains',{lat:-33.712,lng:150.311},50],
+  [['port campbell','princetown','apollo bay','lorne','torquay','kennett river','anglesea'],'Great Ocean Road',{lat:-38.65,lng:143.4},115],
+  [['wirrina cove','cape jervis'],'Fleurieu Peninsula',{lat:-35.61,lng:138.2},55],
+  [['kingscote','karatta','vivonne bay','baudin beach','penneshaw','kangaroo island'],'Kangaroo Island',{lat:-35.82,lng:137.25},100],
+  [['otira','arthurs pass','arthur s pass'],"Arthur’s Pass",{lat:-42.954,lng:171.565},28],
+  [['eglinton valley','te anau downs','te anau'],'Fiordland',{lat:-45.16,lng:167.86},55],
+  [['fairlie'],'Mackenzie Country',{lat:-44.09833,lng:170.82917},30],
+  [['cardrona'],'Cardrona Valley',{lat:-44.87836,lng:168.99008},20],
+  [['huskisson','hyams beach','jervis bay'],'Jervis Bay',{lat:-35.04184,lng:150.67133},30],
+  [['greenwich','st leonards'],'Sydney',{lat:-33.865,lng:151.206},25],
+  [['coburg','tullamarine'],'Melbourne',{lat:-37.814,lng:144.963},30],
+  [['pasay'],'Manila',{lat:14.53748,lng:121.00144},20],
+  [['mactan','lapu lapu'],'Cebu',{lat:10.3002,lng:123.9619},35],
+  [['tao beach farm','tao philippines island camps','isole remote linapacan culion'],'Tao Beach Farm',{lat:11.33584,lng:119.54607},8],
+];
+export function studioStoryLabel(place:string|undefined,fallback:string,coordinate?:Coordinate|null):string{
+  if(!coordinate||!Number.isFinite(coordinate.lat)||!Number.isFinite(coordinate.lng))return fallback;
+  const text=[place,fallback].filter(Boolean).join(' ');
+  for(const [keys,title,centre,radius] of storyAreas)if(keys.some(k=>matches(text,k))&&distanceKm(centre,coordinate)<=radius)return title;
+  return fallback;
+}

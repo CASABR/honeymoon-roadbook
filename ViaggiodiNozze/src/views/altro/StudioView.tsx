@@ -8,7 +8,7 @@ import { getActiveTripId, MASTER_TRIP_ID } from '../../storage/indexedDB';
 import { storageService } from '../../storage/storageService';
 import { onAuthStateChanged } from 'firebase/auth';
 import { canMutateLocally, getVerifiedTripAuth } from '../../utils/useAuthIdentity';
-import { deriveStudioStops, modes, readyStops, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
+import { deriveStudioStops, modes, readyStops, studioStoryStops, studioStoryTitles, validStudioCoordinate, type StudioMode, type StudioStop } from '../../features/studio/studioModel';
 import { createStudioTimeline, drawStudioFrame, loadStudioMap, loadStudioBrand, type StudioMap, type Timeline } from '../../features/studio/studioRenderer';
 import { searchPhotonPlaces, type PlaceSuggestion } from '../../services/photonService';
 import { studioRecoveryMatch, studioRecoveryQuery } from '../../features/studio/studioRecovery';
@@ -148,8 +148,10 @@ export default function StudioView({onBack}:{onBack:()=>void}){
       const derived=deriveStudioStops(alloggi,transports,start,end,includeWaypoints?tappe:[],tappe,[...activities.filter(a=>!a.cancellation).map(a=>({coordinate:a.coordinate,names:[a.address,a.location,a.title]})),...restaurants.filter(r=>!r.cancellation).map(r=>({coordinate:r.coordinate,names:[r.indirizzo,r.nome]}))]);
       // Rereading during this video must not discard already verified coordinates.
       const auto=applyStudioStoredCoordinates(storedCoordinates,derived);
-      setStoredCount(auto.count);
-      setRows(old=>auto.rows.map(r=>{const saved=old.find(p=>p.id===r.id&&p.place===r.place&&p.date===r.date&&p.coordinateSource==='ricerca'&&validStudioCoordinate(p.coordinate));return saved&&(!validStudioCoordinate(r.coordinate)||r.coordinateSource==='zona'||r.coordinateSource==='ricerca')?{...r,coordinate:saved.coordinate,coordinateSource:'ricerca'}:r}));setLoaded(true);
+      const route=studioStoryTitles(includeWaypoints?auto.rows:studioStoryStops(auto.rows));
+      const originallyMissing=new Set(derived.filter(r=>!validStudioCoordinate(r.coordinate)).map(r=>r.id));
+      setStoredCount(route.filter(r=>originallyMissing.has(r.id)&&validStudioCoordinate(r.coordinate)).length);
+      setRows(old=>route.map(r=>{const saved=old.find(p=>p.id===r.id&&p.place===r.place&&p.date===r.date&&p.coordinateSource==='ricerca'&&validStudioCoordinate(p.coordinate));return saved&&(!validStudioCoordinate(r.coordinate)||r.coordinateSource==='zona'||r.coordinateSource==='ricerca')?{...r,coordinate:saved.coordinate,coordinateSource:'ricerca'}:r}));setLoaded(true);
     }catch{if(mayApply()&&request===source.current)setError('Itinerario non disponibile. Riprova.')}
     finally{if(mayApply()&&request===source.current)setLoading(false)}
   }
@@ -263,7 +265,7 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     if(!mayApply()||busy||!importPreview?.patches.size)return;
     const {patches}=importPreview;
     resetPreview();cancelSearch();setEditing(null);setConfirmSkip(false);
-    setRows(old=>old.map(r=>{const coordinate=patches.get(r.id);return coordinate&&!validStudioCoordinate(r.coordinate)?{...r,coordinate,coordinateSource:'ricerca'}:r}));
+    setRows(old=>old.map(r=>{const coordinate=patches.get(r.id);return coordinate&&!validStudioCoordinate(r.coordinate)?{...r,coordinate,coordinateSource:importPreview.indicative.has(r.id)?'zona':'ricerca'}:r}));
     setImportStatus(patches.size+' coordinate applicate a questo video. Itinerario invariato.');setShowImport(false);setImportText('');
   }
   const visibleRows=showAll?rows:rows.filter(r=>!validStudioCoordinate(r.coordinate)||r.id===editing);
@@ -282,7 +284,8 @@ export default function StudioView({onBack}:{onBack:()=>void}){
     <div className={card}>
       <h2 className="font-bold text-sm mb-2">1 · Periodo del viaggio</h2>
       <div className="grid grid-cols-2 gap-2"><label className="text-xs">Dal<input aria-label="Dal" className={field} type="date" min={trip?.startDate} max={trip?.endDate} value={start} disabled={busy} onChange={e=>{setStart(e.target.value);resetRows()}}/></label><label className="text-xs">Al<input aria-label="Al" className={field} type="date" min={start} max={trip?.endDate} value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);resetRows()}}/></label></div>
-      <label className="flex items-center gap-2 text-xs mt-2 min-h-9"><input type="checkbox" checked={includeWaypoints} disabled={busy} onChange={e=>{setIncludeWaypoints(e.target.checked);resetRows()}}/>Includi tappe intermedie con orario e posizione</label>
+      <label className="flex items-center gap-2 text-xs mt-2 min-h-9"><input type="checkbox" checked={includeWaypoints} disabled={busy} onChange={e=>{setIncludeWaypoints(e.target.checked);resetRows()}}/>Percorso dettagliato: includi tutte le tappe e i trasporti intermedi</label>
+      <p className="text-xs text-slate-500 mt-1">Di base il video racconta i pernottamenti, le zone più riconoscibili e i collegamenti principali. Nessuna modifica all’itinerario.</p>
       <button type="button" disabled={busy||!start||!end||start>end} onClick={()=>void loadRows()} className={primary+' w-full mt-2 flex items-center justify-center gap-2'}>{loading&&!scene?'Caricamento…':loaded?'Rileggi itinerario':'Prepara tappe'} <ChevronRight size={16}/></button>
     </div>
     {loaded&&<div className={card}>
