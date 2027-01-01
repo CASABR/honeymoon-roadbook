@@ -1,8 +1,0 @@
-{
-  "version": "1.8.35",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Copertina Viaggio: parallax discreto sulla foto già scelta, senza spostare testi o controlli.",
-    "LIVE: transizione leggera tra le foto già caricate; Missioni: timbro animato al nuovo livello o premio confermato."
-  ]
-}

@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.35",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "4407479abb3472ff68248a14c35e4512477c7c93",
+      "changes": [
+        "Copertina Viaggio: parallax discreto sulla foto già scelta, senza spostare testi o controlli.",
+        "LIVE: transizione leggera tra le foto già caricate; Missioni: timbro animato al nuovo livello o premio confermato."
+      ],
+      "publishedAtIso": "2027-01-01T05:12:40Z"
+    },
+    {
       "version": "1.8.34",
       "publishedAt": "2027-01-01",
       "sourceCommit": "cd18705a91eca24e50bbd5b3f1535eee6ba87cc3",
@@ -225,15 +235,6 @@
         "LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura."
       ],
       "publishedAtIso": "2026-12-30T16:26:41.000Z"
-    },
-    {
-      "version": "1.8.10",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "a8251f620058cebb989b4e99c22c005950c906f6",
-      "changes": [
-        "Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia."
-      ],
-      "publishedAtIso": "2026-12-30T15:56:43.000Z"
     }
   ]
 }

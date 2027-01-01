@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.35 — 2027-01-01
+
+- Copertina Viaggio: parallax discreto sulla foto già scelta, senza spostare testi o controlli.
+- LIVE: transizione leggera tra le foto già caricate; Missioni: timbro animato al nuovo livello o premio confermato.
+
 ## 1.8.34 — 2027-01-01
 
 - Video di viaggio: anteprima sbloccata anche con orari precedenti in formato diverso; stato delle tappe e motivi di blocco coerenti.
@@ -106,7 +111,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.11 — 2026-12-31
 
 - LIVE: messaggi già caricati preservati durante errori di rete; caricamento esplicito e riprova immediata anche alla prima apertura.
-
-## 1.8.10 — 2026-12-30
-
-- Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia.
