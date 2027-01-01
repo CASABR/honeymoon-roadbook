@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "9a860b1522a5eb233d6e5b5c47d705fc4bf94fcd",
+  "ref": "93dc0724eba014c1477fac7b137b0b9b84e77422",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1838-premium-navigation-history-20270101",
-  "note": "Pubblicazione cronologia verificata 1.8.38, nessuna modifica funzionale."
+  "requestId": "1839-editorial-hierarchy-20270101",
+  "note": "Gerarchia tipografica, griglia e card compatte; test completi superati."
 }
