@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "d086d8dc31b913b449b08f15f6b800c2092c2857",
+  "ref": "f4e2259cc3e0771eea7706af774a6cacaf1f1a9c",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1842-activity-type-20270101",
-  "note": "Correzione cambio tipologia attività, test 63/63 superati."
+  "requestId": "1842-activity-type-history-20270101",
+  "note": "Cronologia 1.8.42 verificata; nessuna modifica funzionale."
 }
