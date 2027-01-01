@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "2dd213c79ec435d46fee3798f33f8a0c4b501b59",
+  "ref": "a58587397afd217f62c4c420d228ef338fe8509c",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1836-studio-cinematic-history-20270101",
-  "note": "Solo cronologia reale, nessuna modifica funzionale"
+  "requestId": "1837-studio-motion-20270101",
+  "note": "Studio movimento e scelta mezzi, CI superata"
 }
