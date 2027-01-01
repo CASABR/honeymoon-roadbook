@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "53fb8cbc7ff21334ac6bee1e1cac254c9bc5bfc3",
+  "ref": "20bf031ae6877b72519388ce5272dee4bb499f5f",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1835-premium-motion-history-20270101",
-  "note": "Solo cronologia reale, nessuna modifica funzionale"
+  "requestId": "1836-studio-cinematic-20270101",
+  "note": "Studio cinematografico offline, verifica CI superata"
 }
