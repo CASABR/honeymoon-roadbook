@@ -1,0 +1,8 @@
+{
+  "version": "1.8.30",
+  "preparedAt": "2027-01-01",
+  "changes": [
+    "Video di viaggio: importa tutte le coordinate in blocco, corrispondenze esatte e doppioni gestiti.",
+    "Anteprima facoltativa senza tappe non localizzate, senza modificare l’itinerario."
+  ]
+}
