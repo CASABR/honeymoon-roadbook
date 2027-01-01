@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "4407479abb3472ff68248a14c35e4512477c7c93",
+  "ref": "53fb8cbc7ff21334ac6bee1e1cac254c9bc5bfc3",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1835-premium-motion-20270101",
-  "note": "Premium motion verificata dopo CI"
+  "requestId": "1835-premium-motion-history-20270101",
+  "note": "Solo cronologia reale, nessuna modifica funzionale"
 }
