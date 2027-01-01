@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.42",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "d086d8dc31b913b449b08f15f6b800c2092c2857",
+      "changes": [
+        "Attività: cambiare solo la tipologia salva il dato senza riscrivere i prezzi, le note e i documenti aggiornati nel frattempo."
+      ],
+      "publishedAtIso": "2027-01-01T13:58:18Z"
+    },
+    {
       "version": "1.8.41",
       "publishedAt": "2027-01-01",
       "sourceCommit": "d1be936fed9a9dd797c40126c226544d9dffb861",
@@ -232,15 +241,6 @@
         "Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza."
       ],
       "publishedAtIso": "2026-12-30T20:18:30.000Z"
-    },
-    {
-      "version": "1.8.17",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "566dfbe0ebbedc6b7b29db346bdcd6005262f9cb",
-      "changes": [
-        "Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista."
-      ],
-      "publishedAtIso": "2026-12-30T19:35:11.000Z"
     }
   ]
 }

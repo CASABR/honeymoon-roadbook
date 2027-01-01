@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.42 — 2027-01-01
+
+- Attività: cambiare solo la tipologia salva il dato senza riscrivere i prezzi, le note e i documenti aggiornati nel frattempo.
+
 ## 1.8.41 — 2027-01-01
 
 - Coerenza grafica: Shopping con illustrazione locale e icona coordinata; menu flottante con sfumatura delicata, fondo opaco e controlli invariati.
@@ -113,7 +117,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.18 — 2026-12-31
 
 - Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza.
-
-## 1.8.17 — 2026-12-31
-
-- Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista.

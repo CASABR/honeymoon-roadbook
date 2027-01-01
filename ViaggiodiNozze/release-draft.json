@@ -1,7 +1,0 @@
-{
-  "version": "1.8.42",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Attività: cambiare solo la tipologia salva il dato senza riscrivere i prezzi, le note e i documenti aggiornati nel frattempo."
-  ]
-}
