@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.34 — 2027-01-01
+
+- Video di viaggio: anteprima sbloccata anche con orari precedenti in formato diverso; stato delle tappe e motivi di blocco coerenti.
+- Le coordinate indicative sono utilizzabili: la ricerca più precisa resta facoltativa.
+
 ## 1.8.33 — 2027-01-01
 
 - Video di viaggio: titoli automatici delle zone più riconoscibili e percorso centrato sui pernottamenti, con opzione dettagliata.
@@ -105,7 +110,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.10 — 2026-12-30
 
 - Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia.
-
-## 1.8.9 — 2026-12-30
-
-- Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati.

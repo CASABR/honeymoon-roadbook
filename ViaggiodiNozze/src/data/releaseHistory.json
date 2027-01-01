@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.34",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "cd18705a91eca24e50bbd5b3f1535eee6ba87cc3",
+      "changes": [
+        "Video di viaggio: anteprima sbloccata anche con orari precedenti in formato diverso; stato delle tappe e motivi di blocco coerenti.",
+        "Le coordinate indicative sono utilizzabili: la ricerca più precisa resta facoltativa."
+      ],
+      "publishedAtIso": "2027-01-01T04:43:17Z"
+    },
+    {
       "version": "1.8.33",
       "publishedAt": "2027-01-01",
       "sourceCommit": "bd1f9b17332665ff7fdce85fe35ec78c4866ed5b",
@@ -224,15 +234,6 @@
         "Budget: gli acconti già pagati contano anche se il totale è ancora da definire; niente saldo inventato. Corretti importi con separatori delle migliaia."
       ],
       "publishedAtIso": "2026-12-30T15:56:43.000Z"
-    },
-    {
-      "version": "1.8.9",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "35e961302a6997d1e8d6c3696435acb5862ad37c",
-      "changes": [
-        "Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati."
-      ],
-      "publishedAtIso": "2026-12-30T15:17:32.000Z"
     }
   ]
 }

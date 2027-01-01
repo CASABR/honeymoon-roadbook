@@ -1,8 +1,0 @@
-{
-  "version": "1.8.34",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Video di viaggio: anteprima sbloccata anche con orari precedenti in formato diverso; stato delle tappe e motivi di blocco coerenti.",
-    "Le coordinate indicative sono utilizzabili: la ricerca più precisa resta facoltativa."
-  ]
-}
