@@ -2,14 +2,32 @@ import type { Coordinate } from '../../types';
 import { displayLabel, modes, type StudioMode, type StudioStop } from './studioModel';
 type Ring = number[];
 type Country = [string, Ring[][]];
-export interface StudioMap { countries: Country[]; shapes: {path:Path2D; minX:number;maxX:number;minY:number;maxY:number}[] }
+type EarthTile={x:number;y:number;image:HTMLImageElement};
+const renderedModes=['auto','camper','volo','traghetto'] as const;
+type RenderedMode=typeof renderedModes[number];
+export interface StudioMap { countries: Country[]; shapes: {path:Path2D; minX:number;maxX:number;minY:number;maxY:number}[]; earth?:HTMLImageElement|null; detail?:EarthTile[]; vehicles?:Partial<Record<RenderedMode,HTMLImageElement>> }
 type Located = StudioStop & {coordinate: Coordinate};
 type Point = {x:number;y:number};
 const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
-const mercator = (lat:number)=>-180/Math.PI*Math.log(Math.tan(Math.PI/4+clamp(lat,-85,85)*Math.PI/360));
+// NASA Blue Marble is equirectangular; use its actual georeferencing for every pin and route.
+const geoY = (lat:number)=>-clamp(lat,-85,85);
 export const unwrapLongitude = (lng:number,ref:number)=>lng+360*Math.round((ref-lng)/360);
+function studioImage(path:string,signal:AbortSignal,timeout=5000):Promise<HTMLImageElement|null>{
+  return new Promise(resolve=>{
+    if(signal.aborted){resolve(null);return;}
+    const image=new Image();let done=false;
+    const finish=(value:HTMLImageElement|null)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);image.onload=null;image.onerror=null;resolve(value);};
+    const cancel=()=>{image.src='';finish(null);};
+    const timer=window.setTimeout(cancel,timeout);
+    signal.addEventListener('abort',cancel,{once:true});
+    image.onload=()=>finish(image.naturalWidth&&image.naturalHeight?image:null);
+    image.onerror=()=>finish(null);
+    image.src=(import.meta.env.BASE_URL||'/')+path;
+  });
+}
 export async function loadStudioMap(signal:AbortSignal): Promise<StudioMap> {
-  const response=await fetch(import.meta.env.BASE_URL+'studio-world.json.gz',{signal});
+  const [response,earth,sprites]=await Promise.all([fetch(import.meta.env.BASE_URL+'studio-world.json.gz',{signal}),studioImage('studio-earth/world.webp',signal),Promise.all(renderedModes.map(mode=>studioImage('studio-earth/vehicle-'+mode+'.webp',signal)))]);
+  const vehicles:StudioMap['vehicles']={};renderedModes.forEach((mode,i)=>{if(sprites[i])vehicles[mode]=sprites[i]!});
   if(!response.ok) throw new Error('Mappa non disponibile. Riprova con una connessione.');
   const bytes=await response.arrayBuffer();
   const raw=new Uint8Array(bytes);
@@ -23,7 +41,7 @@ export async function loadStudioMap(signal:AbortSignal): Promise<StudioMap> {
     let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
     for(const ring of rings) {
       for(let i=0;i<ring.length;i+=2){
-        const x=ring[i],y=mercator(ring[i+1]);
+        const x=ring[i],y=geoY(ring[i+1]);
         minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
         if(i===0)path.moveTo(x,y);else path.lineTo(x,y);
       }
@@ -31,7 +49,35 @@ export async function loadStudioMap(signal:AbortSignal): Promise<StudioMap> {
     }
     shapes.push({path,minX,maxX,minY,maxY});
   }
-  return {countries,shapes};
+  return {countries,shapes,earth,vehicles};
+}
+/** Retain only the six most useful high-resolution sectors in memory. All
+ * are static same-origin images and the coarse mosaic always covers the globe.
+ * Near a tile boundary include the adjacent sector for seamless close-ups. */
+export async function loadStudioDetails(map:StudioMap,rows:Located[],signal:AbortSignal):Promise<StudioMap>{
+  if(!map.earth)return map;
+  const scores=new Map<string,number>();
+  for(const row of rows){
+    for(const dx of [-5,0,5])for(const dy of [-5,0,5]){
+      const x=Math.floor((((row.coordinate.lng+dx+180)%360+360)%360)/90);
+      const y=clamp(Math.floor((90-row.coordinate.lat+dy)/45),0,3);
+      const key=x+'-'+y;scores.set(key,(scores.get(key)||0)+(dx===0&&dy===0?row.named?5:3:1));
+    }
+  }
+  const selected=[...scores].sort((a,b)=>b[1]-a[1]).slice(0,6).map(([key])=>key);
+  const old=new Map((map.detail||[]).map(tile=>[tile.x+'-'+tile.y,tile]));
+  const detail:EarthTile[]=[];
+  // Bounded parallel decoding limits the peak memory on mobile Safari.
+  for(let i=0;i<selected.length&&!signal.aborted;i+=2){
+    const tiles=await Promise.all(selected.slice(i,i+2).map(async key=>{
+      if(old.has(key))return old.get(key)!;
+      const image=await studioImage('studio-earth/'+key+'.webp',signal,3000);
+      if(!image)return null;
+      const [x,y]=key.split('-').map(Number);return{x,y,image};
+    }));
+    for(const tile of tiles)if(tile)detail.push(tile);
+  }
+  return {...map,detail};
 }
 function inside(ring:Ring,p:Coordinate) {
   let yes=false;
@@ -63,18 +109,28 @@ export function loadStudioBrand(signal:AbortSignal):Promise<HTMLImageElement|nul
 export interface StudioBranding { enabled:boolean; logo?:HTMLImageElement|null }
 export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean,branding:StudioBranding={enabled:true}) {
   const points:Point[]=[];
-  for(const row of rows) points.push({x:unwrapLongitude(row.coordinate.lng,points.at(-1)?.x??row.coordinate.lng),y:mercator(row.coordinate.lat)});
+  for(const row of rows) points.push({x:unwrapLongitude(row.coordinate.lng,points.at(-1)?.x??row.coordinate.lng),y:geoY(row.coordinate.lat)});
   const labels=rows.map((r,i)=>displayLabel(r,rows.slice(0,i)));
   const countries=rows.map(r=>identifyCountry(map,r.coordinate));
   const steps=points.slice(1).map((b,i)=>{
     const a=points[i],dist=Math.hypot(b.x-a.x,b.y-a.y);
-    const scale=clamp(245/Math.max(.38,Math.abs(b.x-a.x),Math.abs(b.y-a.y)*.65),3,420);
-    return {duration:clamp((short?700:1050)+Math.log1p(dist)*160,650,2100)+(labels[i+1]?(short?380:650):100),scale};
+    // Do not magnify a regional satellite mosaic to street-map scale.
+    const scale=clamp(210/Math.max(3,Math.abs(b.x-a.x),Math.abs(b.y-a.y)*.65),2.6,64);
+    const moveDuration=dist<.012?180:clamp((short?400:650)+Math.log1p(dist)*150,250,1800);
+    const holdDuration=labels[i+1]?(short?540:820):0;
+    return {duration:moveDuration+holdDuration,moveDuration,holdDuration,scale};
   });
-  const sum=steps.reduce((s,p)=>s+p.duration,0);
-  const factor=Math.min(1,(short?88000:118000)/sum);
-  for(const step of steps)step.duration=Math.max(500,step.duration*factor);
   const hold=branding.enabled?1550:1100;
+  const fixed=1100+hold+steps.reduce((s,p)=>s+p.holdDuration,0);
+  const movement=steps.reduce((s,p)=>s+p.moveDuration,0);
+  // A 91-point story should not take 90 seconds to preview. Preserve readable
+  // arrival labels; very long trips may exceed the target rather than hide them.
+  const budget=Math.max(steps.length*205,(short?57000:85000)-fixed);
+  const factor=Math.min(1,budget/Math.max(1,movement));
+  for(const step of steps){
+    step.moveDuration=Math.max(180,step.moveDuration*factor);
+    step.duration=step.moveDuration+step.holdDuration;
+  }
   const duration=1100+steps.reduce((s,p)=>s+p.duration,0)+hold;
   return {rows,points,labels,countries,steps,duration,branding,hold};
 }
@@ -88,22 +144,40 @@ function box(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r:
   ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
 }
 function vehicle(ctx:CanvasRenderingContext2D,x:number,y:number,angle:number,mode:StudioMode){
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.shadowColor='#17203366';ctx.shadowBlur=5;ctx.shadowOffsetY=3;
-  const polygon=(pts:number[][],color:string)=>{ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);pts.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=color;ctx.fill()};
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const gradient=(top:string,bottom:string)=>{const g=ctx.createLinearGradient(0,-8,0,8);g.addColorStop(0,top);g.addColorStop(.52,top);g.addColorStop(1,bottom);return g;};
+  const shape=(d:string,fill:string|CanvasGradient,stroke?:string)=>{const p=new Path2D(d);ctx.fillStyle=fill;ctx.fill(p);if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=.6;ctx.stroke(p);}};
+  ctx.fillStyle='#06131b70';ctx.beginPath();ctx.ellipse(0,3,mode==='volo'?17:13,8,0,0,Math.PI*2);ctx.fill();
   if(mode==='volo'){
-    polygon([[-15,-2],[-2,-3],[-8,-14],[-4,-14],[5,-3],[13,-2],[17,0],[13,2],[5,3],[-4,14],[-8,14],[-2,3],[-15,2],[-17,7],[-19,7],[-18,0],[-19,-7],[-17,-7]],'#f7fafc');
-    ctx.shadowBlur=0;box(ctx,8,-1.7,4,3.4,1,'#335973');
+    shape('M-16 -1.5 L-5 -2.6 -9 -12 -6 -13 3 -3 12 -2 Q17 0 12 2 L3 3 -6 13 -9 12 -5 2.6 -16 1.5 -19 6 -21 5 -19 0 -21 -5 -19 -6 Z',gradient('#ffffff','#aabcc6'),'#344e5f');
+    shape('M6 -1.5 Q10 -2 12 0 Q10 2 6 1.5Z','#34596c');shape('M-6 -5.3 L-2 -4.1 -3 -2.8 -7 -3.2 Z','#849ba5');shape('M-7 3.2 L-3 2.8 -2 4.1 -6 5.3 Z','#849ba5');
   }else if(mode==='traghetto'){
-    polygon([[-15,-7],[6,-7],[15,0],[6,7],[-15,7]],'#f7fafc');ctx.shadowBlur=0;box(ctx,-9,-5,15,10,2,'#345e76');box(ctx,-5,-3,8,6,1,'#d7e5df');
+    shape('M-13 -6 Q6 -7 15 0 Q6 7 -13 6 L-15 3 -15 -3 Z',gradient('#edf4f2','#a5b7c5'),'#3f5969');
+    shape('M-10 -4.7 H5 L10 0 5 4.7 H-10 Z','#e0e5e1');
+    shape('M-8 -3.5 H3 L6 0 3 3.5 H-8 Z',gradient('#48748b','#213c52'));
+    box(ctx,-4,-1.7,6,3.4,1,'#e7ebea');box(ctx,-9,-1.1,2.4,2.2,0.6,'#ef8254');
+  }else if(mode==='treno'||mode==='metro'){
+    shape('M-15 -5.5 H10 Q15 -3 15 0 Q15 3 10 5.5 H-15Z',gradient('#f9f4e3','#a7b3b0'),'#263b44');
+    box(ctx,-12,-3.9,19,7.8,1,'#465f71');box(ctx,8,-3.6,4,7.2,1.3,'#9cc1d1');
+    for(let i=-10;i<6;i+=4){box(ctx,i,-3.5,2.8,2.5,.4,'#b2d8e6');box(ctx,i,1,2.8,2.5,.4,'#b2d8e6');}
   }else{
-    const van=mode==='camper', train=mode==='treno'||mode==='metro', len=van||train?31:22;
-    box(ctx,-len/2,-7,len,14,4,van?'#f7f5eb':train?'#f1e7a5':'#e7ebee');
-    ctx.shadowBlur=0;ctx.shadowOffsetY=0;
-    for(const k of [-1,1]){box(ctx,-len/2+3,k*7-1.6,5,3.2,1,'#29323a');box(ctx,len/2-8,k*7-1.6,5,3.2,1,'#29323a')}
-    box(ctx,len/2-9,-5,5,10,2,'#47677c');box(ctx,-len/2+3,-5,Math.max(4,len-16),10,2,van?'#e7a24f':'#9cb9be');
-    if(van){box(ctx,-len/2+4,-3,10,6,2,'#f9f4e3')}
+    const van=mode==='camper',len=van?31:24,w=van?14:12;
+    for(const side of [-1,1])for(const front of [-1,1]){
+      box(ctx,front*(len/2-5)-2,side*(w/2)-1.5,4,3.1,.9,'#171f25');
+    }
+    const color=van?'#f8f2de':mode==='taxi'?'#f0ca55':'#bdc9ce';
+    shape(`M${-len/2} ${-w/2+2} Q${-len/2} ${-w/2} ${-len/2+3} ${-w/2} H${len/2-6} Q${len/2} ${-w/2+1} ${len/2} 0 Q${len/2} ${w/2-1} ${len/2-6} ${w/2} H${-len/2+3} Q${-len/2} ${w/2} ${-len/2} ${w/2-2} Z`,gradient(color,van?'#b7b6aa':'#596c77'),'#263d48');
+    if(van){box(ctx,-12,-4.8,17,9.6,2,'#ede7d7');box(ctx,-12,-5.7,17,2,1,'#e49a42');box(ctx,-12,3.7,17,2,1,'#d68133');box(ctx,-8,-2.8,7.5,5.6,1,'#fff9eb');}
+    else {shape('M-8 -3.8 H3 L6 0 3 3.8 H-8 L-10 0Z',gradient('#3b5968','#183442'));box(ctx,-7,-2.4,7,4.8,1.2,color);}
+    shape(`M${len/2-8} -4 L${len/2-3} -2.7 L${len/2-2} 0 L${len/2-3} 2.7 L${len/2-8} 4 Z`,gradient('#6d9bb2','#263d49'));
+    box(ctx,len/2-2.7,-3.7,1.7,1.5,.4,'#fff2bb');box(ctx,len/2-2.7,2.2,1.7,1.5,.4,'#fff2bb');box(ctx,-len/2+.5,-3.7,1.4,1.7,.3,'#d96a56');box(ctx,-len/2+.5,2,1.4,1.7,.3,'#d96a56');
   }
   ctx.restore();
+}
+function raster(ctx:CanvasRenderingContext2D,image:HTMLImageElement,x:number,y:number,w:number,h:number,left:number,top:number,right:number,bottom:number){
+  const a=Math.max(x,left),b=Math.max(y,top),c=Math.min(x+w,right),d=Math.min(y+h,bottom);
+  if(c<=a||d<=b)return;
+  ctx.drawImage(image,(a-x)/w*image.naturalWidth,(b-y)/h*image.naturalHeight,(c-a)/w*image.naturalWidth,(d-b)/h*image.naturalHeight,a,b,c-a,d-b);
 }
 export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:Timeline,ms:number){
   const context=canvas.getContext('2d'); if(!context)return;
@@ -111,7 +185,7 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   const {rows,points,steps,labels,countries,duration,branding,hold}=timeline;
   const t=clamp(ms,0,duration);let i=0,elapsed=Math.max(0,t-1100);
   while(i<steps.length-1 && elapsed>=steps[i].duration){elapsed-=steps[i].duration;i++}
-  const seg=steps[i],a=points[i],b=points[i+1],moving=clamp(elapsed/Math.max(180,seg.duration-(labels[i+1]?Math.min(400,seg.duration*.4):100)),0,1);
+  const seg=steps[i],a=points[i],b=points[i+1],moving=clamp(elapsed/Math.max(120,seg.moveDuration),0,1);
   const fraction=ease(moving),arrived=moving>=1;
   const x=mix(a.x,b.x,fraction),y=mix(a.y,b.y,fraction);
   const prevScale=steps[Math.max(0,i-1)].scale;
@@ -122,12 +196,21 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
   const ocean=ctx.createLinearGradient(0,0,360,640);ocean.addColorStop(0,'#1c4051');ocean.addColorStop(1,'#102637');ctx.fillStyle=ocean;ctx.fillRect(0,0,360,640);
   ctx.save();ctx.translate(180,330);ctx.scale(scale,scale);ctx.translate(-centerX,-centerY);
   const halfW=190/scale,halfH=335/scale;
+  if(map.earth){
+    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+    const left=centerX-halfW,top=centerY-halfH,right=centerX+halfW,bottom=centerY+halfH;
+    const wrap=Math.round(centerX/360);
+    for(let k=wrap-1;k<=wrap+1;k++){
+      raster(ctx,map.earth,-180+k*360,-90,360,180,left,top,right,bottom);
+      if(scale>7)for(const tile of map.detail||[])raster(ctx,tile.image,-180+tile.x*90+k*360,-90+tile.y*45,90,45,left,top,right,bottom);
+    }
+  }else{
   ctx.fillStyle='#849f89';ctx.strokeStyle='#acc2a0';ctx.lineWidth=.55/scale;
   for(const shape of map.shapes){
     const wrap=360*Math.round((centerX-(shape.minX+shape.maxX)/2)/360);
     if(shape.maxX+wrap<centerX-halfW||shape.minX+wrap>centerX+halfW||shape.maxY<centerY-halfH||shape.minY>centerY+halfH)continue;
     ctx.save();ctx.translate(wrap,0);ctx.fill(shape.path,'evenodd');ctx.stroke(shape.path);ctx.restore();
-  }
+  }}
   ctx.restore();
   ctx.lineJoin='round';ctx.lineCap='round';
   // Retain every completed segment and follow exactly the same indicative line as the vehicle.
@@ -135,13 +218,25 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
     ctx.beginPath();points.slice(0,i+1).forEach((p,index)=>{const s=screen(p);if(index===0)ctx.moveTo(s.x,s.y);else ctx.lineTo(s.x,s.y)});
     const s=screen(end);ctx.lineTo(s.x,s.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
   }
-  routeLine({x,y},'#203b43b0',5);routeLine({x,y},'#ffbc64',2.4);
+  routeLine({x,y},'#0d2024c0',4.8);routeLine({x,y},'#ffd184',2.2);
   for(let j=0;j<=i+Number(arrived);j++)if(labels[j]){
     const p=screen(points[j]);ctx.beginPath();ctx.arc(p.x,p.y,3.3,0,Math.PI*2);ctx.fillStyle='#fff0cc';ctx.fill();ctx.strokeStyle='#8c5c37';ctx.lineWidth=1.2;ctx.stroke();
   }
   const starting=t<1100,active=starting?0:arrived?i+1:i;
   const mode=rows[i+1].mode;
-  vehicle(ctx,180,330,Math.atan2(b.y-a.y,b.x-a.x),mode);
+  // The same angle-baked 3D vehicle sprites as the approved video reference,
+  // compressed into tiny offline atlases. These are representative models, not
+  // a claim to know the actual vehicle of another traveller.
+  const key:RenderedMode|undefined=mode==='taxi'||mode==='transfer'||mode==='altro'?'auto':renderedModes.find(m=>m===mode);
+  const sprite=key?map.vehicles?.[key]:undefined;
+  if(sprite){
+    const q=(Math.round(Math.atan2(-(b.x-a.x),-(b.y-a.y))*180/Math.PI/5)%72+72)%72;
+    const size=key==='camper'?70:key==='traghetto'?65:62;
+    ctx.save();ctx.shadowColor='#081621a0';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+    ctx.drawImage(sprite,(q%12)*96,Math.floor(q/12)*96,96,96,180-size/2,330-size/2,size,size);ctx.restore();
+  }else{
+    ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,Math.atan2(b.y-a.y,b.x-a.x),mode);ctx.restore();
+  }
   const label=starting?labels[0]:arrived?labels[i+1]:'';
   if(label){
     ctx.font='bold 17px system-ui';const width=Math.min(322,ctx.measureText(label).width+30);
@@ -156,14 +251,17 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
       const im=branding.logo;
       ctx.drawImage(im,im.naturalWidth*78/1024,im.naturalHeight*60/342,im.naturalWidth*875/1024,im.naturalHeight*232/342,24,68,137,137*232/875);
     }else text(ctx,'hounigo',24,96,29,'#fff9ee',800);
-    text(ctx,'STUDIO',178,94,11,'#fac98c',750,98);
+
   }
-  const country=countries[active]||'';
+  const country=countries.slice(0,active+1).reverse().find(Boolean)||'';
   if(country)text(ctx,country,24,branding.enabled?138:101,30,'#fff9ee',750);
-  const foot=ctx.createLinearGradient(0,525,0,640);foot.addColorStop(0,'#12283900');foot.addColorStop(1,'#122839f5');ctx.fillStyle=foot;ctx.fillRect(0,525,360,115);
-  text(ctx,rows[active].date.split('-').reverse().join(' · '),24,573,13,'#fff7e6');
-  text(ctx,modes[mode],24,597,13,'#e2e8de');
-  box(ctx,24,611,312,4,2,'#ffffff33');box(ctx,24,611,312*t/duration,4,2,'#ffbc64');
+  const foot=ctx.createLinearGradient(0,490,0,640);foot.addColorStop(0,'#12283900');foot.addColorStop(1,'#12283999');ctx.fillStyle=foot;ctx.fillRect(0,490,360,150);
+  box(ctx,22,555,316,28,12,'#102737eb');
+  const [,month,day]=rows[active].date.split('-');
+  const dateLabel=Number(day)+' '+(['GEN','FEB','MAR','APR','MAG','GIU','LUG','AGO','SET','OTT','NOV','DIC'][Number(month)-1]||'');
+  text(ctx,dateLabel,32,573,11,'#fff7e6',700);
+  ctx.textAlign='right';text(ctx,modes[mode].toUpperCase(),328,573,11,'#ffbc64',800,160);ctx.textAlign='left';
+  box(ctx,22,590,316,2.4,1.2,'#ffffff80');box(ctx,22,590,316*t/duration,2.4,1.2,'#ffbc64');
   if(t>duration-hold+80){
     const top=branding.enabled?443:477;
     box(ctx,18,top,324,branding.enabled?83:45,12,'#162939ed');
@@ -172,7 +270,7 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
       text(ctx,'con HouniGo',30,top+47,14,'#fac98c',700);
     }
     // Map/data attribution remains in the unbranded export.
-    text(ctx,'Natural Earth · Percorso indicativo',30,top+(branding.enabled?64:19),10,'#e2e8de',500);
-    text(ctx,'GeoNames · OurAirports · © OpenStreetMap',30,top+(branding.enabled?76:34),9,'#cbd5dc',500);
+    text(ctx,map.earth?'NASA Earth Observatory · Natural Earth':'Natural Earth · Percorso indicativo',30,top+(branding.enabled?64:19),10,'#e2e8de',500);
+    text(ctx,'Percorso indicativo · GeoNames · OurAirports · © OpenStreetMap',30,top+(branding.enabled?76:34),9,'#cbd5dc',500);
   }
 }
