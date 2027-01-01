@@ -1462,7 +1462,7 @@ function TripBudgetContent({ onBack: _onBack }: Props) {
           <dl className="grid grid-cols-2 gap-x-2 gap-y-1 px-0.5 pb-2 sm:grid-cols-3">
             <div className="col-span-2 sm:col-span-1">
               <dt className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">{unresolvedExpenses.length > 0 ? 'Già pagato verificabile' : 'Già pagato'}</dt>
-              <dd data-testid="budget-paid" className="text-xl font-black tabular-nums text-emerald-800 dark:text-emerald-200">{formatSummary(displayStats.totSaldato)}</dd>
+              <dd data-testid="budget-paid" className="hounigo-metric-primary font-black tabular-nums text-emerald-800 dark:text-emerald-200">{formatSummary(displayStats.totSaldato)}</dd>
             </div>
             <div>
               <dt className="text-xs text-slate-600 dark:text-slate-300">Da saldare</dt>

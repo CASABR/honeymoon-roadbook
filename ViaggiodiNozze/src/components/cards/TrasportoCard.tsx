@@ -544,14 +544,14 @@ export default function TrasportoCard({
               )}
             </div>
           ) : (
-            <div className={`rounded-xl bg-[#F8F7F3]/85 dark:bg-slate-900/55 border border-[#E2E6EE] dark:border-slate-700/80 px-3 py-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 ${isFlight ? 'flight-front-route' : ''}`}>
-              <div className="min-w-0 text-left">
+            <div className={`rounded-xl bg-[#F8F7F3]/85 dark:bg-slate-900/55 border border-[#E2E6EE] dark:border-slate-700/80 px-3 py-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 transport-front-route ${isFlight ? 'flight-front-route' : ''}`}>
+              <div className="transport-front-endpoint min-w-0 text-left">
                 {transport.departureTime?.trim() && (
-                  <div className="font-mono tabular-nums text-base sm:text-[17px] font-extrabold leading-none text-slate-900 dark:text-white mb-1">
+                  <div className="transport-front-time font-mono tabular-nums text-base sm:text-[17px] font-extrabold leading-none text-slate-900 dark:text-white mb-1">
                     {transport.departureTime.trim()}
                   </div>
                 )}
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.departureLocation : undefined}>
+                <div className="transport-front-place text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.departureLocation : undefined}>
                   {isFlight
                     ? extractFlightEndpoint(transport.departureLocation, transport.departureIata)
                     : (transport.departureLocation || 'Origine')}
@@ -560,11 +560,11 @@ export default function TrasportoCard({
 
               {isFlight ? (
                 <div className="flight-front-center">
-                  <Plane aria-hidden="true" size={16} />
+                  <Plane aria-hidden="true" size={16} className="flight-front-plane" />
                   {flightDuration && (
                     <span className="flight-front-duration" data-testid="flight-card-duration">
                       <span className="sr-only">{transport.layover ? 'Durata totale con scalo: ' : 'Durata del volo: '}</span>
-                      {flightDuration}
+                      {flightDuration.split(/(\d+)/).map((part,i)=>/^\d+$/.test(part)?<span key={i} className="flight-front-duration-number">{part}</span>:<React.Fragment key={i}>{part}</React.Fragment>)}
                     </span>
                   )}
                   {flightDuration && transport.layover && <span className="flight-front-duration-kind">con scalo</span>}
@@ -585,9 +585,9 @@ export default function TrasportoCard({
                 </div>
               )}
 
-              <div className="min-w-0 text-right">
+              <div className="transport-front-endpoint min-w-0 text-right">
                 {routeArrivalTime?.trim() && (
-                  <div className="inline-flex items-baseline justify-end gap-1 font-mono tabular-nums text-base sm:text-[17px] font-extrabold leading-none text-slate-900 dark:text-white mb-1">
+                  <div className="transport-front-time transport-front-arrival flex flex-wrap items-baseline justify-end gap-1 font-mono tabular-nums text-base sm:text-[17px] font-extrabold leading-none text-slate-900 dark:text-white mb-1">
                     {(isNextDayArrival || flightOffsetLabel) && (
                       <span aria-label={flightOffsetLabel ? `${flightOffsetLabel} giorni rispetto alla partenza` : 'Giorno successivo'} className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
                         {flightOffsetLabel || '+1'}g
@@ -596,7 +596,7 @@ export default function TrasportoCard({
                     <span>{routeArrivalTime.trim()}</span>
                   </div>
                 )}
-                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.arrivalLocation : undefined}>
+                <div className="transport-front-place text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-tight" title={isFlight ? transport.arrivalLocation : undefined}>
                   {isFlight
                     ? extractFlightEndpoint(transport.arrivalLocation, transport.arrivalIata)
                     : (transport.dropoffLocation || transport.arrivalLocation || 'Destinazione')}
