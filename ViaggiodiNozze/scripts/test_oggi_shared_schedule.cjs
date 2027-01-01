@@ -377,6 +377,28 @@ async function run() {
         // The six category views have exactly the same date chip and picker
         // as Viaggio, and retain their all-items filter and count.
         const dock = page.locator('.app-bottom-nav');
+        const sliding=dock.locator('.hounigo-sliding-menu');
+        await sliding.locator('.hounigo-menu-indicator').waitFor({state:'visible'});
+        const dockBefore=await dock.boundingBox();
+        const assertAccent=async(label)=>{
+          const selected=dock.getByRole('button',{name:label,exact:true});
+          await page.waitForFunction(()=>{const host=document.querySelector('.app-bottom-nav .hounigo-sliding-menu');const b=host?.querySelector('[data-menu-selected="true"]');const a=host?.querySelector('.hounigo-menu-indicator');if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Math.abs(x.x-y.x)<1.5&&Math.abs(x.y-y.y)<1.5&&Math.abs(x.width-y.width)<1.5;});
+          assert.equal(await selected.getAttribute('data-menu-selected'),'true');
+        };
+        await dock.getByRole('button',{name:'Altro',exact:true}).click();
+        await assertAccent('Altro');
+        assert.equal(await sliding.getAttribute('data-menu-glide'),'true','Normal navigation animates the current accent');
+        assert.ok(await sliding.locator('.hounigo-menu-indicator').evaluate(el=>getComputedStyle(el).transitionDuration.split(',').every(v=>parseFloat(v)>=.18)),'Accent has a real CSS transition');
+        const dockAfter=await dock.boundingBox();
+        assert.ok(Math.abs(dockBefore.y-dockAfter.y)<1.5&&Math.abs(dockBefore.height-dockAfter.height)<1.5,'Menu transition must not shift fixed dock');
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await dock.getByRole('button',{name:'Viaggio',exact:true}).click();
+        await assertAccent('Viaggio');
+        assert.equal(await sliding.getAttribute('data-menu-glide'),'false','Reduced motion must disable sliding accent');
+        assert.equal(await page.locator('main[data-nav-reveal="running"]').count(),0,'Reduced motion must disable view fade');
+        await page.emulateMedia({reducedMotion:'no-preference'});
+        await calendar.waitFor();
+
         const categoryCalendar = page.getByTestId('category-day-calendar');
         const categoryCases = [['Tappe','Tappa'],['Attività','Attività'],['Ristoranti','Ristorante'],['Alloggi','Alloggio'],['Trasporti','Tratta'],['Shopping','Spesa']];
         for (const [category, label] of categoryCases) {

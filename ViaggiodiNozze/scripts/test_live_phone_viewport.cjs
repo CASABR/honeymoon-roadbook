@@ -207,6 +207,16 @@ createRoot(document.getElementById('root')!).render(guest
       assert.equal(await p.evaluate(()=>window.scrollY),0);
       await p.getByTestId('live-tab-messaggi').click();
       assert.equal(await pane.evaluate(el=>el.scrollTop),0,'New tab starts at its first content');
+      await p.waitForFunction(()=>{const n=document.querySelector('[role="tablist"]');const a=n?.querySelector('.hounigo-menu-indicator'),b=n?.querySelector('[aria-selected="true"]');if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Math.abs(x.x-y.x)<1.5&&Math.abs(x.y-y.y)<1.5&&Math.abs(x.width-y.width)<1.5;});
+      assert.equal(await p.getByRole('tablist').getAttribute('data-menu-indicator-ready'),'true');
+      assert.equal(await p.getByRole('tablist').getAttribute('data-menu-glide'),'true','Normal LIVE tab switch glides');
+      await p.emulateMedia({reducedMotion:'reduce'});
+      await p.getByTestId('live-tab-diario').click();
+      assert.equal(await p.getByRole('tablist').getAttribute('data-menu-glide'),'false');
+      assert.equal(await pane.getAttribute('data-nav-reveal'),null);
+      await p.getByTestId('live-tab-messaggi').click();
+      await p.emulateMedia({reducedMotion:'no-preference'});
+
       const thread = p.getByTestId('live-message-thread').first();
       await thread.waitFor();
       const reaction=thread.getByRole('button',{name:/^(Vedi chi ha reagito|Reazione) ❤️/}).first();

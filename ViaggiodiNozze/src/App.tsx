@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useLayoutEffect, Suspense, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import type { SectionTab, CategoriaTab } from './types';
 import NavBar from './components/NavBar';
+import { useSectionReveal } from './hooks/useNavigationMotion';
 import CategorieBar from './components/CategorieBar';
 import OggiView from './views/OggiView';
 import AttivitaView from './views/AttivitaView';
@@ -760,6 +761,8 @@ export default function App() {
   };
 
   const mainScrollContainerRef = useRef<HTMLDivElement>(null);
+  const workspaceMotionRef=useRef<HTMLElement>(null);
+  useSectionReveal(workspaceMotionRef, !isCompactShell&&desktopSection==='prenotazioni'?'prenotazioni':activeTab==='categorie'?activeTab+':'+(activeCategoria||'tappe'):activeTab==='altro'?activeTab+':'+(altroSubView||'root'):activeTab,workspaceKey);
   const isForcedMobileViewRef = useRef(false);
   const lastScrollSnapshotRef = useRef<{ isDesktopScroll: boolean; top: number }>({
     isDesktopScroll: !isCompactShell && viewport.width >= 768,
@@ -1094,6 +1097,7 @@ export default function App() {
 
         {/* Workspace Body */}
         <main
+          ref={workspaceMotionRef}
           key={workspaceKey}
           className={`app-workspace flex-1 px-3 sm:px-6 md:px-6 xl:px-8 py-3 md:py-4 xl:py-6 ${isForcedMobileView ? 'max-w-md w-full px-4 py-3' : isTabletView ? 'app-tablet-workspace w-full mx-auto' : isCompactShell ? 'w-full mx-auto pb-24' : 'max-w-7xl w-full mx-auto pb-24 md:pb-10 xl:pb-12'}`}
           onTouchStart={handleMainSwipeStart}
