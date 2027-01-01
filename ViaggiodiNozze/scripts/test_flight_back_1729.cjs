@@ -239,6 +239,18 @@ async function run() {
       const icon = el.previousElementSibling.getBoundingClientRect();
       return duration.width + 1 >= el.scrollWidth && Math.abs(duration.x + duration.width/2 - icon.x - icon.width/2) < 2;
     }), true, 'Durata leggibile e centrata sotto l’aereo');
+    const hierarchy=await halfHour.evaluate(el=>{
+      const route=el.querySelector('.flight-front-route'),duration=el.querySelector('.flight-front-duration-number'),time=el.querySelector('.transport-front-time'),place=el.querySelector('.transport-front-place');
+      const size=n=>parseFloat(getComputedStyle(n).fontSize);
+      const prev=el.style.width,checks=[];
+      try{for(const width of [280,300,340]){el.style.width=width+'px';const b=route.getBoundingClientRect();checks.push([...route.querySelectorAll('.transport-front-endpoint,.flight-front-center,.flight-front-duration,.transport-front-time')].every(n=>{const r=n.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1&&n.scrollWidth<=n.clientWidth+1;}));}}
+      finally{el.style.width=prev}
+      return {duration:size(duration),time:size(time),place:size(place),checks};
+    });
+    assert.ok(hierarchy.duration>hierarchy.time&&hierarchy.time>hierarchy.place,'Gerarchia: durata > ora locale > località');
+    assert.ok(hierarchy.checks.every(Boolean),'Tratta leggibile a 280/300/340px: '+JSON.stringify(hierarchy));
+    if(process.env.HOUNIGO_TRANSPORT_PREVIEW)await halfHour.screenshot({path:process.env.HOUNIGO_TRANSPORT_PREVIEW,animations:'disabled'});
+
     assert.match(await halfHour.innerText(), /Presentarsi entro 13:30/);
     assert.doesNotMatch(await halfHour.innerText(), /In aeroporto consigliato: 12:25/);
     assert.equal(await halfHour.locator('.hounigo-ds-time-stamp').count(), 0, 'Niente doppione degli orari sopra la tratta');

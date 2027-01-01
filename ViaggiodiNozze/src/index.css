@@ -3215,3 +3215,113 @@ html.dark .hounigo-task-state.is-done { color:#63d7a1; }
 @media (prefers-reduced-motion: reduce) {
   .hounigo-touch-feedback:active,.trail-icon-wrapper:active { transform: none !important; }
 }
+
+/* HouniGo editorial rhythm. 8px grid with 4/12px half-steps for compact
+   mobile cards. Four semantic type roles, scoped to information surfaces;
+   preserve controls, payment colors and 44px hit areas. */
+:root {
+  --hounigo-space-4: .25rem;
+  --hounigo-space-8: .5rem;
+  --hounigo-space-12: .75rem;
+  --hounigo-space-16: 1rem;
+  --hounigo-space-24: 1.5rem;
+  --hounigo-type-meta: .75rem;
+  --hounigo-type-body: .875rem;
+  --hounigo-type-title: 1.125rem;
+  --hounigo-type-metric: 1.5rem;
+}
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-card-body {
+  padding: var(--hounigo-space-8) var(--hounigo-space-12);
+  gap: var(--hounigo-space-4);
+}
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-card-body h3 {
+  font-size: var(--hounigo-type-title);
+  font-weight: 720;
+  line-height: 1.22;
+  letter-spacing: -.018em;
+}
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-header-cat,
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-spec-label,
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-route-kicker {
+  font-size: var(--hounigo-type-meta);
+  letter-spacing: .01em;
+}
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-spec-value {
+  font-size: var(--hounigo-type-body);
+  line-height: 1.3;
+}
+.app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-note { font-size: var(--hounigo-type-meta); }
+@media (min-width:640px) {
+  .app-workspace .hounigo-ds-card:not([data-task-card]) .hounigo-ds-card-body { padding-inline: var(--hounigo-space-16); }
+}
+/* Route: the duration is the primary metric, local departure and arrival
+   times secondary. No invented duration, no extra row, no hidden locations. */
+.hounigo-ds-card .transport-front-route {
+  padding: var(--hounigo-space-8);
+  column-gap: var(--hounigo-space-8);
+  row-gap: var(--hounigo-space-4);
+  align-items: center;
+}
+.hounigo-ds-card .transport-front-endpoint { min-width: 0; }
+.hounigo-ds-card .transport-front-endpoint .transport-front-time {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--hounigo-type-title);
+  font-weight: 750;
+  line-height: 1.18;
+  margin-bottom: var(--hounigo-space-4);
+  overflow-wrap: anywhere;
+}
+.hounigo-ds-card .transport-front-endpoint .transport-front-place {
+  font-size: var(--hounigo-type-body);
+  font-weight: 620;
+  letter-spacing: -.012em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.hounigo-ds-card .transport-front-arrival > span[aria-label] { font-size: var(--hounigo-type-meta); }
+.hounigo-ds-card[data-transport-type="volo"] .flight-front-route {
+  padding: var(--hounigo-space-8);
+  gap: var(--hounigo-space-8);
+  align-items: center;
+  border-radius: var(--hounigo-space-12);
+  border-color: #d6e1ec;
+  background: linear-gradient(118deg,#f8fafc,#edf3f9);
+}
+html.dark .hounigo-ds-card[data-transport-type="volo"] .flight-front-route {
+  border-color: #3c5068;
+  background: linear-gradient(118deg,#1c2a3d,#203247);
+}
+.hounigo-ds-card[data-transport-type="volo"] .flight-front-route .transport-front-time {
+  font-size: var(--hounigo-type-title);
+  line-height: 1.18;
+  margin-bottom: var(--hounigo-space-4);
+}
+.hounigo-ds-card[data-transport-type="volo"] .flight-front-route .transport-front-place { font-size: var(--hounigo-type-body); }
+.flight-front-center {
+  gap: var(--hounigo-space-4);
+  color: #315c7b;
+  position: relative;
+}
+.flight-front-duration {
+  font-size: var(--hounigo-type-meta);
+  font-weight: 650;
+  line-height: 1.1;
+  color: #172033;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.flight-front-duration-number { font-size: var(--hounigo-type-metric); font-weight: 780; }
+.flight-front-duration-kind { font-size: var(--hounigo-type-meta); font-weight: 600; color: #475569; }
+html.dark .flight-front-duration { color: #f1f5f9; }
+html.dark .flight-front-duration-kind { color: #cbd5e1; }
+.flight-front-plane { opacity: .85; }
+.rental-front-summary { gap: var(--hounigo-space-4); }
+.rental-front-location { font-size: var(--hounigo-type-title); font-weight: 700; line-height: 1.24; }
+.hounigo-metric-primary { font-size: var(--hounigo-type-metric); line-height: 1.25; overflow-wrap:anywhere; }
+[data-testid="budget-summary"] dl { gap: var(--hounigo-space-4) var(--hounigo-space-8); }
+[data-testid="budget-summary"] dl > div { min-width: 0; }
+[data-testid="budget-summary"] dt { font-size: var(--hounigo-type-meta); }
+[data-testid="budget-summary"] dd:not(.hounigo-metric-primary) { font-size: var(--hounigo-type-body); overflow-wrap:anywhere; }
+.oggi-view .hounigo-card-active-label,
+.oggi-view .hounigo-card-focus-next .hounigo-card-upcoming-label { font-size: var(--hounigo-type-meta); }
