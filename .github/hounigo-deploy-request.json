@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "b19490d64bbfb16cc933b3febf364a9de1903358",
+  "ref": "bd1f9b17332665ff7fdce85fe35ec78c4866ed5b",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1832-studio-stored-coordinates-history-20270101",
-  "note": "Cronologia 1.8.32 con timestamp effettivo; nessuna modifica funzionale."
+  "requestId": "1833-studio-story-20270101",
+  "note": "Nomi geografici automatici e percorso narrativo; CI completata."
 }
