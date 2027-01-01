@@ -1013,14 +1013,16 @@ export default function OggiView({ onNavigateTab }: OggiViewProps) {
     await fetchTimeline();
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
-    const activityToSave: Attivita = {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>, typeOnly?: boolean) => {
+    let activityToSave: Attivita = {
       ...data,
       id: data.id || editingActivityItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
       createdAt: editingActivityItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(revisionOf(editingActivityItem)), revisionOf(editingActivityItem));
+    const opened = revisionOf(editingActivityItem);
+    if (typeOnly && opened) activityToSave = await storageService.updateActivityType(opened, activityToSave);
+    else await storageService.saveActivity(activityToSave, Boolean(revisionOf(editingActivityItem)), revisionOf(editingActivityItem));
     if (afterSave && !await afterSave()) return;
     setEditingActivityItem(null);
     setCreatingCategory(null);

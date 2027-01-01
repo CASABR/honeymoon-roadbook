@@ -33,7 +33,7 @@ interface AttivitaFormProps {
   selectedDayId?: string;
   defaultTime?: string;
   initialData?: Attivita | null;
-  onSave: (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave) => void | Promise<void>;
+  onSave: (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: LiveAfterSave, typeOnly?: boolean) => void | Promise<void>;
   onCancel: () => void;
   onDelete?: () => void;
 }
@@ -381,6 +381,44 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
 
     setError('');
 
+    // Changing just the type must not run geocoding/FX or rewrite a whole stale
+    // card. Compare every editable field against its initialized value; if
+    // another field was edited, retain the normal full-record revision guard.
+    const opened = initialData;
+    if (opened && !liveSubmissionRef.current) {
+      const initialType = opened.sottocategoria === 'Escursione' ? 'Trekking' : opened.sottocategoria || '';
+      const meeting = (opened.orarioRitrovo || '').trim();
+      const start = (opened.orarioInizio || opened.time || (opened as any).orario || meeting).trim();
+      const walking = opened.hikingDurationMinutes || 0;
+      const originalFields = [
+        opened.title, opened.date || (opened as any).data || (opened.dayId.startsWith('day_') ? opened.dayId.replace('day_', '') : ''),
+        opened.endDate || '', meeting && meeting !== start ? meeting : '', start, opened.timeStatus || 'indicativo',
+        opened.timeZone || '', opened.duration || '', opened.distanceKm?.toString() || '', opened.elevationGainM?.toString() || '',
+        walking ? Math.floor(walking / 60).toString() : '', walking ? (walking % 60).toString() : '',
+        opened.routeType || '', (opened as {originalCurrency?:string}).originalCurrency ? 'EUR' : opened.currency || 'EUR',
+        opened.difficulty || '', opened.lightWindow || 'qualsiasi', opened.photoSubject || '',
+        opened.address || opened.location || '', opened.googleMapsUrl || (isGoogleMapsUrl(opened.link) ? opened.link || '' : ''),
+        opened.originLocation || '', opened.destinationLocation || '', Boolean(opened.isRoute),
+        opened.coordinate, opened.coordinate?.lat?.toString() || '', opened.coordinate?.lng?.toString() || '',
+        opened.cost || '', opened.acconto || '', opened.paymentStatus || 'saldato', opened.platform || '',
+        opened.link || '', opened.qrCode || '',
+        [opened.noteCopilota, opened.notes].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n\n'),
+        opened.status || 'prenotato', opened.openingHours, opened.attachments || [],
+      ];
+      const draftFields = [
+        title, customDate, endDate, orarioRitrovo, orarioInizio, timeStatus, timeZone, duration, distanceKm, elevationGainM,
+        hikingHours, hikingMinutes, routeType, currency, difficulty, lightWindow, photoSubject, address, googleMapsUrl,
+        originLocation, destinationLocation, isRoute, coordinate, latitude, longitude, cost, acconto, paymentStatus,
+        platform, link, qrCode, noteCopilota, status, openingHours, attachments,
+      ];
+      if (initialType !== sottocategoria && JSON.stringify(originalFields) === JSON.stringify(draftFields)) {
+        const nextCategory = isTrekking || isPasseggiata ? 'natura' : experienceProfile?.defaultCategory || opened.category || 'visita';
+        await saveCard({ ...opened, sottocategoria: sottocategoria || undefined, category: nextCategory },
+          (data, afterSave) => onSave(data, afterSave, true));
+        return;
+      }
+    }
+
     setIsGeocoding(true);
     let finalCoord = initialData?.coordinate;
 
@@ -424,7 +462,7 @@ function StandardAttivitaForm({ selectedDayId, defaultTime, initialData, onSave,
       endDate: endDate.trim() || undefined,
       title: title.trim(),
       sottocategoria: trekking ? 'Trekking' : (photoSpot ? 'Spot fotografico' : (isPasseggiata ? 'Passeggiata' : (sottocategoria || undefined))),
-      category: trekking || photoSpot || isPasseggiata ? 'natura' : (initialData?.category || experienceProfile?.defaultCategory || 'visita'),
+      category: trekking || photoSpot || isPasseggiata ? 'natura' : ((sottocategoria !== initialData?.sottocategoria ? experienceProfile?.defaultCategory : undefined) || initialData?.category || experienceProfile?.defaultCategory || 'visita'),
       orarioRitrovo: finalRitrovo,
       time: effectiveTime, // primary timeline time
       timeStatus: effectiveTime ? timeStatus : undefined,

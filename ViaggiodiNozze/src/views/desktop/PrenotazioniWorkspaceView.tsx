@@ -207,16 +207,18 @@ function ScopedBookingWorkspace({
     await loadBookings();
   };
 
-  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>) => {
+  const handleSaveActivity = async (data: Omit<Attivita, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }, afterSave?: () => Promise<boolean>, typeOnly?: boolean) => {
     requireEdit();
-    const activityToSave: Attivita = {
+    let activityToSave: Attivita = {
       ...editingActivityItem,
       ...data,
       id: data.id || editingActivityItem?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : 'act_' + Date.now()),
       createdAt: editingActivityItem?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
-    await storageService.saveActivity(activityToSave, Boolean(editingActivityItem && !isDuplicate), isDuplicate ? undefined : editingActivityItem || undefined);
+    const opened = (!isDuplicate ? editingActivityItem : null);
+    if (typeOnly && opened) activityToSave = await storageService.updateActivityType(opened, activityToSave);
+    else await storageService.saveActivity(activityToSave, Boolean(editingActivityItem && !isDuplicate), isDuplicate ? undefined : editingActivityItem || undefined);
     if (!canEditSession()) return;
     if (afterSave && !await afterSave()) return;
     if (!canEditSession()) return;
