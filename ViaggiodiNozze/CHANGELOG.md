@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.30 — 2027-01-01
+
+- Video di viaggio: importa tutte le coordinate in blocco, corrispondenze esatte e doppioni gestiti.
+- Anteprima facoltativa senza tappe non localizzate, senza modificare l’itinerario.
+
 ## 1.8.29 — 2026-12-31
 
 - Console amministratore: viaggi leggibili su telefono e tablet, senza colonne schiacciate; filtri e azioni invariati.
@@ -102,7 +107,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.6 — 2026-12-30
 
 - Elimina le spese manuali dal riepilogo del giorno e dal budget, con conferma e protezione da modifiche concorrenti.
-
-## 1.8.5 — 2026-12-30
-
-- Task apribili, con dettagli e completamento sicuro; cronologia nella barra superiore; sfondi illustrati e foto di copertina degli alloggi, separate dai voucher.
