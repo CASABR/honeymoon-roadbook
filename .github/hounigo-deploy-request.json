@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "452f2a922691150353ee1a344692a1a96eceb582",
+  "ref": "d086d8dc31b913b449b08f15f6b800c2092c2857",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1841-editorial-shopping-final-history-20270101",
-  "note": "Cronologia 1.8.41 verificata alle 17:15 PHT; nessuna modifica funzionale."
+  "requestId": "1842-activity-type-20270101",
+  "note": "Correzione cambio tipologia attività, test 63/63 superati."
 }
