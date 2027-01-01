@@ -23,6 +23,7 @@ import LiveNextTransportCard from './LiveNextTransportCard';
 import { readGuestName, rememberGuestName, cleanGuestName, GUEST_NAME_STORAGE_KEY } from '../../utils/liveGuestIdentity';
 import ExpandableLiveText from '../../components/common/ExpandableLiveText';
 import { useLivePhoneViewport } from '../../hooks/useLivePhoneViewport';
+import { useSectionReveal, useSlidingMenuIndicator } from '../../hooks/useNavigationMotion';
 import { useLiveDiaryCardPhotos } from '../../hooks/useLiveDiaryCardPhotos';
 import { useLiveDiaryHistory } from '../../hooks/useLiveDiaryHistory';
 import { useLiveLoadOnScroll } from '../../hooks/useLiveLoadOnScroll';
@@ -640,6 +641,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   const phoneFrame = useRef<HTMLDivElement>(null);
   const tabPanel = useRef<HTMLDivElement>(null);
+  const liveMotion = useSlidingMenuIndicator('live:'+props.activeTripId,activeTab);
+  useSectionReveal(tabPanel,activeTab,'live:'+props.activeTripId);
   const [liveDetailsOpen, setLiveDetailsOpen] = useState(false);
   useLivePhoneViewport(phoneFrame);
   const [pendingDeepLinkPhotoId, setPendingDeepLinkPhotoId] = useState<string | null>(null);
@@ -1963,10 +1966,12 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
       {/* Navigazione principale a 4 tab: Mappa | Foto | Diario | Messaggi */}
       <nav
-        className={`mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900 ${props.isExternal && activeTab !== 'mappa' ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : 'lg:max-w-2xl'} ${props.isExternal ? 'live-guest-tabs sticky top-[calc(var(--app-safe-top)+0.25rem)] z-30' : ''}`}
+        ref={el=>{liveMotion.container.current=el}}
+        className={`hounigo-sliding-menu hounigo-sliding-menu-live mt-2 grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900 ${props.isExternal && activeTab !== 'mappa' ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : 'lg:max-w-2xl'} ${props.isExternal ? 'live-guest-tabs sticky top-[calc(var(--app-safe-top)+0.25rem)] z-30' : ''}`}
         role="tablist"
         aria-label="Sezioni LIVE"
       >
+        <span ref={liveMotion.indicator} className="hounigo-menu-indicator" aria-hidden="true" />
         {([
           { id: 'mappa', Icon: MapPin, label: 'Mappa' },
           { id: 'foto', Icon: Camera, label: 'Foto' },
@@ -1982,6 +1987,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
               type="button"
               role="tab"
               aria-selected={isActive}
+              data-menu-selected={isActive}
               data-testid={`live-tab-${tab.id}`}
               onClick={() => handleSelectTab(tab.id)}
               className={`relative flex min-h-10 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition cursor-pointer ${isActive
@@ -1989,7 +1995,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
                 : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
                 }`}
             >
-              <TabIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <TabIcon className="hounigo-menu-icon w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="whitespace-nowrap text-[11px] sm:text-xs font-bold leading-tight">{tab.label}</span>
               {showDot && (
                 <span

@@ -37,6 +37,7 @@ export function BicolorMapPinPlusIcon({ active = false, size = 20 }: { active?: 
 import type { ReactNode } from 'react';
 import type { SectionTab } from '../types';
 import { MAIN_SECTION_ORDER } from '../utils/mainNavigation';
+import { useSlidingMenuIndicator } from '../hooks/useNavigationMotion';
 
 export type { SectionTab };
 
@@ -60,6 +61,8 @@ export default function NavBar({
   floating = true,
   embedded = false
 }: NavBarProps) {
+  const selection=isCategorieActive?'categorie':activeTab;
+  const motion=useSlidingMenuIndicator('main',selection);
   const tabDetails = {
     oggi: {
       label: 'Viaggio',
@@ -94,7 +97,8 @@ export default function NavBar({
 
   return (
     <nav aria-label="Navigazione del viaggio" className={`app-bottom-nav ${floating ? "app-bottom-nav--floating" : ""} ${embedded ? "relative w-full" : "fixed bottom-0 left-0 right-0"} z-40 flex justify-center bg-[#F8F7F3]/95 dark:bg-[#172033]/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800 px-4 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_24px_rgba(23,32,51,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]`}>
-      <div className="app-bottom-nav-dock w-full max-w-md mx-auto flex items-center justify-around gap-2 font-sans">
+      <div ref={el=>{motion.container.current=el}} className="app-bottom-nav-dock hounigo-sliding-menu w-full max-w-md mx-auto flex items-center justify-around gap-2 font-sans">
+        <span ref={motion.indicator} className="hounigo-menu-indicator" aria-hidden="true" />
         {tabs.slice(0, 2).map((tab) => {
           const isSelected = tab.id === 'categorie'
             ? (activeTab === 'categorie' || isCategorieActive)
@@ -111,12 +115,13 @@ export default function NavBar({
             <button
               key={tab.id}
               data-guide-target={tab.id}
+              data-menu-selected={selection===tab.id}
               type="button"
               aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}
               className={"app-bottom-nav-tab flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
             >
-              <div className={"transition-transform duration-200 " + iconScale}>
+              <div className={"hounigo-menu-icon transition-transform duration-200 " + iconScale}>
                 {tab.icon(isSelected)}
               </div>
               <span className="text-[11px] tracking-tight leading-tight">{tab.label}</span>
@@ -151,12 +156,13 @@ export default function NavBar({
             <button
               key={tab.id}
               data-guide-target={tab.id}
+              data-menu-selected={selection===tab.id}
               type="button"
               aria-current={isSelected ? "page" : undefined}
               onClick={() => handleClick(tab.id)}
               className={"app-bottom-nav-tab flex flex-col items-center justify-center gap-1 py-1.5 px-3 rounded-2xl transition-all duration-200 cursor-pointer flex-1 min-h-[48px] active:scale-95 " + activeClasses}
             >
-              <div className={"transition-transform duration-200 " + iconScale}>
+              <div className={"hounigo-menu-icon transition-transform duration-200 " + iconScale}>
                 {tab.icon(isSelected)}
               </div>
               <span className="text-[11px] tracking-tight leading-tight">{tab.label}</span>
