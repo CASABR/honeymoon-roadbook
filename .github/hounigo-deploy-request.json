@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "457e10ee7b8f3d8a09b2fba8d27027382edd232d",
+  "ref": "f5b7cd9e67d21bc721d9de72c9923a6277b1c471",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1839-editorial-hierarchy-history-20270101",
-  "note": "Cronologia verificata 1.8.39; nessuna modifica funzionale."
+  "requestId": "1840-transport-video-final-20270101",
+  "note": "Trasporti e Studio, collaudo finale completo 63/63 superato."
 }
