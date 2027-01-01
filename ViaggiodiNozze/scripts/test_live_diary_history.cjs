@@ -127,6 +127,10 @@ export const onSnapshot=(q,options,cb,error)=>{
       await page.getByRole('button',{name:'Apri galleria (6+)'}).click();
       const viewer=page.getByRole('dialog',{name:'Foto a schermo intero'});
       const next=viewer.getByRole('button',{name:'Foto successiva'});
+      const revealed=viewer.locator('img[data-hounigo-photo-reveal="true"]');
+      await revealed.waitFor();
+      assert.equal(await revealed.evaluate(el=>getComputedStyle(el).animationName),'hounigoPhotoSettle');
+
       for(let i=0;i<5;i++) await next.click();
       await viewer.getByText('6 / 6+',{exact:true}).waitFor();
       assert.equal(older.length,0,'No archive reads while swiping the first six photos');
@@ -143,8 +147,12 @@ export const onSnapshot=(q,options,cb,error)=>{
       await viewer.locator('img[src$="/gallery-7.svg"]').waitFor();
       assert.equal(older[1].after,'msg-43','Archive resumes after the public head cursor');
       assert.ok(!imageRequests.includes('/gallery-8.svg'),'Only the visible photo is fetched');
+      await page.emulateMedia({reducedMotion:'reduce'});
       await page.keyboard.press('ArrowRight');
       await viewer.getByText('8 / 8',{exact:true}).waitFor();
+      await revealed.waitFor();
+      assert.equal(await revealed.evaluate(el=>getComputedStyle(el).animationName),'none','Reduced motion is honored for loaded photos');
+      await page.emulateMedia({reducedMotion:'no-preference'});
       assert.equal(await next.isDisabled(),true);
       assert.ok(!imageRequests.some(p=>/gallery-8[89]/.test(p)),'Private and deleted photos are never loaded');
       await viewer.getByRole('button',{name:'Foto precedente'}).click();
