@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "c050d62e987bd6980d178ff2e23aae7255e7bd81",
+  "ref": "d1be936fed9a9dd797c40126c226544d9dffb861",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1840-transport-video-final-history-20270101",
-  "note": "Cronologia verificata 1.8.40; nessuna modifica funzionale."
+  "requestId": "1841-editorial-shopping-dock-20270101",
+  "note": "Rilascio 1.8.41: Shopping coordinato e menu opaco con sfumatura; CI 63/63 riuscita."
 }
