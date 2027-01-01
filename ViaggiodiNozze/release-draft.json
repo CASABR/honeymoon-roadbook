@@ -1,8 +1,0 @@
-{
-  "version": "1.8.33",
-  "preparedAt": "2027-01-01",
-  "changes": [
-    "Video di viaggio: titoli automatici delle zone più riconoscibili e percorso centrato sui pernottamenti, con opzione dettagliata.",
-    "Coordinate indicative distinte per singola tappa, senza modificare le card."
-  ]
-}

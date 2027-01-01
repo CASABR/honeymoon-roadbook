@@ -2,6 +2,11 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.33 — 2027-01-01
+
+- Video di viaggio: titoli automatici delle zone più riconoscibili e percorso centrato sui pernottamenti, con opzione dettagliata.
+- Coordinate indicative distinte per singola tappa, senza modificare le card.
+
 ## 1.8.32 — 2027-01-01
 
 - Video di viaggio: recupera automaticamente le coordinate salvate nelle impostazioni private del viaggio, senza modificare le tappe originali.
@@ -104,7 +109,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.9 — 2026-12-30
 
 - Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati.
-
-## 1.8.8 — 2026-12-30
-
-- Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari.

@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.33",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "bd1f9b17332665ff7fdce85fe35ec78c4866ed5b",
+      "changes": [
+        "Video di viaggio: titoli automatici delle zone più riconoscibili e percorso centrato sui pernottamenti, con opzione dettagliata.",
+        "Coordinate indicative distinte per singola tappa, senza modificare le card."
+      ],
+      "publishedAtIso": "2027-01-01T03:34:27Z"
+    },
+    {
       "version": "1.8.32",
       "publishedAt": "2027-01-01",
       "sourceCommit": "b4ec5f5e52d95002afab986f22fa6f4da4f2d9cc",
@@ -223,15 +233,6 @@
         "Pulsanti delle categorie: mantengono l’area di tocco anche durante la pressione, con feedback e ombra invariati."
       ],
       "publishedAtIso": "2026-12-30T15:17:32.000Z"
-    },
-    {
-      "version": "1.8.8",
-      "publishedAt": "2026-12-30",
-      "sourceCommit": "72ddeca2cd7b43c2bf34464af242039ccd908278",
-      "changes": [
-        "Studio: mostra solo i punti da localizzare, riusa coordinate del viaggio e cerca località; nomi delle zone più chiari."
-      ],
-      "publishedAtIso": "2026-12-30T14:45:55.000Z"
     }
   ]
 }
