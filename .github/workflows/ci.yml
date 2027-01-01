@@ -273,4 +273,4 @@ jobs:
 
       - name: Test - Card attiva, giorno locale e invarianti UI
         working-directory: ViaggiodiNozze
-        run: node scripts/test_p2_active_card_focus.cjs --require-browser && node scripts/test_card_ui_invariants.cjs && node scripts/test_live_initial_map_center.cjs
+        run: node scripts/test_p2_active_card_focus.cjs --require-browser && node scripts/test_card_ui_invariants.cjs && node scripts/test_live_initial_map_center.cjs && node scripts/test_editorial_shopping_dock.cjs

@@ -3352,3 +3352,28 @@ html.dark .hounigo-ds-cat-trasporto:not([data-transport-type="volo"]) .transport
 .nonflight-route-center { align-self:start; padding-top:.25rem; gap:.15rem; }
 .transport-front-route-line { height:1.5px; width:.38rem; border-radius:999px; background:#91b1b4; }
 @media(min-width:640px) { .transport-front-route-line { width:.75rem; } }
+
+/* Finish the editorial family: shopping gets the same original icon, quiet
+   illustration and readable surface as the other cards. Keep the dock fixed
+   and opaque as a fallback; blur is confined to its own surface. */
+.app-workspace .hounigo-ds-header-shopping .hounigo-ds-header-cat > span:first-child[aria-hidden="true"] {
+  display:inline-block; flex:0 0 1.25rem; width:1.25rem; height:1.25rem;
+  font-size:0; background:url("./assets/travel-v2/shopping.svg") center/contain no-repeat;
+}
+html:not(.dark) .app-workspace .hounigo-ds-header-shopping {
+  background-color:#eef4ed; border-bottom-color:#e4e5e1; color:#245a43;
+}
+.hounigo-atmosphere-shopping { background-image:url("./assets/travel-v2/shopping-atmosphere.svg"); }
+@supports ((backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px))) {
+  .app-bottom-nav--floating .app-bottom-nav-dock {
+    background:rgba(255,253,249,.96);
+    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  }
+  .dark .app-bottom-nav--floating .app-bottom-nav-dock { background:rgba(23,32,51,.96); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app-bottom-nav--floating .app-bottom-nav-dock {
+    background:#fffdf9; -webkit-backdrop-filter:none; backdrop-filter:none;
+  }
+  .dark .app-bottom-nav--floating .app-bottom-nav-dock { background:#172033; }
+}
