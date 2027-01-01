@@ -2,6 +2,15 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.41",
+      "publishedAt": "2027-01-01",
+      "sourceCommit": "d1be936fed9a9dd797c40126c226544d9dffb861",
+      "changes": [
+        "Coerenza grafica: Shopping con illustrazione locale e icona coordinata; menu flottante con sfumatura delicata, fondo opaco e controlli invariati."
+      ],
+      "publishedAtIso": "2027-01-01T09:15:51Z"
+    },
+    {
       "version": "1.8.40",
       "publishedAt": "2027-01-01",
       "sourceCommit": "f5b7cd9e67d21bc721d9de72c9923a6277b1c471",
@@ -232,15 +241,6 @@
         "Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista."
       ],
       "publishedAtIso": "2026-12-30T19:35:11.000Z"
-    },
-    {
-      "version": "1.8.16",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "bbc1692370bd1e1b35c9e74fcbe64d85a90c7f75",
-      "changes": [
-        "Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback."
-      ],
-      "publishedAtIso": "2026-12-30T18:57:45.000Z"
     }
   ]
 }

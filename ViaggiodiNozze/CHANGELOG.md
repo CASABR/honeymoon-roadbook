@@ -2,6 +2,10 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.41 — 2027-01-01
+
+- Coerenza grafica: Shopping con illustrazione locale e icona coordinata; menu flottante con sfumatura delicata, fondo opaco e controlli invariati.
+
 ## 1.8.40 — 2027-01-01
 
 - Trasporti: sfondo illustrato leggero anche su transfer, treni, traghetti e noleggi; orari allineati e meno ripetizioni.
@@ -113,7 +117,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.17 — 2026-12-31
 
 - Importazioni HouniAI isolate per viaggio, tratte distinte e aggiornamenti da confermare. I salvataggi completati restano nella lista.
-
-## 1.8.16 — 2026-12-31
-
-- Biglietti e scansioni incompleti non risultano più pronti offline; verifica dei file, caricamento documenti protetto e anteprima con fallback.
