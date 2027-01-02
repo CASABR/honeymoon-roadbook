@@ -132,16 +132,28 @@ async function run(){
       {...rows[1],id:'night:two',coordinate:{lat:40.15,lng:12.4},mode:'auto'}];
     const pinScene=createStudioTimeline(pinRows,earth,true,{enabled:false});
     const pinCanvas=document.createElement('canvas');pinCanvas.width=360;pinCanvas.height=640;
-    const pinCtx=pinCanvas.getContext('2d');let arcs=[],dashes=[],names=[];
+    const pinCtx=pinCanvas.getContext('2d');let arcs=[],dashes=[],names=[],namePositions=[];
     const origArc=pinCtx.arc.bind(pinCtx),origDash=pinCtx.setLineDash.bind(pinCtx),origText=pinCtx.fillText.bind(pinCtx);
-    pinCtx.arc=(x,y,r,...rest)=>{arcs.push(r);return origArc(x,y,r,...rest)};
+    pinCtx.arc=(x,y,r,...rest)=>{arcs.push({x,y,r});return origArc(x,y,r,...rest)};
     pinCtx.setLineDash=(d)=>{dashes.push(d);return origDash(d)};
-    pinCtx.fillText=(txt,...rest)=>{names.push(txt);return origText(txt,...rest)};
+    pinCtx.fillText=(txt,...rest)=>{names.push(txt);namePositions.push({txt,x:rest[0],y:rest[1]});return origText(txt,...rest)};
     drawStudioFrame(pinCanvas,earth,pinScene,1100+pinScene.steps[0].moveDuration/2);
-    if(!arcs.includes(7)||!dashes.some(d=>d.join(',')==='2,4')||names.includes('Napoli'))throw Error('Journey line should distinguish ferry, show reached night pin and keep future name hidden');
+    if(!arcs.some(a=>a.r===5)||!dashes.some(d=>d.join(',')==='2,4')||names.includes('Napoli'))throw Error('Journey line should distinguish ferry, show reached night pin and keep future name hidden');
+    arcs=[];names=[];namePositions=[];
+    const arrival=1100+pinScene.motion[1].start+pinScene.steps[1].moveDuration+100;
+    drawStudioFrame(pinCanvas,earth,pinScene,arrival);
+    if(!arcs.some(a=>a.r===5)||!names.includes('Napoli'))throw Error('Reached overnight pin / arrival label missing');
+    if(!namePositions.some(n=>n.txt==='Napoli'&&n.y<310))throw Error('Arrival label must sit above 3D vehicle');
+    const pixel=pinCtx.getImageData(180,275,1,1).data;
+    if(pixel[0]<230||pixel[1]<225||pixel[2]<210)throw Error('Arrival badge must be visibly white above vehicle');
+    if(!arcs.some(a=>a.r===3.8&&a.x===180&&a.y===330))throw Error('Arrival pin must attach to actual route coordinate');
+    if(pinScene.steps[1].holdDuration<800)throw Error('Arrival needs readable screen time');
+    // Set off again: the white visited marker must stay on the route while
+    // the next destination name does not appear prematurely.
+    const continuing=createStudioTimeline([...pinRows,{...rows[0],id:'night:three',label:'Salerno',coordinate:{lat:39.7,lng:13.6},mode:'auto'}],earth,true,{enabled:false});
     arcs=[];names=[];
-    drawStudioFrame(pinCanvas,earth,pinScene,pinScene.duration);
-    if(!arcs.includes(7)||!names.includes('Napoli'))throw Error('Reached overnight pin / arrival label missing');
+    drawStudioFrame(pinCanvas,earth,continuing,1100+continuing.motion[2].start+continuing.steps[2].moveDuration*.6);
+    if(!arcs.some(a=>a.r===5)||names.includes('Napoli')||names.includes('Salerno'))throw Error('Visited marker disappears or place label is premature while moving');
     const unknown=createStudioTimeline(pass.slice(0,2).map(r=>({...r,mode:'altro'})),earth,true,{enabled:false});
     const neutralCanvas=document.createElement('canvas');neutralCanvas.width=360;neutralCanvas.height=640;
     const neutral=neutralCanvas.getContext('2d');const draw=neutral.drawImage.bind(neutral);let falseCar=false;
