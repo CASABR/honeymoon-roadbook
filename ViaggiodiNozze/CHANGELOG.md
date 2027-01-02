@@ -2,6 +2,12 @@
 
 Questo file contiene esclusivamente versioni di cui è verificabile la pubblicazione. Le novità della versione installata sono visibili nell’app; la cronologia seguente conserva solo le pubblicazioni verificate.
 
+## 1.8.43 — 2027-01-02
+
+- Le notifiche LIVE aprono il contenuto richiesto anche durante l’avvio dell’app, senza perdere il collegamento alla foto.
+- Personalizza le cartoline Instagram: trascina, ingrandisci la foto, modifica il titolo e scegli lo sfondo.
+- Nel video di viaggio il pin di arrivo compare sopra il mezzo e le tappe raggiunte restano visibili sulla rotta.
+
 ## 1.8.42 — 2027-01-01
 
 - Attività: cambiare solo la tipologia salva il dato senza riscrivere i prezzi, le note e i documenti aggiornati nel frattempo.
@@ -113,7 +119,3 @@ Questo file contiene esclusivamente versioni di cui è verificabile la pubblicaz
 ## 1.8.19 — 2026-12-31
 
 - Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive.
-
-## 1.8.18 — 2026-12-31
-
-- Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza.

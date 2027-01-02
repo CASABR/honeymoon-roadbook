@@ -2,6 +2,17 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.8.43",
+      "publishedAt": "2027-01-02",
+      "sourceCommit": "eb54b2017a0f7dbecd776af2e3fc18a892578062",
+      "changes": [
+        "Le notifiche LIVE aprono il contenuto richiesto anche durante l’avvio dell’app, senza perdere il collegamento alla foto.",
+        "Personalizza le cartoline Instagram: trascina, ingrandisci la foto, modifica il titolo e scegli lo sfondo.",
+        "Nel video di viaggio il pin di arrivo compare sopra il mezzo e le tappe raggiunte restano visibili sulla rotta."
+      ],
+      "publishedAtIso": "2027-01-02T03:22:46Z"
+    },
+    {
       "version": "1.8.42",
       "publishedAt": "2027-01-01",
       "sourceCommit": "d086d8dc31b913b449b08f15f6b800c2092c2857",
@@ -232,15 +243,6 @@
         "Isola le prenotazioni desktop quando cambi viaggio e protegge le modifiche concorrenti: le schede chiuse non salvano più bozze tardive."
       ],
       "publishedAtIso": "2026-12-30T20:50:52.000Z"
-    },
-    {
-      "version": "1.8.18",
-      "publishedAt": "2026-12-31",
-      "sourceCommit": "65b211b097930ad26b65f7827e2d574e3034bd82",
-      "changes": [
-        "Importa programmi senza sovrascrivere le nuove bozze: appunti, anteprime e salvataggi restano legati al viaggio e alla sessione di partenza."
-      ],
-      "publishedAtIso": "2026-12-30T20:18:30.000Z"
     }
   ]
 }
