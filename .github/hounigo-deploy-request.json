@@ -1,8 +1,8 @@
 {
   "action": "deploy",
-  "ref": "eb54b2017a0f7dbecd776af2e3fc18a892578062",
+  "ref": "c5db705d765e8d152acecb73dd38bafae5d262fd",
   "confirm": "CONFERMA",
   "requestedBy": "CASABR",
-  "requestId": "1.8.43-notifiche-cartoline-pin-20270102",
-  "note": "Pubblicazione 1.8.43, CI 63/63 verifiche superate"
+  "requestId": "1843-history-20270102",
+  "note": "Cronologia 1.8.43 verificata; nessuna modifica funzionale."
 }
