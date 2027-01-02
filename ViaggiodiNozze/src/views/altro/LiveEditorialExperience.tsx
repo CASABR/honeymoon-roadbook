@@ -1062,8 +1062,8 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string } | null) => {
-      if (!detail) return;
+    const applyDeepLink = (detail?: { liveTab?: string; photoId?: string; messageId?: string; commentId?: string; tripId?: string } | null) => {
+      if (!detail || (detail.tripId && detail.tripId !== props.activeTripId)) return;
       linkBudget.current = {photo: 0, message: 0, comment: 0};
       setLinkNotice(null);
       setHeadWaitExpired(false);
@@ -1088,7 +1088,7 @@ export default function LiveEditorialExperience(props: LiveEditorialExperiencePr
       if (raw) {
         sessionStorage.removeItem('hounigo_live_deeplink');
         const parsed = JSON.parse(raw);
-        if (parsed && Date.now() - Number(parsed.ts || 0) < 60_000) {
+        if (parsed && (!parsed.tripId || parsed.tripId === props.activeTripId) && Date.now() - Number(parsed.ts || 0) < 60_000) {
           applyDeepLink(parsed);
         }
       }

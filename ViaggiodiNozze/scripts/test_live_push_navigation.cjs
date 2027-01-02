@@ -10,17 +10,26 @@ const root = path.resolve(__dirname, '..');
 async function checkServiceWorkerClick() {
   const scope='https://casabr.github.io/honeymoon-roadbook/';
   const href=scope+'?pushView=live&liveTab=foto&photoId=photo-target&commentId=comment-target';
-  for(const warm of [false,true]){
+  const {MessageChannel}=require('node:worker_threads');
+  for(const scenario of ['cold','acknowledged','lost-message','navigation-null','navigation-failed','guest-window']){
     const handlers=new Map(), actions=[];
-    const existing={url:scope,focus:async()=>actions.push('focus'),navigate:async()=>{throw new Error('in-place navigation unavailable');},postMessage:msg=>actions.push(msg.type,msg.url)};
+    const existing={
+      url:scope+(scenario==='guest-window'?'?live=1&trip=other':'index.html'),
+      focus:async()=>actions.push('focus'),
+      navigate:async(url)=>{actions.push('navigate',url);if(scenario==='navigation-failed')throw new Error('in-place navigation unavailable');return scenario==='navigation-null'?null:existing;},
+      postMessage:(msg,ports)=>{actions.push(msg.type,msg.url);if(scenario==='acknowledged')ports[0].postMessage('received');ports[0].close();},
+    };
     runInNewContext(fs.readFileSync(path.join(root,'public/push-sw.js'),'utf8'),{
-      URL,self:{registration:{scope},addEventListener:(name,fn)=>handlers.set(name,fn)},
-      clients:{matchAll:async()=>warm?[existing]:[],openWindow:async url=>actions.push('open',url)},
+      URL,MessageChannel,setTimeout,clearTimeout,self:{registration:{scope},addEventListener:(name,fn)=>handlers.set(name,fn)},
+      clients:{matchAll:async()=>scenario==='cold'?[]:[existing],openWindow:async url=>actions.push('open',url)},
     });
     let pending;
     handlers.get('notificationclick')({notification:{close:()=>{},data:{url:href}},waitUntil:promise=>pending=promise});
     await pending;
-    assert.deepEqual(actions,warm?['focus','HOUNIGO_PUSH_NAVIGATE',href]:['open',href]);
+    const prefix=['focus','HOUNIGO_PUSH_NAVIGATE',href];
+    assert.deepEqual(actions,scenario==='cold'||scenario==='guest-window'?['open',href]:
+      scenario==='acknowledged'?prefix:
+      [...prefix,'navigate',href,...(scenario==='lost-message'?['focus']:['open',href])],scenario);
   }
 }
 
@@ -151,7 +160,32 @@ export default function Fixture({onBack}: {onBack?:()=>void}) {
     await page.getByText('Messaggio non disponibile nel LIVE.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.messageAttempts),2,'exhausted history is not fetched repeatedly');
     assert.equal(await page.locator('#live-msg-archived-message.ring-2').count(),0,'no fallback to an unrelated message');
-    console.log('PASS cold/warm links, historical photos and comments, retry and missing target');
+    await exitLive.click();
+    await exitLive.waitFor({state:'hidden'});
+    // Capture a notification while the organizer module is still downloading.
+    let releaseOrganizer, organizerStarted;
+    const delayedOrganizer = new Promise(resolve=>{organizerStarted=resolve;});
+    const unblock = new Promise(resolve=>{releaseOrganizer=resolve;});
+    await page.route('**/src/OrganizerAppEntry.tsx',async route=>{
+      organizerStarted(); await unblock; await route.continue();
+    });
+    await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
+    await delayedOrganizer;
+    const received = await page.evaluate(async url=>{
+      const channel=new MessageChannel();
+      return new Promise(resolve=>{
+        channel.port1.onmessage=e=>{channel.port1.close();resolve(e.data);};
+        navigator.serviceWorker.dispatchEvent(new MessageEvent('message',{data:{type:'HOUNIGO_PUSH_NAVIGATE',url},ports:[channel.port2]}));
+        setTimeout(()=>resolve('missing'),1500);
+      });
+    },origin+'/?pushView=live&liveTab=foto&photoId=photo-target');
+    assert.equal(received,'received','the entry point acknowledges before the app is mounted');
+    releaseOrganizer();
+    await exitLive.waitFor();
+    await sendData(data);
+    await modalImage.waitFor();
+    assert.equal(await modalImage.isVisible(),true,'notification captured before organizer startup opens the exact photo');
+    console.log('PASS cold/warm/early links, historical photos and comments, retry and missing target');
   } finally {
     if(browser) await browser.close();
     if(server) await server.close();

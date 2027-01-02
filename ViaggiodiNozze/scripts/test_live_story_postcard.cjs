@@ -23,7 +23,7 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     await server.listen();
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
-    const ctx=await browser.newContext({...devices['iPhone 13 mini'],acceptDownloads:true,serviceWorkers:'block'});
+    const ctx=await browser.newContext({...devices['iPhone 13'],viewport:{width:375,height:812},acceptDownloads:true,serviceWorkers:'block'});
     const page=await ctx.newPage();
     const pixels=await page.evaluate(()=>{
       const canvas=document.createElement('canvas');canvas.width=24;canvas.height=100;
@@ -91,6 +91,7 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     });
     const center = await readPixel();
     await page.getByRole('button',{name:'Sposta foto',exact:true}).click();
+    await page.getByTestId('postcard-crop-live').waitFor();
     const cropBox=await img.boundingBox();
     const xx=Math.round(cropBox.x+cropBox.width*.5),yy=Math.round(cropBox.y+cropBox.height*.52);
     await dispatch('touchStart',xx,yy);
@@ -103,7 +104,38 @@ createRoot(document.getElementById('root')!).render(<StoryPostcardDialog tripTit
     await page.getByRole('button',{name:'Ricentra',exact:true}).click();
     await img.waitFor();
     assert.deepEqual(await readPixel(),center,'reset restores the centered crop');
+    // Zoom creates horizontal room even for a portrait aspect ratio already
+    // fitted edge-to-edge. Preview responds during the drag, export only after.
+    const zoom=page.getByRole('slider',{name:'Zoom foto'});
+    await zoom.fill('2');
+    await img.waitFor();
+    assert.equal(await zoom.inputValue(),'2');
+    const overlay=page.getByTestId('postcard-crop-live').locator('img');
+    assert.ok(parseFloat(await overlay.evaluate(el=>el.style.width))>190);
+    const beforeDrag=await overlay.evaluate(el=>el.style.left);
+    const zoomBox=await img.boundingBox();
+    const zx=Math.round(zoomBox.x+zoomBox.width*.5),zy=Math.round(zoomBox.y+zoomBox.height*.52);
+    await dispatch('touchStart',zx,zy);
+    await dispatch('touchMove',zx-35,zy);
+    await page.waitForFunction(old=>document.querySelector('[data-testid="postcard-crop-live"] img')?.style.left!==old,beforeDrag);
+    assert.equal(await page.getByRole('button',{name:'Salva',exact:true}).isEnabled(),false,'cannot export stale crop during drag');
+    await dispatch('touchEnd',zx-35,zy);
+    await img.waitFor();
+    await page.getByRole('button',{name:'Ricentra',exact:true}).click();
+    await img.waitFor();
+    assert.equal(await zoom.inputValue(),'1');
     await page.getByRole('button',{name:'Fatto',exact:true}).click();
+    const wallPixel=()=>img.evaluate(async element=>{
+      await element.decode();
+      const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
+      const ctx=canvas.getContext('2d');ctx.drawImage(element,16,750,1,1,0,0,1,1);
+      return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
+    });
+    const oldWall=await wallPixel();
+    await page.getByRole('button',{name:'Oceano',exact:true}).click();
+    await img.waitFor();
+    assert.notDeepEqual(await wallPixel(),oldWall,'theme appears in the actual rendered postcard');
+    assert.equal(await page.getByRole('button',{name:'Oceano',exact:true}).getAttribute('aria-pressed'),'true');
     const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Salva',exact:true}).click()]);
     assert.equal(download.suggestedFilename(),'cartolina-hounigo.jpg');
     await page.getByRole('button',{name:'Foto precedente'}).click();

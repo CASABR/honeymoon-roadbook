@@ -21,6 +21,7 @@ import NotificationBellButton from './components/common/NotificationBellButton';
 import HounigoLogo from './components/common/HounigoLogo';
 import UpdateToast from './components/common/UpdateToast';
 import { APP_APPLY_UPDATE_EVENT, setAppReloadPending } from './utils/appUpdateState';
+import { peekPushNavigation, clearPushNavigation, subscribePushNavigation } from './utils/pushNavigationInbox';
 import { isInstalledPwa } from './utils/pwaUpdateStatus';
 import { LIVE_FORM_PUBLISHED_EVENT } from './hooks/useLiveFormSubmission';
 import { SyncService } from './storage/syncService';
@@ -268,6 +269,8 @@ export default function App() {
     };
   }, [isExternalLive, isAdminRoute]);
 
+  const livePushOpeningUntil = useRef(0);
+
   // Aggiornamento immediato Service Worker per allineamento PWA
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -296,7 +299,13 @@ export default function App() {
     let manualReload = false;
     let liveExitObserver: MutationObserver | undefined;
     const editorIsOpen = () => Boolean(document.querySelector('[role="dialog"], form'));
-    const liveIsOpen = () => Boolean(document.querySelector('[data-testid="live-tab-panel"]'));
+    const liveIsOpen = () => {
+      if (document.querySelector('[data-testid="live-tab-panel"]')) {
+        livePushOpeningUntil.current = 0;
+        return true;
+      }
+      return livePushOpeningUntil.current > Date.now() || Boolean(peekPushNavigation());
+    };
     const stopWatchingLive = () => {
       liveExitObserver?.disconnect();
       liveExitObserver = undefined;
@@ -567,10 +576,19 @@ export default function App() {
     };
     window.addEventListener('open_smart_insert', handleOpenSmartInsert);
     window.addEventListener('navigate_to', handleNavigateTo);
+    return () => {
+      window.removeEventListener('open_smart_insert', handleOpenSmartInsert);
+      window.removeEventListener('navigate_to', handleNavigateTo);
+    };
+  }, []);
+
+  useEffect(() => {
+    // Don't consume a notification while auth/session recovery is still mounting.
+    if (isInitializing || !isAuthenticated || !workspaceAllowed || !tripConfig?.id || isExternalLive || isAdminRoute) return;
     const consumePushLink = (url: string) => {
     let target: URL;
     try { target = new URL(url, window.location.href); } catch { return; }
-    if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) return;
+    if (target.origin !== window.location.origin) return;
     const pushParams = target.searchParams;
     const pushView = pushParams.get('pushView');
     const pushLiveTab = pushParams.get('liveTab');
@@ -583,6 +601,7 @@ export default function App() {
       pushView === 'shopping' || pushView === 'scadenze' || pushView === 'live'
     ) {
       if (pushView === 'live') {
+        livePushOpeningUntil.current = Date.now() + 10_000;
         handleTabChange('altro', undefined, 'live');
         // Altro can close LIVE internally while its initialSubView prop still says LIVE.
         setLivePushOpenCount(count => count + 1);
@@ -592,39 +611,35 @@ export default function App() {
             photoId: pushPhotoId || '',
             messageId: pushMessageId || '',
             commentId: pushCommentId || '',
-            ts: Date.now(),
+            ts: Date.now(), tripId: tripConfig.id,
           }));
         } catch {}
         window.dispatchEvent(new CustomEvent('hounigo_live_deeplink', {
-          detail: { liveTab: pushLiveTab || 'mappa', photoId: pushPhotoId || '', messageId: pushMessageId || '', commentId: pushCommentId || '' },
+          detail: { liveTab: pushLiveTab || 'mappa', photoId: pushPhotoId || '', messageId: pushMessageId || '', commentId: pushCommentId || '', tripId: tripConfig.id },
         }));
       } else if (pushView === 'scadenze') {
         handleTabChange('altro', undefined, 'scadenze');
       } else {
         handleTabChange(pushView === 'oggi' ? 'oggi' : 'categorie', pushView === 'oggi' ? undefined : pushView as CategoriaTab);
       }
-      pushParams.delete('pushView');
-      pushParams.delete('liveTab');
-      pushParams.delete('photoId');
-      pushParams.delete('messageId');
-      pushParams.delete('commentId');
-      const cleanQuery = pushParams.toString();
-      if (target.href === window.location.href) window.history.replaceState(window.history.state, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}${window.location.hash}`);
+      if (new URLSearchParams(window.location.search).has('pushView')) {
+        const current = new URL(window.location.href);
+        for (const key of ['pushView', 'liveTab', 'photoId', 'messageId', 'commentId']) current.searchParams.delete(key);
+        window.history.replaceState(window.history.state, '', current.pathname + current.search + current.hash);
+      }
+      clearPushNavigation();
     }
     };
-    consumePushLink(window.location.href);
-    const handlePushMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'HOUNIGO_PUSH_NAVIGATE' && typeof event.data.url === 'string') {
-        consumePushLink(event.data.url);
+    const receive = () => {
+      const queued = peekPushNavigation();
+      if (queued) {
+        if (queued.tripId && queued.tripId !== tripConfig.id) { clearPushNavigation(); return; }
+        consumePushLink(queued.url);
       }
     };
-    navigator.serviceWorker?.addEventListener('message', handlePushMessage);
-    return () => {
-      navigator.serviceWorker?.removeEventListener('message', handlePushMessage);
-      window.removeEventListener('open_smart_insert', handleOpenSmartInsert);
-      window.removeEventListener('navigate_to', handleNavigateTo);
-    };
-  }, []);
+    receive();
+    return subscribePushNavigation(receive);
+  }, [isInitializing, isAuthenticated, workspaceAllowed, tripConfig?.id, isExternalLive, isAdminRoute]);
 
   // IMPORTANT: must be declared here (before any conditional returns) to comply with React Rules of Hooks
   const [missionOpen, setMissionOpen] = useState(false);
