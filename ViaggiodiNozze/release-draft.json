@@ -1,0 +1,7 @@
+{
+  "version": "1.8.43",
+  "preparedAt": "2027-01-02",
+  "changes": [
+    "Le notifiche LIVE aprono il contenuto richiesto anche durante l’avvio dell’app, senza perdere il collegamento alla foto."
+  ]
+}

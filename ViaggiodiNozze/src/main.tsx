@@ -7,6 +7,9 @@ import StartupStatus from './components/common/StartupStatus';
 import StartupReady from './components/common/StartupReady';
 import { getFastGuestTripId, isExternalLiveLocation } from './utils/externalLiveLocation';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { initializePushNavigation } from './utils/pushNavigationInbox';
+
+initializePushNavigation();
 
 const OrganizerAppEntry = lazyWithRetry(() => import('./OrganizerAppEntry'), 'OrganizerAppEntry');
 const ExternalLiveEntry = lazyWithRetry(() => import('./views/altro/ExternalLiveEntry'), 'ExternalLiveEntry');
