@@ -13,12 +13,32 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return image.decode().then(() => image);
 }
 
-export type StoryCrop = { x: number; y: number };
-export const CENTER_STORY_CROP: StoryCrop = { x: 0.5, y: 0.5 };
+export type StoryCrop = { x: number; y: number; zoom: number };
+export const CENTER_STORY_CROP: StoryCrop = { x: 0.5, y: 0.5, zoom: 1 };
+export const STORY_PHOTO_FRAME = { x: 112, y: 352, width: 856, height: 924 };
+export const STORY_THEMES = {
+  salvia: { label: 'Salvia', colors: ['#e4e9e4', '#d6e0d9', '#e8d9c2'], ink: '#23372f' },
+  sabbia: { label: 'Sabbia', colors: ['#f5e9d8', '#e7d4b8', '#ead9cd'], ink: '#503f32' },
+  oceano: { label: 'Oceano', colors: ['#e5edf2', '#c8dce5', '#d8e6e5'], ink: '#254355' },
+} as const;
+export type StoryTheme = keyof typeof STORY_THEMES;
+export function clampStoryZoom(value: number) {
+  return Number.isFinite(value) ? Math.min(2.5, Math.max(1, value)) : 1;
+}
+// Shared geometry for the live preview and the final JPEG. Never expose blank
+// paper around the image, and keep crop expressed as a normalized offset.
+export function storyCropGeometry(width: number, height: number, crop: StoryCrop) {
+  const frame = STORY_PHOTO_FRAME;
+  const scale = Math.max(frame.width / width, frame.height / height) * clampStoryZoom(crop.zoom);
+  const sw = frame.width / scale, sh = frame.height / scale;
+  const sx = Math.max(0, width - sw) * clampStoryCrop(crop.x);
+  const sy = Math.max(0, height - sh) * clampStoryCrop(crop.y);
+  return { sx, sy, sw, sh, scale };
+}
 export function clampStoryCrop(value: number) {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.5;
 }
-export async function renderStoryPostcard(photo: Blob, title: string, crop = CENTER_STORY_CROP): Promise<Blob> {
+export async function renderStoryPostcard(photo: Blob, title: string, crop = CENTER_STORY_CROP, theme: StoryTheme = 'salvia'): Promise<Blob> {
   const source = URL.createObjectURL(photo);
   const canvas = document.createElement('canvas');
   try {
@@ -34,9 +54,10 @@ export async function renderStoryPostcard(photo: Blob, title: string, crop = CEN
 
     // Warm atlas-paper wall and a physical, white-framed postcard.
     const wall = ctx.createLinearGradient(0, 0, STORY_WIDTH, STORY_HEIGHT);
-    wall.addColorStop(0, '#e4e9e4');
-    wall.addColorStop(0.5, '#d6e0d9');
-    wall.addColorStop(1, '#e8d9c2');
+    const palette = STORY_THEMES[theme] ?? STORY_THEMES.salvia;
+    wall.addColorStop(0, palette.colors[0]);
+    wall.addColorStop(0.5, palette.colors[1]);
+    wall.addColorStop(1, palette.colors[2]);
     ctx.fillStyle = wall;
     ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT);
 
@@ -58,7 +79,7 @@ export async function renderStoryPostcard(photo: Blob, title: string, crop = CEN
     ctx.beginPath(); ctx.moveTo(0, 1700); ctx.bezierCurveTo(240, 1580, 540, 1800, 1080, 1595); ctx.stroke();
     ctx.restore();
 
-    ctx.fillStyle = '#23372f';
+    ctx.fillStyle = palette.ink;
     ctx.font = '700 31px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('CARTOLINA DAL VIAGGIO', 540, 263);
@@ -73,11 +94,10 @@ export async function renderStoryPostcard(photo: Blob, title: string, crop = CEN
     ctx.strokeStyle = '#d1d1cb'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.roundRect(70, 309, 940, 1260, 6); ctx.stroke();
 
-    const photoX = 112, photoY = 352, w = 856, h = 924;
-    const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight);
-    const sw = w / scale, sh = h / scale;
+    const {x:photoX, y:photoY, width:w, height:h} = STORY_PHOTO_FRAME;
+    const { sx, sy, sw, sh } = storyCropGeometry(image.naturalWidth, image.naturalHeight, crop);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, (image.naturalWidth - sw) * clampStoryCrop(crop.x), (image.naturalHeight - sh) * clampStoryCrop(crop.y), sw, sh, photoX, photoY, w, h);
+    ctx.drawImage(image, sx, sy, sw, sh, photoX, photoY, w, h);
 
     // A red pushpin casts a small shadow and overlaps the top paper edge.
     ctx.save();
