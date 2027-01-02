@@ -117,7 +117,7 @@ export function createStudioTimeline(rows:Located[],map:StudioMap,short:boolean,
     // Do not magnify a regional satellite mosaic to street-map scale.
     const scale=clamp(210/Math.max(3,Math.abs(b.x-a.x),Math.abs(b.y-a.y)*.65),2.6,64);
     const moveDuration=dist<.012?180:clamp((short?400:650)+Math.log1p(dist)*150,250,1800);
-    const holdDuration=labels[i+1]?(short?540:820):0;
+    const holdDuration=labels[i+1]?(short?820:1050):0;
     return {duration:moveDuration+holdDuration,moveDuration,holdDuration,scale};
   });
   const hold=branding.enabled?1550:1100;
@@ -271,10 +271,11 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
     if(shown.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<11))continue;
     shown.push(p);
     if(labels[j]||rows[j].id.startsWith('night:')){
-      ctx.save();ctx.translate(p.x,p.y);ctx.beginPath();ctx.moveTo(0,-2);
-      ctx.bezierCurveTo(-3,-6,-7,-10,-7,-15);ctx.arc(0,-15,7,Math.PI,0);ctx.bezierCurveTo(7,-10,3,-6,0,-2);ctx.closePath();
-      ctx.fillStyle='#fff4dc';ctx.fill();ctx.strokeStyle='#203a47';ctx.lineWidth=1.1;ctx.stroke();
-      ctx.beginPath();ctx.arc(0,-15,2.5,0,Math.PI*2);ctx.fillStyle='#cf815a';ctx.fill();ctx.restore();
+      // A persistent white waypoint, like the approved video. Its center is
+      // the actual reached coordinate; it never floats away from the route.
+      ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);
+      ctx.fillStyle='#fffaf0';ctx.fill();ctx.strokeStyle='#21313c';ctx.lineWidth=1.6;ctx.stroke();
+      ctx.beginPath();ctx.arc(p.x,p.y,2,0,Math.PI*2);ctx.fillStyle='#e7aa55';ctx.fill();
     }else{
       ctx.beginPath();ctx.arc(p.x,p.y,2.4,0,Math.PI*2);ctx.fillStyle='#d7e6eb';ctx.fill();ctx.strokeStyle='#24404d';ctx.lineWidth=1;ctx.stroke();
     }
@@ -299,13 +300,25 @@ export function drawStudioFrame(canvas:HTMLCanvasElement,map:StudioMap,timeline:
     ctx.save();ctx.translate(180,330);ctx.scale(.82,.82);vehicle(ctx,0,0,heading,mode);ctx.restore();
   }
   const label=starting?labels[0]:arrived?labels[i+1]:'';
-  if(label){ctx.beginPath();ctx.moveTo(180,311);ctx.lineTo(180,295);ctx.strokeStyle='#fff4dc';ctx.lineWidth=1.6;ctx.stroke();
-    ctx.beginPath();ctx.arc(180,292,5,0,Math.PI*2);ctx.fillStyle='#fff4dc';ctx.fill();ctx.strokeStyle='#203a47';ctx.lineWidth=1;ctx.stroke();}
-
   if(label){
-    ctx.font='bold 17px system-ui';const width=Math.min(322,ctx.measureText(label).width+30);
-    box(ctx,180-width/2,360,width,39,12,'#fffaf0');
-    text(ctx,label,180-width/2+15,385,17,'#162939',700,width-30);
+    // Model 1.0: the arrival badge is above the vehicle, pinned to the
+    // reached coordinate. Render it last so a 3D sprite can never hide it.
+    // The thin stem points to the true route position; the white marker
+    // remains there after the temporary destination name disappears.
+    ctx.save();
+    ctx.strokeStyle='#172633a0';ctx.lineWidth=3.2;
+    ctx.beginPath();ctx.moveTo(180,306);ctx.lineTo(180,330);ctx.stroke();
+    ctx.strokeStyle='#fffaf0';ctx.lineWidth=1.3;
+    ctx.beginPath();ctx.moveTo(180,306);ctx.lineTo(180,330);ctx.stroke();
+    ctx.beginPath();ctx.arc(180,330,3.8,0,Math.PI*2);
+    ctx.fillStyle='#fffaf0';ctx.fill();ctx.strokeStyle='#24323c';ctx.lineWidth=1.25;ctx.stroke();
+    ctx.font='bold 17px system-ui';const width=Math.min(322,ctx.measureText(label).width+26);
+    ctx.shadowColor='#08162180';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+    box(ctx,180-width/2,269,width,31,9,'#fffaf0');
+    ctx.beginPath();ctx.moveTo(174,299);ctx.lineTo(180,307);ctx.lineTo(186,299);ctx.closePath();ctx.fill();
+    ctx.shadowColor='transparent';
+    text(ctx,label,180-width/2+13,290,17,'#162939',700,width-26);
+    ctx.restore();
   }
   // Keep the logo inside the vertical Story safe area rather than flush to the edge.
   // The artwork has a transparent canvas; use its actual visible bounds.

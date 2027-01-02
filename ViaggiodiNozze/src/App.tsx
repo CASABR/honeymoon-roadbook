@@ -304,7 +304,7 @@ export default function App() {
         livePushOpeningUntil.current = 0;
         return true;
       }
-      return livePushOpeningUntil.current > Date.now();
+      return livePushOpeningUntil.current > Date.now() || Boolean(peekPushNavigation());
     };
     const stopWatchingLive = () => {
       liveExitObserver?.disconnect();
@@ -318,11 +318,11 @@ export default function App() {
         return;
       }
       // A new release must not interrupt GPS acquisition, photos or navigation in an open LIVE.
-      if (liveIsOpen() || editorIsOpen() || peekPushNavigation()) {
+      if (liveIsOpen() || editorIsOpen()) {
         pendingReload = true;
         if (!liveExitObserver && typeof MutationObserver !== 'undefined') {
           liveExitObserver = new MutationObserver(() => {
-            if (liveIsOpen() || editorIsOpen() || peekPushNavigation()) return;
+            if (liveIsOpen() || editorIsOpen()) return;
             stopWatchingLive();
             trySafeReload();
           });
